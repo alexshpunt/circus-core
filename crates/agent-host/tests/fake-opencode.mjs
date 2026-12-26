@@ -79,8 +79,9 @@ const requests = {
     authMethods: [],
     _meta: { steering: { supported: true } },
   }),
-  "session/new": ({ cwd }) => {
+  "session/new": ({ cwd, systemPrompt = null }) => {
     folder = cwd;
+    writeFileSync(join(folder, "instructions"), JSON.stringify(systemPrompt));
     return { sessionId: SESSION, configOptions: options };
   },
   "session/close": () => ({}),

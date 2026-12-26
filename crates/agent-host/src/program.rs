@@ -14,8 +14,8 @@ use anyhow::{Context, Result, bail};
 use tokio::{net::UnixListener, sync::oneshot, time::sleep};
 
 use crate::{
-    agents::{AgentSpec, Protocol, known_agents},
-    extensions::{installed_extensions, write_bridge},
+    agents::{AgentSpec, known_agents},
+    extensions::{Extensions, write_bridge},
     history::Store,
     journal::Journal,
     keeper::{self, Door, Keepers},
@@ -69,15 +69,13 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let journal = Arc::new(Journal::create(&folder.join("journal"))?);
     println!("Journal: {}", journal.path().display());
 
-    let extensions = installed_extensions();
+    let extensions = Extensions::installed();
     let bridge = write_bridge(folder)?;
-    let extend = |agent: AgentSpec| match agent.protocol {
-        Protocol::PiRpc => agent.extended_by(extensions.clone(), &bridge),
-        _ => agent,
-    };
+    let extend = |agent: AgentSpec| agent.extended_by(extensions.clone(), &bridge);
 
     let host = Arc::new(Host::new(
         known_agents(Some(keepers)).into_iter().map(extend).collect(),
+        extensions,
         journal,
         Arc::new(Schema::pinned()),
         Arc::new(Store::open(&folder.join("history.sqlite"))?),

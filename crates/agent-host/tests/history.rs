@@ -3,23 +3,20 @@
 
 mod common;
 
-use std::{net::SocketAddr, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 use agent_host::{
     agents::Protocol,
+    extensions::Extensions,
     history::Recorder,
     journal::{AgentLog, Journal},
     schema::Schema,
-    server::{Host, router},
+    server::Host,
     summaries::SettingsFile,
 };
 use serde_json::{Value, json};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
-};
 
-use common::{Run, empty_history, fake_agent, records, update};
+use common::{Run, ask, empty_history, fake_agent, records, serve, update};
 
 const SESSION: &str = "0197-forgotten";
 
@@ -135,35 +132,22 @@ async fn page_comes_without_the_agent() {
     let journal = Arc::new(Journal::create(&folder).unwrap());
     let settings = Arc::new(SettingsFile::open(&folder.join("settings.json")).unwrap());
     let schema = Arc::new(Schema::pinned());
-    let host = Host::new(vec![broken], journal.clone(), schema, store, settings);
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, router(Arc::new(host))).await });
+    let host = Host::new(vec![broken], Extensions::default(), journal.clone(), schema, store, settings);
+    let address = serve(host).await;
+    let page = async |session| {
+        let request = json!({ "session": session }).to_string();
+        let answer = ask(address, "POST", "/agents/fake/history", &request).await;
+        serde_json::from_str::<Value>(&answer).unwrap()
+    };
 
-    let page = post(address, "/agents/fake/history", &json!({ "session": SESSION })).await;
-    let told: Vec<_> = page["updates"].as_array().unwrap().iter().collect();
+    let known = page(SESSION).await;
+    let told: Vec<_> = known["updates"].as_array().unwrap().iter().collect();
     assert_eq!(told.len(), 4);
     assert_eq!(told[3]["content"][0]["text"], "Done");
-    assert_eq!(page["before"], Value::Null);
+    assert_eq!(known["before"], Value::Null);
 
-    let unknown = post(address, "/agents/fake/history", &json!({ "session": "none" })).await;
-    assert_eq!(unknown["updates"], json!([]));
+    assert_eq!(page("none").await["updates"], json!([]));
     assert_eq!(records(&journal), Vec::<Value>::new());
-}
-
-async fn post(address: SocketAddr, path: &str, body: &Value) -> Value {
-    let body = body.to_string();
-    let mut connection = TcpStream::connect(address).await.unwrap();
-    let request = format!(
-        "POST {path} HTTP/1.1\r\nhost: circus\r\nconnection: close\r\n\
-        content-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
-        body.len()
-    );
-    connection.write_all(request.as_bytes()).await.unwrap();
-    let mut answer = String::new();
-    connection.read_to_string(&mut answer).await.unwrap();
-    let (_, body) = answer.split_once("\r\n\r\n").unwrap();
-    serde_json::from_str(body).unwrap()
 }
 
 fn text(value: &Value) -> &str {

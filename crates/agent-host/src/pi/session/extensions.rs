@@ -38,9 +38,7 @@ impl Session {
         }
         for switch in &current {
             if !state.bridge.told.contains(switch) {
-                let Switch { name, on } = switch;
-                let command = command(SWITCH_COMMAND, &json!({ "name": name, "on": on }));
-                self.tell_pi(command, None);
+                self.tell_pi(command(SWITCH_COMMAND, &json!(switch)), None);
             }
         }
         state.bridge.told = current;

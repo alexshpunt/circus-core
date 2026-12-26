@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{extensions::Extension, keeper::Keepers};
+use crate::{extensions::Extensions, keeper::Keepers};
 
 /// The protocol that the process of the agent speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,9 +45,9 @@ pub struct AgentSpec {
     /// With keepers, the processes of the sessions outlive the host.
     #[serde(skip)]
     pub keepers: Option<Keepers>,
-    /// The extensions of Circus that have a half in this agent.
+    /// The extensions of Circus.
     #[serde(skip)]
-    pub extensions: Vec<Extension>,
+    pub extensions: Extensions,
     /// Answers one question and keeps no session, for [`crate::summaries`]. Empty if the agent cannot do this.
     #[serde(skip)]
     pub ask_once: Vec<String>,
@@ -61,7 +61,7 @@ impl AgentSpec {
             protocol,
             command: command.iter().map(|part| (*part).to_owned()).collect(),
             keepers: None,
-            extensions: Vec::new(),
+            extensions: Extensions::default(),
             ask_once: Vec::new(),
         }
     }
@@ -83,9 +83,11 @@ impl AgentSpec {
     }
 
     /// The bridge is an extension of Pi, so no other agent gets it.
-    pub fn extended_by(mut self, extensions: Vec<Extension>, bridge: &Path) -> Self {
-        let bridge = bridge.to_string_lossy().into_owned();
-        self.command.extend(["--extension".to_owned(), bridge]);
+    pub fn extended_by(mut self, extensions: Extensions, bridge: &Path) -> Self {
+        if self.protocol == Protocol::PiRpc {
+            let bridge = bridge.to_string_lossy().into_owned();
+            self.command.extend(["--extension".to_owned(), bridge]);
+        }
         self.extensions = extensions;
         self
     }

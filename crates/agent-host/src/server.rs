@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::{
     agents::AgentSpec,
     connection::Connection,
+    extensions::Extensions,
     history::{Conversation, Page, Store},
     journal::{Journal, Line},
     keeper::{Door, Knock},
@@ -37,6 +38,8 @@ const CAUGHT_UP: &str = "caught up";
 
 pub struct Host {
     agents: Vec<Slot>,
+    /// The agents have copies of it.
+    extensions: Extensions,
     journal: Arc<Journal>,
     schema: Arc<Schema>,
     store: Arc<Store>,
@@ -61,13 +64,14 @@ struct AgentState<'a> {
 impl Host {
     pub fn new(
         specs: Vec<AgentSpec>,
+        extensions: Extensions,
         journal: Arc<Journal>,
         schema: Arc<Schema>,
         store: Arc<Store>,
         settings: Arc<SettingsFile>,
     ) -> Self {
         let agents = specs.into_iter().map(|spec| Slot { spec, connection: Mutex::default() }).collect();
-        Self { agents, journal, schema, store, settings }
+        Self { agents, extensions, journal, schema, store, settings }
     }
 
     /// For the end of the host. What has a keeper works on.
@@ -155,7 +159,9 @@ pub fn router(host: Arc<Host>) -> Router {
         .with_state(host)
 }
 
+/// Each window asks for this at its start, when it loads its halves of the extensions.
 async fn list_agents(State(host): State<Arc<Host>>) -> Response {
+    host.extensions.read_again();
     let states = future::join_all(host.agents.iter().map(Slot::state)).await;
     Json(states).into_response()
 }

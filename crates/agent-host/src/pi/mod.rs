@@ -109,10 +109,17 @@ impl PiAgent {
 
 /// Works until the agent is gone.
 async fn follow_switches(agent: Weak<Shared>) {
-    let Some(mut settings) = agent.upgrade().map(|agent| agent.switches.follow()) else {
+    let Some((mut settings, mut extensions)) = agent.upgrade().map(|agent| agent.switches.follow()) else {
         return;
     };
-    while settings.changed().await.is_ok() {
+    loop {
+        let changed = tokio::select! {
+            changed = settings.changed() => changed,
+            changed = extensions.changed() => changed,
+        };
+        if changed.is_err() {
+            return;
+        }
         let Some(agent) = agent.upgrade() else { return };
         let sessions: Vec<_> = agent.sessions().values().cloned().collect();
         for session in sessions {

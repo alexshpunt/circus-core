@@ -4,7 +4,8 @@
 //   "away"  one part of the answer, the next one after the file `go-on` appears, then a permission
 //   "alone" the same without the permission
 //   "exit"  the process ends in the middle of the work
-// A prompt during the work waits for its end, and so does the answer.
+// A prompt during the work waits for its end, and so does the answer. The file `instructions` has the ones of the last
+// request that opened a session.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -114,7 +115,7 @@ function replay() {
 }
 
 const requests = {
-  initialize: () => ({ protocolVersion: 2, capabilities: { session: {} }, info: { name: "fake", version: "1" } }),
+  initialize: () => ({ protocolVersion: 2, capabilities: { session: { systemPrompt: {} } }, info: { name: "fake", version: "1" } }),
   "session/list": () => ({ sessions: [] }),
   "session/new": ({ cwd }) => {
     folder = cwd;
@@ -131,6 +132,8 @@ const requests = {
 
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params, result } = JSON.parse(line);
+  // Each request that opens a session has a folder.
+  if (params?.cwd) writeFileSync(join(params.cwd, "instructions"), JSON.stringify(params.systemPrompt ?? null));
   if (requests[method]) {
     // Another process has another session.
     const isKnown = !params?.sessionId || params.sessionId === session;

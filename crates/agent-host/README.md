@@ -51,9 +51,10 @@ The journal and the history hold your real messages. The errors of the host are 
 
 ### Extensions
 
-At its start, the host looks for packages of Pi that have an extension of Circus ([installed.rs](./src/extensions/installed.rs)). It reads `circus.name` and `circus.entries` from the `package.json` of each one ([extensions](./src/extensions)):
+At its start and each time a window asks for `GET /agents`, the host looks for packages of Pi that have an extension of Circus ([installed.rs](./src/extensions/installed.rs)). It reads `circus.name`, `circus.entries` and `circus.instructions` from the `package.json` of each one ([extensions](./src/extensions)):
 
-- Pi starts with a small extension of the host, the [bridge](./src/extensions/bridge.js). Before the first message, and after each change of `extensions_off` in the settings, the host writes `/circus-switch` with `{name, on}` to the input of Pi, and the bridge emits `circus:switch` there. It never starts a turn. A Pi without the bridge gets no command.
+- Pi starts with a small extension of the host, the [bridge](./src/extensions/bridge.js). Before the first message, and after each change of the extensions or of `extensions_off` in the settings, the host writes `/circus-switch` with `{name, on, instructions}` to the input of Pi, and the bridge emits `circus:switch` with `{name, on}` there. It never starts a turn. A Pi without the bridge gets no command.
+- `circus.instructions` is a list of lines for the agent. While the extension is on, the bridge puts them in a section of the system prompt, from the next turn on. An ACP agent that advertises `session.systemPrompt` gets them with the request that opens the session in a new process. A process that already works keeps what it has, because Codex refuses a change during a turn. Claude Code keeps the first system prompt of a conversation until it compacts it.
 - `_app.circus/session/send` with `{sessionId, name, type, data}` reaches the extensions in Pi in the same way, as `circus:data`.
 - `_app.circus/entries` gives the interface the `custom` entries of the session whose type is in `circus.entries`. The host keeps a copy of them, and the last page of the history has it as `entries`. So the interface has them while the agent sleeps.
 

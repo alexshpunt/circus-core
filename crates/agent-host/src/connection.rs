@@ -97,7 +97,7 @@ impl Connection {
         let (sender, told) = mpsc::unbounded_channel();
         let peer = match agent.protocol {
             Protocol::AcpV2 | Protocol::AcpV1 => {
-                let started = AcpAgent::start(&agent, log.clone(), sender);
+                let started = AcpAgent::start(&agent, log.clone(), sender, settings.clone());
                 Peer::Acp(started.with_context(|| format!("start {}", agent.name))?)
             }
             Protocol::PiRpc => {

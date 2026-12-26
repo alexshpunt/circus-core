@@ -2,7 +2,6 @@
 
 use std::{
     collections::HashSet,
-    env,
     path::{Path, PathBuf},
 };
 
@@ -24,16 +23,8 @@ enum Package {
     Filtered { source: String },
 }
 
-/// The extensions of the user.
-pub fn installed_extensions() -> Vec<Extension> {
-    let Some(home) = env::home_dir() else {
-        return Vec::new();
-    };
-    find(&home.join(".pi/agent"), &home)
-}
-
 /// The first extension with a name wins, as in the window.
-fn find(pi: &Path, home: &Path) -> Vec<Extension> {
+pub fn find(pi: &Path, home: &Path) -> Vec<Extension> {
     let settings = std::fs::read_to_string(pi.join("settings.json")).unwrap_or_default();
     // Pi itself tells the user about settings that it cannot read.
     let settings: PiSettings = serde_json::from_str(&settings).unwrap_or_default();
@@ -80,7 +71,7 @@ fn folder_of(source: &str, pi: &Path, home: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{env, fs};
 
     use super::*;
 
@@ -113,9 +104,10 @@ mod tests {
         package("first", r#"{"circus":{"name":"notes","entries":["note"]}}"#);
         package("second", r#"{"circus":{"name":"notes"}}"#);
         package("wrong-name", r#"{"circus":{"name":"No Name"}}"#);
+        package("wrong-list", r#"{"circus":{"name":"wrong-list","instructions":"Text"}}"#);
         package("plain", r#"{"name":"plain"}"#);
         package("broken", "{");
-        let packages = r#"{"packages":["plain","broken","gone","wrong-name",{"source":"first","skills":[]},"second"]}"#;
+        let packages = r#"{"packages":["plain","broken","gone","wrong-name","wrong-list",{"source":"first","skills":[]},"second"]}"#;
         fs::write(pi.join("settings.json"), packages).unwrap();
 
         let found = find(&pi, Path::new("/home"));

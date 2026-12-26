@@ -97,8 +97,8 @@ async fn queued_message_is_work_before_the_turn_starts() {
 #[tokio::test]
 async fn command_for_the_bridge_is_no_turn() {
     let hosts = hosts("bridge");
-    let board = Extension { name: "board".to_owned(), entries: vec!["test:got".to_owned()] };
-    let agent = hosts.agent().extended_by(vec![board], Path::new("bridge.js"));
+    let board = Extension { name: "board".to_owned(), entries: vec!["test:got".to_owned()], instructions: Vec::new() };
+    let agent = hosts.agent().extended_by(vec![board].into(), Path::new("bridge.js"));
     let run = Run::start_agent("bridge", agent).await;
     let session = open(&run).await;
 

@@ -36,7 +36,9 @@ use crate::{
         LETTER, folder_of,
         sink::{Failure, Outcome, Sink, Told},
     },
+    extensions::Switches,
     journal::AgentLog,
+    summaries::SettingsFile,
 };
 
 /// Takes ACP v2 messages of the interface and sends the ones of the agent to the sink.
@@ -49,6 +51,7 @@ struct Shared {
     agent: AgentSpec,
     log: AgentLog,
     sink: Sink,
+    switches: Switches,
     members: Arc<Members>,
     /// The process without a session.
     lobby: tokio::sync::Mutex<Arc<Member>>,
@@ -60,7 +63,12 @@ struct Shared {
 
 impl AcpAgent {
     /// Starts the process without a session.
-    pub fn start(agent: &AgentSpec, log: AgentLog, sender: mpsc::UnboundedSender<Told>) -> Result<Self> {
+    pub fn start(
+        agent: &AgentSpec,
+        log: AgentLog,
+        sender: mpsc::UnboundedSender<Told>,
+        settings: Arc<SettingsFile>,
+    ) -> Result<Self> {
         let (sink, members) = (Sink::new(sender), Arc::new(Members::default()));
         let started = agent_process::start_child(&agent.command, None, &log)?;
         let lobby = Member::new(agent.protocol, None, started, log.clone(), sink.clone(), members.clone());
@@ -69,6 +77,7 @@ impl AcpAgent {
                 agent: agent.clone(),
                 log,
                 sink,
+                switches: Switches::new(agent.extensions.clone(), settings),
                 members,
                 lobby: tokio::sync::Mutex::new(lobby),
                 hello: Mutex::default(),
@@ -175,23 +184,34 @@ impl Shared {
     async fn open_new(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let key = Uuid::now_v7().to_string();
         let member = self.start_process(&key, &message["params"]).await?;
-        member.forward(message, cause, Purpose::Open);
+        member.forward(&self.instruct(&member, message), cause, Purpose::Open);
         Ok(())
     }
 
     async fn resume(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let session = session_of(message);
         let _opening = self.lock(session).await;
-        let member = match self.members.of_session(session) {
-            Some(member) => member,
-            None => {
-                let member = self.start_process(session, &message["params"]).await?;
-                self.members.learn_session(session, &member);
-                member
-            }
-        };
-        member.forward(message, cause, Purpose::Open);
+        if let Some(member) = self.members.of_session(session) {
+            member.forward(message, cause, Purpose::Open);
+            return Ok(());
+        }
+        let member = self.start_process(session, &message["params"]).await?;
+        self.members.learn_session(session, &member);
+        member.forward(&self.instruct(&member, message), cause, Purpose::Open);
         Ok(())
+    }
+
+    /// Adds the instructions of the extensions to a request that opens a session. A process that already works keeps
+    /// the ones from its start, because Codex refuses others during a turn.
+    fn instruct(&self, member: &Member, message: &Value) -> Value {
+        let mut message = message.clone();
+        if member.takes_instructions()
+            && let Some(text) = self.switches.instructions()
+        {
+            let content = json!([{ "type": "text", "text": text }]);
+            message["params"]["systemPrompt"] = json!({ "mode": "append", "content": content });
+        }
+        message
     }
 
     /// Ends the process of the session, also one that a former host left.

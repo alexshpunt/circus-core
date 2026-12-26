@@ -44,6 +44,8 @@ struct State {
     /// The session, or the key of the process until the agent names the session. Empty for the process without one.
     name: Option<String>,
     is_initialized: bool,
+    /// The process started here and can add to the instructions of its agent.
+    takes_instructions: bool,
     /// The session was open here at least once.
     is_open: bool,
     has_ended: bool,
@@ -114,6 +116,7 @@ impl Member {
             dialect,
             name: name.map(str::to_owned),
             is_initialized,
+            takes_instructions: false,
             is_open: is_initialized,
             has_ended: false,
             is_left: false,
@@ -160,7 +163,13 @@ impl Member {
         if let Some(error) = answer.get("error") {
             return Err(Failure::from_error(error));
         }
+        let ability = &answer["result"]["capabilities"]["session"]["systemPrompt"];
+        self.state().takes_instructions = ability.is_object();
         Ok(())
+    }
+
+    pub fn takes_instructions(&self) -> bool {
+        self.state().takes_instructions
     }
 
     /// Passes a message of the interface to the agent. The answer goes to the interface.
