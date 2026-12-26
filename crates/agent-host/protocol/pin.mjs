@@ -1,4 +1,4 @@
-// Copies one release of the ACP v2 schema into this repository: node protocol/pin.mjs <release tag>
+// Copies one release of the ACP v2 schema into this repository: node crates/agent-host/protocol/pin.mjs <release tag>
 // One file per type keeps an update readable as a diff and every file under the line limit.
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';

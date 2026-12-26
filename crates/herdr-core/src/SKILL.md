@@ -312,6 +312,9 @@ multiple changes; all succeed or none do. No remote shell text rewriting needed:
 Remote paths start at that machine's home unless you set `--cwd`; local
 paths start at your current folder. Prefer explicit paths for remote work.
 
+`hc agents connect [--on vps]` is for windows that show chats, such as Circus: it carries HTTP/2 to
+the agent host, not text for you. To talk to an agent, use `hc run` and `hc send`.
+
 ## Observe a process instance
 
 `hc process <terminal> --pid <pid>` registers a live process on that terminal's machine and

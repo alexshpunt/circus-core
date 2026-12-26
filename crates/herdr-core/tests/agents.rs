@@ -1,0 +1,256 @@
+//! The agent host as a child of the core. A window reaches it through `hc agents connect`, as Circus does.
+#![cfg(unix)]
+
+mod common;
+
+use common::*;
+use h2::{RecvStream, client::SendRequest};
+use http::{HeaderMap, Request, StatusCode};
+use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+use tokio::process::Child;
+use tokio::time::timeout;
+
+const PATIENCE: Duration = Duration::from_secs(20);
+const JOURNAL: &str = "circus-journal";
+
+/// A window that shows chats.
+struct Window {
+    _connect: Child,
+    http: SendRequest<Body>,
+    last_id: u32,
+}
+
+type Body = std::io::Cursor<Vec<u8>>;
+
+impl Window {
+    async fn open(s: &Session) -> Window {
+        Window::open_with(s, &[]).await
+    }
+
+    async fn open_with(s: &Session, on: &[&str]) -> Window {
+        let mut connect = tokio::process::Command::from(s.cmd());
+        connect.args(["agents", "connect"]).args(on).stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true);
+        let mut connect = connect.spawn().unwrap();
+        let pipes = tokio::io::join(connect.stdout.take().unwrap(), connect.stdin.take().unwrap());
+        let (http, connection) = h2::client::Builder::new().handshake(pipes).await.unwrap();
+        // It ends with the window, or with the host.
+        tokio::spawn(connection);
+        Window { _connect: connect, http, last_id: 0 }
+    }
+
+    async fn ask(&mut self, method: &str, path: &str, body: Option<Value>) -> (HeaderMap, RecvStream) {
+        let request = Request::builder().method(method).uri(format!("http://agents{path}"));
+        let request = request.header("content-type", "application/json").body(()).unwrap();
+        let answer = async {
+            let mut ready = self.http.clone().ready().await.unwrap();
+            let (answer, mut send) = ready.send_request(request, body.is_none()).unwrap();
+            if let Some(body) = body {
+                send.send_data(Body::new(body.to_string().into_bytes()), true).unwrap();
+            }
+            answer.await.unwrap()
+        };
+        let (head, body) = timeout(PATIENCE, answer).await.expect("an answer of the host").into_parts();
+        assert!(head.status.is_success(), "{path}: {}", head.status);
+        (head.headers, body)
+    }
+
+    async fn get(&mut self, path: &str) -> Value {
+        let (_, mut body) = self.ask("GET", path, None).await;
+        let mut whole = Vec::new();
+        while let Some(piece) = next(&mut body).await {
+            whole.extend(piece);
+        }
+        serde_json::from_slice(&whole).unwrap()
+    }
+
+    /// Which run of the host this window has.
+    async fn journal_name(&mut self) -> String {
+        self.ask("GET", "/journal", None).await.0[JOURNAL].to_str().unwrap().to_owned()
+    }
+
+    async fn journal(&mut self) -> Journal {
+        Journal { body: self.ask("GET", "/journal", None).await.1, rest: Vec::new() }
+    }
+
+    async fn send(&mut self, mut message: Value) {
+        message["jsonrpc"] = "2.0".into();
+        self.ask("POST", "/agents/pi/messages", Some(message)).await;
+    }
+
+    async fn request(&mut self, journal: &mut Journal, method: &str, params: Value) -> Value {
+        self.last_id += 1;
+        let id = format!("window-{}", self.last_id);
+        self.send(json!({"id": id, "method": method, "params": params})).await;
+        let answer = journal.until(|message| message["id"] == *id && message["method"].is_null()).await;
+        assert!(answer["error"].is_null(), "{answer}");
+        answer["result"].clone()
+    }
+}
+
+async fn next(body: &mut RecvStream) -> Option<Vec<u8>> {
+    let piece = timeout(PATIENCE, body.data()).await.expect("more of the answer")?.unwrap();
+    body.flow_control().release_capacity(piece.len()).unwrap();
+    Some(piece.to_vec())
+}
+
+/// The live journal, as server-sent events.
+struct Journal {
+    body: RecvStream,
+    rest: Vec<u8>,
+}
+
+impl Journal {
+    /// The next message that fits.
+    async fn until(&mut self, fits: impl Fn(&Value) -> bool) -> Value {
+        loop {
+            while let Some(end) = self.rest.iter().position(|byte| *byte == b'\n') {
+                let line: Vec<u8> = self.rest.drain(..=end).collect();
+                let Some(data) = line.strip_prefix(b"data:") else { continue };
+                let record: Value = serde_json::from_slice(data).unwrap();
+                if fits(&record["message"]) {
+                    return record["message"].clone();
+                }
+            }
+            self.rest.extend(next(&mut self.body).await.expect("the journal goes on"));
+        }
+    }
+}
+
+/// The processes of the hosts of this session.
+fn hosts(s: &Session) -> Vec<i64> {
+    let command = format!("agent-host host {}", s.socket().with_extension("agents.sock").display());
+    let all = Command::new("ps").args(["-axww", "-o", "pid=,command="]).output().unwrap().stdout;
+    let all = String::from_utf8_lossy(&all).into_owned();
+    let hosts = all.lines().filter(|line| line.contains(&command));
+    hosts.map(|line| line.split_whitespace().next().unwrap().parse().unwrap()).collect()
+}
+
+fn core_pid(s: &Session) -> i64 {
+    s.json(&["server", "status"])["pid"].as_i64().unwrap()
+}
+
+/// The login shell finds a fake Pi first.
+fn install_fake_pi(s: &Session) {
+    let bin = s.root.join("agents-bin");
+    std::fs::create_dir(&bin).unwrap();
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../agent-host/tests/fake-pi.mjs");
+    let pi = bin.join("pi");
+    std::fs::write(&pi, format!("#!/bin/sh\nexec node '{}' \"$@\"\n", script.display())).unwrap();
+    std::fs::set_permissions(&pi, PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(s.root.join(".profile"), format!("PATH='{}':\"$PATH\"\n", bin.display())).unwrap();
+}
+
+#[tokio::test]
+async fn the_host_starts_for_the_first_window_and_ends_with_the_core() {
+    let s = Session::new();
+    s.json(&["server", "start"]);
+    assert!(hosts(&s).is_empty(), "nobody asked for it");
+
+    let mut first = Window::open(&s).await;
+    let agents = first.get("/agents").await;
+    let ids: Vec<_> = agents.as_array().unwrap().iter().map(|agent| agent["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["codex", "claude", "pi", "opencode"]);
+    let mut second = Window::open(&s).await;
+    assert_eq!(first.journal_name().await, second.journal_name().await, "one host for all windows");
+    assert_eq!(hosts(&s).len(), 1);
+
+    s.json(&["server", "stop"]);
+    wait_until("the end of the host", || hosts(&s).is_empty());
+}
+
+#[tokio::test]
+async fn a_killed_core_takes_its_host_along() {
+    let s = Session::new();
+    Window::open(&s).await.journal_name().await;
+    let host = hosts(&s)[0];
+    // SAFETY: a signal to a process of this test.
+    unsafe { libc::kill(core_pid(&s) as i32, libc::SIGKILL) };
+    wait_until("the end of the host", || !pid_alive(host));
+}
+
+#[tokio::test]
+async fn a_crash_of_the_host_reaches_neither_the_core_nor_a_terminal() {
+    let s = Session::new();
+    let terminal = run(&s, &["sh", "-c", "echo before; read line; echo got $line; exec sleep 300"]);
+    let mut window = Window::open(&s).await;
+    let (core, former) = (core_pid(&s), window.journal_name().await);
+
+    // SAFETY: a signal to a process of this test.
+    unsafe { libc::kill(hosts(&s)[0] as i32, libc::SIGKILL) };
+    let gone = window.http.clone().ready().await;
+    if let Ok(mut http) = gone {
+        let request = Request::builder().uri("http://agents/agents").body(()).unwrap();
+        let answer = http.send_request(request, true).unwrap().0;
+        assert!(timeout(PATIENCE, answer).await.expect("the window learns it").is_err());
+    }
+
+    let next = Window::open(&s).await.journal_name().await;
+    assert_ne!(next, former, "another run of the host");
+    assert_eq!(core_pid(&s), core);
+    s.json(&["send", &terminal, "hello"]);
+    wait_until("the answer of the terminal", || text(&s, &terminal).contains("got hello"));
+}
+
+#[tokio::test]
+async fn an_agent_works_on_while_the_core_restarts() {
+    let s = Session::new();
+    install_fake_pi(&s);
+    let mut window = Window::open(&s).await;
+    let mut journal = window.journal().await;
+    let session = window.request(&mut journal, "session/new", json!({"cwd": "/tmp"})).await["sessionId"].clone();
+    let prompt = json!([{"type": "text", "text": "Go"}]);
+    window.request(&mut journal, "session/prompt", json!({"sessionId": session, "prompt": prompt})).await;
+    let asks = |message: &Value| message["method"] == "elicitation/create";
+    let asked = journal.until(asks).await["id"].clone();
+
+    let (former, core) = (window.journal_name().await, core_pid(&s));
+    s.json(&["server", "restart"]);
+    assert_ne!(core_pid(&s), core);
+    // Somebody used the host before, so it comes with the core.
+    wait_until("the next host", || hosts(&s).len() == 1);
+
+    let mut window = Window::open(&s).await;
+    assert_ne!(window.journal_name().await, former);
+    let mut journal = window.journal().await;
+    let resume = json!({"sessionId": session, "cwd": "/tmp", "replayFrom": {"type": "start"}});
+    window.request(&mut journal, "session/resume", resume).await;
+    let mut journal = window.journal().await;
+    assert_eq!(journal.until(asks).await["id"], asked, "the same question again");
+    let answer = json!({"action": "accept", "content": {"answer": true}});
+    window.send(json!({"id": asked, "result": answer})).await;
+    journal.until(|message| message["params"]["update"]["stopReason"] == "end_turn").await;
+
+    window.request(&mut journal, "session/close", json!({"sessionId": session})).await;
+}
+
+#[tokio::test]
+async fn a_window_reaches_the_host_of_another_machine() {
+    let rohan = Session::new();
+    let mut s = Session::new();
+    s.env.push(fake_ssh(&s, &[("rohan", &rohan)]));
+    s.json(&["machine", "add", "rohan"]);
+
+    let mut far = Window::open_with(&s, &["--on", "rohan"]).await;
+    let mut near = Window::open(&rohan).await;
+    assert_eq!(far.journal_name().await, near.journal_name().await);
+    assert!(hosts(&s).is_empty(), "this machine needs no host for it");
+
+    // More than the core and the machine pass without a new credit, both ways.
+    let mut settings = far.get("/settings").await["settings"].clone();
+    let prompt = "0123456789abcdef".repeat(100_000);
+    settings["summaries"]["prompt"] = prompt.as_str().into();
+    let (_, mut done) = far.ask("PUT", "/settings", Some(settings)).await;
+    assert!(next(&mut done).await.is_none());
+    assert_eq!(far.get("/settings").await["settings"]["summaries"]["prompt"], prompt);
+}
+
+#[tokio::test]
+async fn an_unknown_machine_is_an_error_of_the_command() {
+    let s = Session::new();
+    let (_, error) = s.err(&["agents", "connect", "--on", "nowhere"]);
+    assert_eq!(error["kind"], "machine_unknown", "{error}");
+}

@@ -1,6 +1,6 @@
 # Message format
 
-All agents speak one format inside the product: ACP v2 with our additions. The [Technology](../discussion.md#technology) section holds the decision.
+All agents speak one format inside the product: ACP v2 with our additions.
 
 ## Pinned release
 
@@ -17,7 +17,7 @@ All agents speak one format inside the product: ACP v2 with our additions. The [
 We pin the unstable schema, because it contains the stable one and marks its additions with **UNSTABLE**. To move to another release, run this command and read the diff:
 
 ```bash
-node protocol/pin.mjs schema-v2.0.0-beta.9
+node crates/agent-host/protocol/pin.mjs schema-v2.0.0-beta.9
 ```
 
 ## Rules for additions
@@ -30,7 +30,7 @@ node protocol/pin.mjs schema-v2.0.0-beta.9
 
 ## Differences between the agents
 
-The same [scenarios](../host/README.md#scenarios) ran on 2026-12-25 with `codex-acp` 2.18.0, `claude-agent-acp` 0.119.2, Pi with the extensions of the user and OpenCode 2.6.7. All four follow the schema. This is what they do differently inside it:
+The same [scenarios](../README.md#scenarios) ran on 2026-12-25 with `codex-acp` 2.18.0, `claude-agent-acp` 0.119.2, Pi with the extensions of the user and OpenCode 2.6.7. All four follow the schema. This is what they do differently inside it:
 
 | What | Codex | Claude Code | Pi | OpenCode |
 | --- | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ Rules for the interface that follow from this:
 
 ## What ACP v1 needs
 
-The [ACP v1 converter](../host/src/acp_v1) turns an agent of version 1 into one of version 2. Checked with OpenCode 2.6.7.
+The [ACP v1 converter](../src/acp_v1) turns an agent of version 1 into one of version 2. Checked with OpenCode 2.6.7.
 
 | ACP v1 | ACP v2 |
 | --- | --- |
@@ -85,7 +85,7 @@ ACP v1 cannot fork from one message, and OpenCode cannot take a title. OpenCode 
 
 ## What Pi needs
 
-The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../host/src/pi) does what these tables say.
+The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/pi) does what these tables say.
 
 ### Covered by the standard
 

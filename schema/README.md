@@ -258,6 +258,20 @@ program's, as ssh and wsl.exe pass it), and `stderr` is what the transport and t
 program wrote to it. A Windows machine without exec streams there fails with
 `needs_update`. A plain connection gets `needs_framed`.
 
+### The agent host
+
+`agents.start` (feature `agents`) starts the host of chats with agents, here or on
+a machine (`on`), and answers once it listens: `socket` is its Unix socket on that
+machine, and `program` is the hc of that machine's core. The core runs it as a
+child process, starts it again after a crash, and from then on together with
+itself. Its agents run in terminals, so they outlive the host and the core. On
+Windows the method answers `unsupported`.
+
+The host has a protocol of its own: HTTP/2 without TLS, described in
+`crates/agent-host/README.md`. `hc agents connect` passes it over stdin and
+stdout. With `--on` the command runs `hc agents connect` on the machine as an exec
+stream, so it uses the core's connection to that machine.
+
 ## Events
 
 `events.subscribe` replies with a snapshot (`seq`, matching terminals) and,

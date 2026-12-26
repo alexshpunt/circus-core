@@ -1,4 +1,4 @@
-// Shows what each agent sent in a scenario: node host/scenarios/report.mjs "short answer" [codex …]
+// Shows what each agent sent in a scenario: node crates/agent-host/scenarios/report.mjs "short answer" [codex …]
 // It leaves out usage, status lines and cursors. --all shows them too.
 // Without a scenario it shows a table: which kinds of messages came from which agent.
 import { readFileSync } from "node:fs";
@@ -12,7 +12,7 @@ const names = wanted.length ? wanted : Object.keys(agents);
 const QUIET = /usage|quota|auth\/|cursor_update|app.circus\/(status|widget)|available_commands/;
 
 const read = (agent, file) =>
-  readFileSync(fileURLToPath(new URL(`../../.local/scenarios/${agent}/${file}`, import.meta.url)), "utf8");
+  readFileSync(fileURLToPath(new URL(`../../../.local/scenarios/${agent}/${file}`, import.meta.url)), "utf8");
 
 const load = (agent) => {
   const lines = read(agent, "lines.jsonl").split("\n").filter(Boolean).map((line) => JSON.parse(line));

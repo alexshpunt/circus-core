@@ -1,10 +1,12 @@
 // Runs an agent host of its own and follows its journal.
 import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { createServer } from "node:net";
+import { connect as connectHttp } from "node:http2";
+import { connect } from "node:net";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
-const program = fileURLToPath(new URL("../target/debug/circus-host", import.meta.url));
+const program = fileURLToPath(new URL("../../../target/debug/agent-host", import.meta.url));
 
 /** An agent that starts from here must not think that it runs inside another agent. */
 const FOREIGN = /^(HERDR|HC_|PI_|CLAUDE|CODEX_THREAD)/;
@@ -13,21 +15,26 @@ export class Host {
   lines = [];
   #waiting = new Set();
   #process;
-  #address;
+  #http;
+  #folder;
   #env;
 
-  async start(env = this.#env) {
-    this.#env = env;
-    this.#address = `127.0.0.1:${await freePort()}`;
+  /** `folder` is what the host remembers. Its path must be short, because the path of a socket has a limit. */
+  async start(folder = this.#folder, env = this.#env) {
+    [this.#folder, this.#env] = [folder, env];
+    const socket = join(folder, "host.sock");
     const own = Object.entries(process.env).filter(([name]) => !FOREIGN.test(name));
-    this.#process = spawn(program, [], {
-      stdio: ["ignore", "ignore", "inherit"],
-      env: { CIRCUS_CORE: "hc", ...Object.fromEntries(own), ...env, CIRCUS_HOST_ADDRESS: this.#address },
+    // The host ends when its input ends.
+    this.#process = spawn(program, ["host", socket, join(folder, "agents"), "hc"], {
+      stdio: ["pipe", "ignore", "inherit"],
+      env: { ...Object.fromEntries(own), ...env },
     });
     for (let attempt = 0; ; attempt += 1) {
       try {
-        const response = await fetch(`http://${this.#address}/journal`);
-        this.#follow(response.body, this.last);
+        this.#http = connectHttp("http://agents", { createConnection: () => connect(socket) });
+        // Each request reports the failure too.
+        this.#http.on("error", () => {});
+        this.#follow(await this.#ask("GET", "/journal"), this.last);
         return;
       } catch (error) {
         if (attempt === 50) throw error;
@@ -36,21 +43,31 @@ export class Host {
     }
   }
 
+  /** Answers with the stream of the body. */
+  #ask(method, path, body) {
+    return new Promise((resolve, reject) => {
+      const request = this.#http.request({ ":method": method, ":path": path, "content-type": "application/json" });
+      request.once("error", reject);
+      request.once("response", async (headers) => {
+        if (headers[":status"] < 300) return resolve(request);
+        reject(new Error(await text(request)));
+      });
+      request.end(body && JSON.stringify(body));
+    });
+  }
+
   get last() {
     return this.lines.at(-1)?.seq ?? 0;
   }
 
   async send(agent, message) {
-    const response = await fetch(`http://${this.#address}/agents/${agent}/messages`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", ...message }),
-    });
-    if (!response.ok) throw new Error(await response.text());
+    const answer = await this.#ask("POST", `/agents/${agent}/messages`, { jsonrpc: "2.0", ...message });
+    answer.resume();
   }
 
   async stopAgent(agent) {
-    await fetch(`http://${this.#address}/agents/${agent}/stop`, { method: "POST" });
+    const answer = await this.#ask("POST", `/agents/${agent}/stop`);
+    answer.resume();
   }
 
   /** The first line that passes the test, now or later. */
@@ -70,13 +87,13 @@ export class Host {
   async restart(pause = 0) {
     await this.close();
     await new Promise((resolve) => setTimeout(resolve, pause * 1000));
-    await this.start(this.#env);
+    await this.start();
   }
 
   close() {
     return new Promise((resolve) => {
       this.#process.once("exit", resolve);
-      this.#process.kill("SIGINT");
+      this.#process.stdin.end();
     });
   }
 
@@ -84,8 +101,8 @@ export class Host {
   async #follow(body, before) {
     let rest = "";
     try {
-      for await (const text of body.pipeThrough(new TextDecoderStream())) {
-        const events = (rest + text).split("\n");
+      for await (const piece of body.setEncoding("utf8")) {
+        const events = (rest + piece).split("\n");
         rest = events.pop();
         for (const event of events) if (event.startsWith("data:")) this.#take(numbered(JSON.parse(event.slice(5)), before));
       }
@@ -109,12 +126,3 @@ const numbered = (line, before) => ({
   seq: line.seq + before,
   ...(line.cause != null && { cause: line.cause + before }),
 });
-
-async function freePort() {
-  const server = createServer().listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = server.address();
-  server.close();
-  await once(server, "close");
-  return port;
-}

@@ -1,14 +1,16 @@
 # Agent host
 
-This program starts agents and passes [ACP v2 messages](../protocol/README.md) between them and the interface. Pi speaks its own protocol and OpenCode speaks ACP v1, so the host converts them. It writes every message to a journal, so that we see what each agent really sends. It has no page of its own.
+This crate is a part of `hc`. It starts agents and passes [ACP v2 messages](./protocol/README.md) between them and an interface. Pi speaks its own protocol and OpenCode speaks ACP v1, so the host converts them. It writes every message to a journal, so that we see what each agent really sends. It has no page of its own.
 
 ## Run
 
-```bash
-cargo run --manifest-path host/Cargo.toml
-```
+There is nothing to start. Herdr Core runs the host as [a child process](../herdr-core/src/agents.rs) of its own: when an interface first asks for it, and with the core from then on. A crash of the host does not reach the core or a terminal, and the core starts the host again. When the core ends, the host ends too. The agents work on, because [they are not children of the host](#agents-that-outlive-the-host).
 
-It listens on http://localhost:41786/. The agents must be installed and logged in. Each session has a process of its own:
+An interface connects with `hc agents connect`, or with `hc agents connect --on <machine>` for another machine. The command passes HTTP/2 without TLS over its input and output. Many requests and the live journal share this one stream. The method `agents.start` of the core tells the address of the socket.
+
+The host does not run on Windows yet, because it needs Unix sockets.
+
+The agents must be installed and logged in. Each session has a process of its own:
 
 | Agent | Command that the host starts |
 | --- | --- |
@@ -17,9 +19,17 @@ It listens on http://localhost:41786/. The agents must be installed and logged i
 | Pi | `pi --mode rpc` |
 | OpenCode | `opencode acp` |
 
-`CIRCUS_HOST_ADDRESS` changes the address. `CIRCUS_JOURNAL` changes the folder of the journal, which is `.local/journal` by default. The journal holds your real messages, so keep it out of Git. `CIRCUS_HISTORY` changes the file of the [history](#history), which is `.local/history.sqlite` by default. It holds your real messages too. `CIRCUS_SESSIONS` changes the folder of the [running sessions](#agents-that-outlive-the-host), which is `~/.local/state/circus/sessions` by default. Give each host that runs at the same time a folder of its own. `CIRCUS_CORE` is the command of Herdr Core, such as `hc`. With it, [the agents outlive the host](#agents-that-outlive-the-host). Circus sets it when it starts the host.
+The core starts the host through your login shell, so the host finds the same programs as you. Everything that it remembers is in the folder `agents` in the state of the core, such as `~/.local/state/herdr-core/default/agents`:
 
-`GET /version` returns the version, the commit and the process ID. A host from `cargo build` has no version. The Windows app brings a host of its own commit. At its start the watcher [replaces](../src/real/host.mjs) a host of another version, unless this would end an agent that works.
+| Path | Content |
+| --- | --- |
+| `journal/` | The [journal](#journal) |
+| `history.sqlite` | The [history](#history) |
+| `sessions/` | The [running sessions](#agents-that-outlive-the-host) |
+| `settings.json` | The settings of the interface |
+| `lock` | One host at a time has the folder. The host of a new core waits here for the end of the former one |
+
+The journal and the history hold your real messages. The errors of the host are in `agents.log` next to the folder.
 
 ## How it works
 
@@ -41,7 +51,7 @@ It listens on http://localhost:41786/. The agents must be installed and logged i
 
 ### Extensions
 
-`CIRCUS_EXTENSIONS` lists the folders of the extensions of Circus, separated as in `PATH`. The host reads `circus.name` and `circus.entries` from the `package.json` in each one ([extensions](./src/extensions)):
+At its start, the host looks for packages of Pi that have an extension of Circus ([installed.rs](./src/extensions/installed.rs)). It reads `circus.name` and `circus.entries` from the `package.json` of each one ([extensions](./src/extensions)):
 
 - Pi starts with a small extension of the host, the [bridge](./src/extensions/bridge.js). Before the first message, and after each change of `extensions_off` in the settings, the host writes `/circus-switch` with `{name, on}` to the input of Pi, and the bridge emits `circus:switch` there. It never starts a turn. A Pi without the bridge gets no command.
 - `_app.circus/session/send` with `{sessionId, name, type, data}` reaches the extensions in Pi in the same way, as `circus:data`.
@@ -67,9 +77,9 @@ A small model of the agent writes one line about each finished work in the loade
 
 ### Agents that outlive the host
 
-With `CIRCUS_CORE`, the host does not start the agent of a session itself. For each session it starts a keeper in a terminal of Herdr Core: `circus-host keep <folder> <session>`. The keeper reads the command and the environment of the agent from `<session>.start`. It runs the agent, passes lines between the agent and the host, and writes them to a file. A terminal of the core outlives a restart of the core, so the agent outlives both the host and the core.
+The host does not start the agent of a session itself. For each session it starts a keeper in a terminal of Herdr Core: `circus-host keep <folder> <session>`. `circus-host` is a link to `hc` in the folder of the sessions, and `hc` knows its task by this name. The keeper reads the command and the environment of the agent from `<session>.start`. It runs the agent, passes lines between the agent and the host, and writes them to a file. A terminal of the core outlives a restart of the core, so the agent outlives both the host and the core.
 
-The next host that resumes the session connects to the keeper and reads what the agent said meanwhile. When the agent is idle, the host tells the keeper what it can forget. The files are in the folder of `CIRCUS_SESSIONS` and go away with the session. `session/close` ends the agent of this session and its keeper.
+The next host that resumes the session connects to the keeper and reads what the agent said meanwhile. When the agent is idle, the host tells the keeper what it can forget. The files are in `sessions/` and go away with the session. `session/close` ends the agent of this session and its keeper.
 
 A question that nobody answered, such as a permission, comes again after the replay. While it waits, the host opens a session of an ACP v2 agent itself, with the last setup and state that the agent told. The agent does not get the `session/resume`, because Codex would cancel its turn.
 
@@ -142,7 +152,7 @@ One more process has no session. It answers the requests that belong to no sessi
 | [setup.rs](./src/acp_v1/setup.rs), [tools.rs](./src/acp_v1/tools.rs) | Convert the capabilities, options, commands and tool calls |
 | [wire.rs](./src/acp_v1/wire.rs) | Sends messages to the agent and writes both directions to the journal |
 
-[What ACP v1 needs](../protocol/README.md#what-acp-v1-needs) lists the differences between the versions.
+[What ACP v1 needs](./protocol/README.md#what-acp-v1-needs) lists the differences between the versions.
 
 Both converters translate every record of an agent or skip it with a reason. A record that they do not know becomes a problem in the journal, so a new version of an agent cannot lose data in silence.
 
@@ -161,7 +171,7 @@ Each line is one JSON object with `seq`, `time`, `agent` and `direction`. The ot
 
 The interface reads the journal from its file, so the memory of the host does not grow with it. Each start of the host makes a new file. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. The current file has no limit: a day with several busy chats can write gigabytes.
 
-The host also uses [one heap for all threads](./src/main.rs). With the heaps of glibc for each thread, a replay of a recorded run took 1.3 GB instead of 0.3 GB.
+The host also uses [one heap for all threads](./src/program.rs). With the heaps of glibc for each thread, a replay of a recorded run took 1.3 GB instead of 0.3 GB.
 
 ### Requests
 
@@ -178,18 +188,18 @@ The host does not use the ACP library for Rust. It passes messages as they are, 
 
 ## Scenarios
 
-[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build the host first. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core.
+[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build this crate first. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core.
 
 `hc: question` fails for Pi: its question waits in the form of an [extension](#extensions), and the keeper does not see it, so `hc` shows `working`.
 
 ```bash
-node host/scenarios/run.mjs codex                           # all scenarios, or name some after the agent
-node host/scenarios/report.mjs "permission: allowed"        # the messages of one scenario, for all agents
-node host/scenarios/report.mjs                              # how many messages of each kind came
+node crates/agent-host/scenarios/run.mjs codex                      # all scenarios, or name some after the agent
+node crates/agent-host/scenarios/report.mjs "permission: allowed"   # the messages of one scenario, for all agents
+node crates/agent-host/scenarios/report.mjs                         # how many messages of each kind came
 ```
 
-The results are in `.local/scenarios/`. A new run replaces the results of its agent. Keep them out of Git, because they contain your settings. A new agent is ready when it passes all scenarios and [each difference](../protocol/README.md#differences-between-the-agents) is fixed or written down.
+The results are in `.local/scenarios/`. A new run replaces the results of its agent. Keep them out of Git, because they contain your settings. A new agent is ready when it passes all scenarios and [each difference](./protocol/README.md#differences-between-the-agents) is fixed or written down.
 
 ## Test
 
-`cargo test --manifest-path host/Cargo.toml` runs the host against a [fake agent](./tests/fake-agent.mjs), a [fake Codex](./tests/fake-codex.mjs), a [fake Pi](./tests/fake-pi.mjs) and a [fake OpenCode](./tests/fake-opencode.mjs). It needs Node.
+`cargo test -p agent-host` runs the host against a [fake agent](./tests/fake-agent.mjs), a [fake Codex](./tests/fake-codex.mjs), a [fake Pi](./tests/fake-pi.mjs) and a [fake OpenCode](./tests/fake-opencode.mjs). It needs Node. The tests of the host as a part of the core are in [agents.rs](../herdr-core/tests/agents.rs).
