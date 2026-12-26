@@ -41,8 +41,8 @@ fn through_socket(socket: &str) -> Result<(), RpcError> {
     Ok(())
 }
 
-/// How much the machine still takes. `None` after the end of the stream.
-type Credit = Arc<(Mutex<Option<usize>>, Condvar)>;
+/// How many bytes the machine still takes.
+type Credit = Arc<(Mutex<usize>, Condvar)>;
 
 /// Runs this same command there as a stream of the core, so everything shares the core's connection to the machine.
 fn through_machine(paths: &Paths, machine: &str, program: &str) -> Result<(), RpcError> {
@@ -70,7 +70,7 @@ fn through_machine(paths: &Paths, machine: &str, program: &str) -> Result<(), Rp
     }
     let channel = reply["result"]["channel"].as_u64().ok_or_else(|| lost("the reply has no channel"))? as u32;
 
-    let credit: Credit = Arc::new((Mutex::new(Some(wire::WINDOW)), Condvar::new()));
+    let credit: Credit = Arc::new((Mutex::new(wire::WINDOW), Condvar::new()));
     let writer = Arc::new(Mutex::new(stream));
     let send = move |kind: u8, payload: &[u8]| {
         let mut writer = writer.lock().unwrap_or_else(|p| p.into_inner());
@@ -93,8 +93,7 @@ fn through_machine(paths: &Paths, machine: &str, program: &str) -> Result<(), Rp
             }
             wire::CREDIT => {
                 let more = <[u8; 4]>::try_from(payload.as_slice()).map_or(0, u32::from_le_bytes) as usize;
-                let mut left = credit.0.lock().unwrap_or_else(|p| p.into_inner());
-                *left = left.map(|left| left + more);
+                *credit.0.lock().unwrap_or_else(|p| p.into_inner()) += more;
                 credit.1.notify_one();
             }
             wire::CLOSE => return ended(&serde_json::from_slice(&payload).unwrap_or_default()),
@@ -111,9 +110,8 @@ fn send_input(credit: &Credit, send: impl Fn(u8, &[u8]) -> std::io::Result<()>) 
     loop {
         let n = stdin.read(&mut piece)?;
         let left = credit.0.lock().unwrap_or_else(|p| p.into_inner());
-        let mut left =
-            credit.1.wait_while(left, |left| left.is_some_and(|left| left < n)).unwrap_or_else(|p| p.into_inner());
-        *left = left.map(|left| left - n);
+        let mut left = credit.1.wait_while(left, |left| *left < n).unwrap_or_else(|p| p.into_inner());
+        *left -= n;
         drop(left);
         send(wire::DATA, &piece[..n])?;
         if n == 0 {
