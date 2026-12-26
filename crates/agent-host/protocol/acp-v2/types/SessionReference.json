@@ -1,0 +1,26 @@
+{
+  "description": "A display-only reference to a session the tool call operates on.\n\nFor example, a tool call that waits for several subagents can include\none reference for each child.\n\nThe Agent MUST use a session ID the Client already knows from session\nsetup or a `subagent_update` announcement, with one exception. A replayed\ntool call can keep the recorded ID of an unavailable session.\n\nA reference does not announce a session, establish ownership, or give\nthe Client control over it. It does not show whether the session received\nor finished any work.\n\nSee protocol docs: [Sessions](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#sessions)",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The referenced session.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId"
+  ]
+}

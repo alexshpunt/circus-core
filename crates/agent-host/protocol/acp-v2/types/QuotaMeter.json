@@ -1,0 +1,107 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nOne measurement of a quota pool, such as a 5-hour window, a weekly window, a balance,\nor a spend cap.\n\nEvery value is optional. Agents report what their provider reports, and MUST NOT make\nup a value that the provider did not report.",
+  "type": "object",
+  "properties": {
+    "meterId": {
+      "description": "Identifies the meter. Unique within its pool.\n\nThe Agent chooses the value and keeps it stable, as it does for the pool\nidentifier. Clients do not interpret it.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/QuotaMeterId"
+        }
+      ]
+    },
+    "label": {
+      "description": "Human-readable name for the meter, suitable for display on its own as plain text,\nfor example `5-hour limit`.\n\nOptional. Omitted and `null` are equivalent and mean no label is reported.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "usedPercent": {
+      "description": "Percentage of the limit that is used, from 0 to 100. The value can be above 100\nwhen the provider reports usage over the limit.\n\nOptional. Omitted and `null` are equivalent and mean no percentage is reported.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "double",
+      "x-deserialize-default-on-error": true
+    },
+    "used": {
+      "description": "Amount used in the current window or period, in `unit`.\n\nOptional. Omitted and `null` are equivalent and mean no used amount is reported.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "double",
+      "x-deserialize-default-on-error": true
+    },
+    "limit": {
+      "description": "Size of the limit, in `unit`.\n\nOptional. Omitted and `null` are equivalent and mean no limit is reported.\nNeither means that the meter is unlimited.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "double",
+      "x-deserialize-default-on-error": true
+    },
+    "remaining": {
+      "description": "Amount left, in `unit`, for example a balance.\n\nOptional. Omitted and `null` are equivalent and mean no remaining amount is reported.",
+      "type": [
+        "number",
+        "null"
+      ],
+      "format": "double",
+      "x-deserialize-default-on-error": true
+    },
+    "unit": {
+      "description": "Unit of `used`, `limit`, and `remaining`: an ISO 4217 currency code (three uppercase\nletters, such as `USD`), or another unit in lowercase, such as `requests`, `tokens`,\nor `credits`. A currency amount is in the currency's main unit, for example `12.5`\nwith `USD`.\n\nOptional. Omitted and `null` are equivalent and mean the provider did not report a\nunit. Agents MUST NOT guess a unit that the provider did not report.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "window": {
+      "description": "Length of the window or period as an ISO 8601 duration, such as `PT5H`, `P7D`, or\n`P1M`. Agents SHOULD send it whenever the provider reports the length.\n\nOptional. Omitted and `null` are equivalent and mean no length is reported.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "resetsAt": {
+      "description": "RFC 3339 timestamp of when the window or period resets.\n\nOptional. Omitted and `null` are equivalent and mean no reset time is reported.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "x-deserialize-default-on-error": true
+    },
+    "status": {
+      "description": "How close the meter is to its limit, as judged by the Agent or its provider.\n\nOptional. Omitted and `null` are equivalent and mean no status is reported.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/QuotaMeterStatus"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "meterId"
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "description": "Agent handles authentication itself through `auth/login`.\n\nThe `type` discriminator value is `agent`.",
+  "type": "object",
+  "properties": {
+    "methodId": {
+      "description": "Unique identifier for this authentication method.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AuthMethodId"
+        }
+      ]
+    },
+    "name": {
+      "description": "Human-readable name of the authentication method, shown to users as plain text.",
+      "type": "string"
+    },
+    "description": {
+      "description": "Optional human-readable description of this authentication method.\nMay contain Markdown.\n\nOmitted and `null` are equivalent and mean no description is provided.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "methodId",
+    "name"
+  ]
+}

@@ -1,0 +1,63 @@
+{
+  "description": "Request parameters for creating a new session.\n\nSee protocol docs: [Creating a Session](https://agentclientprotocol.com/protocol/v2/draft/session-setup#creating-a-session)",
+  "type": "object",
+  "properties": {
+    "cwd": {
+      "description": "The working directory for this session. The Client MUST send an absolute path.\nIf `cwd` is relative, the Agent MUST reject the request with `-32602` (Invalid params).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    },
+    "additionalDirectories": {
+      "description": "Additional workspace roots for this session. Each path MUST be absolute.\n\nThese expand the session's workspace scope without changing `cwd`, which\nremains the base for relative paths. When omitted or empty, no\nadditional roots are activated for the new session.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AbsolutePath"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "mcpServers": {
+      "description": "List of MCP (Model Context Protocol) servers for the Agent to connect to.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/McpServer"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "systemPrompt": {
+      "description": "System-level instructions for the new session.\n\nOptional. Omitted and `null` are equivalent and mean the Agent uses its\nown default instructions. Clients MUST only send this when the Agent\nadvertises `session.systemPrompt`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SystemPrompt"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "configOptions": {
+      "description": "Initial values for the new session's configuration options.\n\nClients MUST NOT send `configOptions` unless the Agent advertises `session.options`.\nIf a Client includes this field, it MUST send an array. Omit the field or\nsend `[]` to use the Agent's defaults.\n\nThe Agent MUST reject the request with `-32602` (Invalid params) for a\nmalformed entry, a duplicate `configId`, or a value `type` it does not support.\nThese checks apply even when the `configId` is unknown.\n\nIf the request passes these checks, the Agent applies the entries in order.\nIt MUST ignore an entry if the `configId` is unknown, the option expects a\ndifferent value type, or the option does not accept the value at that point.\n\nThe Agent MUST return the session's current option values in `configOptions`.\nIt SHOULD NOT send `config_option_update` notifications for these entries.\nIt SHOULD NOT send other `session/update` notifications caused by these\nentries before it responds.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/InitialSessionConfigOption"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "cwd"
+  ],
+  "x-side": "agent",
+  "x-method": "session/new"
+}

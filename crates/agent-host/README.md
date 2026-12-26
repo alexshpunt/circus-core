@@ -1,0 +1,195 @@
+# Agent host
+
+This program starts agents and passes [ACP v2 messages](../protocol/README.md) between them and the interface. Pi speaks its own protocol and OpenCode speaks ACP v1, so the host converts them. It writes every message to a journal, so that we see what each agent really sends. It has no page of its own.
+
+## Run
+
+```bash
+cargo run --manifest-path host/Cargo.toml
+```
+
+It listens on http://localhost:41786/. The agents must be installed and logged in. Each session has a process of its own:
+
+| Agent | Command that the host starts |
+| --- | --- |
+| Codex | `codex-acp` |
+| Claude Code | `claude-agent-acp` |
+| Pi | `pi --mode rpc` |
+| OpenCode | `opencode acp` |
+
+`CIRCUS_HOST_ADDRESS` changes the address. `CIRCUS_JOURNAL` changes the folder of the journal, which is `.local/journal` by default. The journal holds your real messages, so keep it out of Git. `CIRCUS_HISTORY` changes the file of the [history](#history), which is `.local/history.sqlite` by default. It holds your real messages too. `CIRCUS_SESSIONS` changes the folder of the [running sessions](#agents-that-outlive-the-host), which is `~/.local/state/circus/sessions` by default. Give each host that runs at the same time a folder of its own. `CIRCUS_CORE` is the command of Herdr Core, such as `hc`. With it, [the agents outlive the host](#agents-that-outlive-the-host). Circus sets it when it starts the host.
+
+`GET /version` returns the version, the commit and the process ID. A host from `cargo build` has no version. The Windows app brings a host of its own commit. At its start the watcher [replaces](../src/real/host.mjs) a host of another version, unless this would end an agent that works.
+
+## How it works
+
+| Part | What it does |
+| --- | --- |
+| [connection.rs](./src/connection.rs) | Runs one agent: the handshake and the messages in both directions |
+| [process.rs](./src/process.rs) | Runs a process that reads and writes lines, and ends it |
+| [history](./src/history) | Keeps the conversations of all agents for the screen |
+| [agent_process.rs](./src/agent_process.rs) | Opens the process of a session: a kept one, or a child of the host |
+| [keeper](./src/keeper) | Keeps an agent and its last output while no host runs |
+| [terminal](./src/terminal) | What the terminal of a session shows and takes: the status, the title, the text and the typed messages |
+| [acp](./src/acp) | Runs the processes of an agent that speaks ACP and shows them to the interface as one agent |
+| [pi](./src/pi) | Converts Pi RPC to ACP v2 |
+| [acp_v1](./src/acp_v1) | Converts ACP v1 to v2 |
+| [convert](./src/convert) | What both converters use: [diffs](./src/convert/patch.rs) and [sink.rs](./src/convert/sink.rs), which passes the results on, each with the record that caused it |
+| [schema.rs](./src/schema.rs) | Checks each message against the pinned schema. A message that breaks the schema still goes through |
+| [journal](./src/journal) | Keeps every message in order, in one file per run |
+| [server.rs](./src/server.rs) | Serves the live journal and takes messages to agents |
+
+### Extensions
+
+`CIRCUS_EXTENSIONS` lists the folders of the extensions of Circus, separated as in `PATH`. The host reads `circus.name` and `circus.entries` from the `package.json` in each one ([extensions](./src/extensions)):
+
+- Pi starts with a small extension of the host, the [bridge](./src/extensions/bridge.js). Before the first message, and after each change of `extensions_off` in the settings, the host writes `/circus-switch` with `{name, on}` to the input of Pi, and the bridge emits `circus:switch` there. It never starts a turn. A Pi without the bridge gets no command.
+- `_app.circus/session/send` with `{sessionId, name, type, data}` reaches the extensions in Pi in the same way, as `circus:data`.
+- `_app.circus/entries` gives the interface the `custom` entries of the session whose type is in `circus.entries`. The host keeps a copy of them, and the last page of the history has it as `entries`. So the interface has them while the agent sleeps.
+
+### History
+
+The host writes each message, call and compaction to a SQLite file as the agent tells it. It never reads the session files of the agents.
+
+When the interface asks for a replay, the agent tells its conversation to the host. The host [merges](./src/history/merge.rs) it with the file and sends the last part of the result:
+
+- Where both know an item, the agent wins. An item that the agent forgot stays.
+- An item with another ID is the same one if its content and its time fit.
+- What Pi did without a host is a part of the replay too. The stored entries tell when it happened, and the events tell what is not over yet. An item that only the events have gets the time of the item before it.
+
+The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
+
+During a replay the host tells nothing of the conversation. Then it tells the last part with everything in it, and `replay_complete` has the same `before` in `_meta["app.circus/history"]`.
+
+A small model of the agent writes one line about each finished work in the loaded part of a conversation ([summaries](./src/summaries)). The history keeps the line in the first step of the work, as `_meta["app.circus/workLine"]`. For a step that the interface knows already, the line comes as an update without `content` and `status`.
+
+`session/delete` does not delete the history yet.
+
+### Agents that outlive the host
+
+With `CIRCUS_CORE`, the host does not start the agent of a session itself. For each session it starts a keeper in a terminal of Herdr Core: `circus-host keep <folder> <session>`. The keeper reads the command and the environment of the agent from `<session>.start`. It runs the agent, passes lines between the agent and the host, and writes them to a file. A terminal of the core outlives a restart of the core, so the agent outlives both the host and the core.
+
+The next host that resumes the session connects to the keeper and reads what the agent said meanwhile. When the agent is idle, the host tells the keeper what it can forget. The files are in the folder of `CIRCUS_SESSIONS` and go away with the session. `session/close` ends the agent of this session and its keeper.
+
+A question that nobody answered, such as a permission, comes again after the replay. While it waits, the host opens a session of an ACP v2 agent itself, with the last setup and state that the agent told. The agent does not get the `session/resume`, because Codex would cancel its turn.
+
+A keeper drops a host that does not read for 10 seconds, and the agent works on. The host then writes `Lost the connection to the keeper (session <id>)` to the journal. The session is no longer open in the host until the interface resumes it with a replay.
+
+### Chats in hc
+
+The terminal of a chat behaves like the terminal of an ordinary agent, with each of the four agents.
+
+| Command | What happens |
+| --- | --- |
+| `hc ls`, `hc get`, `hc wait` | The keeper tells the core the agent, the title of the chat and its status. It makes them from the output of the agent, so they are right without a host too |
+| `hc send` | The message goes to the host, which sends it as a message from the window. During work it steers the agent |
+| `hc interrupt` | Stops the turn, as in the window. Without a host it does nothing |
+| `hc read`, `hc attach` | The conversation as plain text. What you type in an attached terminal goes to the agent after Enter |
+| `hc sleep`, `hc wake`, `hc restart` | The core runs the keeper again with the same session. Pi starts at once. Another agent starts when a host opens the session, because only a host can do that, so until then it takes no memory |
+
+A new chat can sleep after its first message. Before that there is no session to open again, and `hc sleep` refuses.
+
+A program that the agent starts with `hc run` is a child of its chat. The sandbox of Codex blocks this command, except in the mode **Full access**.
+
+A message stays in `<session>.mail` until the agent takes it, also when the agent or the host ends before that. The next host sends it again with the same `idempotencyKey`, so Codex and Claude Code never get it twice. If no host has the session open, the keeper asks the host at `host.sock` to open it. If no host runs, the message waits for the next one.
+
+The core does not put a chat to sleep by itself, because an idle agent can have background work.
+
+### Limits of kept agents
+
+- A prompt that waits in the host for OpenCode is lost with the host. ACP v1 has no queue.
+- A host that ends during `session/new` can leave a process that no session leads to.
+- A new keeper runs only for new processes. A running one keeps the program that it started with.
+- The live output of a `!command` of the user is lost if the host ends during it.
+- During a long run without a pause, the file can grow to tens of MB.
+
+### Pi converter
+
+| Part | What it does |
+| --- | --- |
+| [mod.rs](./src/pi/mod.rs) | Answers the ACP requests and opens, forks and closes sessions |
+| [session.rs](./src/pi/session.rs) | Runs one session: its Pi process, prompts, options and events |
+| [rpc.rs](./src/pi/rpc.rs) | Sends commands to Pi and finds their answers |
+| [events.rs](./src/pi/events.rs) | Translates each event of Pi. It has no process, so tests can call it alone |
+| [history.rs](./src/pi/history.rs) | Makes the replay and the session tree from the stored entries |
+| [stored.rs](./src/pi/stored.rs) | Lists the sessions of one folder with the session manager of the installed Pi |
+| [queue.rs](./src/pi/queue.rs) | Knows which prompt waits, and takes one back |
+| [dialogs.rs](./src/pi/dialogs.rs) | Turns the questions of extensions into forms |
+| [config.rs](./src/pi/config.rs), [content.rs](./src/pi/content.rs), [tools.rs](./src/pi/tools.rs) | Convert the options, message content and tool calls |
+
+### ACP agents
+
+Codex, Claude Code and OpenCode can hold many sessions in one process, but the host starts a process for each one. A crash, a restart or the end of a session leaves the others alone.
+
+| Part | What it does |
+| --- | --- |
+| [mod.rs](./src/acp/mod.rs) | Sends each request to the process of its session, and starts one if there is none |
+| [members.rs](./src/acp/members.rs) | Knows which process has which session |
+| [member.rs](./src/acp/member.rs) | Runs one process and its requests that wait for an answer |
+| [dialect.rs](./src/acp/dialect.rs) | Hides from the others if a process speaks ACP v1 or v2 |
+| [facts.rs](./src/acp/facts.rs) | Knows the last setup, title and state of a session |
+
+One more process has no session. It answers the requests that belong to no session, such as `session/list`, and ends with the host.
+
+### ACP v1 converter
+
+| Part | What it does |
+| --- | --- |
+| [converter.rs](./src/acp_v1/converter.rs) | Turns the requests of the interface into v1 |
+| [answers.rs](./src/acp_v1/answers.rs) | Turns the messages of the agent into v2 |
+| [updates.rs](./src/acp_v1/updates.rs) | Translates each update. It has no process, so tests can call it alone |
+| [session.rs](./src/acp_v1/session.rs) | Holds the state of one session and its waiting prompts |
+| [setup.rs](./src/acp_v1/setup.rs), [tools.rs](./src/acp_v1/tools.rs) | Convert the capabilities, options, commands and tool calls |
+| [wire.rs](./src/acp_v1/wire.rs) | Sends messages to the agent and writes both directions to the journal |
+
+[What ACP v1 needs](../protocol/README.md#what-acp-v1-needs) lists the differences between the versions.
+
+Both converters translate every record of an agent or skip it with a reason. A record that they do not know becomes a problem in the journal, so a new version of an agent cannot lose data in silence.
+
+### Journal
+
+Each line is one JSON object with `seq`, `time`, `agent` and `direction`. The other fields depend on the line:
+
+| Field | Meaning |
+| --- | --- |
+| `message` | An ACP message |
+| `native`, `session` | A raw record of Pi or of an ACP v1 agent, and its session |
+| `text` | A note of the host or a line of the error output |
+| `cause` | The `seq` of the line that this one was made from or answers |
+| `skipped` | Why a raw record has no ACP message |
+| `problems` | What breaks the schema, or that the converter does not know the record |
+
+The interface reads the journal from its file, so the memory of the host does not grow with it. Each start of the host makes a new file. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. The current file has no limit: a day with several busy chats can write gigabytes.
+
+The host also uses [one heap for all threads](./src/main.rs). With the heaps of glibc for each thread, a replay of a recorded run took 1.3 GB instead of 0.3 GB.
+
+### Requests
+
+| Request | Result |
+| --- | --- |
+| `GET /agents` | The agents, their protocols, and which of them run |
+| `POST /agents/{id}/messages` | Sends one JSON-RPC message. Starts the agent if it does not run. The ID of a request must be unique, such as a UUID |
+| `POST /agents/{id}/stop` | Ends all processes of the agent |
+| `GET /journal` | All messages, then each new one, as server-sent events |
+| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
+| `PUT /settings` | Replaces the settings |
+
+The host does not use the ACP library for Rust. It passes messages as they are, so an unknown field of an agent is not lost.
+
+## Scenarios
+
+[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build the host first. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core.
+
+`hc: question` fails for Pi: its question waits in the form of an [extension](#extensions), and the keeper does not see it, so `hc` shows `working`.
+
+```bash
+node host/scenarios/run.mjs codex                           # all scenarios, or name some after the agent
+node host/scenarios/report.mjs "permission: allowed"        # the messages of one scenario, for all agents
+node host/scenarios/report.mjs                              # how many messages of each kind came
+```
+
+The results are in `.local/scenarios/`. A new run replaces the results of its agent. Keep them out of Git, because they contain your settings. A new agent is ready when it passes all scenarios and [each difference](../protocol/README.md#differences-between-the-agents) is fixed or written down.
+
+## Test
+
+`cargo test --manifest-path host/Cargo.toml` runs the host against a [fake agent](./tests/fake-agent.mjs), a [fake Codex](./tests/fake-codex.mjs), a [fake Pi](./tests/fake-pi.mjs) and a [fake OpenCode](./tests/fake-opencode.mjs). It needs Node.

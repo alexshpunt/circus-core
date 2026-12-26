@@ -1,0 +1,35 @@
+{
+  "description": "Metadata about the implementation of the Client or Agent.\nDescribes the name and version of an ACP implementation, with an optional\ntitle for UI representation.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "description": "Name intended for programmatic or logical use. It can also serve as the\nplain-text display name when `title` is absent.",
+      "type": "string"
+    },
+    "title": {
+      "description": "Optional human-readable title chosen to make the implementation easy to\nrecognize in the user interface. The title is plain text.\n\nOmission and `null` are equivalent. When displaying an implementation without a title,\nthe receiver SHOULD use `name`.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "version": {
+      "description": "Version of the implementation. Can be displayed to the user or used\nfor debugging or metrics purposes. (e.g. \"1.0.0\").",
+      "type": "string"
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "name",
+    "version"
+  ]
+}

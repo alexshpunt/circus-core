@@ -1,0 +1,80 @@
+{
+  "description": "Request for user permission to proceed with an operation.\n\nSent when the Agent needs authorization before performing a sensitive operation.\n\nSee protocol docs: [Requesting Permission](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#requesting-permission)",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The session ID for this request.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "title": {
+      "description": "Human-readable title shown with the permission prompt, in plain text.\n\nThis title is specific to the permission prompt and does not update any\nsubject's displayed title.",
+      "type": "string"
+    },
+    "description": {
+      "description": "Optional human-readable explanation of why permission is needed.\nMay contain Markdown.\n\nThis text is specific to the permission prompt and does not update any\nsubject's displayed content. Omitted and `null` are equivalent and mean no separate\npermission description was provided.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "subject": {
+      "description": "Optional structured context about the operation requiring permission.\n\nOmitted and `null` are equivalent and mean no structured subject was provided.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RequestPermissionSubject"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "options": {
+      "description": "Available permission options for the user to choose from.\nMust contain at least one option.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PermissionOption"
+      },
+      "minItems": 1
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId",
+    "title",
+    "options"
+  ],
+  "x-side": "client",
+  "x-method": "session/request_permission",
+  "x-scope": {
+    "session": [
+      "sessionId"
+    ],
+    "toolCall": [
+      "subject.toolCall.toolCallId",
+      "subject.toolCallId"
+    ]
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "upsert",
+        "target": "toolCall",
+        "id": "subject.toolCall.toolCallId",
+        "value": "subject.toolCall"
+      }
+    ]
+  }
+}

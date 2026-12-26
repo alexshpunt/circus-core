@@ -1,0 +1,30 @@
+{
+  "description": "The type of permission option being presented to the user.\n\nIf the user selects a `reject_once` or `reject_always` option, the Agent MUST NOT\nperform the requested operation. For `reject_always`, the Agent also remembers\nthe rejection for later operations within its scope.",
+  "anyOf": [
+    {
+      "description": "Allow this operation only this time.",
+      "type": "string",
+      "const": "allow_once"
+    },
+    {
+      "description": "Allow this operation and remember the choice.",
+      "type": "string",
+      "const": "allow_always"
+    },
+    {
+      "description": "Reject this operation only this time.",
+      "type": "string",
+      "const": "reject_once"
+    },
+    {
+      "description": "Reject this operation and remember the choice.",
+      "type": "string",
+      "const": "reject_always"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future permission option kind.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+      "type": "string"
+    }
+  ]
+}

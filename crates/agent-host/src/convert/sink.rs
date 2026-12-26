@@ -1,0 +1,156 @@
+//! The way of the converted messages to the interface.
+
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+
+use crate::keeper::Typed;
+
+pub const INVALID_REQUEST: i32 = -32600;
+pub const METHOD_NOT_FOUND: i32 = -32601;
+pub const INVALID_PARAMS: i32 = -32602;
+pub const INTERNAL_ERROR: i32 = -32603;
+pub const REQUEST_CANCELLED: i32 = -32800;
+pub const NOT_FOUND: i32 = -32002;
+
+/// What an agent tells the connection, in its order.
+pub enum Told {
+    Message(Converted),
+    /// The user typed in the terminal of this session.
+    Typed {
+        session: String,
+        typed: Typed,
+    },
+    /// The process of this session is gone, or the host lost it. Whoever opens the session next tells its work
+    /// from the beginning.
+    SessionEnded(String),
+}
+
+/// An ACP v2 message and the journal line that it was made from.
+pub struct Converted {
+    pub message: Value,
+    pub cause: Option<usize>,
+    /// The agent said it before this host found it.
+    pub is_past: bool,
+}
+
+/// The result of a request.
+#[derive(Debug)]
+pub struct Outcome {
+    pub result: Value,
+    pub cause: Option<usize>,
+}
+
+/// The error of a request, as JSON-RPC wants it.
+#[derive(Debug)]
+pub struct Failure {
+    code: i32,
+    message: String,
+    cause: Option<usize>,
+}
+
+impl From<anyhow::Error> for Failure {
+    fn from(error: anyhow::Error) -> Self {
+        Self::internal(format!("{error:#}"))
+    }
+}
+
+impl Failure {
+    pub fn new(code: i32, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            cause: None,
+        }
+    }
+
+    pub fn internal(message: impl Into<String>) -> Self {
+        Self::new(INTERNAL_ERROR, message)
+    }
+
+    pub fn invalid(message: impl Into<String>) -> Self {
+        Self::new(INVALID_PARAMS, message)
+    }
+
+    pub fn no_session(id: &str) -> Self {
+        Self::new(NOT_FOUND, format!("There is no open session {id}"))
+    }
+
+    pub fn cancelled() -> Self {
+        Self::new(REQUEST_CANCELLED, "The request was cancelled")
+    }
+
+    /// The error of an agent that speaks JSON-RPC too.
+    pub fn from_error(error: &Value) -> Self {
+        let code = error["code"].as_i64().and_then(|code| code.try_into().ok());
+        let message = error["message"].as_str().unwrap_or("The agent refused");
+        Self::new(code.unwrap_or(INTERNAL_ERROR), message)
+    }
+
+    pub fn caused_by(self, cause: Option<usize>) -> Self {
+        Self { cause, ..self }
+    }
+}
+
+#[derive(Clone)]
+pub struct Sink(mpsc::UnboundedSender<Told>);
+
+impl Sink {
+    pub fn new(sender: mpsc::UnboundedSender<Told>) -> Self {
+        Self(sender)
+    }
+
+    pub fn send(&self, message: Value, cause: Option<usize>) {
+        // The receiver is gone only when the whole connection is.
+        let _ = self.0.send(Told::Message(Converted {
+            message,
+            cause,
+            is_past: false,
+        }));
+    }
+
+    /// Sends an update that the agent made before this host found it.
+    pub fn send_past(&self, message: Value, cause: Option<usize>) {
+        let _ = self.0.send(Told::Message(Converted {
+            message,
+            cause,
+            is_past: true,
+        }));
+    }
+
+    pub fn typed(&self, session: &str, typed: Typed) {
+        let session = session.to_owned();
+        // Without a connection the keeper has the message for the next one.
+        let _ = self.0.send(Told::Typed { session, typed });
+    }
+
+    pub fn session_ended(&self, session: &str) {
+        let _ = self.0.send(Told::SessionEnded(session.to_owned()));
+    }
+
+    pub fn update(&self, session: &str, update: Value, cause: Option<usize>) {
+        let params = json!({ "sessionId": session, "update": update });
+        let message = json!({ "jsonrpc": "2.0", "method": "session/update", "params": params });
+        self.send(message, cause);
+    }
+
+    /// Answers a request. An empty ID stands for a request that nobody made.
+    pub fn answer(&self, request: &Value, outcome: Result<Outcome, Failure>) {
+        if request.is_null() {
+            return;
+        }
+        match outcome {
+            Ok(Outcome { result, cause }) => self.send(
+                json!({ "jsonrpc": "2.0", "id": request, "result": result }),
+                cause,
+            ),
+            Err(Failure {
+                code,
+                message,
+                cause,
+            }) => self.send(
+                json!({ "jsonrpc": "2.0", "id": request, "error": { "code": code, "message": message } }),
+                cause,
+            ),
+        }
+    }
+}

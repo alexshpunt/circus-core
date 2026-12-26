@@ -1,0 +1,4 @@
+{
+  "description": "A unique identifier for a conversation session between a Client and Agent.\n\nEach session has its own context, conversation history, and state, so one\nAgent can run several independent sessions.\n\nSee protocol docs: [Session ID](https://agentclientprotocol.com/protocol/v2/draft/session-setup#session-id)",
+  "type": "string"
+}

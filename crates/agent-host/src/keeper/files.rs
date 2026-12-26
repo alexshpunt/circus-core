@@ -1,0 +1,144 @@
+//! The files of one session in the state folder of the user.
+
+use std::{
+    ffi::OsStr,
+    fs::{self, OpenOptions},
+    io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::{agents::Program, process::Environment};
+
+const PRIVATE: u32 = 0o600;
+const START: &str = "start";
+const MAIL: &str = "mail";
+
+#[derive(Clone, Debug)]
+pub struct SessionFiles {
+    folder: PathBuf,
+    session: String,
+}
+
+/// Everything that a keeper needs to start the agent, also when no host runs.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Start {
+    pub program: Program,
+    /// The command of Herdr Core.
+    pub core: String,
+    /// The keeper itself has the environment of Herdr Core, which can be days old.
+    pub environment: Environment,
+    /// The label of the terminal. The session can get another name later.
+    pub label: String,
+    /// The terminal of the keeper. Empty until the keeper runs.
+    pub terminal: Option<String>,
+    /// The next keeper of the session shows it at once.
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+impl SessionFiles {
+    pub fn new(folder: &Path, session: &str) -> Self {
+        Self {
+            folder: folder.to_owned(),
+            session: session.to_owned(),
+        }
+    }
+
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.with_ending("sock")
+    }
+
+    pub fn transcript(&self) -> PathBuf {
+        self.folder.join(&self.session)
+    }
+
+    pub fn start(&self) -> Result<Start> {
+        let path = self.with_ending(START);
+        let text = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+        serde_json::from_slice(&text).with_context(|| format!("understand {}", path.display()))
+    }
+
+    pub fn write_start(&self, start: &Start) -> Result<()> {
+        let text = serde_json::to_vec(start).expect("the start has only text keys");
+        self.replace(START, &text).context("write the start file")
+    }
+
+    pub fn mail(&self) -> io::Result<String> {
+        match fs::read_to_string(self.with_ending(MAIL)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            read => read,
+        }
+    }
+
+    pub fn write_mail(&self, text: &str) -> io::Result<()> {
+        if text.is_empty() {
+            return remove(&self.with_ending(MAIL));
+        }
+        self.replace(MAIL, text.as_bytes())
+    }
+
+    /// The files that stay without a keeper get the name of the other session.
+    pub fn rename(&mut self, session: &str) -> io::Result<()> {
+        let new = Self::new(&self.folder, session);
+        for ending in [START, MAIL] {
+            match fs::rename(self.with_ending(ending), new.with_ending(ending)) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+        *self = new;
+        Ok(())
+    }
+
+    /// The session has no agent any more.
+    pub fn remove(&self) -> io::Result<()> {
+        remove(&self.with_ending(START))?;
+        remove(&self.with_ending(MAIL))
+    }
+
+    fn with_ending(&self, ending: &str) -> PathBuf {
+        self.folder.join(format!("{}.{ending}", self.session))
+    }
+
+    /// A reader finds the old content or the new one, never a part.
+    fn replace(&self, ending: &str, content: &[u8]) -> io::Result<()> {
+        let new = self.with_ending(&format!("{ending}.new"));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(PRIVATE)
+            .open(&new)?;
+        file.write_all(content)?;
+        fs::rename(&new, self.with_ending(ending))
+    }
+}
+
+/// The sessions with messages that no host took yet.
+pub fn sessions_with_mail(folder: &Path) -> io::Result<Vec<String>> {
+    let mut sessions = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path.extension() == Some(OsStr::new(MAIL))
+            && let Some(session) = path.file_stem().and_then(OsStr::to_str)
+        {
+            sessions.push(session.to_owned());
+        }
+    }
+    Ok(sessions)
+}
+
+fn remove(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}

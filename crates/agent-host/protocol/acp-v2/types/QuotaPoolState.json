@@ -1,0 +1,25 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nWhether a quota pool can be used.",
+  "anyOf": [
+    {
+      "description": "The pool can be used.",
+      "type": "string",
+      "const": "available"
+    },
+    {
+      "description": "A limit of the pool has been reached, or its balance is used up.",
+      "type": "string",
+      "const": "exhausted"
+    },
+    {
+      "description": "The pool cannot be used for another reason, such as a setting or a policy.",
+      "type": "string",
+      "const": "unavailable"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future pool state.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+      "type": "string"
+    }
+  ]
+}

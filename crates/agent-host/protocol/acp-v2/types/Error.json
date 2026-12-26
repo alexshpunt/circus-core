@@ -1,0 +1,51 @@
+{
+  "description": "JSON-RPC error object.\n\nRepresents an error that occurred during method execution, following the\nJSON-RPC 2.0 error object specification with optional additional data.\n\nSee protocol docs: [JSON-RPC Error Object](https://www.jsonrpc.org/specification#error_object)",
+  "type": "object",
+  "properties": {
+    "code": {
+      "description": "A number indicating the error type that occurred.\nThis MUST be an integer as defined in the JSON-RPC specification.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ErrorCode"
+        }
+      ]
+    },
+    "message": {
+      "description": "A short, human-readable description of the error, in plain text.\nThe sender SHOULD limit the message to a single concise sentence.",
+      "type": "string"
+    },
+    "data": {
+      "description": "Optional primitive or structured value that contains additional information about the error.\nThis may include debugging information or context-specific details.\n\nOmitted and `null` are equivalent and mean no additional data is provided. Some codes\ndefine a shape: [`UnsupportedProtocolVersionErrorData`] for `-32022`, and\n[`SessionNotFoundErrorData`] for `-32002` when a session is not found.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ErrorData"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    }
+  },
+  "required": [
+    "code",
+    "message"
+  ],
+  "if": {
+    "properties": {
+      "code": {
+        "const": -32022
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "data"
+    ],
+    "properties": {
+      "data": {
+        "$ref": "#/$defs/UnsupportedProtocolVersionErrorData"
+      }
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nInformation about a configurable LLM provider.",
+  "type": "object",
+  "properties": {
+    "providerId": {
+      "description": "Provider identifier, for example \"main\" or \"openai\".",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ProviderId"
+        }
+      ]
+    },
+    "supported": {
+      "description": "Supported protocol types for this provider.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LlmProtocol"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "required": {
+      "description": "Whether this provider is mandatory and cannot be disabled via `providers/disable`.\nIf true, Clients MUST NOT call `providers/disable` for this provider ID.",
+      "type": "boolean"
+    },
+    "current": {
+      "description": "Current effective non-secret routing config.\nNull or omitted means provider is disabled.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProviderCurrentConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "providerId",
+    "supported",
+    "required"
+  ]
+}

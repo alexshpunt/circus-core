@@ -1,0 +1,19 @@
+{
+  "description": "Information for the user that is not part of session history.\n\nNo Client capability is required. Clients that do not understand or\npresent notices MAY ignore them.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "notice"
+    }
+  },
+  "x-state": {},
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/Notice"
+    }
+  ]
+}

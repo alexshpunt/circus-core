@@ -1,0 +1,10 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nResponse to `proxy/initialize`.\n\nThe same as the `initialize` response. The proxy builds it from its successor's\n`initialize` response and answers with the capabilities of the chain from itself onward.\nIt MUST NOT change `protocolVersion`.",
+  "x-method": "proxy/initialize",
+  "x-side": "proxy",
+  "allOf": [
+    {
+      "$ref": "#/$defs/InitializeResponse"
+    }
+  ]
+}

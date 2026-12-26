@@ -1,0 +1,20 @@
+//! The agent host: it starts agents, passes ACP v2 messages between them and the interface,
+//! and writes every message to a journal.
+
+pub mod acp;
+mod acp_v1;
+mod agent_process;
+pub mod agents;
+pub mod connection;
+pub mod convert;
+pub mod extensions;
+pub mod history;
+pub mod journal;
+pub mod keeper;
+pub mod pi;
+pub mod process;
+pub mod schema;
+pub mod server;
+pub mod summaries;
+mod terminal;
+pub mod version;

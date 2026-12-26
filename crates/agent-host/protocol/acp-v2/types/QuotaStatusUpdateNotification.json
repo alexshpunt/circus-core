@@ -1,0 +1,38 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nNotification the Agent sends when its quota data changes.\n\nEach notification has the same fields as a `quota/status` result. It is a\ncomplete snapshot that replaces the quota data the Client holds for the\nwhole connection.\n\nAgents that advertise `quota` MAY send `quota/status_update` at any time\nafter `initialize`.\n\nThe Agent SHOULD NOT send `quota/status_update` if it would repeat the\nprevious quota snapshot. The previous snapshot is the `quota/status`\nresult or `quota/status_update` notification the Agent sent most recently\non the same connection.",
+  "type": "object",
+  "properties": {
+    "pools": {
+      "description": "Every quota pool the Agent knows about, in display order.\n\nRequired. An empty list means the Agent has no quota data for the accounts it uses.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/QuotaPool"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "pools"
+  ],
+  "x-side": "client",
+  "x-method": "quota/status_update",
+  "x-scope": {},
+  "x-state": {
+    "agent": [
+      {
+        "action": "replace",
+        "target": "quotaStatus"
+      }
+    ]
+  }
+}

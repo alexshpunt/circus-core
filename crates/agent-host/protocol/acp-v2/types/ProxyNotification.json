@@ -1,0 +1,36 @@
+{
+  "description": "A JSON-RPC notification object.",
+  "type": "object",
+  "properties": {
+    "method": {
+      "description": "The notification method name.",
+      "type": "string"
+    },
+    "params": {
+      "description": "Method-specific notification parameters.",
+      "anyOf": [
+        {
+          "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nNotifications exchanged between a conductor and its proxies.",
+          "anyOf": [
+            {
+              "title": "ProxySuccessorNotification",
+              "description": "Forwards a notification to or from a proxy's successor.\n\nA proxy sends it to its conductor to forward a notification downstream. The conductor\nsends it to the proxy to deliver a notification from the successor.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ProxySuccessorNotification"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "method"
+  ],
+  "x-docs-ignore": true
+}

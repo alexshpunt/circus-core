@@ -1,0 +1,25 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nWhich sessions `session/list` returns based on their archive state.\n\nUnknown values are preserved so they can be stored, proxied, or forwarded. An Agent MUST\nreturn `-32602` for a value it does not support rather than treating it as `exclude`.",
+  "anyOf": [
+    {
+      "description": "Only sessions that are not archived. This is the default.",
+      "type": "string",
+      "const": "exclude"
+    },
+    {
+      "description": "Both archived sessions and sessions that are not archived.",
+      "type": "string",
+      "const": "include"
+    },
+    {
+      "description": "Only archived sessions.",
+      "type": "string",
+      "const": "only"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future archive filter.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+      "type": "string"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "description": "A boolean on/off toggle session configuration option payload.",
+  "type": "object",
+  "properties": {
+    "currentValue": {
+      "description": "The current value of the boolean option.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "currentValue"
+  ]
+}

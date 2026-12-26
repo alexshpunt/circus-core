@@ -1,0 +1,25 @@
+{
+  "description": "Severity hint for a session notice.",
+  "anyOf": [
+    {
+      "description": "Informational notice.",
+      "type": "string",
+      "const": "info"
+    },
+    {
+      "description": "Warning notice.",
+      "type": "string",
+      "const": "warning"
+    },
+    {
+      "description": "Error notice.",
+      "type": "string",
+      "const": "error"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future notice severity.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Other unknown values are reserved for future ACP severities.",
+      "type": "string"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nOn which side of the anchored entity a session cursor is.",
+  "anyOf": [
+    {
+      "description": "The cursor is immediately before the entity. The history before the\ncursor does not include the entity.",
+      "type": "string",
+      "const": "before"
+    },
+    {
+      "description": "The cursor is immediately after the entity. The history before the\ncursor includes the entity and nothing that follows it in the timeline.",
+      "type": "string",
+      "const": "after"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future position.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Other unknown values are reserved for future ACP positions.\nA Client that does not recognize the value cannot place the cursor.",
+      "type": "string"
+    }
+  ]
+}

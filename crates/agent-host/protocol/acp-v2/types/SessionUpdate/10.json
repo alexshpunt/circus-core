@@ -1,0 +1,29 @@
+{
+  "description": "A chunk of bytes appended to an Agent-owned terminal's output.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "terminal_output_chunk"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "append",
+        "target": "terminal",
+        "id": "terminalId",
+        "field": "output.data",
+        "value": "data"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/TerminalOutputChunk"
+    }
+  ]
+}

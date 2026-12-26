@@ -1,0 +1,85 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nThe running total of tokens for a session and its subagents.\n\nIt has the same token count fields as `Usage`. The optional `models` list splits\nthe total by model.\n\nThe total covers the model calls that the Agent knows of for the session and its\nsubagents, counted from a point the Agent chooses. Agents MUST NOT include sessions\nother than this session and its subagents. A value lower than the previous one\nmeans the Agent reset its total.\n\nEach value replaces the previous one as a whole. Clients MUST NOT add up successive\nvalues, add `token_usage` values to them, or add a child session's value to an\nancestor's, which already includes it.\n\nSee the [Token Usage RFD](https://agentclientprotocol.com/rfds/token-usage).",
+  "type": "object",
+  "properties": {
+    "totalTokens": {
+      "description": "All tokens processed: input plus output.\n\nRequired and non-null. An Agent that sends both `inputTokens` and `outputTokens`\nMUST send a `totalTokens` equal to their sum.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "inputTokens": {
+      "description": "All input tokens, including cached input. Part of `totalTokens`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.\nAgents SHOULD send it when they know it.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "x-deserialize-default-on-error": true
+    },
+    "outputTokens": {
+      "description": "All generated tokens, including reasoning. Part of `totalTokens`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.\nAgents SHOULD send it when they know it.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "x-deserialize-default-on-error": true
+    },
+    "thoughtTokens": {
+      "description": "Output tokens spent on thoughts or reasoning. Part of `outputTokens`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "x-deserialize-default-on-error": true
+    },
+    "cachedReadTokens": {
+      "description": "Input tokens read from the prompt cache. Part of `inputTokens`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "x-deserialize-default-on-error": true
+    },
+    "cachedWriteTokens": {
+      "description": "Input tokens written to the prompt cache. Part of `inputTokens`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    },
+    "models": {
+      "description": "The total, split by model.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting the\nsplit. Each model has one entry, and Agents MUST NOT count the same tokens in more\nthan one entry. The entries add up to the total, or to less when the Agent does not\nknow which model used some of the tokens.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/ModelUsage"
+      },
+      "x-deserialize-default-on-error": true
+    }
+  },
+  "required": [
+    "totalTokens"
+  ]
+}

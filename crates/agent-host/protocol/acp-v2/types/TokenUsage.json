@@ -1,0 +1,34 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nReports the tokens that a completed model call used.\n\nEach update reports new usage. Agents MUST NOT report the same tokens in more than\none update, and MUST NOT include estimates. Agents SHOULD send one update for each\nmodel call. An Agent that only knows the combined usage of several calls MAY report\nthem in one update.\n\nAn Agent reports a model call on the session that made it. A child session's calls\nare sent with the child's `sessionId` and are not repeated on its parent.\n\nThis update is not part of session history. Agents SHOULD NOT send it again\nwhen `session/resume` replays history.\n\nNo Client capability is required, and Clients MAY ignore this update.\n\nSee the [Token Usage RFD](https://agentclientprotocol.com/rfds/token-usage).",
+  "type": "object",
+  "properties": {
+    "usage": {
+      "description": "The token counts that this update reports.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/Usage"
+        }
+      ]
+    },
+    "model": {
+      "description": "The model that processed these tokens. An update that has a `model` covers calls\nto that model only.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting the\nmodel. Agents SHOULD send it when they know which model processed the tokens.\n\nAgents SHOULD send the identifier used for the call, such as the provider's model\nID. A display name or an alias is not that identifier. Clients use `model` as a\nlabel and do not parse it.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "usage"
+  ]
+}

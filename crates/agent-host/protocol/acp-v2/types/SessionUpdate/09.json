@@ -1,0 +1,27 @@
+{
+  "description": "An Agent-owned terminal has been created or updated.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "terminal_update"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "upsert",
+        "target": "terminal",
+        "id": "terminalId"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/TerminalUpdate"
+    }
+  ]
+}

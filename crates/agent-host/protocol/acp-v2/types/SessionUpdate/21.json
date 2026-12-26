@@ -1,0 +1,27 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nReplaces the session's current list of prompt suggestions.\n\nAgents MUST only send this update when the Client advertised\nthe `session.promptSuggestions` Client capability.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "prompt_suggestions_update"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "replace",
+        "target": "promptSuggestions",
+        "value": "suggestions"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/PromptSuggestionsUpdate"
+    }
+  ]
+}

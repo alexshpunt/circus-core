@@ -1,0 +1,4 @@
+{
+  "description": "Unique identifier for a context compaction within a session.",
+  "type": "string"
+}

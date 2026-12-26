@@ -1,0 +1,83 @@
+{
+  "description": "Request parameters for resuming an existing session.\n\nResumes an existing session and optionally replays retained conversation\nhistory according to `replayFrom`.",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The ID of the session to resume.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "cwd": {
+      "description": "The Client MUST send the absolute path to the session's working directory.\nThe Agent MUST reject a relative path with `-32602` (Invalid params).\n\nThe Agent MAY normalize paths before comparing them. If the absolute path\nrefers to a different directory, the Agent MAY reject the request with `-32602`.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    },
+    "additionalDirectories": {
+      "description": "Additional workspace roots to activate for this session. Each path MUST be absolute.\n\nWhen omitted or empty, no additional roots are activated. When non-empty,\nthis is the complete resulting additional-root list for the resumed\nsession. It MAY differ from any previously used or reported list as long as\nthe request `cwd` matches the session's `cwd`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AbsolutePath"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "mcpServers": {
+      "description": "List of MCP servers to connect to for this session.\n\nThe complete set of Client-provided servers. Omitted and `[]` mean none. Agents SHOULD\nNOT restore servers from earlier requests.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/McpServer"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "replayFrom": {
+      "description": "Inclusive cursor describing where conversation replay begins.\n\nOptional. Omitted and `null` are equivalent, and the Agent MUST NOT replay\nprevious conversation history. Replay cursors are inclusive:\nreplay includes the position identified by the cursor. Supplying\n`{ \"type\": \"start\" }` means the Agent MUST replay all retained\nconversation history before responding.\n\nAgents MUST reject unsupported cursor types or malformed cursor values\nwith `-32602` (Invalid params), rather than substituting another cursor\nor resuming without replay.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ReplayFrom"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "systemPrompt": {
+      "description": "System-level instructions for the resumed session.\n\nOptional. Omitted and `null` are equivalent. The Agent MAY then keep a\nsystem prompt it stored with the session or use its default instructions.\nClients MUST only send this when the Agent advertises\n`session.systemPrompt`, and SHOULD send the same value they used when the\nsession was created.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SystemPrompt"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "configOptions": {
+      "description": "Initial values for the resumed session's configuration options.\n\nClients MUST NOT send `configOptions` unless the Agent advertises `session.options`.\nIf a Client includes this field, it MUST send an array. Omit the field or\nsend `[]` to keep the session's restored values.\n\nThe Agent MUST reject the request with `-32602` (Invalid params) for a\nmalformed entry, a duplicate `configId`, or a value `type` it does not support.\nThese checks apply even when the `configId` is unknown.\n\nIf the request passes these checks, the Agent applies the entries in order.\nIt MUST ignore an entry if the `configId` is unknown, the option expects a\ndifferent value type, or the option does not accept the value at that point.\n\nThe Agent applies the entries to the restored configuration before it replays\nhistory for `replayFrom` and before it responds.\n\nThe Agent MUST return the session's current option values in `configOptions`.\nIt SHOULD NOT send `config_option_update` notifications for these entries on\nthe requesting connection. If the session is active on other connections,\nthe Agent SHOULD send `config_option_update` on those connections.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/InitialSessionConfigOption"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId",
+    "cwd"
+  ],
+  "x-side": "agent",
+  "x-method": "session/resume"
+}

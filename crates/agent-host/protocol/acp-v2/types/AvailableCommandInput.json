@@ -1,0 +1,54 @@
+{
+  "description": "The input specification for a command.",
+  "anyOf": [
+    {
+      "description": "All text after the command name and the whitespace following it is provided as input.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "text"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/TextCommandInput"
+        }
+      ]
+    },
+    {
+      "title": "other",
+      "description": "Custom or future command input specification.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.\n\nClients that do not understand this input type SHOULD preserve the raw\npayload when storing, replaying, proxying, or forwarding command\nmetadata, and otherwise ignore the input specification or display the\ncommand without structured input.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "Custom or future command input type.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "text"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        ]
+      },
+      "additionalProperties": true
+    }
+  ]
+}

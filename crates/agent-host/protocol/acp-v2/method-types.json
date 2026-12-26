@@ -1,0 +1,148 @@
+{
+  "agent": {
+    "auth/login": {
+      "request": "#/$defs/LoginAuthRequest",
+      "result": "#/$defs/LoginAuthResponse"
+    },
+    "auth/logout": {
+      "request": "#/$defs/LogoutAuthRequest",
+      "result": "#/$defs/LogoutAuthResponse"
+    },
+    "auth/status": {
+      "request": "#/$defs/AuthStatusRequest",
+      "result": "#/$defs/AuthStatusResponse"
+    },
+    "initialize": {
+      "request": "#/$defs/InitializeRequest",
+      "result": "#/$defs/InitializeResponse"
+    },
+    "mcp/message": {
+      "notification": "#/$defs/MessageMcpNotification"
+    },
+    "providers/disable": {
+      "request": "#/$defs/DisableProviderRequest",
+      "result": "#/$defs/DisableProviderResponse"
+    },
+    "providers/list": {
+      "request": "#/$defs/ListProvidersRequest",
+      "result": "#/$defs/ListProvidersResponse"
+    },
+    "providers/set": {
+      "request": "#/$defs/SetProviderRequest",
+      "result": "#/$defs/SetProviderResponse"
+    },
+    "quota/status": {
+      "request": "#/$defs/QuotaStatusRequest",
+      "result": "#/$defs/QuotaStatusResponse"
+    },
+    "session/archive": {
+      "request": "#/$defs/ArchiveSessionRequest",
+      "result": "#/$defs/ArchiveSessionResponse"
+    },
+    "session/cancel": {
+      "notification": "#/$defs/CancelSessionNotification"
+    },
+    "session/close": {
+      "request": "#/$defs/CloseSessionRequest",
+      "result": "#/$defs/CloseSessionResponse"
+    },
+    "session/delete": {
+      "request": "#/$defs/DeleteSessionRequest",
+      "result": "#/$defs/DeleteSessionResponse"
+    },
+    "session/fork": {
+      "request": "#/$defs/ForkSessionRequest",
+      "result": "#/$defs/ForkSessionResponse"
+    },
+    "session/list": {
+      "request": "#/$defs/ListSessionsRequest",
+      "result": "#/$defs/ListSessionsResponse"
+    },
+    "session/new": {
+      "request": "#/$defs/NewSessionRequest",
+      "result": "#/$defs/NewSessionResponse"
+    },
+    "session/options": {
+      "request": "#/$defs/SessionOptionsRequest",
+      "result": "#/$defs/SessionOptionsResponse"
+    },
+    "session/prompt": {
+      "request": "#/$defs/PromptRequest",
+      "result": "#/$defs/PromptResponse"
+    },
+    "session/resume": {
+      "request": "#/$defs/ResumeSessionRequest",
+      "result": "#/$defs/ResumeSessionResponse"
+    },
+    "session/rewind": {
+      "request": "#/$defs/RewindSessionRequest",
+      "result": "#/$defs/RewindSessionResponse"
+    },
+    "session/set_config_option": {
+      "request": "#/$defs/SetSessionConfigOptionRequest",
+      "result": "#/$defs/SetSessionConfigOptionResponse"
+    },
+    "session/set_title": {
+      "request": "#/$defs/SetSessionTitleRequest",
+      "result": "#/$defs/SetSessionTitleResponse"
+    },
+    "session/status": {
+      "request": "#/$defs/SessionStatusRequest",
+      "result": "#/$defs/SessionStatusResponse"
+    },
+    "session/unarchive": {
+      "request": "#/$defs/UnarchiveSessionRequest",
+      "result": "#/$defs/UnarchiveSessionResponse"
+    },
+    "terminal/cancel": {
+      "request": "#/$defs/CancelTerminalRequest",
+      "result": "#/$defs/CancelTerminalResponse"
+    },
+    "tool_call/cancel": {
+      "request": "#/$defs/CancelToolCallRequest",
+      "result": "#/$defs/CancelToolCallResponse"
+    }
+  },
+  "client": {
+    "auth/status_update": {
+      "notification": "#/$defs/AuthStatusUpdateNotification"
+    },
+    "elicitation/complete": {
+      "notification": "#/$defs/CompleteElicitationNotification"
+    },
+    "elicitation/create": {
+      "request": "#/$defs/CreateElicitationRequest",
+      "result": "#/$defs/CreateElicitationResponse"
+    },
+    "mcp/message": {
+      "request": "#/$defs/MessageMcpRequest",
+      "result": "#/$defs/MessageMcpResponse"
+    },
+    "quota/status_update": {
+      "notification": "#/$defs/QuotaStatusUpdateNotification"
+    },
+    "session/request_permission": {
+      "request": "#/$defs/RequestPermissionRequest",
+      "result": "#/$defs/RequestPermissionResponse"
+    },
+    "session/update": {
+      "notification": "#/$defs/UpdateSessionNotification"
+    }
+  },
+  "protocol": {
+    "$/cancel_request": {
+      "notification": "#/$defs/CancelRequestNotification"
+    }
+  },
+  "proxy": {
+    "proxy/initialize": {
+      "request": "#/$defs/InitializeProxyRequest",
+      "result": "#/$defs/InitializeProxyResponse"
+    },
+    "proxy/successor": {
+      "notification": "#/$defs/ProxySuccessorNotification",
+      "request": "#/$defs/ProxySuccessorRequest",
+      "result": "#/$defs/ProxySuccessorResponse"
+    }
+  }
+}

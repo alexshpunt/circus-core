@@ -1,0 +1,27 @@
+{
+  "description": "A tool call has been created or updated.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "tool_call_update"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "upsert",
+        "target": "toolCall",
+        "id": "toolCallId"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/ToolCallUpdate"
+    }
+  ]
+}

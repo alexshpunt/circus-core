@@ -1,0 +1,4 @@
+{
+  "description": "Unique identifier for a plan within a session.",
+  "type": "string"
+}

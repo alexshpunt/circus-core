@@ -1,0 +1,40 @@
+{
+  "description": "Execution status of a tool call.\n\nTool calls progress through different statuses during their lifecycle.\n\nSee protocol docs: [Status](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#status)",
+  "anyOf": [
+    {
+      "description": "The tool call hasn't started running yet, for example because its input is\nstreaming, it is awaiting approval, or it is scheduled to run later.",
+      "type": "string",
+      "const": "pending"
+    },
+    {
+      "description": "The tool call is currently running.",
+      "type": "string",
+      "const": "in_progress"
+    },
+    {
+      "description": "The tool call has started, is not running now, and will not continue until\nsomething resumes it. It may return to `in_progress` any number of times.",
+      "type": "string",
+      "const": "paused"
+    },
+    {
+      "description": "The tool call completed successfully.",
+      "type": "string",
+      "const": "completed"
+    },
+    {
+      "description": "The tool call failed with an error.",
+      "type": "string",
+      "const": "failed"
+    },
+    {
+      "description": "The tool call was cancelled before it completed.",
+      "type": "string",
+      "const": "cancelled"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future tool call status.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.\n\nClients treat a tool call with an unrecognized status as still in progress.",
+      "type": "string"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "description": "Resource content that can be embedded in a message.",
+  "anyOf": [
+    {
+      "title": "TextResourceContents",
+      "description": "Text resource contents embedded directly in the message.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/TextResourceContents"
+        }
+      ]
+    },
+    {
+      "title": "BlobResourceContents",
+      "description": "Binary resource contents embedded directly in the message.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/BlobResourceContents"
+        }
+      ]
+    }
+  ]
+}

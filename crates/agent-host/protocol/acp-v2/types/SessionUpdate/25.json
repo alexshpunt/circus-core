@@ -1,0 +1,27 @@
+{
+  "description": "Announces a child session created and owned by this session, or updates\nthat ownership association's metadata.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "subagent_update"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "upsert",
+        "target": "subagent",
+        "id": "sessionId"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/SubagentUpdate"
+    }
+  ]
+}

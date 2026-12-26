@@ -1,0 +1,40 @@
+{
+  "description": "Response from listing sessions.",
+  "type": "object",
+  "properties": {
+    "sessions": {
+      "description": "Array of session information objects.\n\nAgents SHOULD return the sessions with the most recent activity first.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SessionInfo"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "nextCursor": {
+      "description": "Opaque cursor token. If present, pass this in the next request's cursor parameter\nto fetch the next page. Omitted and `null` are equivalent and mean there are no more\nresults. An empty string is a valid cursor, not the end of results.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionListCursor"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessions"
+  ],
+  "x-side": "agent",
+  "x-method": "session/list"
+}

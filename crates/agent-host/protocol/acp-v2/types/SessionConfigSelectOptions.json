@@ -1,0 +1,23 @@
+{
+  "description": "Possible values for a session configuration option.",
+  "anyOf": [
+    {
+      "title": "Ungrouped",
+      "description": "A flat list of options with no grouping.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SessionConfigSelectOption"
+      },
+      "minItems": 1
+    },
+    {
+      "title": "Grouped",
+      "description": "A list of options grouped under headers.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SessionConfigSelectGroup"
+      },
+      "minItems": 1
+    }
+  ]
+}

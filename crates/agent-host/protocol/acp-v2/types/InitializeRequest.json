@@ -1,0 +1,47 @@
+{
+  "description": "Request parameters for the initialize method.\n\nSent by the Client to establish connection and negotiate capabilities.\n\nSee protocol docs: [Initialization](https://agentclientprotocol.com/protocol/v2/draft/initialization)",
+  "type": "object",
+  "properties": {
+    "protocolVersion": {
+      "description": "The latest protocol version supported by the Client.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ProtocolVersion"
+        }
+      ]
+    },
+    "info": {
+      "description": "Information about the implementation sending this initialize request.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/Implementation"
+        }
+      ]
+    },
+    "capabilities": {
+      "description": "Capabilities supported by the Client.",
+      "x-deserialize-default-on-error": true,
+      "default": {},
+      "allOf": [
+        {
+          "$ref": "#/$defs/ClientCapabilities"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "protocolVersion",
+    "info"
+  ],
+  "x-side": "agent",
+  "x-method": "initialize"
+}

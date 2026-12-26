@@ -1,0 +1,165 @@
+//! The whole way of a Pi session through the host, with a fake Pi process.
+
+mod common;
+
+use circus_host::agents::Protocol;
+use serde_json::{Value, json};
+
+use common::{Run, update};
+
+/// Opens a session and lets the agent work until it asks its question. Returns the session and the question.
+async fn until_question(name: &str) -> (Run, String, Value) {
+    let run = Run::start(name, Protocol::PiRpc, "fake-pi.mjs").await;
+    let opened = run
+        .request(1, "session/new", json!({ "cwd": run.folder }))
+        .await;
+    let session = opened["sessionId"].as_str().unwrap().to_owned();
+
+    let prompt = json!([{ "type": "text", "text": "Go" }]);
+    let params = json!({ "sessionId": session, "prompt": prompt });
+    let answer = run.request(2, "session/prompt", params).await;
+    assert_eq!(answer["messageId"], "u100");
+
+    let question = run
+        .wait_for(|record| record["message"]["method"] == "elicitation/create")
+        .await;
+    (run, session, question["message"].clone())
+}
+
+fn answer(run: &Run, question: &Value, confirmed: bool) {
+    let result = json!({ "action": "accept", "content": { "answer": confirmed } });
+    run.agent
+        .send(json!({ "jsonrpc": "2.0", "id": question["id"], "result": result }))
+        .unwrap();
+}
+
+#[tokio::test]
+async fn run_is_converted_and_each_message_names_its_record() {
+    let (run, _, question) = until_question("pi-run").await;
+    answer(&run, &question, true);
+    assert_eq!(run.wait_until_idle().await["stopReason"], "end_turn");
+
+    let records = run.records();
+    let kinds: Vec<_> = records
+        .iter()
+        .filter_map(|record| update(record)["sessionUpdate"].as_str())
+        .collect();
+    for kind in ["agent_thought_chunk", "agent_message_chunk", "token_usage"] {
+        assert!(kinds.contains(&kind), "{kind} is missing in {kinds:?}");
+    }
+
+    let written: String = records
+        .iter()
+        .filter_map(|record| update(record)["_meta"]["app.circus/inputChunk"].as_str())
+        .collect();
+    assert_eq!(written, r#"{"path":"a.txt"}"#);
+
+    run.check_causes();
+    let broken = run.problems();
+    assert_eq!(broken.len(), 1, "{broken:#?}");
+    assert_eq!(broken[0]["native"]["type"], "made_up_event");
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn replay_has_the_ids_of_the_live_messages() {
+    let (run, session, question) = until_question("pi-replay").await;
+    answer(&run, &question, true);
+    run.wait_until_idle().await;
+    let live = run.records();
+
+    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    run.request(3, "session/resume", params).await;
+
+    let ids = |records: &[Value]| -> std::collections::BTreeSet<String> {
+        let id = |record: &Value| {
+            let update = update(record);
+            let id = update["messageId"]
+                .as_str()
+                .or(update["toolCallId"].as_str());
+            id.map(str::to_owned)
+        };
+        records.iter().filter_map(id).collect()
+    };
+    assert_eq!(ids(&run.records()[live.len()..]), ids(&live));
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn change_of_the_model_never_shows_the_old_model_with_the_new_thinking() {
+    let (run, session, _) = until_question("pi-model").await;
+
+    let params =
+        json!({ "sessionId": session, "configId": "model", "type": "id", "value": "fake/large" });
+    let answer = run.request(3, "session/set_config_option", params).await;
+
+    let options = answer["configOptions"].as_array().unwrap();
+    let current = |id: &str| {
+        let option = options.iter().find(|option| option["configId"] == id);
+        option.unwrap()["currentValue"].clone()
+    };
+    assert_eq!(current("model"), "fake/large");
+    assert_eq!(current("thinking"), "off");
+    let records = run.records();
+    let mut updates = records.iter().map(update);
+    assert!(!updates.any(|update| update["sessionUpdate"] == "config_option_update"));
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn work_that_pi_starts_by_itself_after_a_stop_is_stopped_until_the_next_prompt() {
+    let (run, session, _) = until_question("pi-held").await;
+    let of_session = json!({ "sessionId": session });
+    let cancel = json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": of_session });
+    run.agent.send(cancel).unwrap();
+
+    // The fake starts one more run after the first stop.
+    let is_abort = |record: &Value| record["native"]["type"] == "abort";
+    let count = |matches: &dyn Fn(&Value) -> bool| {
+        run.records()
+            .iter()
+            .filter(|record| matches(record))
+            .count()
+    };
+    run.wait_for(|_| count(&is_abort) == 2).await;
+
+    let prompt = json!([{ "type": "text", "text": "Go" }]);
+    let params = json!({ "sessionId": session, "prompt": prompt });
+    run.request(3, "session/prompt", params).await;
+    let is_question = |record: &Value| record["message"]["method"] == "elicitation/create";
+    run.wait_for(|_| count(&is_question) == 2).await;
+    assert_eq!(count(&is_abort), 2);
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn closed_session_has_no_process_and_can_be_closed_again() {
+    let (run, session, _) = until_question("pi-close").await;
+    let of_session = json!({ "sessionId": session });
+
+    assert_eq!(
+        run.request(3, "session/close", of_session.clone()).await,
+        json!({})
+    );
+    run.wait_for(|record| {
+        let text = record["text"].as_str();
+        text.is_some_and(|text| text.starts_with("Exited"))
+    })
+    .await;
+    assert_eq!(run.request(4, "session/close", of_session).await, json!({}));
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn exit_of_pi_ends_the_work_with_an_error() {
+    let (run, _, question) = until_question("pi-exit").await;
+    answer(&run, &question, false);
+
+    let idle = run.wait_until_idle().await;
+    assert_eq!(idle["stopReason"], "error");
+    assert_eq!(idle["error"]["message"], "Pi exited");
+    let call = run
+        .wait_for(|record| update(record)["status"] == "cancelled")
+        .await;
+    assert_eq!(update(&call)["toolCallId"], "t1");
+}

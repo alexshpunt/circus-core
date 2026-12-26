@@ -1,0 +1,37 @@
+{
+  "description": "Request parameters for cancelling one terminal.\n\nThe Client MUST NOT send `terminal/cancel` unless the terminal currently\nadvertises `capabilities.cancel`.\n\nAn empty result means the Agent accepted the request. The process can\nstill be running. The Agent confirms that it has stopped by setting\n`exitStatus` in a `terminal_update`.\n\nAn Agent that implements `terminal/cancel` MUST respond with `-32602` (Invalid params)\nif the terminal is unknown, has exited, or cannot be cancelled.\nThis includes a terminal that does not advertise `capabilities.cancel`.\n\nCancelling a terminal does not release it, change the status of a tool\ncall that references it, or change the foreground state by itself.\n\nSee protocol docs: [Cancelling terminals](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#cancelling-terminals)",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The ID of the session that owns the terminal.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "terminalId": {
+      "description": "The ID of the terminal to cancel.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/TerminalId"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId",
+    "terminalId"
+  ],
+  "x-side": "agent",
+  "x-method": "terminal/cancel"
+}

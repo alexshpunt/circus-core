@@ -1,0 +1,83 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nParameters for [forking a session](https://agentclientprotocol.com/protocol/v2/draft/session-fork)\nwith an Agent that advertises `session.fork`.\n\nThe Agent MUST copy all of the source session's history before the fork\npoint and nothing after it. The Agent MUST NOT change the source session\nor invalidate its cursors as part of the fork.\n\nFor requests on the new session, the Agent MUST NOT accept a `cursorId`\nit issued only for the source session. If the same `cursorId` appears\nin both sessions, it identifies a separate cursor in each.",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The ID of the source session.\n\nThe Agent MUST NOT reject the request solely because the source session\nisn't active on this connection. If the source session does not exist,\nthe Agent returns `-32002` (Resource not found).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "cursorId": {
+      "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nThe ID of the cursor that marks the fork point. If the Agent accepts\na `cursorId`, it MUST fork at the cursor's original position, even if\nthe source session now contains later messages.\n\nOptional. Omitted and `null` are equivalent. The Agent MUST NOT reject\na request solely because it has no `cursorId`.\n\nWithout a `cursorId`, the Agent chooses the fork point and SHOULD use\nthe latest available position. When no work is running, this is the\nend of the history the Agent holds for the source session.\n\nClients SHOULD send a `cursorId` when they have a cursor that advertises\n`capabilities.fork` for the position they want.\nClients MUST only send the ID of a cursor that the Agent announced on the\nsource session and that currently advertises `capabilities.fork`. The Agent\nrejects any other ID with `-32602` (Invalid params).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CursorId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "cwd": {
+      "description": "The working directory for this session. The Client MUST send an absolute path.\nIf `cwd` is relative, the Agent MUST reject the request with `-32602` (Invalid params).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    },
+    "additionalDirectories": {
+      "description": "Additional workspace roots to activate for this session. Each path MUST be absolute.\n\nWhen omitted or empty, no additional roots are activated. When non-empty,\nthis is the complete resulting additional-root list for the forked\nsession.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AbsolutePath"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "mcpServers": {
+      "description": "List of MCP servers to connect to for this session.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/McpServer"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "systemPrompt": {
+      "description": "System-level instructions for the forked session.\n\nOptional. Omitted and `null` are equivalent. The Agent MAY then keep a\nsystem prompt it stored with the source session or use its default\ninstructions. Clients MUST only send this when the Agent advertises\n`session.systemPrompt`, and SHOULD send the same value they used for the\nsource session.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SystemPrompt"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "configOptions": {
+      "description": "Initial values for the forked session's configuration options.\n\nClients MUST NOT send `configOptions` unless the Agent advertises `session.options`.\nIf a Client includes this field, it MUST send an array. Omit the field or\nsend `[]` to keep the fork's starting configuration.\n\nThe Agent MUST reject the request with `-32602` (Invalid params) for a\nmalformed entry, a duplicate `configId`, or a value `type` it does not support.\nThese checks apply even when the `configId` is unknown.\n\nIf the request passes these checks, the Agent applies the entries in order\nto the fork's starting configuration.\nIt MUST ignore an entry if the `configId` is unknown, the option expects a\ndifferent value type, or the option does not accept the value at that point.\n\nThe Agent MUST return the session's current option values in `configOptions`.\nIt SHOULD NOT send `config_option_update` notifications for these entries.\nIt SHOULD NOT send other `session/update` notifications caused by these\nentries before it responds.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/InitialSessionConfigOption"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId",
+    "cwd"
+  ],
+  "x-side": "agent",
+  "x-method": "session/fork"
+}

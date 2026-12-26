@@ -1,0 +1,26 @@
+{
+  "description": "Operation metadata for move and copy changes.",
+  "type": "object",
+  "properties": {
+    "oldPath": {
+      "description": "Absolute path before the operation.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    },
+    "path": {
+      "description": "Absolute path after the operation.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    }
+  },
+  "required": [
+    "oldPath",
+    "path"
+  ]
+}

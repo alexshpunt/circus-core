@@ -1,0 +1,62 @@
+{
+  "description": "An account or credential the Agent has configured, such as a signed-in user\naccount or an API key.\n\nAll fields are for display only. Agents MUST NOT put secrets in any field.\nClients MUST NOT use the fields as stable account identifiers.\nClients SHOULD NOT log `name`, `email`, or `organization`, or send them\nelsewhere, such as to telemetry.\n\nSee protocol docs: [Accounts](https://agentclientprotocol.com/protocol/v2/draft/authentication#accounts)",
+  "type": "object",
+  "properties": {
+    "label": {
+      "description": "Human-readable name for the account, in plain text, for example `Claude Max`,\n`OpenAI API key`, or `Vertex AI`. Clients can show it on its own.",
+      "type": "string"
+    },
+    "description": {
+      "description": "Short description shown with the label, in plain text, such as the credential\nsource `API key helper`. Agents MUST NOT put credentials in this field.\n\nOptional. Omitted and `null` are equivalent and mean no description is reported.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "active": {
+      "description": "Whether the Agent currently uses this account by default.\n\nSeveral accounts can be active, for example one per provider.\n\nOptional. Omitted and `null` are equivalent and mean the Agent does not say whether it uses this account.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "name": {
+      "description": "Display name of the user, such as a username or full name.\n\nOptional. Omitted and `null` are equivalent and mean no name is reported.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "email": {
+      "description": "Email address of the user.\n\nOptional. Omitted and `null` are equivalent and mean no email is reported.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "organization": {
+      "description": "Display name of the organization, team, or workspace the account is using.\n\nOptional. Omitted and `null` are equivalent and mean no organization is reported.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "label"
+  ]
+}

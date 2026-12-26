@@ -1,0 +1,174 @@
+//! The agents that the host can start.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::{extensions::Extension, keeper::Keepers};
+
+/// The protocol that the process of the agent speaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Protocol {
+    /// Needs no conversion. [`crate::acp`] runs the processes of both versions.
+    AcpV2,
+    /// Needs a conversion to version 2.
+    AcpV1,
+    /// The RPC mode of Pi, converted by [`crate::pi`].
+    PiRpc,
+}
+
+impl Protocol {
+    /// Whether the command alone opens the session. For the other agents a host has to do it.
+    pub fn opens_session(self) -> bool {
+        self == Self::PiRpc
+    }
+}
+
+/// The process of one session.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Program {
+    /// The ID of the agent.
+    pub agent: String,
+    pub protocol: Protocol,
+    pub command: Vec<String>,
+    pub folder: PathBuf,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AgentSpec {
+    pub id: String,
+    pub name: String,
+    pub protocol: Protocol,
+    #[serde(skip)]
+    pub command: Vec<String>,
+    /// With keepers, the processes of the sessions outlive the host.
+    #[serde(skip)]
+    pub keepers: Option<Keepers>,
+    /// The extensions of Circus that have a half in this agent.
+    #[serde(skip)]
+    pub extensions: Vec<Extension>,
+    /// Answers one question and keeps no session, for [`crate::summaries`]. Empty if the agent cannot do this.
+    #[serde(skip)]
+    pub ask_once: Vec<String>,
+}
+
+impl AgentSpec {
+    pub fn new(id: &str, name: &str, protocol: Protocol, command: &[&str]) -> Self {
+        Self {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            protocol,
+            command: command.iter().map(|part| (*part).to_owned()).collect(),
+            keepers: None,
+            extensions: Vec::new(),
+            ask_once: Vec::new(),
+        }
+    }
+
+    /// The process with these arguments after its command.
+    pub fn program(&self, arguments: &[&str], folder: &Path) -> Program {
+        let arguments = arguments.iter().map(|argument| (*argument).to_owned());
+        Program {
+            agent: self.id.clone(),
+            protocol: self.protocol,
+            command: self.command.iter().cloned().chain(arguments).collect(),
+            folder: folder.to_owned(),
+        }
+    }
+
+    pub fn asked_by(self, command: &[&str]) -> Self {
+        let ask_once = command.iter().map(|part| (*part).to_owned()).collect();
+        Self { ask_once, ..self }
+    }
+
+    /// The bridge is an extension of Pi, so no other agent gets it.
+    pub fn extended_by(mut self, extensions: Vec<Extension>, bridge: &Path) -> Self {
+        let bridge = bridge.to_string_lossy().into_owned();
+        self.command.extend(["--extension".to_owned(), bridge]);
+        self.extensions = extensions;
+        self
+    }
+
+    pub fn kept_by(self, keepers: Option<Keepers>) -> Self {
+        Self { keepers, ..self }
+    }
+}
+
+/// The agents of the product.
+pub fn known_agents(keepers: Option<Keepers>) -> Vec<AgentSpec> {
+    let agents = [
+        AgentSpec::new("codex", "Codex", Protocol::AcpV2, &["codex-acp"]).asked_by(&[
+            "codex",
+            "exec",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "--sandbox",
+            "read-only",
+            "--color",
+            "never",
+            "--model",
+            "{model}",
+            "--effort",
+            "{effort}",
+            "-",
+        ]),
+        AgentSpec::new(
+            "claude",
+            "Claude Code",
+            Protocol::AcpV2,
+            &["claude-agent-acp"],
+        )
+        .asked_by(&[
+            "claude",
+            "--print",
+            "--no-session-persistence",
+            "--setting-sources",
+            "",
+            "--tools",
+            "",
+            "--system-prompt",
+            "{prompt}",
+            "--model",
+            "{model}",
+            "--effort",
+            "{effort}",
+        ]),
+        AgentSpec::new("pi", "Pi", Protocol::PiRpc, &["pi", "--mode", "rpc"]).asked_by(&[
+            "pi",
+            "--print",
+            "--no-session",
+            "--no-extensions",
+            "--no-tools",
+            "--no-mcp",
+            "--no-skills",
+            "--no-prompt-templates",
+            "--no-context-files",
+            "--no-themes",
+            "--no-approve",
+            "--system-prompt",
+            "{prompt}",
+            "--model",
+            "{model}",
+            "--thinking",
+            "{effort}",
+        ]),
+        AgentSpec::new(
+            "opencode",
+            "OpenCode",
+            Protocol::AcpV1,
+            &["opencode", "acp"],
+        )
+        // It has no way to keep no session, so the session is at least not in the lists.
+        .asked_by(&[
+            "opencode",
+            "run",
+            "--standalone",
+            "--archived",
+            "--model",
+            "{model}#{effort}",
+        ]),
+    ];
+    let kept = agents.map(|agent| agent.kept_by(keepers.clone()));
+    kept.into()
+}

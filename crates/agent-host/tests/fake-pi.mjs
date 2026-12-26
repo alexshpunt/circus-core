@@ -1,0 +1,111 @@
+// Speaks the RPC mode of Pi with fixed answers. One run has thoughts, a tool call, a question and an answer.
+import { createInterface } from "node:readline";
+
+const print = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
+const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
+const sessionId = flag("--session-id");
+
+// The bridge of Circus registers its commands. The rest of an entry repeats what the bridge got.
+const isExtended = process.argv.includes("--extension");
+const bridge = ["circus-switch", "circus-send"].map((name) => ({ name, source: "extension" }));
+
+const model = { provider: "fake", id: "small", name: "Small" };
+const large = { provider: "fake", id: "large", name: "Large" };
+const answers = {
+  get_state: { sessionId, model, thinkingLevel: "low", steeringMode: "all", followUpMode: "all", autoCompactionEnabled: true },
+  get_available_models: { models: [model, large] },
+  get_available_thinking_levels: { levels: ["off", "low"] },
+  get_commands: { commands: [{ name: "skill:look", description: "Look closely", source: "skill" }, ...(isExtended ? bridge : [])] },
+  get_session_stats: { tokens: { input: 5, output: 3, cacheRead: 2, cacheWrite: 0, total: 10 }, cost: 0.1, contextUsage: { tokens: 10, contextWindow: 100 } },
+};
+
+const user = { role: "user", content: [{ type: "text", text: "Go" }], timestamp: 100 };
+const call = { type: "toolCall", id: "t1", name: "read", arguments: { path: "a.txt" } };
+const usage = { input: 5, output: 3, cacheRead: 2, cacheWrite: 0, reasoning: 1, totalTokens: 10 };
+const thinks = { role: "assistant", content: [{ type: "thinking", thinking: "Hm" }, call], timestamp: 200, provider: "fake", model: "small", usage, stopReason: "toolUse" };
+const result = { role: "toolResult", toolCallId: "t1", toolName: "read", content: [{ type: "text", text: "A" }], isError: false, timestamp: 300 };
+const says = { ...thinks, content: [{ type: "text", text: "Done" }], timestamp: 400, stopReason: "stop" };
+let entries = [];
+let aborts = 0;
+let queued = false;
+
+const stream = (assistantMessageEvent) => print({ type: "message_update", assistantMessageEvent });
+const keep = (entry) => entries.push({ id: `e${entries.length}`, parentId: entries.at(-1)?.id ?? null, timestamp: new Date().toISOString(), ...entry });
+const show = (message) => {
+  print({ type: "message_start", message });
+  keep({ type: "message", message });
+};
+const compact = () => {
+  print({ type: "compaction_start", reason: "threshold" });
+  print({ type: "compaction_end", reason: "threshold", result: { summary: "Went" }, aborted: false, willRetry: false });
+  keep({ type: "compaction", summary: "Went" });
+};
+
+function startRun(compacts) {
+  print({ type: "agent_start" });
+  if (queued) print({ type: "queue_update", steering: [], followUp: [] });
+  queued = false;
+  show(user);
+  print({ type: "message_end", message: user });
+  if (compacts) compact();
+  show(thinks);
+  stream({ type: "thinking_delta", contentIndex: 0, delta: "Hm" });
+  stream({ type: "thinking_end", contentIndex: 0, content: "Hm" });
+  stream({ type: "toolcall_start", contentIndex: 1, id: "t1", toolName: "read" });
+  stream({ type: "toolcall_delta", contentIndex: 1, delta: '{"path":' });
+  stream({ type: "toolcall_delta", contentIndex: 1, delta: '"a.txt"}' });
+  stream({ type: "toolcall_end", contentIndex: 1, toolCall: call });
+  print({ type: "message_end", message: thinks });
+  print({ type: "tool_execution_start", toolCallId: "t1", toolName: "read", args: call.arguments });
+  print({ type: "extension_ui_request", id: "q1", method: "confirm", title: "Read it?", message: "a.txt" });
+}
+
+function endRun() {
+  print({ type: "tool_execution_end", toolCallId: "t1", toolName: "read", result, isError: false, durationMs: 4 });
+  show(result);
+  show(says);
+  stream({ type: "text_delta", contentIndex: 0, delta: "Done" });
+  stream({ type: "text_end", contentIndex: 0, content: "Done" });
+  print({ type: "message_end", message: says });
+  print({ type: "made_up_event" });
+  print({ type: "agent_settled", aborted: false });
+}
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, type, ...rest } = JSON.parse(line);
+  const respond = (data) => print({ type: "response", id, command: type, success: true, data });
+
+  if (type === "extension_ui_response") return rest.confirmed ? endRun() : process.exit(3);
+  if (type === "get_entries") return respond({ entries: rest.since ? [] : entries, leafId: entries.at(-1)?.id ?? null });
+  if (type === "set_model") {
+    answers.get_state = { ...answers.get_state, model: large, thinkingLevel: "off" };
+    print({ type: "thinking_level_changed", level: "off" });
+    return respond(large);
+  }
+  if (type === "prompt" && rest.message.includes("queue")) {
+    // The end of a background command wakes Pi. It works already, but tells it later.
+    queued = true;
+    print({ type: "queue_update", steering: [rest.message], followUp: [] });
+    respond({ disposition: "queued" });
+    return setTimeout(startRun, 100, false);
+  }
+  if (type === "prompt" && rest.message.startsWith("/circus-")) {
+    respond({ disposition: "handled" });
+    for (const customType of ["test:got", "test:other"]) {
+      keep({ type: "custom", customType, data: rest.message });
+      print({ type: "entry_appended", entry: entries.at(-1) });
+    }
+    return;
+  }
+  if (type === "prompt") {
+    respond({ disposition: "started" });
+    return startRun(rest.message.includes("compact"));
+  }
+  if (type === "abort") {
+    aborts += 1;
+    print({ type: "agent_settled", aborted: true });
+    // The end of a background command wakes Pi once.
+    if (aborts === 1) print({ type: "agent_start" });
+  }
+  respond(answers[type]);
+});

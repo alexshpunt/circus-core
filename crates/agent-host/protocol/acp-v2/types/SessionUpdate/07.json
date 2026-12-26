@@ -1,0 +1,29 @@
+{
+  "description": "A chunk of tool-call content being streamed.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "tool_call_content_chunk"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "append",
+        "target": "toolCall",
+        "id": "toolCallId",
+        "field": "content",
+        "value": "content"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/ToolCallContentChunk"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nResult of a `proxy/successor` request: the wrapped request's result, forwarded unchanged.",
+  "x-side": "proxy",
+  "x-method": "proxy/successor"
+}

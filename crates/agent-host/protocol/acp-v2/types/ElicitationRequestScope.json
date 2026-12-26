@@ -1,0 +1,25 @@
+{
+  "description": "Request-scoped elicitation, tied to a specific JSON-RPC request outside of a session\n(e.g., during auth/configuration phases before any session is started).",
+  "type": "object",
+  "properties": {
+    "requestId": {
+      "description": "The pending Client-to-Agent request this elicitation is tied to.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/RequestId"
+        }
+      ]
+    }
+  },
+  "required": [
+    "requestId"
+  ],
+  "propertyNames": {
+    "not": {
+      "enum": [
+        "sessionId",
+        "toolCallId"
+      ]
+    }
+  }
+}

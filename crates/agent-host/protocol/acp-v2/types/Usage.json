@@ -1,0 +1,74 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nToken counts.\n\n`totalTokens` is the only required count. Every other count is a part of a larger\none. `inputTokens` and `outputTokens` are parts of `totalTokens`, the two cache\ncounts are parts of `inputTokens`, and `thoughtTokens` is a part of `outputTokens`.\nA count includes its parts whether or not the Agent sends them.\n\nTokens of every kind count toward these fields, including image and audio tokens.\n\nSee the [Token Usage RFD](https://agentclientprotocol.com/rfds/token-usage).",
+  "type": "object",
+  "properties": {
+    "totalTokens": {
+      "description": "All tokens processed: input plus output.\n\nRequired and non-null. An Agent that sends both `inputTokens` and `outputTokens`\nMUST send a `totalTokens` equal to their sum.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "inputTokens": {
+      "description": "All input tokens, including cached input. Part of `totalTokens`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.\nAgents SHOULD send it when they know it.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "x-deserialize-default-on-error": true
+    },
+    "outputTokens": {
+      "description": "All generated tokens, including reasoning. Part of `totalTokens`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.\nAgents SHOULD send it when they know it.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "x-deserialize-default-on-error": true
+    },
+    "thoughtTokens": {
+      "description": "Output tokens spent on thoughts or reasoning. Part of `outputTokens`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "x-deserialize-default-on-error": true
+    },
+    "cachedReadTokens": {
+      "description": "Input tokens read from the prompt cache. Part of `inputTokens`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "x-deserialize-default-on-error": true
+    },
+    "cachedWriteTokens": {
+      "description": "Input tokens written to the prompt cache. Part of `inputTokens`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting this count.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint64",
+      "minimum": 0,
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "totalTokens"
+  ]
+}

@@ -1,0 +1,4 @@
+{
+  "description": "An Internet media type identifying the format of protocol content.",
+  "type": "string"
+}

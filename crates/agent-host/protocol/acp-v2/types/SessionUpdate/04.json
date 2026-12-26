@@ -1,0 +1,29 @@
+{
+  "description": "A chunk of the Agent's internal reasoning being streamed.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "agent_thought_chunk"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "append",
+        "target": "agentThought",
+        "id": "messageId",
+        "field": "content",
+        "value": "content"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/ContentChunk"
+    }
+  ]
+}

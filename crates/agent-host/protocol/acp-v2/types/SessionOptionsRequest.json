@@ -1,0 +1,47 @@
+{
+  "description": "Request parameters for `session/options`, which returns the config options a session\nwould start with, without creating or resuming it.\n\nOnly available if the Agent supports the `session.options` capability.\n\nWhen it answers `session/options`, the Agent MUST NOT create or resume a session, send\n`session/update` notifications, add an entry to `session/list`, or change an existing\nsession. It SHOULD NOT connect to MCP servers. It MAY start a process to learn its\noptions, and the same rules apply to that process.\n\nSee protocol docs: [Querying options](https://agentclientprotocol.com/protocol/v2/draft/session-config-options#querying-options)",
+  "type": "object",
+  "properties": {
+    "cwd": {
+      "description": "The working directory the session would use. Must be an absolute path.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    },
+    "additionalDirectories": {
+      "description": "Additional workspace roots the session would use alongside `cwd`.\n\nIf a Client includes `additionalDirectories`, it MUST send an array of absolute\npaths. Omit the field or send `[]` to use `cwd` as the only workspace root.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AbsolutePath"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "sessionId": {
+      "description": "The ID of an existing session.\n\nOptional. Omitted and `null` are equivalent and mean a new session.\nFor an existing session, the Agent returns the options that `session/resume`\nwould return for the same `cwd` and `additionalDirectories`. The same `cwd`\nrules apply.\n\nThe Agent MUST NOT reject the request solely because the session isn't\nactive on this connection. If the session does not exist, the Agent MUST\nrespond with `-32002` (Resource not found).",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "cwd"
+  ],
+  "x-side": "agent",
+  "x-method": "session/options"
+}

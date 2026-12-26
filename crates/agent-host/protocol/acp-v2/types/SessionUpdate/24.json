@@ -1,0 +1,19 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nReports the tokens that a completed model call used.\n\nNo Client capability is required, and Clients MAY ignore this update.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "token_usage"
+    }
+  },
+  "x-state": {},
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/TokenUsage"
+    }
+  ]
+}

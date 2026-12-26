@@ -1,0 +1,28 @@
+[package]
+name = "circus-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+base64 = "0.22"
+futures-util = "0.3"
+jiff = "1"
+jsonschema = { version = "0.67", default-features = false }
+libc = "0.2"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+similar = "2"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+uuid = { version = "1", features = ["v7"] }
+
+# The window runs this build, and an opened chat can have tens of megabytes of records.
+[profile.dev]
+opt-level = 1
+
+[build-dependencies]
+anyhow = "1"
+serde_json = { version = "1", features = ["preserve_order"] }

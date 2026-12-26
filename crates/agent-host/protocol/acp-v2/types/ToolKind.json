@@ -1,0 +1,60 @@
+{
+  "description": "Categories of tools that can be invoked.\n\nTool kinds help Clients choose appropriate icons and optimize how they\ndisplay tool execution progress.\n\nSee protocol docs: [Reporting](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#reporting)",
+  "anyOf": [
+    {
+      "description": "Reading files or data.",
+      "type": "string",
+      "const": "read"
+    },
+    {
+      "description": "Modifying files or content.",
+      "type": "string",
+      "const": "edit"
+    },
+    {
+      "description": "Removing files or data.",
+      "type": "string",
+      "const": "delete"
+    },
+    {
+      "description": "Moving or renaming files.",
+      "type": "string",
+      "const": "move"
+    },
+    {
+      "description": "Searching for information.",
+      "type": "string",
+      "const": "search"
+    },
+    {
+      "description": "Running commands or code.",
+      "type": "string",
+      "const": "execute"
+    },
+    {
+      "description": "Internal reasoning or planning.",
+      "type": "string",
+      "const": "think"
+    },
+    {
+      "description": "Retrieving external data.",
+      "type": "string",
+      "const": "fetch"
+    },
+    {
+      "description": "Changing the session's mode, a [config option](https://agentclientprotocol.com/protocol/v2/draft/session-config-options) with the `mode` category.",
+      "type": "string",
+      "const": "switch_mode"
+    },
+    {
+      "description": "Other tool types (default).",
+      "type": "string",
+      "const": "other"
+    },
+    {
+      "title": "unknown",
+      "description": "Custom or future tool kind.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants. Clients display an unrecognized kind as `other`.",
+      "type": "string"
+    }
+  ]
+}

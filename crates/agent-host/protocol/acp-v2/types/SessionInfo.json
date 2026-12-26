@@ -1,0 +1,68 @@
+{
+  "description": "Information about a session returned by session/list",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "Unique identifier for the session",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "cwd": {
+      "description": "The working directory for this session. Must be an absolute path.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    },
+    "additionalDirectories": {
+      "description": "Additional workspace roots reported for this session. Each path MUST be absolute.\n\nWhen present, this is the complete ordered additional-root list reported\nby the Agent. Omitted and empty values are equivalent: the response\nreports no additional roots.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AbsolutePath"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "title": {
+      "description": "Human-readable title for the session, in plain text.\n\nOmitted and `null` are equivalent and mean no title is provided.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "updatedAt": {
+      "description": "RFC 3339 timestamp of last activity.\n\nOmitted and `null` are equivalent and mean the last activity time is not reported.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "x-deserialize-default-on-error": true
+    },
+    "archived": {
+      "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nWhether the session is archived.\n\nOptional. Omitted and `null` are equivalent and mean the archive state is not reported.\nAgents that advertise the `session.archive` capability MUST include it on every listed session.",
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId",
+    "cwd"
+  ]
+}

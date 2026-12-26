@@ -1,0 +1,4 @@
+{
+  "description": "An opaque cursor used to paginate `session/list` results.",
+  "type": "string"
+}

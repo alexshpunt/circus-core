@@ -1,0 +1,27 @@
+{
+  "description": "A message upsert observed in this session's transcript, sent to or\nreceived from another session.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "session_message"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "upsert",
+        "target": "sessionMessage",
+        "id": "messageId"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/SessionMessage"
+    }
+  ]
+}

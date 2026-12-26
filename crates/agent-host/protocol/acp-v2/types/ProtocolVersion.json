@@ -1,0 +1,7 @@
+{
+  "description": "Protocol version identifier.\n\nThis version is only bumped for breaking changes.\nNon-breaking changes should be introduced via capabilities.",
+  "type": "integer",
+  "format": "uint16",
+  "minimum": 0,
+  "maximum": 65535
+}

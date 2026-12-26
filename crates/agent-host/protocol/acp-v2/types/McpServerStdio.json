@@ -1,0 +1,47 @@
+{
+  "description": "Stdio transport configuration for MCP.",
+  "type": "object",
+  "properties": {
+    "name": {
+      "description": "A human-readable name for this MCP server.\n\nThe Client MUST give each server in `mcpServers` a unique `name`.\nThe Agent MUST reject duplicate names with `-32602` (Invalid params).",
+      "type": "string"
+    },
+    "command": {
+      "description": "The Client MUST supply an absolute path to the MCP server executable.\nIf `command` is relative, the Agent MUST reject the request with\n`-32602` (Invalid params).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    },
+    "args": {
+      "description": "Command-line arguments to pass to the MCP server.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "env": {
+      "description": "Environment variables to set when launching the MCP server. Names SHOULD be unique.\nAgents MAY reject duplicates with `-32602`, and otherwise the last entry wins.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EnvVariable"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "name",
+    "command"
+  ]
+}

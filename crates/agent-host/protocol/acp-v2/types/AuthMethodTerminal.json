@@ -1,0 +1,55 @@
+{
+  "description": "Terminal-based authentication method.\n\nThe Client runs the configured Agent program as a separate interactive\nprocess for the user to authenticate via a TUI. Agents MUST advertise this\nmethod only when the Client enabled its terminal authentication capability.\nA zero exit status signals success. Any other termination signals failure.\nThe Client MUST NOT pass this method to `auth/login`.",
+  "type": "object",
+  "properties": {
+    "methodId": {
+      "description": "Unique identifier for this authentication method.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AuthMethodId"
+        }
+      ]
+    },
+    "name": {
+      "description": "Human-readable name of the authentication method, shown to users as plain text.",
+      "type": "string"
+    },
+    "description": {
+      "description": "Optional human-readable description of this authentication method.\nMay contain Markdown.\n\nOmitted and `null` are equivalent and mean no description is provided.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "args": {
+      "description": "Additional arguments to append to the configured Agent invocation for terminal auth.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "env": {
+      "description": "Additional environment variables to set on the configured Agent invocation for terminal auth.\nNames SHOULD be unique, and otherwise the last entry wins. These values override\nsame-named variables in the base launch configuration.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EnvVariable"
+      },
+      "x-deserialize-default-on-null": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "methodId",
+    "name"
+  ]
+}

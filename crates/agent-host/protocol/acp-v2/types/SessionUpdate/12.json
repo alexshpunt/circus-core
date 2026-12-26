@@ -1,0 +1,27 @@
+{
+  "description": "Removal notice for a plan identified by ID.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "plan_removed"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "remove",
+        "target": "plan",
+        "id": "planId"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/PlanRemoved"
+    }
+  ]
+}

@@ -1,0 +1,388 @@
+//! The file with the conversations. It belongs to the machine with the project, as the agents do.
+
+use std::{fs, path::Path, sync::Mutex, time::Duration};
+
+use anyhow::{Context, Result, bail};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use serde::Serialize;
+use serde_json::Value;
+
+use super::{
+    item::Item,
+    merge::{Merged, date_new, merge},
+};
+
+const VERSION: u32 = 1;
+const TABLES: &str = "
+    CREATE TABLE items (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        key TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        item TEXT NOT NULL,
+        PRIMARY KEY (agent, session, key)
+    ) STRICT;
+    CREATE INDEX items_in_order ON items (agent, session, position);
+";
+/// A host from before the extensions can use the file with it too, so the version stays.
+const ENTRIES_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS entries (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        id TEXT NOT NULL,
+        entry TEXT NOT NULL,
+        PRIMARY KEY (agent, session, id)
+    ) STRICT;
+";
+/// Another host can write for a moment while one ends and the next one starts.
+const WAIT_FOR_LOCK: Duration = Duration::from_secs(5);
+
+/// A page is long enough to fill several screens, and it begins with a message of the user.
+const PAGE_ITEMS: usize = 100;
+/// An agent can work for hours without a message of the user.
+const MAX_PAGE_ITEMS: usize = 1500;
+
+/// One conversation of the file.
+#[derive(Clone, Copy, Debug)]
+pub struct Conversation<'a> {
+    pub agent: &'a str,
+    pub session: &'a str,
+}
+
+/// A part of a conversation, in its order and without the pictures of the tools.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Page {
+    pub updates: Vec<Value>,
+    /// Where the older part ends. Without it, this page has the start of the conversation.
+    pub before: Option<String>,
+    /// The data that extensions stored in the session. Only the last part of the conversation has it.
+    pub entries: Vec<Value>,
+}
+
+pub struct Store {
+    database: Mutex<Connection>,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
+        }
+        let database = open_database(path).with_context(|| format!("open {}", path.display()))?;
+        Ok(Self {
+            database: Mutex::new(database),
+        })
+    }
+
+    pub fn find(&self, of: Conversation, key: &str) -> Result<Option<Item>> {
+        let text: Option<String> = self
+            .database()
+            .prepare_cached("SELECT item FROM items WHERE agent = ? AND session = ? AND key = ?")?
+            .query_row(params![of.agent, of.session, key], |row| row.get(0))
+            .optional()?;
+        text.map(|text| read(key.to_owned(), &text)).transpose()
+    }
+
+    /// Writes items. New ones stand at the end.
+    pub fn save(&self, of: Conversation, items: &[Item]) -> Result<()> {
+        let mut database = self.database();
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for item in items {
+            change
+                .prepare_cached(
+                    "INSERT INTO items (agent, session, key, item, position)
+                    VALUES (?1, ?2, ?3, ?4, (
+                        SELECT COALESCE(MAX(position), 0) + 1 FROM items WHERE agent = ?1 AND session = ?2
+                    ))
+                    ON CONFLICT DO UPDATE SET item = excluded.item",
+                )?
+                .execute(params![of.agent, of.session, item.key, item.update.to_string()])?;
+        }
+        Ok(change.commit()?)
+    }
+
+    /// Takes a whole replay in one step. With `now`, no new item stays without a time.
+    pub fn merge(&self, of: Conversation, told: Vec<Item>, now: Option<&str>) -> Result<()> {
+        let mut database = self.database();
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (stored, positions) = whole(&change, of)?.into_iter().unzip();
+        let mut merged = merge(stored, told);
+        if let Some(now) = now {
+            date_new(&mut merged, now);
+        }
+        let positions: Vec<i64> = positions;
+        if merged.len() == positions.len() {
+            // Nothing is new, so each item keeps its position.
+            for (Merged { item, is_changed }, position) in merged.iter().zip(positions) {
+                if *is_changed {
+                    put(&change, of, item, position)?;
+                }
+            }
+        } else {
+            for (position, Merged { item, is_changed }) in (1..).zip(&merged) {
+                if *is_changed {
+                    put(&change, of, item, position)?;
+                } else {
+                    change
+                        .prepare_cached(
+                            "UPDATE items SET position = ?4
+                            WHERE agent = ?1 AND session = ?2 AND key = ?3 AND position != ?4",
+                        )?
+                        .execute(params![of.agent, of.session, item.key, position])?;
+                }
+            }
+        }
+        Ok(change.commit()?)
+    }
+
+    /// Keeps the new ones. An agent can forget old entries, and it never changes one.
+    pub fn keep_entries(&self, of: Conversation, entries: &[Value]) -> Result<()> {
+        let mut database = self.database();
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for entry in entries {
+            change
+                .prepare_cached(
+                    "INSERT INTO entries (agent, session, id, entry) VALUES (?, ?, ?, ?)
+                    ON CONFLICT DO NOTHING",
+                )?
+                .execute(params![
+                    of.agent,
+                    of.session,
+                    entry["id"].as_str().unwrap_or_default(),
+                    entry.to_string()
+                ])?;
+        }
+        Ok(change.commit()?)
+    }
+
+    /// The items before the one with this key, or the last ones.
+    pub fn page(&self, of: Conversation, before: Option<&str>) -> Result<Page> {
+        let database = self.database();
+        let entries = match before {
+            None => entries_of(&database, of)?,
+            Some(_) => Vec::new(),
+        };
+        let mut query = database.prepare_cached(
+            "SELECT key, item FROM items
+            WHERE agent = ?1 AND session = ?2 AND (?3 IS NULL OR position < (
+                SELECT position FROM items WHERE agent = ?1 AND session = ?2 AND key = ?3
+            ))
+            ORDER BY position DESC",
+        )?;
+        let mut rows = query.query(params![of.agent, of.session, before])?;
+
+        let mut updates = Vec::new();
+        let mut start = None;
+        let mut is_complete = false;
+        while let Some(row) = rows.next()? {
+            if is_complete {
+                // There is one more, so the last item is not the first of the conversation.
+                updates.reverse();
+                return Ok(Page {
+                    updates,
+                    before: start,
+                    entries,
+                });
+            }
+            let mut item = read(row.get(0)?, &row.get::<_, String>(1)?)?;
+            item.empty_tool_pictures();
+            let count = updates.len() + 1;
+            is_complete = count >= PAGE_ITEMS && item.is_user_message() || count >= MAX_PAGE_ITEMS;
+            updates.push(item.update);
+            start = Some(item.key);
+        }
+        updates.reverse();
+        Ok(Page {
+            updates,
+            before: None,
+            entries,
+        })
+    }
+
+    /// The items from the one with this key to the end, or all.
+    pub fn since(&self, of: Conversation, start: Option<&str>) -> Result<Vec<Item>> {
+        let rows: Vec<(String, String)> = {
+            let database = self.database();
+            let mut query = database.prepare_cached(
+                "SELECT key, item FROM items
+                WHERE agent = ?1 AND session = ?2 AND (?3 IS NULL OR position >= (
+                    SELECT position FROM items WHERE agent = ?1 AND session = ?2 AND key = ?3
+                ))
+                ORDER BY position",
+            )?;
+            let rows = query.query_map(params![of.agent, of.session, start], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        // Other conversations can use the file while this one is read.
+        rows.into_iter()
+            .map(|(key, text)| read(key, &text))
+            .collect()
+    }
+
+    fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.database
+            .lock()
+            .expect("no code panics while it holds the database")
+    }
+}
+
+fn open_database(path: &Path) -> Result<Connection> {
+    let database = Connection::open(path)?;
+    database.busy_timeout(WAIT_FOR_LOCK)?;
+    database.pragma_update(None, "journal_mode", "WAL")?;
+    // A crash of the machine can lose the last moments, and the agent tells them again.
+    database.pragma_update(None, "synchronous", "NORMAL")?;
+
+    let version: u32 = database.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    match version {
+        0 => {
+            database.execute_batch(TABLES)?;
+            database.pragma_update(None, "user_version", VERSION)?;
+        }
+        VERSION => {}
+        other => bail!("the history has version {other}, and this host knows {VERSION}"),
+    }
+    database.execute_batch(ENTRIES_TABLE)?;
+    Ok(database)
+}
+
+/// In the order in which the agent stored them.
+fn entries_of(database: &Connection, of: Conversation) -> Result<Vec<Value>> {
+    let mut query = database.prepare_cached(
+        "SELECT entry FROM entries WHERE agent = ? AND session = ? ORDER BY rowid",
+    )?;
+    let texts = query.query_map(params![of.agent, of.session], |row| row.get(0))?;
+    texts
+        .map(|text| Ok(serde_json::from_str(&text.map(|text: String| text)?)?))
+        .collect()
+}
+
+fn whole(change: &Transaction, of: Conversation) -> Result<Vec<(Item, i64)>> {
+    let mut query = change.prepare_cached(
+        "SELECT key, item, position FROM items WHERE agent = ? AND session = ? ORDER BY position",
+    )?;
+    let mut rows = query.query(params![of.agent, of.session])?;
+    let mut items = Vec::new();
+    while let Some(row) = rows.next()? {
+        let item = read(row.get(0)?, &row.get::<_, String>(1)?)?;
+        items.push((item, row.get(2)?));
+    }
+    Ok(items)
+}
+
+fn put(change: &Transaction, of: Conversation, item: &Item, position: i64) -> Result<()> {
+    change
+        .prepare_cached(
+            "INSERT INTO items (agent, session, key, item, position) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT DO UPDATE SET item = excluded.item, position = excluded.position",
+        )?
+        .execute(params![
+            of.agent,
+            of.session,
+            item.key,
+            item.update.to_string(),
+            position
+        ])?;
+    Ok(())
+}
+
+fn read(key: String, text: &str) -> Result<Item> {
+    let update = serde_json::from_str(text).with_context(|| format!("read {key}"))?;
+    Ok(Item { key, update })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::history::item::key_of;
+
+    const CHAT: Conversation = Conversation {
+        agent: "fake",
+        session: "s1",
+    };
+
+    fn message(kind: &str, number: usize) -> Item {
+        let update = json!({
+            "sessionUpdate": kind,
+            "messageId": number.to_string(),
+            "content": [{ "type": "text", "text": format!("Text {number}") }],
+        });
+        Item::new(key_of(&update).unwrap(), &update, None)
+    }
+
+    #[test]
+    fn pages_begin_with_a_message_of_the_user_and_have_no_gap() {
+        // The user writes with every hundredth item.
+        let items: Vec<_> = (0..750)
+            .map(|number| match number % 100 {
+                0 => message("user_message", number),
+                _ => message("agent_message", number),
+            })
+            .collect();
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.save(CHAT, &items).unwrap();
+
+        let mut told = Vec::new();
+        let mut before = None;
+        loop {
+            let page = store.page(CHAT, before.as_deref()).unwrap();
+            assert_eq!(page.updates[0]["sessionUpdate"], "user_message");
+            assert!(page.updates.len() < items.len() / 2);
+            told.splice(..0, page.updates);
+            before = page.before;
+            if before.is_none() {
+                break;
+            }
+        }
+        assert!(told.iter().eq(items.iter().map(|item| &item.update)));
+    }
+
+    #[test]
+    fn page_names_the_pictures_of_tools_and_has_the_ones_of_the_user() {
+        let picture = json!({ "type": "image", "mimeType": "image/png", "data": "iVBO" });
+        let asked = json!({
+            "sessionUpdate": "user_message",
+            "messageId": "1",
+            "content": [picture],
+        });
+        let called = json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "t1",
+            "content": [
+                { "type": "content", "content": picture },
+                { "type": "diff", "path": "a.txt", "newText": "A" },
+            ],
+        });
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let items =
+            [&asked, &called].map(|update| Item::new(key_of(update).unwrap(), update, None));
+        store.save(CHAT, &items).unwrap();
+
+        let page = store.page(CHAT, None).unwrap();
+        assert_eq!(page.updates[0]["content"], asked["content"]);
+        let mut named = called["content"].clone();
+        named[0]["content"]["data"] = "".into();
+        assert_eq!(page.updates[1]["content"], named);
+    }
+
+    #[test]
+    fn replay_puts_new_items_between_the_stored_ones() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let [one, two, three, four] = [1, 2, 3, 4].map(|number| message("agent_message", number));
+        store.save(CHAT, &[one.clone(), three.clone()]).unwrap();
+        store.merge(CHAT, vec![one, two, three], None).unwrap();
+        store.save(CHAT, &[four]).unwrap();
+
+        let page = store.page(CHAT, None).unwrap();
+        let ids: Vec<_> = page
+            .updates
+            .iter()
+            .map(|update| update["messageId"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, ["1", "2", "3", "4"]);
+    }
+}

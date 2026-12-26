@@ -1,0 +1,37 @@
+{
+  "description": "Form-based elicitation mode where the Client renders a form from the provided schema.",
+  "type": "object",
+  "properties": {
+    "requestedSchema": {
+      "description": "A JSON Schema describing the form fields to present to the user.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ElicitationSchema"
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "title": "Session",
+      "description": "Tied to a session, optionally to a specific tool call within that session.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ElicitationSessionScope"
+        }
+      ]
+    },
+    {
+      "title": "Request",
+      "description": "Tied to a specific JSON-RPC request outside of a session\n(e.g., during auth/configuration phases before any session is started).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ElicitationRequestScope"
+        }
+      ]
+    }
+  ],
+  "required": [
+    "requestedSchema"
+  ]
+}

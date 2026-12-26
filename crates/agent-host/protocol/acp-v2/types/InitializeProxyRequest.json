@@ -1,0 +1,10 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nRequest parameters for `proxy/initialize`.\n\nA conductor sends `proxy/initialize` instead of `initialize` to every component that has a\nsuccessor, which tells the component to run as a proxy. The params and the response are\nthe same as for `initialize`. A conductor sends `initialize` to the final Agent.\n\nThe params carry the protocol version the conductor selected: the Client's requested\nversion, unless the conductor supports only a lower one. Before answering successfully,\nthe proxy MUST forward an `initialize` request to its successor through `proxy/successor`.\n\nSee the [Proxy Chains RFD](https://agentclientprotocol.com/rfds/proxy-chains).",
+  "x-method": "proxy/initialize",
+  "x-side": "proxy",
+  "allOf": [
+    {
+      "$ref": "#/$defs/InitializeRequest"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "description": "Session configuration options have been updated.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "config_option_update"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "replace",
+        "target": "configOptions",
+        "value": "configOptions"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/ConfigOptionUpdate"
+    }
+  ]
+}

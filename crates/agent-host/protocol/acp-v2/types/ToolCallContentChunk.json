@@ -1,0 +1,35 @@
+{
+  "description": "A streamed item of tool-call content.\n\nTool-call content chunks append one `ToolCallContent` item to the current\ncontent for the matching `toolCallId`. Agents can send a `tool_call_update`\nwith `content` when they need to replace the whole content collection\ninstead.",
+  "type": "object",
+  "properties": {
+    "toolCallId": {
+      "description": "The ID of the tool call this content belongs to.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ToolCallId"
+        }
+      ]
+    },
+    "content": {
+      "description": "A single item of content produced by the tool call.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ToolCallContent"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\nThis metadata is scoped to the chunk and does not patch stored metadata.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "toolCallId",
+    "content"
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "description": "Permission request details for a command.",
+  "type": "object",
+  "properties": {
+    "command": {
+      "description": "The command that would be run if permission is granted.",
+      "type": "string"
+    },
+    "cwd": {
+      "description": "The absolute working directory for the command.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    },
+    "toolCallId": {
+      "description": "The associated tool call, when known. Omitted and `null` are equivalent.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ToolCallId"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "terminalId": {
+      "description": "The associated terminal, when already known. Omitted and `null` are equivalent.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TerminalId"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "command",
+    "cwd"
+  ]
+}

@@ -1,0 +1,93 @@
+{
+  "description": "Updated content for a plan.",
+  "anyOf": [
+    {
+      "description": "Structured plan entries.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "items"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/PlanItems"
+        }
+      ]
+    },
+    {
+      "description": "The complete plan as Markdown.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "markdown"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/PlanMarkdown"
+        }
+      ]
+    },
+    {
+      "title": "other",
+      "description": "Custom or future plan update content.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.\n\nReceivers that do not understand this content type SHOULD preserve the\nraw payload when storing, replaying, proxying, or forwarding plans, and\notherwise ignore it or display it generically. It still replaces any earlier\ncontent for the same `planId`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "Custom or future plan update content type.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+          "type": "string"
+        },
+        "planId": {
+          "description": "The plan ID to update.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/PlanId"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "planId"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "items"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "markdown"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        ]
+      },
+      "additionalProperties": true
+    }
+  ]
+}

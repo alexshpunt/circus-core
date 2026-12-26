@@ -1,0 +1,45 @@
+{
+  "description": "Response to the `auth/status` method.\n\nReports whether the user needs to sign in and which accounts the Agent uses.\n\nSee protocol docs: [Querying the status](https://agentclientprotocol.com/protocol/v2/draft/authentication#querying-the-status)",
+  "type": "object",
+  "properties": {
+    "state": {
+      "description": "Whether the Agent can start a session without the user signing in first.\n\nClients use this field to decide whether to offer sign-in. Clients MUST treat\na value they do not recognize as `unknown`.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AuthState"
+        }
+      ]
+    },
+    "accounts": {
+      "description": "The accounts and credentials the Agent has configured, for display only.\n\nOptional. Omitted and empty are equivalent and mean no accounts are reported.\nAgents that hold several accounts or credentials SHOULD list each of them and\nmark the ones in use with `active`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuthAccount"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "state"
+  ],
+  "x-side": "agent",
+  "x-method": "auth/status",
+  "x-state": {
+    "agent": [
+      {
+        "action": "replace",
+        "target": "authStatus"
+      }
+    ]
+  }
+}

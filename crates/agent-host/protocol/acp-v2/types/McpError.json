@@ -1,0 +1,23 @@
+{
+  "description": "**UNSTABLE**\n\nAn inner MCP error, distinct from an outer ACP binding or runtime error.\n\n`code` and `message` are required and non-null. `data` is optional.\nExplicit `null` is preserved separately from an omitted key.",
+  "type": "object",
+  "properties": {
+    "code": {
+      "description": "Inner MCP error code. Never an ACP error code.",
+      "type": "integer",
+      "format": "int32"
+    },
+    "message": {
+      "description": "Inner MCP error message.",
+      "type": "string"
+    },
+    "data": {
+      "description": "Optional error data. Explicit null is retained."
+    }
+  },
+  "required": [
+    "code",
+    "message"
+  ],
+  "additionalProperties": true
+}

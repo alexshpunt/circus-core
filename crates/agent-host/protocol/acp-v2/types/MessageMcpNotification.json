@@ -1,0 +1,50 @@
+{
+  "description": "**UNSTABLE**\n\nNotification for an active request, sent from provider to consumer.\nIncludes subscription acknowledgements and updates.",
+  "type": "object",
+  "properties": {
+    "serverId": {
+      "description": "The declared ACP MCP server handling the associated request.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/McpServerAcpId"
+        }
+      ]
+    },
+    "requestId": {
+      "description": "The identifier of the active inner MCP request.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/McpRequestId"
+        }
+      ]
+    },
+    "method": {
+      "description": "The inner MCP method name.",
+      "type": "string"
+    },
+    "params": {
+      "description": "Optional inner MCP params. Null is equivalent to omission.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\nThis is ACP metadata, not the inner MCP message's `_meta`.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "serverId",
+    "requestId",
+    "method"
+  ],
+  "x-side": "agent",
+  "x-method": "mcp/message"
+}
