@@ -125,7 +125,9 @@ fn ref_name(schema: &Value) -> Option<&str> {
 /// results and nested types stay shared definitions.
 /// The API as an OpenRPC document (what OpenAPI is to HTTP): methods with named
 /// params, result and errors, shared types under `components/schemas`.
-pub fn openrpc(methods: Vec<Value>, defs: Map<String, Value>, version: &str, generation: u32) -> Value {
+pub fn openrpc(mut methods: Vec<Value>, defs: Map<String, Value>, version: &str, generation: u32) -> Value {
+    // The agent host makes the maps of this program keep the order of insertion. The document stays in the order of names.
+    methods.iter_mut().for_each(Value::sort_all_objects);
     let methods: Vec<Value> = methods
         .into_iter()
         .map(|m| {
@@ -167,7 +169,7 @@ pub fn openrpc(methods: Vec<Value>, defs: Map<String, Value>, version: &str, gen
             })
         })
         .collect();
-    let doc = json!({
+    let mut doc = json!({
         "openrpc": "1.3.2",
         "info": {
             "title": "herdr-core",
@@ -179,6 +181,7 @@ pub fn openrpc(methods: Vec<Value>, defs: Map<String, Value>, version: &str, gen
         "methods": methods,
         "components": {"schemas": defs},
     });
+    doc.sort_all_objects();
     serde_json::from_str(&doc.to_string().replace("\"#/$defs/", "\"#/components/schemas/")).unwrap_or(doc)
 }
 

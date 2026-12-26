@@ -249,8 +249,23 @@ async fn a_window_reaches_the_host_of_another_machine() {
 }
 
 #[tokio::test]
+async fn a_window_learns_the_projects_of_the_machine() {
+    let s = Session::new();
+    for folder in ["dev/shop", "dev/api", "dev/.cache"] {
+        std::fs::create_dir_all(s.root.join(folder)).unwrap();
+    }
+    std::fs::write(s.root.join("dev/notes.md"), "").unwrap();
+    std::os::unix::fs::symlink(s.root.join("dev/api"), s.root.join("dev/linked")).unwrap();
+
+    let mut window = Window::open(&s).await;
+    let projects = json!({ "home": s.root, "folders": ["api", "linked", "shop"] });
+    assert_eq!(window.get("/folders?within=dev").await, projects);
+    assert_eq!(window.get("/folders?within=none").await["folders"], json!([]));
+}
+
+#[tokio::test]
 async fn an_unknown_machine_is_an_error_of_the_command() {
     let s = Session::new();
     let (_, error) = s.err(&["agents", "connect", "--on", "nowhere"]);
-    assert_eq!(error["kind"], "machine_unknown", "{error}");
+    assert_eq!(error["error"]["kind"], "machine_unknown", "{error}");
 }

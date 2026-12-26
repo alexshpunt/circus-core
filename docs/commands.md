@@ -54,6 +54,7 @@ More
   machine add|ls|login|update|rename|rm   other machines, over ssh or a command
                               (--via 'fly ssh console -a x --pty=false -C')
   connect                     the API over stdin/stdout (ssh box hc connect)
+  agents connect [--on m]     the agent host for windows with chats (HTTP/2)
   schema                      the API as JSON Schema, for app builders
 
 <t> is an address like t7 or t1b, or a name. In a terminal, attach, read, get,
@@ -74,6 +75,35 @@ Examples
   hc run reviewer "review src/x.rs"        a template with a task
 
 Agent? Run: hc --skill
+```
+
+## hc agents
+
+```text
+The agent host: chats with agents, for windows that show them
+
+Usage: hc agents [OPTIONS] <COMMAND>
+
+Commands:
+  connect  Speak HTTP/2 with the agent host over stdin/stdout, starting it if needed
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+```
+
+## hc agents connect
+
+```text
+Speak HTTP/2 with the agent host over stdin/stdout, starting it if needed
+
+Usage: hc agents connect [OPTIONS]
+
+Options:
+      --json          JSON output even in a terminal
+      --on <MACHINE>  On another machine (see `hc machine ls`)
+  -h, --help          Print help
 ```
 
 ## hc attach

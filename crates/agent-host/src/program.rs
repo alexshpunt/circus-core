@@ -120,7 +120,7 @@ async fn own(folder: &Path) -> Result<File> {
 /// A host that was killed left its socket. Only the owner of the folder comes here.
 fn listen(socket: &Path) -> io::Result<UnixListener> {
     match fs::remove_file(socket) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => UnixListener::bind(socket),
     }
 }
