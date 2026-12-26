@@ -22,6 +22,8 @@ jq -r '.packages[] | select(.source != null) | "\(.name) \(.version)\t\(.license
         dir=$(dirname "$manifest")
         printf '\n==== %s (%s)\n\n' "$crate" "$license"
         find "$dir" -maxdepth 1 -type f \( -iname 'license*' -o -iname 'notice*' -o -iname 'copying*' \) | LC_ALL=C sort >"$work/licenses"
+        # Some crates are published without a license file.
+        [ -s "$work/licenses" ] || find distribution/notices/crates -name "${crate% *}.txt" >"$work/licenses"
         if [ ! -s "$work/licenses" ]; then
             echo "error: $crate has no license text; add an explicit notice before shipping" >&2
             exit 1

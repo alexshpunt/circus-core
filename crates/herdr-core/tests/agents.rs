@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use h2::{RecvStream, client::SendRequest};
-use http::{HeaderMap, Request, StatusCode};
+use http::{HeaderMap, Request};
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -78,7 +78,8 @@ impl Window {
 
     async fn send(&mut self, mut message: Value) {
         message["jsonrpc"] = "2.0".into();
-        self.ask("POST", "/agents/pi/messages", Some(message)).await;
+        // The answer comes in the journal.
+        let _ = self.ask("POST", "/agents/pi/messages", Some(message)).await;
     }
 
     async fn request(&mut self, journal: &mut Journal, method: &str, params: Value) -> Value {

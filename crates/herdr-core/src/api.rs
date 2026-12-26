@@ -36,7 +36,6 @@ pub const FEATURES: &[&str] = &[
     "terminal_label_return_record",
     "terminal_input_fence",
     "recovery_record",
-    "agents",
 ];
 pub const FINISHED_LINES: usize = 1000;
 /// Terminal identity variables replaced by the core's defaults unless explicitly overridden.
@@ -280,6 +279,7 @@ async fn hello(core: Ctx<'_>, p: HelloParams) -> Result<HelloResult, RpcError> {
                     .into_iter()
                     .flatten(),
             )
+            .chain(crate::agents::FEATURE)
             .map(str::to_owned)
             .collect(),
         login_session: core.login_session,

@@ -180,7 +180,8 @@ async fn new_session_has_its_own_name_for_the_core() {
 
     hosts.type_keys(GO);
     until("the core knows the work", || hosts.states() == ["idle", "working"]).await;
-    assert!(hosts.screen().contains(TITLE));
+    // The message waits for the host first. The name comes with its answer.
+    until("the core knows the name", || hosts.screen().contains(TITLE)).await;
     assert_eq!(messages(&run, "Go"), 1);
     until("the core can start the keeper again", || hosts.recovers()).await;
     assert!(hosts.recovery().contains(&session));

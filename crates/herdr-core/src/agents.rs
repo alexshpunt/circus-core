@@ -18,12 +18,16 @@ const KEEPER: &str = "circus-host";
 /// A profile can take seconds before the host itself starts.
 pub const START_LIMIT: Duration = Duration::from_secs(20);
 
+/// What `hello` tells about the host.
+pub const FEATURE: Option<&str> = if cfg!(unix) { Some("agents") } else { None };
+
 /// What the host remembers. The folder also tells that somebody uses it.
 fn folder(paths: &Paths) -> PathBuf {
     paths.state.join("agents")
 }
 
 /// Shorter than the socket of a holder, which `Paths` checked.
+#[cfg(unix)]
 fn socket(paths: &Paths) -> PathBuf {
     paths.socket.with_extension("agents.sock")
 }
