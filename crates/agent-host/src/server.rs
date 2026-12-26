@@ -1,11 +1,11 @@
 //! The HTTP side of the host: the journal as a live stream, and messages to agents.
 
-use std::{io, sync::Arc};
+use std::{env, fs, io, path::PathBuf, sync::Arc};
 
 use anyhow::Result;
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{
         IntoResponse, Response, Sse,
@@ -32,6 +32,8 @@ use crate::{
 const LAST_EVENT_HEADER: &str = "last-event-id";
 /// Names the journal. A reader learns from it that the host restarted, and that its last line is of another journal.
 const JOURNAL_HEADER: &str = "circus-journal";
+/// The comment after the last line that was there before the reader.
+const CAUGHT_UP: &str = "caught up";
 
 pub struct Host {
     agents: Vec<Slot>,
@@ -146,6 +148,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/messages", post(send_message))
         .route("/agents/{id}/history", post(tell_history))
         .route("/agents/{id}/stop", post(stop_agent))
+        .route("/folders", get(list_folders))
         .route("/journal", get(stream_journal))
         .route("/settings", get(tell_settings).put(change_settings))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
@@ -209,15 +212,54 @@ async fn change_settings(State(host): State<Arc<Host>>, Json(settings): Json<Set
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Sends the whole journal and then each new line. A browser that reconnects continues after its last line.
-async fn stream_journal(State(host): State<Arc<Host>>, headers: HeaderMap) -> impl IntoResponse {
+#[derive(Deserialize)]
+struct FoldersRequest {
+    /// A folder in the home of the user.
+    within: PathBuf,
+}
+
+/// Where a chat can start. An interface on another machine does not know the home of the user here.
+async fn list_folders(Query(FoldersRequest { within }): Query<FoldersRequest>) -> Json<Value> {
+    let home = env::home_dir().unwrap_or_default();
+    // Without this folder there is nothing to offer.
+    let entries = fs::read_dir(home.join(within)).into_iter().flatten().flatten();
+    let folders = entries.filter(|entry| entry.path().is_dir());
+    let mut names: Vec<_> = folders.filter_map(|folder| folder.file_name().into_string().ok()).collect();
+    names.retain(|name| !name.starts_with('.'));
+    names.sort();
+    Json(json!({ "home": home, "folders": names }))
+}
+
+#[derive(Deserialize)]
+struct JournalRequest {
+    #[serde(default = "with_native")]
+    native: bool,
+}
+
+fn with_native() -> bool {
+    true
+}
+
+/// Sends the whole journal and then each new line, with a comment between them. A reader that connects again continues
+/// after its last line.
+async fn stream_journal(
+    State(host): State<Arc<Host>>,
+    Query(JournalRequest { native }): Query<JournalRequest>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     let last_seen = headers.get(LAST_EVENT_HEADER).and_then(|value| value.to_str().ok()?.parse().ok()).unwrap_or(0);
 
     let reader = host.journal.read_after(last_seen);
-    // An error ends the stream, and the browser reconnects.
-    let events = stream::try_unfold(reader, async |mut reader| {
+    let reader = if native { reader } else { reader.without_native() };
+    // An error ends the stream, and its reader connects again.
+    let events = stream::try_unfold((reader, true), async |(mut reader, is_past)| {
+        if is_past {
+            let line = reader.next_past().await?;
+            let event = line.as_ref().map_or_else(|| Event::default().comment(CAUGHT_UP), to_event);
+            return io::Result::Ok(Some((event, (reader, line.is_some()))));
+        }
         let line = reader.next().await?;
-        io::Result::Ok(line.map(|line| (to_event(&line), reader)))
+        Ok(line.map(|line| (to_event(&line), (reader, false))))
     });
     let events = Sse::new(events).keep_alive(KeepAlive::default());
     ([(JOURNAL_HEADER, host.journal.name())], events)

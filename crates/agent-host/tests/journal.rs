@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use agent_host::journal::{Direction, Entry, Journal, Reader};
+use agent_host::journal::{Direction, Entry, Journal, Line, Reader};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -30,7 +30,10 @@ fn write(journal: &Journal, message: Value) {
 
 async fn next(reader: &mut Reader) -> (usize, Value) {
     let line = timeout(PATIENCE, reader.next()).await;
-    let line = line.expect("the line arrives").unwrap().unwrap();
+    parse(line.expect("the line arrives").unwrap().unwrap())
+}
+
+fn parse(line: Line) -> (usize, Value) {
     let mut record: Value = serde_json::from_str(&line.json).unwrap();
     assert_eq!(record["seq"], line.seq);
     (line.seq, record["message"].take())
@@ -56,6 +59,28 @@ async fn reader_continues_after_any_line_and_gets_the_new_ones() {
     write(&journal, json!("new"));
     assert_eq!(next(&mut waiting).await, (last + 1, json!("new")));
     assert_eq!(next(&mut of_another_journal).await, (last + 1, json!("new")));
+}
+
+#[tokio::test]
+async fn chat_gets_no_native_records_and_learns_where_the_past_ends() {
+    let journal = journal("journal-chat");
+    let add = |message: Option<&str>, native: Option<&str>| {
+        let [message, native] = [message, native].map(|value| value.map(Value::from));
+        journal.append(&Entry { message, native, ..Entry::new("fake", Direction::FromAgent) }).unwrap();
+    };
+    add(None, Some("raw"));
+    add(Some(r#"","native":""#), None);
+    add(Some("made"), Some("raw"));
+    add(None, Some(&"long".repeat(LONG_MESSAGE)));
+
+    let mut chat = journal.read_after(0).without_native();
+    add(Some("new"), None);
+    let mut past = Vec::new();
+    while let Some(line) = timeout(PATIENCE, chat.next_past()).await.expect("the past ends").unwrap() {
+        past.push(parse(line));
+    }
+    assert_eq!(past, [(2, json!(r#"","native":""#)), (3, json!("made"))]);
+    assert_eq!(next(&mut chat).await, (5, json!("new")));
 }
 
 #[tokio::test]

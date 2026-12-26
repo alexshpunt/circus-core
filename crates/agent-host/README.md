@@ -169,7 +169,7 @@ Each line is one JSON object with `seq`, `time`, `agent` and `direction`. The ot
 | `skipped` | Why a raw record has no ACP message |
 | `problems` | What breaks the schema, or that the converter does not know the record |
 
-The interface reads the journal from its file, so the memory of the host does not grow with it. Each start of the host makes a new file. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. The current file has no limit: a day with several busy chats can write gigabytes.
+The host reads the journal for an interface from its file, so the memory of the host does not grow with it. Each start of the host makes a new file. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. The current file has no limit: a day with several busy chats can write gigabytes.
 
 The host also uses [one heap for all threads](./src/program.rs). With the heaps of glibc for each thread, a replay of a recorded run took 1.3 GB instead of 0.3 GB.
 
@@ -180,7 +180,8 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /agents` | The agents, their protocols, and which of them run |
 | `POST /agents/{id}/messages` | Sends one JSON-RPC message. Starts the agent if it does not run. The ID of a request must be unique, such as a UUID |
 | `POST /agents/{id}/stop` | Ends all processes of the agent |
-| `GET /journal` | All messages, then each new one, as server-sent events |
+| `GET /folders?within=dev` | `{home, folders}`: the home of the user, and the names of the folders in this folder of it |
+| `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
 | `PUT /settings` | Replaces the settings |
 
