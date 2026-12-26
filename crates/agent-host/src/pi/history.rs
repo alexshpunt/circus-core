@@ -100,21 +100,14 @@ pub fn shell_end(id: &str, exit_code: &Value) -> Value {
     })
 }
 
-pub fn active_entries<'a>(
-    entries: &'a [Value],
-    leaf: &'a Value,
-) -> impl Iterator<Item = &'a Value> {
+pub fn active_entries<'a>(entries: &'a [Value], leaf: &'a Value) -> impl Iterator<Item = &'a Value> {
     let active = active_branch(entries, leaf);
-    entries
-        .iter()
-        .filter(move |entry| entry["id"].as_str().is_some_and(|id| active.contains(id)))
+    entries.iter().filter(move |entry| entry["id"].as_str().is_some_and(|id| active.contains(id)))
 }
 
 fn active_branch<'a>(entries: &'a [Value], leaf: &'a Value) -> HashSet<&'a str> {
-    let parents: HashMap<_, _> = entries
-        .iter()
-        .filter_map(|entry| Some((entry["id"].as_str()?, entry["parentId"].as_str())))
-        .collect();
+    let parents: HashMap<_, _> =
+        entries.iter().filter_map(|entry| Some((entry["id"].as_str()?, entry["parentId"].as_str()))).collect();
     let mut branch = HashSet::new();
     let mut next = leaf.as_str();
     while let Some(id) = next {
@@ -131,10 +124,7 @@ fn convert(translator: &mut Translator, entry: &Value) -> Vec<Value> {
     match entry["type"].as_str().unwrap_or_default() {
         "message" if entry["message"]["role"] == "user" => {
             let message = translator.user_message(&entry["message"]);
-            [message]
-                .into_iter()
-                .chain(translator.cursor(entry))
-                .collect()
+            [message].into_iter().chain(translator.cursor(entry)).collect()
         }
         "message" => convert_message(translator, entry),
         "custom_message" => translator.custom_message(entry).into_iter().collect(),
@@ -145,11 +135,7 @@ fn convert(translator: &mut Translator, entry: &Value) -> Vec<Value> {
         }
         "branch_summary" => {
             let id = format!("branch-{}", entry["id"].as_str().unwrap_or_default());
-            vec![extension_message(
-                &id,
-                &entry["summary"],
-                &BRANCH_SUMMARY.into(),
-            )]
+            vec![extension_message(&id, &entry["summary"], &BRANCH_SUMMARY.into())]
         }
         // Settings, labels and the data of extensions are not a part of the conversation.
         _ => Vec::new(),

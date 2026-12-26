@@ -1,7 +1,6 @@
 //! The side of the host: starts keepers in terminals of Herdr Core and talks to them.
 
 use std::{
-    env,
     fs::{self, DirBuilder},
     io, mem,
     os::unix::fs::{DirBuilderExt, symlink},
@@ -32,8 +31,6 @@ use crate::{
 const START_LIMIT: Duration = Duration::from_secs(20);
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 const PRIVATE: u32 = 0o700;
-/// In the state folder of the user.
-const OWN_FOLDER: &str = "circus/sessions";
 
 /// Starts and finds the keepers of the sessions.
 #[derive(Clone, Debug)]
@@ -62,10 +59,7 @@ pub struct Past {
 impl Past {
     /// The JSON messages in both directions.
     pub fn messages(&self) -> impl Iterator<Item = (Pipe, Value)> {
-        let printed = self
-            .records
-            .iter()
-            .filter(|record| record.pipe != Pipe::Error);
+        let printed = self.records.iter().filter(|record| record.pipe != Pipe::Error);
         printed.filter_map(|record| Some((record.pipe, serde_json::from_str(&record.line).ok()?)))
     }
 
@@ -82,32 +76,16 @@ pub struct KeptProcess {
 }
 
 impl Keepers {
-    /// The keepers run `program`, also the ones that start later without this host.
+    /// The keepers run `program`, also the ones that start later without this host. `folder` has their files. Only one
+    /// host at a time may use a folder: the next one takes the messages of its sessions.
     pub fn new(core: String, program: &Path, folder: PathBuf) -> Result<Self> {
         DirBuilder::new()
             .recursive(true)
             .mode(PRIVATE)
             .create(&folder)
             .with_context(|| format!("create {}", folder.display()))?;
-        point_to(program, &folder.join(PROGRAM)).context("point to this program")?;
-        Ok(Self {
-            core: Core::new(core),
-            folder,
-        })
-    }
-
-    /// Keepers that run this program. Their files are in `folder`, or in the state folder of the user. Only one host
-    /// at a time may use a folder: the next one takes the messages of its sessions.
-    pub fn of_user(core: String, folder: Option<PathBuf>) -> Result<Self> {
-        let folder = match (folder, env::var_os("XDG_STATE_HOME")) {
-            (Some(folder), _) => folder,
-            (None, Some(state)) => Path::new(&state).join(OWN_FOLDER),
-            (None, None) => Path::new(&env::var_os("HOME").context("HOME is not set")?)
-                .join(".local/state")
-                .join(OWN_FOLDER),
-        };
-        let program = env::current_exe().context("find this program")?;
-        Self::new(core, &program, folder)
+        point_to(program, &folder.join(PROGRAM)).context("point to the program of the keepers")?;
+        Ok(Self { core: Core::new(core), folder })
     }
 
     pub fn folder(&self) -> &Path {
@@ -159,29 +137,17 @@ impl Keepers {
             }
             sleep(LOOK_AGAIN).await;
         }
-        bail!(
-            "The keeper of {session} did not start in {} s",
-            START_LIMIT.as_secs()
-        )
+        bail!("The keeper of {session} did not start in {} s", START_LIMIT.as_secs())
     }
 
     /// Returns `false` if no terminal waits for the session.
     async fn wake(&self, session: &str, program: &Program) -> Result<bool> {
         let files = self.files(session);
-        let Ok(Start {
-            terminal: Some(terminal),
-            label,
-            title,
-            ..
-        }) = files.start()
-        else {
+        let Ok(Start { terminal: Some(terminal), label, title, .. }) = files.start() else {
             return Ok(false);
         };
         // The environment can be days old.
-        let start = Start {
-            title,
-            ..self.start(label, program, Some(terminal.clone()))
-        };
+        let start = Start { title, ..self.start(label, program, Some(terminal.clone())) };
         files.write_start(&start)?;
         // An error means that the terminal is gone, and the session gets a new one.
         Ok(self.core.wake(&terminal, &start.label).await.is_ok())
@@ -250,10 +216,7 @@ impl Connection {
     }
 
     async fn read_past(&mut self) -> Result<Past> {
-        let mut past = Past {
-            state: None,
-            records: Vec::new(),
-        };
+        let mut past = Past { state: None, records: Vec::new() };
         while let Some(line) = self.lines.next_line().await? {
             match Frame::parse(&line) {
                 Some(Frame::Control(Report::Attached { state })) => past.state = state,
@@ -279,15 +242,8 @@ impl Connection {
             let _ = sender.send(Output::Exited(note));
             let _ = alive_sender.send(false);
         });
-        let process = KeptProcess {
-            lines: queue,
-            alive,
-        };
-        Opened {
-            process,
-            output,
-            past,
-        }
+        let process = KeptProcess { lines: queue, alive };
+        Opened { process, output, past }
     }
 }
 

@@ -5,7 +5,7 @@ use std::{env, fs, path::Path};
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 
-const PINNED: &str = "../protocol/acp-v2";
+const PINNED: &str = "protocol/acp-v2";
 
 fn main() -> Result<()> {
     println!("cargo::rerun-if-changed={PINNED}");
@@ -25,11 +25,7 @@ fn read_types(folder: &Path) -> Result<Map<String, Value>> {
     let mut types = Map::new();
     for path in sorted_entries(folder)? {
         let name = path.file_stem().context("a type has a file name")?;
-        let value = if path.is_dir() {
-            read_long_union(&path)?
-        } else {
-            read_json(&path)?
-        };
+        let value = if path.is_dir() { read_long_union(&path)? } else { read_json(&path)? };
         types.insert(name.to_string_lossy().into_owned(), value);
     }
     Ok(types)
@@ -38,10 +34,7 @@ fn read_types(folder: &Path) -> Result<Map<String, Value>> {
 fn read_long_union(folder: &Path) -> Result<Value> {
     let type_file = folder.join("type.json");
     let mut union = read_json(&type_file)?;
-    let keyword = union["union"]
-        .as_str()
-        .context("type.json names its union keyword")?
-        .to_owned();
+    let keyword = union["union"].as_str().context("type.json names its union keyword")?.to_owned();
 
     let mut variants = Vec::new();
     for path in sorted_entries(folder)? {

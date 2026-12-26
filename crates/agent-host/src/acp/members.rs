@@ -43,14 +43,10 @@ impl Members {
     pub fn remove(&self, gone: &Arc<Member>) {
         let mut running = self.running();
         running.all.retain(|member| !Arc::ptr_eq(member, gone));
-        running
-            .sessions
-            .retain(|_, member| !Arc::ptr_eq(member, gone));
+        running.sessions.retain(|_, member| !Arc::ptr_eq(member, gone));
     }
 
     fn running(&self) -> MutexGuard<'_, Running> {
-        self.0
-            .lock()
-            .expect("no code panics while it holds the processes")
+        self.0.lock().expect("no code panics while it holds the processes")
     }
 }

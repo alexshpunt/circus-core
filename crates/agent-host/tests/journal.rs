@@ -1,8 +1,16 @@
 //! What a window gets that connects while the host works.
+#![cfg(unix)]
 
-use std::{net::TcpListener, path::Path, process::Command, sync::Arc, time::Duration};
+use std::{
+    fs::{self, File},
+    io::{BufRead, BufReader},
+    path::Path,
+    process::{Command, Stdio},
+    sync::Arc,
+    time::Duration,
+};
 
-use circus_host::journal::{Direction, Entry, Journal, Reader};
+use agent_host::journal::{Direction, Entry, Journal, Reader};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -16,10 +24,7 @@ fn journal(name: &str) -> Arc<Journal> {
 }
 
 fn write(journal: &Journal, message: Value) {
-    let entry = Entry {
-        message: Some(message),
-        ..Entry::new("fake", Direction::FromAgent)
-    };
+    let entry = Entry { message: Some(message), ..Entry::new("fake", Direction::FromAgent) };
     journal.append(&entry).unwrap();
 }
 
@@ -50,20 +55,13 @@ async fn reader_continues_after_any_line_and_gets_the_new_ones() {
     let mut of_another_journal = journal.read_after(last + 100);
     write(&journal, json!("new"));
     assert_eq!(next(&mut waiting).await, (last + 1, json!("new")));
-    assert_eq!(
-        next(&mut of_another_journal).await,
-        (last + 1, json!("new"))
-    );
+    assert_eq!(next(&mut of_another_journal).await, (last + 1, json!("new")));
 }
 
 #[tokio::test]
 async fn long_message_arrives_whole_between_the_short_ones() {
     let journal = journal("journal-long");
-    let messages = [
-        json!("before"),
-        json!("ж".repeat(LONG_MESSAGE)),
-        json!("after"),
-    ];
+    let messages = [json!("before"), json!("ж".repeat(LONG_MESSAGE)), json!("after")];
     for message in &messages {
         write(&journal, message.clone());
     }
@@ -89,22 +87,26 @@ async fn reader_gets_everything_when_the_file_is_removed_and_the_journal_ends() 
 
 #[test]
 fn second_host_leaves_the_journals_alone() {
-    let running = TcpListener::bind("127.0.0.1:0").unwrap();
     let name = format!("journal-second-host-{}", uuid::Uuid::now_v7());
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::create_dir_all(&folder).unwrap();
+    let running = File::create(folder.join("lock")).unwrap();
+    running.lock().unwrap();
 
-    let second = Command::new(env!("CARGO_BIN_EXE_circus-host"))
-        .env(
-            "CIRCUS_HOST_ADDRESS",
-            running.local_addr().unwrap().to_string(),
-        )
-        .env("CIRCUS_JOURNAL", folder.join("journal"))
-        .env("CIRCUS_HISTORY", folder.join("history.sqlite"))
-        .env("CIRCUS_SETTINGS", folder.join("settings.json"))
-        .output()
+    let mut second = Command::new(env!("CARGO_BIN_EXE_agent-host"))
+        .arg("host")
+        .args([&folder.join("host.sock"), &folder, Path::new("hc")])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .unwrap();
+    let mut said = String::new();
+    BufReader::new(second.stderr.take().unwrap()).read_line(&mut said).unwrap();
+    assert!(said.contains("Another host"), "{said}");
 
-    let error = String::from_utf8(second.stderr).unwrap();
-    assert!(error.contains("listen on"), "{error}");
-    assert!(!folder.exists());
+    // Its Herdr Core ends while it still waits.
+    drop(second.stdin.take());
+    assert!(second.wait().unwrap().success());
+    let files: Vec<_> = fs::read_dir(&folder).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(files, ["lock"]);
 }

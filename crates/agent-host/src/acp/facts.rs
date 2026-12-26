@@ -4,10 +4,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 /// The parts of a setup that an update replaces, by the kind of the update.
-const SETUP_UPDATES: [(&str, &str); 2] = [
-    ("config_option_update", "configOptions"),
-    ("available_commands_update", "availableCommands"),
-];
+const SETUP_UPDATES: [(&str, &str); 2] =
+    [("config_option_update", "configOptions"), ("available_commands_update", "availableCommands")];
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Facts {
@@ -22,20 +20,14 @@ pub struct Facts {
 
 impl Facts {
     pub fn of(session: Option<&str>) -> Self {
-        Self {
-            session: session.map(str::to_owned),
-            ..Self::default()
-        }
+        Self { session: session.map(str::to_owned), ..Self::default() }
     }
 
     pub fn follow(&mut self, message: &Value) {
         if let Some(result) = message["result"].as_object() {
             self.take_result(result);
         }
-        let (session, update) = (
-            &message["params"]["sessionId"],
-            &message["params"]["update"],
-        );
+        let (session, update) = (&message["params"]["sessionId"], &message["params"]["update"]);
         if session.as_str().is_none() || session.as_str() != self.session.as_deref() {
             return;
         }
@@ -85,30 +77,12 @@ mod tests {
         for message in [
             json!({ "result": { "sessionId": "s", "configOptions": [1], "availableCommands": ["a"] } }),
             json!({ "result": { "messageId": "m" } }),
-            update(
-                "s",
-                json!({ "sessionUpdate": "config_option_update", "configOptions": [2] }),
-            ),
-            update(
-                "child",
-                json!({ "sessionUpdate": "config_option_update", "configOptions": [3] }),
-            ),
-            update(
-                "s",
-                json!({ "sessionUpdate": "state_update", "state": "requires_action" }),
-            ),
-            update(
-                "child",
-                json!({ "sessionUpdate": "state_update", "state": "idle" }),
-            ),
-            update(
-                "s",
-                json!({ "sessionUpdate": "session_info_update", "title": "Name" }),
-            ),
-            update(
-                "s",
-                json!({ "sessionUpdate": "session_info_update", "_meta": {} }),
-            ),
+            update("s", json!({ "sessionUpdate": "config_option_update", "configOptions": [2] })),
+            update("child", json!({ "sessionUpdate": "config_option_update", "configOptions": [3] })),
+            update("s", json!({ "sessionUpdate": "state_update", "state": "requires_action" })),
+            update("child", json!({ "sessionUpdate": "state_update", "state": "idle" })),
+            update("s", json!({ "sessionUpdate": "session_info_update", "title": "Name" })),
+            update("s", json!({ "sessionUpdate": "session_info_update", "_meta": {} })),
         ] {
             facts.follow(&message);
         }
@@ -116,10 +90,7 @@ mod tests {
         let kept = serde_json::to_value(&facts).unwrap();
         let facts: Facts = serde_json::from_value(kept).unwrap();
         let told = facts.open(&json!({ "id": 7 }));
-        let updates: Vec<_> = told
-            .iter()
-            .map(|message| &message["params"]["update"])
-            .collect();
+        let updates: Vec<_> = told.iter().map(|message| &message["params"]["update"]).collect();
         assert_eq!(updates[0]["title"], "Name");
         assert_eq!(updates[1]["state"], "requires_action");
         assert_eq!(told[0]["params"]["sessionId"], "s");

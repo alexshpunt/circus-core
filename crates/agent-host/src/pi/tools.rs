@@ -63,9 +63,7 @@ pub fn finished(id: &str, result: &Value, failed: bool, path: Option<&str>) -> V
 
     let mut update = with_status(id, if failed { "failed" } else { "completed" });
     update["content"] = content.into();
-    let raw_output = [&result["details"], &result["structuredContent"]]
-        .into_iter()
-        .find(|raw| !raw.is_null());
+    let raw_output = [&result["details"], &result["structuredContent"]].into_iter().find(|raw| !raw.is_null());
     if let Some(raw_output) = raw_output {
         update["rawOutput"] = raw_output.clone();
     }
@@ -74,18 +72,13 @@ pub fn finished(id: &str, result: &Value, failed: bool, path: Option<&str>) -> V
 
 /// The absolute path of the file that the call works on.
 pub fn file_path(arguments: &Value, folder: &Path) -> Option<String> {
-    let path = arguments["path"]
-        .as_str()
-        .or_else(|| arguments["file_path"].as_str())?;
+    let path = arguments["path"].as_str().or_else(|| arguments["file_path"].as_str())?;
     let path = path.strip_prefix('@').unwrap_or(path);
     Some(folder.join(path).to_string_lossy().into_owned())
 }
 
 fn contents(content: &Value) -> Vec<Value> {
-    to_blocks(content)
-        .into_iter()
-        .map(|block| json!({ "type": "content", "content": block }))
-        .collect()
+    to_blocks(content).into_iter().map(|block| json!({ "type": "content", "content": block })).collect()
 }
 
 fn kind(name: &str) -> &'static str {
@@ -160,16 +153,8 @@ mod tests {
 
     #[test]
     fn read_with_an_offset_names_the_line() {
-        let update = with_arguments(
-            "t1",
-            "read",
-            &json!({ "path": "/a.txt", "offset": 7 }),
-            Path::new("/work"),
-        );
-        assert_eq!(
-            update["locations"],
-            json!([{ "path": "/a.txt", "line": 7 }])
-        );
+        let update = with_arguments("t1", "read", &json!({ "path": "/a.txt", "offset": 7 }), Path::new("/work"));
+        assert_eq!(update["locations"], json!([{ "path": "/a.txt", "line": 7 }]));
         assert_eq!(update["title"], "read /a.txt");
     }
 

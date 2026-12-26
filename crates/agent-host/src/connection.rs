@@ -67,11 +67,7 @@ impl Drop for Connection {
 }
 
 /// Works until the connection is gone.
-async fn write_lines(
-    connection: Weak<Connection>,
-    recorder: Arc<Recorder>,
-    settings: Arc<SettingsFile>,
-) {
+async fn write_lines(connection: Weak<Connection>, recorder: Arc<Recorder>, settings: Arc<SettingsFile>) {
     let mut chosen = settings.follow();
     loop {
         tokio::select! {
@@ -96,12 +92,7 @@ impl Connection {
     ) -> Result<Arc<Self>> {
         let log = AgentLog::new(&agent.id, journal);
         let has_dated_replays = agent.protocol == Protocol::PiRpc;
-        let recorder = Arc::new(Recorder::new(
-            &agent.id,
-            store,
-            log.clone(),
-            has_dated_replays,
-        ));
+        let recorder = Arc::new(Recorder::new(&agent.id, store, log.clone(), has_dated_replays));
         let (handshake, answer) = oneshot::channel();
         let (sender, told) = mpsc::unbounded_channel();
         let peer = match agent.protocol {
@@ -206,12 +197,7 @@ impl Connection {
         let name = &self.agent.name;
         let answer = timeout(HANDSHAKE_LIMIT, answer)
             .await
-            .with_context(|| {
-                format!(
-                    "{name} did not answer initialize in {} s",
-                    HANDSHAKE_LIMIT.as_secs()
-                )
-            })?
+            .with_context(|| format!("{name} did not answer initialize in {} s", HANDSHAKE_LIMIT.as_secs()))?
             .with_context(|| format!("{name} exited before it answered initialize"))?;
 
         if let Some(error) = answer.get("error") {
@@ -227,11 +213,7 @@ impl Connection {
     async fn read_told(self: Arc<Self>, mut told: mpsc::UnboundedReceiver<Told>) {
         while let Some(told) = told.recv().await {
             match told {
-                Told::Message(Converted {
-                    message,
-                    cause,
-                    is_past,
-                }) => {
+                Told::Message(Converted { message, cause, is_past }) => {
                     if is_past {
                         self.recorder.take_past(&message);
                     } else {
@@ -268,8 +250,7 @@ impl Connection {
             }),
         };
         if let Err(error) = self.send(message) {
-            self.log
-                .note(format!("The terminal of {session} waits: {error:#}"));
+            self.log.note(format!("The terminal of {session} waits: {error:#}"));
         }
     }
 
@@ -319,8 +300,7 @@ impl Connection {
                 Err(error) => {
                     failed_lines += 1;
                     self.recorder.skip_work(&work);
-                    self.log
-                        .note(format!("No line for {}: {error:#}", work.key()));
+                    self.log.note(format!("No line for {}: {error:#}", work.key()));
                 }
             }
         }
@@ -345,33 +325,18 @@ impl Connection {
     }
 
     fn take_handshake(&self) -> Option<oneshot::Sender<Value>> {
-        self.handshake
-            .lock()
-            .expect("no code panics while it holds the handshake")
-            .take()
+        self.handshake.lock().expect("no code panics while it holds the handshake").take()
     }
 
     fn check_outgoing(&self, message: &Value) -> Vec<String> {
-        let mut open = self
-            .open_requests
-            .lock()
-            .expect("no code panics while it holds the requests");
-        let OpenRequests {
-            to_agent,
-            from_agent,
-        } = &mut *open;
+        let mut open = self.open_requests.lock().expect("no code panics while it holds the requests");
+        let OpenRequests { to_agent, from_agent } = &mut *open;
         self.check(message, Handler::Agent, to_agent, from_agent)
     }
 
     fn check_incoming(&self, message: &Value) -> Vec<String> {
-        let mut open = self
-            .open_requests
-            .lock()
-            .expect("no code panics while it holds the requests");
-        let OpenRequests {
-            to_agent,
-            from_agent,
-        } = &mut *open;
+        let mut open = self.open_requests.lock().expect("no code panics while it holds the requests");
+        let OpenRequests { to_agent, from_agent } = &mut *open;
         self.check(message, Handler::Client, from_agent, to_agent)
     }
 
@@ -387,29 +352,18 @@ impl Connection {
         let null = Value::Null;
 
         if let Some(method) = message["method"].as_str() {
-            let part = if id.is_some() {
-                Part::Request
-            } else {
-                Part::Notification
-            };
+            let part = if id.is_some() { Part::Request } else { Part::Notification };
             if let Some(id) = id {
                 sent.insert(id, method.to_owned());
             }
-            return self.schema.problems(
-                receiver,
-                method,
-                part,
-                message.get("params").unwrap_or(&null),
-            );
+            return self.schema.problems(receiver, method, part, message.get("params").unwrap_or(&null));
         }
 
         let Some(method) = id.and_then(|id| answered.remove(&id)) else {
             return vec!["The answer has no open request".to_owned()];
         };
         match message.get("result") {
-            Some(result) => self
-                .schema
-                .problems(receiver.other(), &method, Part::Result, result),
+            Some(result) => self.schema.problems(receiver.other(), &method, Part::Result, result),
             None => Vec::new(),
         }
     }

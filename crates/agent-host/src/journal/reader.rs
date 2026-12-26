@@ -34,19 +34,8 @@ pub struct Reader {
 
 impl Reader {
     /// `start` is the end of a line at or before `last_seen`.
-    pub(super) fn new(
-        file: Arc<File>,
-        written: watch::Receiver<Written>,
-        start: Written,
-        last_seen: usize,
-    ) -> Self {
-        Self {
-            file,
-            written,
-            taken: start,
-            batch: Vec::new().into_iter(),
-            last_seen,
-        }
+    pub(super) fn new(file: Arc<File>, written: watch::Receiver<Written>, start: Written, last_seen: usize) -> Self {
+        Self { file, written, taken: start, batch: Vec::new().into_iter(), last_seen }
     }
 
     /// Returns nothing after the end of the journal.
@@ -68,13 +57,8 @@ impl Reader {
         let (file, start) = (self.file.clone(), self.taken.bytes);
         let text = task::spawn_blocking(move || read_lines(&file, start, end)).await??;
 
-        let lines: Vec<_> = (self.taken.lines + 1..)
-            .zip(text.lines())
-            .map(|(seq, json)| Line {
-                seq,
-                json: json.to_owned(),
-            })
-            .collect();
+        let lines: Vec<_> =
+            (self.taken.lines + 1..).zip(text.lines()).map(|(seq, json)| Line { seq, json: json.to_owned() }).collect();
         self.taken.bytes += text.len() as u64;
         self.taken.lines += lines.len();
         self.batch = lines.into_iter();

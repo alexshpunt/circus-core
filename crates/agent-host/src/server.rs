@@ -27,7 +27,6 @@ use crate::{
     keeper::{Door, Knock},
     schema::Schema,
     summaries::{DEFAULT_PROMPT, Settings, SettingsFile},
-    version::Version,
 };
 
 const LAST_EVENT_HEADER: &str = "last-event-id";
@@ -65,20 +64,8 @@ impl Host {
         store: Arc<Store>,
         settings: Arc<SettingsFile>,
     ) -> Self {
-        let agents = specs
-            .into_iter()
-            .map(|spec| Slot {
-                spec,
-                connection: Mutex::default(),
-            })
-            .collect();
-        Self {
-            agents,
-            journal,
-            schema,
-            store,
-            settings,
-        }
+        let agents = specs.into_iter().map(|spec| Slot { spec, connection: Mutex::default() }).collect();
+        Self { agents, journal, schema, store, settings }
     }
 
     /// For the end of the host. What has a keeper works on.
@@ -108,10 +95,7 @@ impl Host {
     }
 
     fn slot(&self, id: &str) -> Result<&Slot, Failure> {
-        self.agents
-            .iter()
-            .find(|slot| slot.spec.id == id)
-            .ok_or_else(|| Failure::unknown_agent(id))
+        self.agents.iter().find(|slot| slot.spec.id == id).ok_or_else(|| Failure::unknown_agent(id))
     }
 
     /// The running agent. Starts it if it does not run.
@@ -148,17 +132,8 @@ impl Slot {
     }
 
     async fn state(&self) -> AgentState<'_> {
-        let running = self
-            .connection
-            .lock()
-            .await
-            .as_ref()
-            .is_some_and(|connection| connection.is_alive());
-        AgentState {
-            spec: &self.spec,
-            running,
-            kept: self.spec.keepers.is_some(),
-        }
+        let running = self.connection.lock().await.as_ref().is_some_and(|connection| connection.is_alive());
+        AgentState { spec: &self.spec, running, kept: self.spec.keepers.is_some() }
     }
 }
 
@@ -173,7 +148,6 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/stop", post(stop_agent))
         .route("/journal", get(stream_journal))
         .route("/settings", get(tell_settings).put(change_settings))
-        .route("/version", get(tell_version))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
         .with_state(host)
 }
@@ -213,10 +187,7 @@ async fn tell_history(
     let page = spawn_blocking(move || match connection {
         Some(connection) => connection.page(&session, before.as_deref()),
         None => {
-            let of = Conversation {
-                agent: &id,
-                session: &session,
-            };
+            let of = Conversation { agent: &id, session: &session };
             store.page(of, before.as_deref())
         }
     });
@@ -224,36 +195,23 @@ async fn tell_history(
     Ok(Json(page))
 }
 
-async fn stop_agent(
-    State(host): State<Arc<Host>>,
-    Path(id): Path<String>,
-) -> Result<StatusCode, Failure> {
+async fn stop_agent(State(host): State<Arc<Host>>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
     host.slot(&id)?.stop().await;
     Ok(StatusCode::NO_CONTENT)
-}
-
-async fn tell_version() -> Json<Version> {
-    Json(Version::current())
 }
 
 async fn tell_settings(State(host): State<Arc<Host>>) -> Json<Value> {
     Json(json!({ "settings": host.settings.get(), "defaultPrompt": DEFAULT_PROMPT }))
 }
 
-async fn change_settings(
-    State(host): State<Arc<Host>>,
-    Json(settings): Json<Settings>,
-) -> Result<StatusCode, Failure> {
+async fn change_settings(State(host): State<Arc<Host>>, Json(settings): Json<Settings>) -> Result<StatusCode, Failure> {
     host.settings.set(settings)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Sends the whole journal and then each new line. A browser that reconnects continues after its last line.
 async fn stream_journal(State(host): State<Arc<Host>>, headers: HeaderMap) -> impl IntoResponse {
-    let last_seen = headers
-        .get(LAST_EVENT_HEADER)
-        .and_then(|value| value.to_str().ok()?.parse().ok())
-        .unwrap_or(0);
+    let last_seen = headers.get(LAST_EVENT_HEADER).and_then(|value| value.to_str().ok()?.parse().ok()).unwrap_or(0);
 
     let reader = host.journal.read_after(last_seen);
     // An error ends the stream, and the browser reconnects.
@@ -276,19 +234,13 @@ struct Failure {
 
 impl Failure {
     fn unknown_agent(id: &str) -> Self {
-        Self {
-            status: StatusCode::NOT_FOUND,
-            message: format!("There is no agent {id}"),
-        }
+        Self { status: StatusCode::NOT_FOUND, message: format!("There is no agent {id}") }
     }
 }
 
 impl From<anyhow::Error> for Failure {
     fn from(error: anyhow::Error) -> Self {
-        Self {
-            status: StatusCode::BAD_GATEWAY,
-            message: format!("{error:#}"),
-        }
+        Self { status: StatusCode::BAD_GATEWAY, message: format!("{error:#}") }
     }
 }
 

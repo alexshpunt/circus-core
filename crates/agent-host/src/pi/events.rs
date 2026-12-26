@@ -86,35 +86,26 @@ impl Translator {
             "message_update" => self.update_message(&event["assistantMessageEvent"]),
             "message_end" => self.end_message(&event["message"]),
             "tool_execution_start" => self.start_call(event).into(),
-            "tool_execution_update" => {
-                tools::with_output(text(&event["toolCallId"]), &event["partialResult"]).into()
-            }
+            "tool_execution_update" => tools::with_output(text(&event["toolCallId"]), &event["partialResult"]).into(),
             "tool_execution_end" => self.end_call(event).into(),
             "compaction_start" => Updates(self.start_compaction()),
             "compaction_end" => Updates(self.end_compaction(event)),
             "auto_retry_start" | "summarization_retry_scheduled" => retry_notice(event).into(),
-            "auto_retry_end" if event["success"] == false => notice(
-                "error",
-                "Pi stopped trying again",
-                event["finalError"].as_str(),
-            )
-            .into(),
+            "auto_retry_end" if event["success"] == false => {
+                notice("error", "Pi stopped trying again", event["finalError"].as_str()).into()
+            }
             "extension_error" => notice(
                 "error",
                 &format!("Extension failed: {}", text(&event["extensionPath"])),
                 event["error"].as_str(),
             )
             .into(),
-            "session_info_changed" => {
-                json!({ "sessionUpdate": "session_info_update", "title": event["name"] }).into()
-            }
+            "session_info_changed" => json!({ "sessionUpdate": "session_info_update", "title": event["name"] }).into(),
             "auto_retry_end" => Skipped("The next answer shows that the retry worked"),
             "summarization_retry_attempt_start" | "summarization_retry_finished" => {
                 Skipped("The notice about the retry and the end of the compaction say this")
             }
-            "turn_start" | "turn_end" => {
-                Skipped("ACP has no model turns, only the work of the session")
-            }
+            "turn_start" | "turn_end" => Skipped("ACP has no model turns, only the work of the session"),
             "agent_end" => Skipped("Pi can still retry or compact: agent_settled ends the work"),
             "entry_appended" => self.append_entry(&event["entry"]),
             _ => Unknown,
@@ -176,8 +167,7 @@ impl Translator {
             Some(entry) => format!("x-{entry}"),
             None => self.ids.next(MessageKind::Custom, message),
         };
-        (message["display"] == true)
-            .then(|| extension_message(&id, &message["content"], &message["customType"]))
+        (message["display"] == true).then(|| extension_message(&id, &message["content"], &message["customType"]))
     }
 
     /// A complete assistant message, for a replay.
@@ -206,29 +196,20 @@ impl Translator {
     pub fn call_result(&mut self, message: &Value) -> Value {
         let id = text(&message["toolCallId"]);
         self.open_calls.remove(id);
-        tools::finished(
-            id,
-            message,
-            message["isError"] == true,
-            self.call_paths.get(id).map(String::as_str),
-        )
+        tools::finished(id, message, message["isError"] == true, self.call_paths.get(id).map(String::as_str))
     }
 
     /// Ends the calls that got no result, such as after a cancelled answer.
     pub fn cancel_open_calls(&mut self) -> Vec<Value> {
         let mut open: Vec<_> = self.open_calls.drain().collect();
         open.sort();
-        open.iter()
-            .map(|id| tools::with_status(id, "cancelled"))
-            .collect()
+        open.iter().map(|id| tools::with_status(id, "cancelled")).collect()
     }
 
     /// An extension can store a message without the events of a message.
     fn append_entry(&mut self, entry: &Value) -> Translation {
         match text(&entry["type"]) {
-            "custom_message" => self
-                .custom_message(entry)
-                .map_or(Translation::Skipped(HIDDEN_MESSAGE), Into::into),
+            "custom_message" => self.custom_message(entry).map_or(Translation::Skipped(HIDDEN_MESSAGE), Into::into),
             "custom" => Translation::Skipped("An extension stored data of its own"),
             _ => Translation::Skipped("The events already gave the content of this entry"),
         }
@@ -264,9 +245,7 @@ impl Translator {
                 self.written_calls.clear();
                 Skipped("The message gets visible with its first text, thought or call")
             }
-            "custom" => self
-                .custom_message(message)
-                .map_or(Skipped(HIDDEN_MESSAGE), Into::into),
+            "custom" => self.custom_message(message).map_or(Skipped(HIDDEN_MESSAGE), Into::into),
             "toolResult" => Skipped("The end of the call already gave this result"),
             "system" => Skipped("The system prompt is not a part of the conversation"),
             _ => Translation::Unknown,
@@ -290,13 +269,9 @@ impl Translator {
             "toolcall_end" => self.complete_call(&event["toolCall"]).into(),
             "toolcall_delta" => match self.written_calls.get(&block_index(event)) {
                 Some(id) => tools::input_chunk(id, text(&event["delta"])).into(),
-                None => {
-                    Skipped("Pi did not announce this call: its arguments come with toolcall_end")
-                }
+                None => Skipped("Pi did not announce this call: its arguments come with toolcall_end"),
             },
-            "start" | "text_start" | "thinking_start" => {
-                Skipped("The block gets visible with its first text")
-            }
+            "start" | "text_start" | "thinking_start" => Skipped("The block gets visible with its first text"),
             "done" | "error" => Skipped("message_end follows with the same content"),
             _ => Translation::Unknown,
         }
@@ -329,11 +304,7 @@ impl Translator {
         self.last_stop = match text(&message["stopReason"]) {
             "length" => json!({ "stopReason": "max_tokens" }),
             "aborted" => json!({ "stopReason": "cancelled" }),
-            "error" => error_stop(
-                message["errorMessage"]
-                    .as_str()
-                    .unwrap_or("The model call failed"),
-            ),
+            "error" => error_stop(message["errorMessage"].as_str().unwrap_or("The model call failed")),
             _ => end_turn(),
         };
         if message["usage"]["totalTokens"].as_u64().unwrap_or_default() == 0 {
@@ -390,9 +361,7 @@ impl Translator {
         let was_running = self.is_running();
         self.compacts = true;
         // The next host can read this event again, and the ID has to stay the same.
-        self.compaction = self
-            .ids
-            .unique(format!("compaction-{}", self.current_message));
+        self.compaction = self.ids.unique(format!("compaction-{}", self.current_message));
         let mut updates = vec![json!({
             "sessionUpdate": "compaction_update",
             "compactionId": self.compaction,
@@ -423,11 +392,7 @@ impl Translator {
         }
 
         if !self.is_running() {
-            self.last_stop = if event["aborted"] == true {
-                json!({ "stopReason": "cancelled" })
-            } else {
-                end_turn()
-            };
+            self.last_stop = if event["aborted"] == true { json!({ "stopReason": "cancelled" }) } else { end_turn() };
             updates.push(self.state());
         }
         updates

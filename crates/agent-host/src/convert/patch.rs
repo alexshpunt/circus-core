@@ -15,10 +15,7 @@ pub fn from_hunks(path: &str, hunks: &str) -> Value {
 /// The change between two contents. A new file has no old one.
 pub fn from_contents(path: &str, old: Option<&str>, new: &str) -> Value {
     let changes = TextDiff::from_lines(old.unwrap_or_default(), new);
-    let hunks = changes
-        .unified_diff()
-        .context_radius(CONTEXT_LINES)
-        .to_string();
+    let hunks = changes.unified_diff().context_radius(CONTEXT_LINES).to_string();
     if old.is_some() {
         return from_hunks(path, &hunks);
     }

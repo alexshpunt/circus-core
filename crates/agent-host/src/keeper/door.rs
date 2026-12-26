@@ -54,18 +54,14 @@ impl Door {
         let socket = folder.join(SOCKET);
         // Without a former host there is no socket.
         let _ = fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket)
-            .with_context(|| format!("listen on {}", socket.display()))?;
+        let listener = UnixListener::bind(&socket).with_context(|| format!("listen on {}", socket.display()))?;
         // The socket is there first: a message that comes now is in the list or knocks.
         let sessions = sessions_with_mail(folder).context("look for messages")?;
         let waiting = sessions.into_iter().filter_map(|session| {
             let start = SessionFiles::new(folder, &session).start().ok()?;
             Some(Knock::new(&session, &start))
         });
-        Ok(Self {
-            listener,
-            waiting: waiting.collect(),
-        })
+        Ok(Self { listener, waiting: waiting.collect() })
     }
 
     pub async fn next(&mut self) -> Knock {

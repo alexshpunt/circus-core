@@ -49,8 +49,7 @@ impl Converter {
         }
         for (id, mut session) in std::mem::take(&mut self.sessions) {
             for prompt in &session.queue {
-                self.sink
-                    .answer(&prompt.request, Err(Failure::internal(EXITED)));
+                self.sink.answer(&prompt.request, Err(Failure::internal(EXITED)));
             }
             if session.works {
                 session.works = false;
@@ -62,12 +61,7 @@ impl Converter {
 
     fn receive_answer(&mut self, mut message: Value) {
         let call = message["id"].as_u64().and_then(|id| self.calls.remove(&id));
-        let Some(Call {
-            seq: cause,
-            request,
-            purpose,
-        }) = call
-        else {
+        let Some(Call { seq: cause, request, purpose }) = call else {
             self.wire.unknown(message);
             return;
         };
@@ -87,13 +81,9 @@ impl Converter {
                 return;
             }
             (Purpose::Open { session, opening }, Ok(result)) => {
-                let id = session
-                    .or_else(|| result["sessionId"].as_str().map(str::to_owned))
-                    .unwrap_or_default();
-                self.sessions
-                    .entry(id.clone())
-                    .or_insert_with(|| Session::new(&id))
-                    .options = setup::config_options(&result["configOptions"]);
+                let id = session.or_else(|| result["sessionId"].as_str().map(str::to_owned)).unwrap_or_default();
+                self.sessions.entry(id.clone()).or_insert_with(|| Session::new(&id)).options =
+                    setup::config_options(&result["configOptions"]);
                 self.continue_opening(id, request, opening, seq);
                 return;
             }
@@ -144,37 +134,18 @@ impl Converter {
                 Ok(result)
             }
             (Purpose::Plain, Ok(_)) => Ok(json!({})),
-            (Purpose::Initialize | Purpose::List | Purpose::Plain, Err(error)) => {
-                Err(Failure::from_error(&error))
-            }
+            (Purpose::Initialize | Purpose::List | Purpose::Plain, Err(error)) => Err(Failure::from_error(&error)),
         };
-        let outcome = outcome
-            .map(|result| Outcome { result, cause: seq })
-            .map_err(|failure| failure.caused_by(seq));
+        let outcome = outcome.map(|result| Outcome { result, cause: seq }).map_err(|failure| failure.caused_by(seq));
         self.sink.answer(&request, outcome);
     }
 
     /// Sets the next option that the interface wants from the start, or answers it.
-    fn continue_opening(
-        &mut self,
-        id: String,
-        request: Value,
-        mut opening: Opening,
-        cause: Option<usize>,
-    ) {
+    fn continue_opening(&mut self, id: String, request: Value, mut opening: Opening, cause: Option<usize>) {
         if let Some(option) = opening.options.pop_front() {
             let params = set_option(&id, &option);
-            let purpose = Purpose::InitialOption {
-                session: id,
-                opening,
-            };
-            self.call(
-                "session/set_config_option",
-                &params,
-                request,
-                purpose,
-                cause,
-            );
+            let purpose = Purpose::InitialOption { session: id, opening };
+            self.call("session/set_config_option", &params, request, purpose, cause);
             return;
         }
 
@@ -281,10 +252,7 @@ impl Converter {
                 return;
             }
         };
-        if let Some(reason) = updates
-            .last()
-            .and_then(|(_, update)| session.remember(update))
-        {
+        if let Some(reason) = updates.last().and_then(|(_, update)| session.remember(update)) {
             updates.pop();
             if updates.is_empty() {
                 self.wire.skipped(message, reason);

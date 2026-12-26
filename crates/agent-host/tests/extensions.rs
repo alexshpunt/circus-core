@@ -1,10 +1,11 @@
 //! The switches and the data of the extensions of Circus on their way to Pi and back.
+#![cfg(unix)]
 
 mod common;
 
 use std::{path::Path, sync::Arc};
 
-use circus_host::{
+use agent_host::{
     agents::{AgentSpec, Protocol},
     extensions::Extension,
     history::Store,
@@ -16,17 +17,12 @@ use common::{Run, empty_history, fake_agent};
 const NAME: &str = "board";
 
 fn extended_pi() -> AgentSpec {
-    let board = Extension {
-        name: NAME.to_owned(),
-        entries: vec!["test:got".to_owned()],
-    };
+    let board = Extension { name: NAME.to_owned(), entries: vec!["test:got".to_owned()] };
     fake_agent(Protocol::PiRpc, "fake-pi.mjs").extended_by(vec![board], Path::new("bridge.js"))
 }
 
 async fn open_session(run: &Run, id: u64) -> String {
-    let opened = run
-        .request(id, "session/new", json!({ "cwd": "/tmp" }))
-        .await;
+    let opened = run.request(id, "session/new", json!({ "cwd": "/tmp" })).await;
     let commands = opened["availableCommands"].to_string();
     assert!(!commands.contains("circus-"), "{commands}");
     opened["sessionId"].as_str().unwrap().to_owned()
@@ -54,13 +50,7 @@ fn turn(run: &Run, on: bool) {
 async fn each_pi_learns_the_switch_when_it_starts_and_when_the_user_changes_it() {
     let run = Run::start_agent("extensions-switch", extended_pi()).await;
     let first = open_session(&run, 1).await;
-    stored(
-        &run,
-        &first,
-        "circus-switch",
-        json!({ "name": NAME, "on": true }),
-    )
-    .await;
+    stored(&run, &first, "circus-switch", json!({ "name": NAME, "on": true })).await;
 
     turn(&run, false);
     let off = json!({ "name": NAME, "on": false });
@@ -100,9 +90,6 @@ async fn pi_without_the_bridge_gets_no_command() {
     run.send(2, "_app.circus/session/send", params);
     let answer = run.answer_to(2).await;
     assert!(answer["error"].is_object(), "{answer}");
-    let sent = run
-        .records()
-        .iter()
-        .any(|record| record["native"]["type"] == "prompt");
+    let sent = run.records().iter().any(|record| record["native"]["type"] == "prompt");
     assert!(!sent);
 }

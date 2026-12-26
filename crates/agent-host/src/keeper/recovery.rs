@@ -15,11 +15,7 @@ pub struct Recovery {
 impl Recovery {
     /// Returns nothing without a terminal.
     pub fn new(start: &Start) -> Option<Self> {
-        Some(Self {
-            core: Core::new(start.core.clone()),
-            terminal: start.terminal.clone()?,
-            last: None,
-        })
+        Some(Self { core: Core::new(start.core.clone()), terminal: start.terminal.clone()?, last: None })
     }
 
     pub fn prepare(&mut self, command: Vec<String>) {
@@ -43,9 +39,7 @@ impl Recovery {
     pub async fn forget(self) {
         wait_for(self.last).await;
         if let Err(error) = self.core.never_recover(&self.terminal).await {
-            terminal::note(&format!(
-                "The core can start this terminal again: {error:#}"
-            ));
+            terminal::note(&format!("The core can start this terminal again: {error:#}"));
         }
     }
 }

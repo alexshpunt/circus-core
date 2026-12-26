@@ -17,11 +17,7 @@ pub struct Wire {
 
 impl Wire {
     pub fn new(process: Arc<AgentProcess>, log: AgentLog) -> Self {
-        Self {
-            process,
-            log,
-            next_id: 1,
-        }
+        Self { process, log, next_id: 1 }
     }
 
     /// The ID of the next request. A former host used the ones before it.
@@ -34,12 +30,7 @@ impl Wire {
     }
 
     /// Sends a request. Returns its ID and its journal line.
-    pub fn request(
-        &mut self,
-        method: &str,
-        params: &Value,
-        cause: Option<usize>,
-    ) -> (u64, Option<usize>) {
+    pub fn request(&mut self, method: &str, params: &Value, cause: Option<usize>) -> (u64, Option<usize>) {
         let id = self.next_id;
         self.next_id += 1;
         let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
@@ -53,10 +44,7 @@ impl Wire {
 
     pub fn send(&self, message: Value, cause: Option<usize>) -> Option<usize> {
         let line = message.to_string();
-        let seq = self.log.add(&Entry {
-            cause,
-            ..self.entry(Direction::ToAgent, message)
-        });
+        let seq = self.log.add(&Entry { cause, ..self.entry(Direction::ToAgent, message) });
         // An error means that the process is stopping. Its end answers everything that is open.
         let _ = self.process.write_line(&line);
         seq
@@ -64,17 +52,11 @@ impl Wire {
 
     /// Writes a message of the agent to the journal. `cause` is the request that it answers.
     pub fn received(&self, message: Value, cause: Option<usize>) -> Option<usize> {
-        self.log.add(&Entry {
-            cause,
-            ..self.entry(Direction::FromAgent, message)
-        })
+        self.log.add(&Entry { cause, ..self.entry(Direction::FromAgent, message) })
     }
 
     pub fn skipped(&self, message: Value, reason: &str) {
-        self.log.add(&Entry {
-            skipped: Some(reason.to_owned()),
-            ..self.entry(Direction::FromAgent, message)
-        });
+        self.log.add(&Entry { skipped: Some(reason.to_owned()), ..self.entry(Direction::FromAgent, message) });
     }
 
     pub fn unknown(&self, message: Value) {

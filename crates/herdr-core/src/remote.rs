@@ -1005,6 +1005,7 @@ pub fn route(core: &Core, method: &str, params: &Value) -> Result<Option<(To, Va
             | "server.sleep_settings"
             | "machine.exec"
             | "machine.exec_stream"
+            | "agents.start"
             | "file.read"
             | "file.write"
             | "file.edit"
@@ -1099,6 +1100,9 @@ fn deadline_for(core: &Core, method: &str, params: &Value) -> Duration {
         // Its own timeout, then the time to end everything it started.
         let secs = params["timeout"].as_f64().unwrap_or(crate::exec::DEFAULT_TIMEOUT).clamp(0.0, 600.0);
         return config.machine_timeout() + Duration::from_secs_f64(secs) + Duration::from_secs(5);
+    }
+    if method == "agents.start" {
+        return config.machine_timeout() + crate::agents::START_LIMIT;
     }
     let waits =
         method == "terminal.wait" || (params["wait"] == true && matches!(method, "terminal.run" | "terminal.send"));

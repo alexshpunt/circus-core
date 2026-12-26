@@ -69,9 +69,7 @@ impl Store {
             fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
         }
         let database = open_database(path).with_context(|| format!("open {}", path.display()))?;
-        Ok(Self {
-            database: Mutex::new(database),
-        })
+        Ok(Self { database: Mutex::new(database) })
     }
 
     pub fn find(&self, of: Conversation, key: &str) -> Result<Option<Item>> {
@@ -145,12 +143,7 @@ impl Store {
                     "INSERT INTO entries (agent, session, id, entry) VALUES (?, ?, ?, ?)
                     ON CONFLICT DO NOTHING",
                 )?
-                .execute(params![
-                    of.agent,
-                    of.session,
-                    entry["id"].as_str().unwrap_or_default(),
-                    entry.to_string()
-                ])?;
+                .execute(params![of.agent, of.session, entry["id"].as_str().unwrap_or_default(), entry.to_string()])?;
         }
         Ok(change.commit()?)
     }
@@ -178,11 +171,7 @@ impl Store {
             if is_complete {
                 // There is one more, so the last item is not the first of the conversation.
                 updates.reverse();
-                return Ok(Page {
-                    updates,
-                    before: start,
-                    entries,
-                });
+                return Ok(Page { updates, before: start, entries });
             }
             let mut item = read(row.get(0)?, &row.get::<_, String>(1)?)?;
             item.empty_tool_pictures();
@@ -192,11 +181,7 @@ impl Store {
             start = Some(item.key);
         }
         updates.reverse();
-        Ok(Page {
-            updates,
-            before: None,
-            entries,
-        })
+        Ok(Page { updates, before: None, entries })
     }
 
     /// The items from the one with this key to the end, or all.
@@ -210,21 +195,15 @@ impl Store {
                 ))
                 ORDER BY position",
             )?;
-            let rows = query.query_map(params![of.agent, of.session, start], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })?;
+            let rows = query.query_map(params![of.agent, of.session, start], |row| Ok((row.get(0)?, row.get(1)?)))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
         // Other conversations can use the file while this one is read.
-        rows.into_iter()
-            .map(|(key, text)| read(key, &text))
-            .collect()
+        rows.into_iter().map(|(key, text)| read(key, &text)).collect()
     }
 
     fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.database
-            .lock()
-            .expect("no code panics while it holds the database")
+        self.database.lock().expect("no code panics while it holds the database")
     }
 }
 
@@ -250,19 +229,15 @@ fn open_database(path: &Path) -> Result<Connection> {
 
 /// In the order in which the agent stored them.
 fn entries_of(database: &Connection, of: Conversation) -> Result<Vec<Value>> {
-    let mut query = database.prepare_cached(
-        "SELECT entry FROM entries WHERE agent = ? AND session = ? ORDER BY rowid",
-    )?;
+    let mut query =
+        database.prepare_cached("SELECT entry FROM entries WHERE agent = ? AND session = ? ORDER BY rowid")?;
     let texts = query.query_map(params![of.agent, of.session], |row| row.get(0))?;
-    texts
-        .map(|text| Ok(serde_json::from_str(&text.map(|text: String| text)?)?))
-        .collect()
+    texts.map(|text| Ok(serde_json::from_str(&text.map(|text: String| text)?)?)).collect()
 }
 
 fn whole(change: &Transaction, of: Conversation) -> Result<Vec<(Item, i64)>> {
-    let mut query = change.prepare_cached(
-        "SELECT key, item, position FROM items WHERE agent = ? AND session = ? ORDER BY position",
-    )?;
+    let mut query = change
+        .prepare_cached("SELECT key, item, position FROM items WHERE agent = ? AND session = ? ORDER BY position")?;
     let mut rows = query.query(params![of.agent, of.session])?;
     let mut items = Vec::new();
     while let Some(row) = rows.next()? {
@@ -278,13 +253,7 @@ fn put(change: &Transaction, of: Conversation, item: &Item, position: i64) -> Re
             "INSERT INTO items (agent, session, key, item, position) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT DO UPDATE SET item = excluded.item, position = excluded.position",
         )?
-        .execute(params![
-            of.agent,
-            of.session,
-            item.key,
-            item.update.to_string(),
-            position
-        ])?;
+        .execute(params![of.agent, of.session, item.key, item.update.to_string(), position])?;
     Ok(())
 }
 
@@ -300,10 +269,7 @@ mod tests {
     use super::*;
     use crate::history::item::key_of;
 
-    const CHAT: Conversation = Conversation {
-        agent: "fake",
-        session: "s1",
-    };
+    const CHAT: Conversation = Conversation { agent: "fake", session: "s1" };
 
     fn message(kind: &str, number: usize) -> Item {
         let update = json!({
@@ -358,8 +324,7 @@ mod tests {
             ],
         });
         let store = Store::open(Path::new(":memory:")).unwrap();
-        let items =
-            [&asked, &called].map(|update| Item::new(key_of(update).unwrap(), update, None));
+        let items = [&asked, &called].map(|update| Item::new(key_of(update).unwrap(), update, None));
         store.save(CHAT, &items).unwrap();
 
         let page = store.page(CHAT, None).unwrap();
@@ -378,11 +343,7 @@ mod tests {
         store.save(CHAT, &[four]).unwrap();
 
         let page = store.page(CHAT, None).unwrap();
-        let ids: Vec<_> = page
-            .updates
-            .iter()
-            .map(|update| update["messageId"].as_str().unwrap())
-            .collect();
+        let ids: Vec<_> = page.updates.iter().map(|update| update["messageId"].as_str().unwrap()).collect();
         assert_eq!(ids, ["1", "2", "3", "4"]);
     }
 }

@@ -42,10 +42,7 @@ pub struct Start {
 
 impl SessionFiles {
     pub fn new(folder: &Path, session: &str) -> Self {
-        Self {
-            folder: folder.to_owned(),
-            session: session.to_owned(),
-        }
+        Self { folder: folder.to_owned(), session: session.to_owned() }
     }
 
     pub fn session(&self) -> &str {
@@ -111,12 +108,7 @@ impl SessionFiles {
     /// A reader finds the old content or the new one, never a part.
     fn replace(&self, ending: &str, content: &[u8]) -> io::Result<()> {
         let new = self.with_ending(&format!("{ending}.new"));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(PRIVATE)
-            .open(&new)?;
+        let mut file = OpenOptions::new().write(true).create(true).truncate(true).mode(PRIVATE).open(&new)?;
         file.write_all(content)?;
         fs::rename(&new, self.with_ending(ending))
     }

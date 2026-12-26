@@ -96,11 +96,7 @@ impl Member {
         sink: Sink,
         members: Arc<Members>,
     ) -> Arc<Self> {
-        let Started {
-            process,
-            output,
-            past,
-        } = started;
+        let Started { process, output, past } = started;
         let process = Arc::new(process);
         let mut dialect = match protocol {
             Protocol::AcpV1 => Dialect::v1(process.clone(), log.clone()),
@@ -128,14 +124,8 @@ impl Member {
             printed: past.as_ref().map_or(0, Past::output_lines),
             covered: 0,
         };
-        let member = Arc::new(Self {
-            process,
-            log,
-            sink,
-            members,
-            state: Mutex::new(state),
-            ended: watch::Sender::new(false),
-        });
+        let member =
+            Arc::new(Self { process, log, sink, members, state: Mutex::new(state), ended: watch::Sender::new(false) });
         member.members.add(&member);
         tokio::spawn(member.clone().read(output));
         member
@@ -181,19 +171,12 @@ impl Member {
                 self.sink.answer(id, Err(Failure::internal(EXITED)));
                 return;
             }
-            let request = Request {
-                id: id.clone(),
-                purpose,
-            };
+            let request = Request { id: id.clone(), purpose };
             state.requests.insert(id.to_string(), request);
         }
         state.is_initialized |= message["method"] == "initialize";
         let opens = message["method"] == "session/resume" && state.has_question();
-        let opened = if opens {
-            state.dialect.open_with_question(message)
-        } else {
-            None
-        };
+        let opened = if opens { state.dialect.open_with_question(message) } else { None };
         let told = opened.unwrap_or_else(|| state.dialect.send(message, cause));
         self.deliver_all(&mut state, told);
     }
@@ -241,12 +224,7 @@ impl Member {
     }
 
     /// Makes a request of the host itself. Returns nothing if the process ends before it answers.
-    async fn call(
-        self: &Arc<Self>,
-        method: &str,
-        params: &Value,
-        cause: Option<usize>,
-    ) -> Option<Value> {
+    async fn call(self: &Arc<Self>, method: &str, params: &Value, cause: Option<usize>) -> Option<Value> {
         let id = Uuid::now_v7().to_string();
         let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
         self.log_own(&self.state(), Direction::ToAgent, &message);
@@ -276,11 +254,7 @@ impl Member {
 
     fn take_typed(&self, typed: Typed) {
         let mut state = self.state();
-        let State {
-            typed: waiting,
-            name,
-            ..
-        } = &mut *state;
+        let State { typed: waiting, name, .. } = &mut *state;
         if let Some(waiting) = waiting {
             waiting.push(typed);
         } else if let Some(name) = name {
@@ -321,8 +295,7 @@ impl Member {
         for (id, question) in state.questions.drain() {
             if !question.is_cancelled {
                 let params = json!({ "requestId": id });
-                let cancel =
-                    json!({ "jsonrpc": "2.0", "method": "$/cancel_request", "params": params });
+                let cancel = json!({ "jsonrpc": "2.0", "method": "$/cancel_request", "params": params });
                 self.sink.send(cancel, None);
             }
         }
@@ -356,11 +329,7 @@ impl Member {
             let process = state.name.as_deref().unwrap_or("agent");
             let known = format!("{process}/{raw}");
             let id = mem::replace(id, known.as_str().into());
-            let question = Question {
-                id,
-                request: message.clone(),
-                is_cancelled: false,
-            };
+            let question = Question { id, request: message.clone(), is_cancelled: false };
             state.questions.insert(known, question);
         }
         if let Some(session) = message["params"]["sessionId"].as_str() {
@@ -463,9 +432,7 @@ impl Member {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state
-            .lock()
-            .expect("no code panics while it holds the state")
+        self.state.lock().expect("no code panics while it holds the state")
     }
 }
 
@@ -493,11 +460,7 @@ fn was_initialized(past: &Past) -> bool {
                 asked = message.get("id").cloned();
                 false
             }
-            Pipe::Output => {
-                asked.is_some()
-                    && message.get("id") == asked.as_ref()
-                    && message.get("result").is_some()
-            }
+            Pipe::Output => asked.is_some() && message.get("id") == asked.as_ref() && message.get("result").is_some(),
             _ => false,
         })
 }

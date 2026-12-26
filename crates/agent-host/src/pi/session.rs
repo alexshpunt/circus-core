@@ -85,13 +85,7 @@ struct Shell {
 
 impl Session {
     /// The session that this process opens or already has.
-    pub fn new(
-        id: String,
-        folder: PathBuf,
-        started: StartedPi,
-        sink: Sink,
-        switches: Switches,
-    ) -> Arc<Self> {
+    pub fn new(id: String, folder: PathBuf, started: StartedPi, sink: Sink, switches: Switches) -> Arc<Self> {
         let StartedPi { rpc, output, past } = started;
         let was_running = past.is_some();
         let printed = past.as_ref().map_or(0, Past::output_lines);
@@ -114,15 +108,7 @@ impl Session {
             backlog: past.map(Backlog::new),
             typed: Some(Vec::new()),
         };
-        let session = Arc::new(Self {
-            id,
-            folder,
-            rpc,
-            sink,
-            switches,
-            was_running,
-            state: Mutex::new(state),
-        });
+        let session = Arc::new(Self { id, folder, rpc, sink, switches, was_running, state: Mutex::new(state) });
         tokio::spawn(session.clone().read(output));
         session
     }
@@ -146,11 +132,7 @@ impl Session {
     }
 
     /// The settings and commands, for the answer that opens the session.
-    pub async fn load_setup(
-        &self,
-        initial_options: &[Value],
-        cause: Option<usize>,
-    ) -> Result<Outcome, Failure> {
+    pub async fn load_setup(&self, initial_options: &[Value], cause: Option<usize>) -> Result<Outcome, Failure> {
         self.load_config(cause).await?;
         for option in initial_options {
             self.set_option(option, cause).await?;
@@ -174,11 +156,7 @@ impl Session {
     /// Reads the stored conversation, so that new IDs continue the old ones, and sends it if the interface wants it.
     /// What happened without a host is a part of the replay: the entries know its times, and the events know
     /// what is not over yet.
-    pub async fn load_history(
-        self: &Arc<Self>,
-        replays: bool,
-        cause: Option<usize>,
-    ) -> Result<(), Failure> {
+    pub async fn load_history(self: &Arc<Self>, replays: bool, cause: Option<usize>) -> Result<(), Failure> {
         let answer = self.call(json!({ "type": "get_entries" }), cause).await?;
         let (entries, leaf) = (entries_of(&answer.result), &answer.result["leafId"]);
         self.continue_after(entries, leaf);
@@ -310,11 +288,7 @@ impl Session {
     pub fn cancel_request(self: &Arc<Self>, request: &Value, cause: Option<usize>) -> bool {
         let withdrawal = {
             let mut state = self.state();
-            if state
-                .terminals
-                .values()
-                .any(|shell| shell.request == *request)
-            {
+            if state.terminals.values().any(|shell| shell.request == *request) {
                 self.tell_pi(json!({ "type": "abort_bash" }), cause);
                 return true;
             }
@@ -346,11 +320,7 @@ impl Session {
         true
     }
 
-    pub async fn set_option(
-        &self,
-        option: &Value,
-        cause: Option<usize>,
-    ) -> Result<Outcome, Failure> {
+    pub async fn set_option(&self, option: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         let command = set_command(option).map_err(Failure::invalid)?;
         self.state().option_changes += 1;
         let changed = self.change_option(command, cause).await;
@@ -358,54 +328,31 @@ impl Session {
         changed
     }
 
-    async fn change_option(
-        &self,
-        command: Value,
-        cause: Option<usize>,
-    ) -> Result<Outcome, Failure> {
+    async fn change_option(&self, command: Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         self.call(command, cause).await?;
         let cause = self.load_config(cause).await?;
         let options = self.state().config.options();
-        Ok(Outcome {
-            result: json!({ "configOptions": options }),
-            cause,
-        })
+        Ok(Outcome { result: json!({ "configOptions": options }), cause })
     }
 
     pub async fn set_title(&self, title: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         let command = json!({ "type": "set_session_name", "name": title });
         let outcome = self.call(command, cause).await?;
         self.state().title = title.as_str().map(str::to_owned);
-        Ok(Outcome {
-            result: json!({ "title": title }),
-            cause: outcome.cause,
-        })
+        Ok(Outcome { result: json!({ "title": title }), cause: outcome.cause })
     }
 
     pub async fn tree(&self, cause: Option<usize>) -> Result<Outcome, Failure> {
         let answer = self.call(json!({ "type": "get_entries" }), cause).await?;
-        Ok(Outcome {
-            result: history::tree(entries_of(&answer.result), &answer.result["leafId"]),
-            cause: answer.cause,
-        })
+        Ok(Outcome { result: history::tree(entries_of(&answer.result), &answer.result["leafId"]), cause: answer.cause })
     }
 
     /// Runs a command of the user in the shell of the session.
-    pub async fn run_shell(
-        &self,
-        request: Value,
-        params: &Value,
-        cause: Option<usize>,
-    ) -> Result<Outcome, Failure> {
-        let command = params["command"]
-            .as_str()
-            .ok_or_else(|| Failure::invalid("The command is missing"))?;
+    pub async fn run_shell(&self, request: Value, params: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
+        let command = params["command"].as_str().ok_or_else(|| Failure::invalid("The command is missing"))?;
         let id = self.rpc.new_id();
         let terminal = format!("shell-{id}");
-        let shell = Shell {
-            terminal: terminal.clone(),
-            request,
-        };
+        let shell = Shell { terminal: terminal.clone(), request };
         self.state().terminals.insert(id.clone(), shell);
         let folder = self.folder.to_string_lossy();
         self.update(history::shell_start(&terminal, command, &folder), cause);
@@ -421,10 +368,7 @@ impl Session {
         let answer = answer?;
         let exit_code = &answer.result["exitCode"];
         self.update(history::shell_end(&terminal, exit_code), answer.cause);
-        Ok(Outcome {
-            result: json!({ "terminalId": terminal, "exitCode": exit_code }),
-            cause: answer.cause,
-        })
+        Ok(Outcome { result: json!({ "terminalId": terminal, "exitCode": exit_code }), cause: answer.cause })
     }
 
     /// Ends the work and the process. Pi stops its work itself when its input ends. An `abort` before that would look
@@ -523,8 +467,7 @@ impl Session {
                 let seq = self.rpc.log_event(record, None, false);
                 let mut params = state.queue.content();
                 params["sessionId"] = self.id.as_str().into();
-                let message =
-                    json!({ "jsonrpc": "2.0", "method": "_app.circus/queue", "params": params });
+                let message = json!({ "jsonrpc": "2.0", "method": "_app.circus/queue", "params": params });
                 self.sink.send(message, seq);
             }
             "bash_execution_update" => self.receive_shell_output(record),
@@ -564,15 +507,13 @@ impl Session {
         };
         let seq = self.rpc.log_event(record, skipped, unknown);
         for update in updates {
-            let message =
-                (update["sessionUpdate"] == "user_message").then(|| update["messageId"].clone());
+            let message = (update["sessionUpdate"] == "user_message").then(|| update["messageId"].clone());
             self.update(update, seq);
             if let Some(message) = message
                 && let Some(prompt) = state.queue.message_started()
             {
                 let result = json!({ "messageId": message });
-                self.sink
-                    .answer(&prompt.request, Ok(Outcome { result, cause: seq }));
+                self.sink.answer(&prompt.request, Ok(Outcome { result, cause: seq }));
             }
         }
 
@@ -603,8 +544,7 @@ impl Session {
 
         let disposition = record["data"]["disposition"].take();
         record["data"]["disposition"] = disposition.clone();
-        let error = (record["success"] != true)
-            .then(|| record["error"].as_str().unwrap_or("Pi refused").to_owned());
+        let error = (record["success"] != true).then(|| record["error"].as_str().unwrap_or("Pi refused").to_owned());
         let seq = self.rpc.receive_answer(record);
 
         if let Some(error) = error {
@@ -673,13 +613,10 @@ impl Session {
 
     fn receive_shell_output(&self, record: Value) {
         let state = self.state();
-        let update = record["id"]
-            .as_str()
-            .and_then(|id| state.terminals.get(id))
-            .map(|shell| {
-                let output = record["delta"].as_str().unwrap_or_default();
-                history::shell_output(&shell.terminal, output)
-            });
+        let update = record["id"].as_str().and_then(|id| state.terminals.get(id)).map(|shell| {
+            let output = record["delta"].as_str().unwrap_or_default();
+            history::shell_output(&shell.terminal, output)
+        });
         let unknown = update.is_none();
         let seq = self.rpc.log_event(record, None, unknown);
         if let Some(update) = update {
@@ -695,16 +632,12 @@ impl Session {
         {
             let update = notice("warning", "Pi did not report its state", None);
             self.update(update, None);
-            self.rpc
-                .log()
-                .note(format!("Session {}: {failure:?}", self.id));
+            self.rpc.log().note(format!("Session {}: {failure:?}", self.id));
         }
     }
 
     async fn try_refresh(&self, settled: bool) -> Result<(), Failure> {
-        let stats = self
-            .call(json!({ "type": "get_session_stats" }), None)
-            .await?;
+        let stats = self.call(json!({ "type": "get_session_stats" }), None).await?;
         self.update(usage_update(&stats.result), stats.cause);
         if !settled {
             return Ok(());
@@ -737,22 +670,15 @@ impl Session {
 
     async fn load_config(&self, cause: Option<usize>) -> Result<Option<usize>, Failure> {
         // Without this first answer the process ended before it opened the session.
-        let mut current = self
-            .call(json!({ "type": "get_state" }), cause)
-            .await
-            .map_err(|failure| {
-                if self.is_alive() {
-                    failure
-                } else {
-                    Failure::new(NOT_FOUND, format!("Pi did not open session {}", self.id))
-                }
-            })?;
-        let mut models = self
-            .call(json!({ "type": "get_available_models" }), cause)
-            .await?;
-        let mut levels = self
-            .call(json!({ "type": "get_available_thinking_levels" }), cause)
-            .await?;
+        let mut current = self.call(json!({ "type": "get_state" }), cause).await.map_err(|failure| {
+            if self.is_alive() {
+                failure
+            } else {
+                Failure::new(NOT_FOUND, format!("Pi did not open session {}", self.id))
+            }
+        })?;
+        let mut models = self.call(json!({ "type": "get_available_models" }), cause).await?;
+        let mut levels = self.call(json!({ "type": "get_available_thinking_levels" }), cause).await?;
 
         let mut state = self.state();
         state.title = current.result["sessionName"].as_str().map(str::to_owned);
@@ -786,8 +712,7 @@ impl Session {
         });
         self.update(update, cause);
         let result = json!({ "messageId": message });
-        self.sink
-            .answer(&prompt.request, Ok(Outcome { result, cause }));
+        self.sink.answer(&prompt.request, Ok(Outcome { result, cause }));
     }
 
     fn stop_work(self: &Arc<Self>, cause: Option<usize>) {
@@ -832,9 +757,7 @@ impl Session {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state
-            .lock()
-            .expect("no code panics while it holds the state")
+        self.state.lock().expect("no code panics while it holds the state")
     }
 }
 

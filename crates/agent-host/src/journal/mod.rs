@@ -117,14 +117,7 @@ impl Journal {
             .with_context(|| format!("create {}", path.display()))?;
 
         let (written, _) = watch::channel(Written::default());
-        Ok(Self {
-            path,
-            file: Arc::new(file),
-            state: Mutex::new(State {
-                written,
-                marks: vec![0],
-            }),
-        })
+        Ok(Self { path, file: Arc::new(file), state: Mutex::new(State { written, marks: vec![0] }) })
     }
 
     pub fn path(&self) -> &Path {
@@ -138,10 +131,7 @@ impl Journal {
 
     /// Writes the entry and returns its number.
     pub fn append(&self, entry: &Entry) -> Result<usize> {
-        let mut state = self
-            .state
-            .lock()
-            .expect("no code panics while it holds the journal");
+        let mut state = self.state.lock().expect("no code panics while it holds the journal");
         let written = *state.written.borrow();
         let seq = written.lines + 1;
         let time = format!("{:.3}", Timestamp::now());
@@ -149,9 +139,7 @@ impl Journal {
         line.push(b'\n');
 
         // The next line overwrites one that a full disk cut off.
-        self.file
-            .write_all_at(&line, written.bytes)
-            .with_context(|| format!("write {}", self.path.display()))?;
+        self.file.write_all_at(&line, written.bytes).with_context(|| format!("write {}", self.path.display()))?;
 
         let bytes = written.bytes + line.len() as u64;
         if seq.is_multiple_of(LINES_PER_MARK) {
@@ -163,23 +151,12 @@ impl Journal {
 
     /// Reads the lines after `seq` and then each new one.
     pub fn read_after(&self, seq: usize) -> Reader {
-        let state = self
-            .state
-            .lock()
-            .expect("no code panics while it holds the journal");
+        let state = self.state.lock().expect("no code panics while it holds the journal");
         // A number from another journal can be too high. Its reader gets only what is new.
         let last_seen = seq.min(state.written.borrow().lines);
         let mark = last_seen / LINES_PER_MARK;
-        let start = Written {
-            lines: mark * LINES_PER_MARK,
-            bytes: state.marks[mark],
-        };
-        Reader::new(
-            self.file.clone(),
-            state.written.subscribe(),
-            start,
-            last_seen,
-        )
+        let start = Written { lines: mark * LINES_PER_MARK, bytes: state.marks[mark] };
+        Reader::new(self.file.clone(), state.written.subscribe(), start, last_seen)
     }
 }
 
@@ -192,10 +169,7 @@ pub struct AgentLog {
 
 impl AgentLog {
     pub fn new(agent: &str, journal: Arc<Journal>) -> Self {
-        Self {
-            agent: agent.to_owned(),
-            journal,
-        }
+        Self { agent: agent.to_owned(), journal }
     }
 
     pub fn entry(&self, direction: Direction) -> Entry {
@@ -204,17 +178,11 @@ impl AgentLog {
 
     /// Writes the entry and returns its number.
     pub fn add(&self, entry: &Entry) -> Option<usize> {
-        self.journal
-            .append(entry)
-            .inspect_err(|error| eprintln!("{}: {error:#}", self.agent))
-            .ok()
+        self.journal.append(entry).inspect_err(|error| eprintln!("{}: {error:#}", self.agent)).ok()
     }
 
     pub fn text(&self, direction: Direction, text: String) {
-        self.add(&Entry {
-            text: Some(text),
-            ..self.entry(direction)
-        });
+        self.add(&Entry { text: Some(text), ..self.entry(direction) });
     }
 
     pub fn note(&self, text: String) {

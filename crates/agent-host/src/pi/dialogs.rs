@@ -45,25 +45,16 @@ impl Dialogs {
             for (key, value) in fields.as_object().into_iter().flatten() {
                 params[key] = value.clone();
             }
-            Shown::Notification(
-                json!({ "jsonrpc": "2.0", "method": format!("_app.circus/{name}"), "params": params }),
-            )
+            Shown::Notification(json!({ "jsonrpc": "2.0", "method": format!("_app.circus/{name}"), "params": params }))
         };
 
         match method {
             _ if is_question(method) => self.ask(session, method, record),
             "notify" => {
                 let severity = record["notifyType"].as_str().unwrap_or("info");
-                Shown::Update(notice(
-                    severity,
-                    record["message"].as_str().unwrap_or_default(),
-                    None,
-                ))
+                Shown::Update(notice(severity, record["message"].as_str().unwrap_or_default(), None))
             }
-            "setStatus" => notification(
-                "status",
-                json!({ "key": record["statusKey"], "text": record["statusText"] }),
-            ),
+            "setStatus" => notification("status", json!({ "key": record["statusKey"], "text": record["statusText"] })),
             "setWidget" => notification(
                 "widget",
                 json!({
@@ -104,13 +95,7 @@ impl Dialogs {
 
     fn ask(&mut self, session: &str, method: &str, record: &Value) -> Shown {
         let id = format!("pi/{session}/{}", record["id"].as_str().unwrap_or_default());
-        self.open.insert(
-            id.clone(),
-            OpenDialog {
-                pi_id: record["id"].clone(),
-                confirms: method == "confirm",
-            },
-        );
+        self.open.insert(id.clone(), OpenDialog { pi_id: record["id"].clone(), confirms: method == "confirm" });
 
         let field = match method {
             "select" => json!({ "type": "string", "enum": record["options"] }),
@@ -142,11 +127,7 @@ impl Dialogs {
                 },
             },
         });
-        Shown::Question {
-            id,
-            request,
-            limit: record["timeout"].as_u64().map(Duration::from_millis),
-        }
+        Shown::Question { id, request, limit: record["timeout"].as_u64().map(Duration::from_millis) }
     }
 }
 
@@ -186,9 +167,6 @@ mod tests {
         let id = ask(&mut dialogs, "input");
         let refusal = json!({ "id": id, "result": { "action": "decline" } });
         assert_eq!(dialogs.answer(&refusal).unwrap()["cancelled"], true);
-        assert!(
-            dialogs.answer(&refusal).is_none(),
-            "one question, one answer"
-        );
+        assert!(dialogs.answer(&refusal).is_none(), "one question, one answer");
     }
 }

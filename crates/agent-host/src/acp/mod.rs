@@ -60,21 +60,10 @@ struct Shared {
 
 impl AcpAgent {
     /// Starts the process without a session.
-    pub fn start(
-        agent: &AgentSpec,
-        log: AgentLog,
-        sender: mpsc::UnboundedSender<Told>,
-    ) -> Result<Self> {
+    pub fn start(agent: &AgentSpec, log: AgentLog, sender: mpsc::UnboundedSender<Told>) -> Result<Self> {
         let (sink, members) = (Sink::new(sender), Arc::new(Members::default()));
         let started = agent_process::start_child(&agent.command, None, &log)?;
-        let lobby = Member::new(
-            agent.protocol,
-            None,
-            started,
-            log.clone(),
-            sink.clone(),
-            members.clone(),
-        );
+        let lobby = Member::new(agent.protocol, None, started, log.clone(), sink.clone(), members.clone());
         Ok(Self {
             shared: Arc::new(Shared {
                 agent: agent.clone(),
@@ -121,8 +110,7 @@ impl Shared {
         let Some(method) = message["method"].as_str() else {
             let mut members = self.members.all().into_iter();
             if !members.any(|member| member.answer(&message, cause)) {
-                self.log
-                    .note(format!("Nobody waits for the answer {}", message["id"]));
+                self.log.note(format!("Nobody waits for the answer {}", message["id"]));
             }
             return;
         };
@@ -221,8 +209,7 @@ impl Shared {
         }
         // A session without a process is closed already.
         let result = json!({});
-        self.sink
-            .answer(&message["id"], Ok(Outcome { result, cause }));
+        self.sink.answer(&message["id"], Ok(Outcome { result, cause }));
         Ok(())
     }
 
@@ -260,31 +247,19 @@ impl Shared {
     }
 
     fn add(&self, name: Option<&str>, started: Started) -> Arc<Member> {
-        Member::new(
-            self.agent.protocol,
-            name,
-            started,
-            self.log.clone(),
-            self.sink.clone(),
-            self.members.clone(),
-        )
+        Member::new(self.agent.protocol, name, started, self.log.clone(), self.sink.clone(), self.members.clone())
     }
 
     async fn lock(&self, session: &str) -> OwnedMutexGuard<()> {
         let lock = {
-            let mut opening = self
-                .opening
-                .lock()
-                .expect("no code panics while it holds the locks");
+            let mut opening = self.opening.lock().expect("no code panics while it holds the locks");
             opening.entry(session.to_owned()).or_default().clone()
         };
         lock.lock_owned().await
     }
 
     fn hello(&self) -> MutexGuard<'_, Value> {
-        self.hello
-            .lock()
-            .expect("no code panics while it holds the parameters")
+        self.hello.lock().expect("no code panics while it holds the parameters")
     }
 }
 

@@ -44,14 +44,7 @@ struct Answer {
 
 impl Rpc {
     pub fn new(process: AgentProcess, log: AgentLog, session: String) -> Self {
-        Self {
-            process,
-            log,
-            session,
-            host: Uuid::now_v7(),
-            next_id: AtomicU64::new(1),
-            calls: Mutex::default(),
-        }
+        Self { process, log, session, host: Uuid::now_v7(), next_id: AtomicU64::new(1), calls: Mutex::default() }
     }
 
     pub fn process(&self) -> &AgentProcess {
@@ -69,24 +62,13 @@ impl Rpc {
     }
 
     /// As [`Self::call`], for a command whose events carry its ID.
-    pub async fn call_with_id(
-        &self,
-        id: &str,
-        command: Value,
-        cause: Option<usize>,
-    ) -> Result<Outcome, Failure> {
+    pub async fn call_with_id(&self, id: &str, command: Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         let (done, answer) = oneshot::channel();
-        self.submit(id, command, cause, Some(done))
-            .map_err(|error| Failure::internal(format!("{error:#}")))?;
-        let Answer { mut record, seq } = answer
-            .await
-            .map_err(|_| Failure::internal("Pi exited before it answered"))?;
+        self.submit(id, command, cause, Some(done)).map_err(|error| Failure::internal(format!("{error:#}")))?;
+        let Answer { mut record, seq } = answer.await.map_err(|_| Failure::internal("Pi exited before it answered"))?;
 
         if record["success"] == true {
-            Ok(Outcome {
-                result: record["data"].take(),
-                cause: seq,
-            })
+            Ok(Outcome { result: record["data"].take(), cause: seq })
         } else {
             let message = record["error"].as_str().unwrap_or("Pi refused the command");
             Err(Failure::internal(message).caused_by(seq))
@@ -118,12 +100,7 @@ impl Rpc {
     }
 
     /// Writes an event of Pi to the journal.
-    pub fn log_event(
-        &self,
-        record: Value,
-        skipped: Option<&'static str>,
-        unknown: bool,
-    ) -> Option<usize> {
+    pub fn log_event(&self, record: Value, skipped: Option<&'static str>, unknown: bool) -> Option<usize> {
         self.log_native(Direction::FromAgent, record, None, skipped, unknown)
     }
 
@@ -161,11 +138,7 @@ impl Rpc {
         skipped: Option<&str>,
         unknown: bool,
     ) -> Option<usize> {
-        let problems = if unknown {
-            vec!["The converter does not know this record".to_owned()]
-        } else {
-            Vec::new()
-        };
+        let problems = if unknown { vec!["The converter does not know this record".to_owned()] } else { Vec::new() };
         self.log.add(&Entry {
             native: Some(record),
             session: Some(self.session.clone()),
@@ -177,8 +150,6 @@ impl Rpc {
     }
 
     fn calls(&self) -> std::sync::MutexGuard<'_, HashMap<String, Call>> {
-        self.calls
-            .lock()
-            .expect("no code panics while it holds the calls")
+        self.calls.lock().expect("no code panics while it holds the calls")
     }
 }

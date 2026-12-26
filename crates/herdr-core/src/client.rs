@@ -25,6 +25,11 @@ pub fn remember_exe() {
     build_id();
 }
 
+/// The program that this core starts for itself. After an update it is the new one.
+pub(crate) fn own_exe() -> std::io::Result<std::path::PathBuf> {
+    UPDATE_EXE.get().or_else(|| EXE.get()).cloned().map_or_else(std::env::current_exe, Ok)
+}
+
 /// The package manager this hc came from, or "system package manager" as a
 /// compatibility marker when its folder isn't writable. None for a replaceable install.
 pub fn installed_by() -> Option<&'static str> {
@@ -330,7 +335,7 @@ pub fn spawn_detached(paths: &Paths, args: &[&str], log: &str) -> std::io::Resul
 fn spawn_with_environment(paths: &Paths, args: &[&str], log: &str, explicit: bool) -> std::io::Result<()> {
     paths.create_dirs()?;
     let log = paths.state.join(log);
-    let exe = UPDATE_EXE.get().or_else(|| EXE.get()).cloned().map_or_else(std::env::current_exe, Ok)?;
+    let exe = own_exe()?;
     let core = args.first() == Some(&"serve");
     let exe = if core { platform::core_executable(&exe) } else { exe };
     let mut cmd = Command::new(exe);

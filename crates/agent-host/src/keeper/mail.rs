@@ -24,10 +24,7 @@ impl Mail {
     }
 
     pub fn add(&mut self, text: String, files: &SessionFiles) -> io::Result<Letter> {
-        let letter = Letter {
-            id: Uuid::now_v7().to_string(),
-            text,
-        };
+        let letter = Letter { id: Uuid::now_v7().to_string(), text };
         self.0.push(letter.clone());
         self.save(files)?;
         Ok(letter)

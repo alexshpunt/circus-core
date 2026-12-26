@@ -18,10 +18,7 @@ pub fn material(work: &Work) -> String {
     });
     let steps: Vec<_> = work.steps.iter().map(|step| tell(step, limit)).collect();
     let steps = shorten(&steps.join("\n"), MAX_CHARACTERS);
-    format!(
-        "{}<steps>\n{steps}\n</steps>\n",
-        request.unwrap_or_default()
-    )
+    format!("{}<steps>\n{steps}\n</steps>\n", request.unwrap_or_default())
 }
 
 fn tell(step: &Item, limit: usize) -> String {

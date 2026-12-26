@@ -76,10 +76,7 @@ impl PiAgent {
             opening: tokio::sync::Mutex::default(),
         });
         tokio::spawn(follow_switches(Arc::downgrade(&shared)));
-        Self {
-            shared,
-            alive: AtomicBool::new(true),
-        }
+        Self { shared, alive: AtomicBool::new(true) }
     }
 
     pub fn is_alive(&self) -> bool {
@@ -129,9 +126,7 @@ impl Shared {
         let Some(method) = message["method"].as_str() else {
             let sessions: Vec<_> = self.sessions().values().cloned().collect();
             // An answer to a question that Pi closed in the meantime has no session.
-            sessions
-                .iter()
-                .any(|session| session.answer_dialog(&message, cause));
+            sessions.iter().any(|session| session.answer_dialog(&message, cause));
             return;
         };
         let params = &message["params"];
@@ -150,9 +145,7 @@ impl Shared {
             }
             "$/cancel_request" => {
                 let sessions: Vec<_> = self.sessions().values().cloned().collect();
-                sessions
-                    .iter()
-                    .any(|session| session.cancel_request(&params["requestId"], cause));
+                sessions.iter().any(|session| session.cancel_request(&params["requestId"], cause));
             }
             _ if message.get("id").is_none() => {}
             _ => {
@@ -197,14 +190,9 @@ impl Shared {
             "_app.circus/session/tree" => self.session(params)?.tree(cause).await,
             "_app.circus/session/shell" => {
                 let session = self.session(params)?;
-                session
-                    .run_shell(message["id"].clone(), params, cause)
-                    .await
+                session.run_shell(message["id"].clone(), params, cause).await
             }
-            method => Err(Failure::new(
-                METHOD_NOT_FOUND,
-                format!("The converter for Pi does not know {method}"),
-            )),
+            method => Err(Failure::new(METHOD_NOT_FOUND, format!("The converter for Pi does not know {method}"))),
         }
     }
 
@@ -215,9 +203,7 @@ impl Shared {
             return Ok(self.sessions().values().map(|open| open.info()).collect());
         }
         let program = self.agent.command.first().map_or("", String::as_str);
-        stored::sessions(program, &folder_of(params)?)
-            .await
-            .map_err(|error| Failure::internal(format!("{error:#}")))
+        stored::sessions(program, &folder_of(params)?).await.map_err(|error| Failure::internal(format!("{error:#}")))
     }
 
     fn submit(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
@@ -256,10 +242,7 @@ impl Shared {
             let open = self.session(params).ok();
             match open {
                 Some(session) => session,
-                None => {
-                    self.start(id.to_owned(), &["--session", id], params)
-                        .await?
-                }
+                None => self.start(id.to_owned(), &["--session", id], params).await?,
             }
         };
         let replays = match params["replayFrom"]["type"].as_str() {
@@ -283,17 +266,9 @@ impl Shared {
     /// so that the original session stays open.
     async fn fork(&self, params: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         let source = params["sessionId"].as_str().unwrap_or_default();
-        let StartedPi {
-            rpc, mut output, ..
-        } = open_pi(
-            None,
-            &self
-                .agent
-                .program(&["--session", source], &folder_of(params)?),
-            source,
-            self.log.clone(),
-        )
-        .await?;
+        let StartedPi { rpc, mut output, .. } =
+            open_pi(None, &self.agent.program(&["--session", source], &folder_of(params)?), source, self.log.clone())
+                .await?;
         let rpc = Arc::new(rpc);
         let reader = rpc.clone();
         tokio::spawn(async move {
@@ -306,9 +281,8 @@ impl Shared {
                     reader.receive_answer(record);
                     continue;
                 }
-                let question = (record["type"] == "extension_ui_request").then(|| {
-                    json!({ "type": "extension_ui_response", "id": record["id"], "cancelled": true })
-                });
+                let question = (record["type"] == "extension_ui_request")
+                    .then(|| json!({ "type": "extension_ui_response", "id": record["id"], "cancelled": true }));
                 reader.log_event(record, Some("This process only makes the fork"), false);
                 if let Some(refusal) = question {
                     reader.tell(refusal, None);
@@ -337,15 +311,8 @@ impl Shared {
     }
 
     /// Opens the session with this ID. A session without an answer of the model has no file yet, so Pi creates it.
-    async fn create(
-        &self,
-        id: String,
-        params: &Value,
-        cause: Option<usize>,
-    ) -> Result<Outcome, Failure> {
-        let session = self
-            .start(id.clone(), &["--session-id", &id], params)
-            .await?;
+    async fn create(&self, id: String, params: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
+        let session = self.start(id.clone(), &["--session-id", &id], params).await?;
         let opened = async {
             let mut setup = session.load_setup(initial_options(params), cause).await?;
             session.load_history(false, cause).await?;
@@ -356,37 +323,18 @@ impl Shared {
         self.forget_on_failure(&id, opened.await)
     }
 
-    async fn start(
-        &self,
-        id: String,
-        arguments: &[&str],
-        params: &Value,
-    ) -> Result<Arc<Session>, Failure> {
+    async fn start(&self, id: String, arguments: &[&str], params: &Value) -> Result<Arc<Session>, Failure> {
         let folder = folder_of(params)?;
-        let started = open_pi(
-            self.agent.keepers.as_ref(),
-            &self.agent.program(arguments, &folder),
-            &id,
-            self.log.clone(),
-        )
-        .await?;
-        let session = Session::new(
-            id.clone(),
-            folder,
-            started,
-            self.sink.clone(),
-            self.switches.clone(),
-        );
+        let started =
+            open_pi(self.agent.keepers.as_ref(), &self.agent.program(arguments, &folder), &id, self.log.clone())
+                .await?;
+        let session = Session::new(id.clone(), folder, started, self.sink.clone(), self.switches.clone());
         // Known from the start: an extension can ask a question before the session is ready.
         self.sessions().insert(id, session.clone());
         Ok(session)
     }
 
-    fn forget_on_failure(
-        &self,
-        id: &str,
-        opened: Result<Outcome, Failure>,
-    ) -> Result<Outcome, Failure> {
+    fn forget_on_failure(&self, id: &str, opened: Result<Outcome, Failure>) -> Result<Outcome, Failure> {
         if opened.is_err()
             && let Some(session) = self.sessions().remove(id)
         {
@@ -400,17 +348,11 @@ impl Shared {
 
     fn session(&self, params: &Value) -> Result<Arc<Session>, Failure> {
         let id = params["sessionId"].as_str().unwrap_or_default();
-        self.sessions()
-            .get(id)
-            .filter(|session| session.is_alive())
-            .cloned()
-            .ok_or_else(|| Failure::no_session(id))
+        self.sessions().get(id).filter(|session| session.is_alive()).cloned().ok_or_else(|| Failure::no_session(id))
     }
 
     fn sessions(&self) -> MutexGuard<'_, HashMap<String, Arc<Session>>> {
-        self.sessions
-            .lock()
-            .expect("no code panics while it holds the sessions")
+        self.sessions.lock().expect("no code panics while it holds the sessions")
     }
 }
 
@@ -435,7 +377,5 @@ fn initialized() -> Value {
 }
 
 fn initial_options(params: &Value) -> &[Value] {
-    params["configOptions"]
-        .as_array()
-        .map_or(&[], Vec::as_slice)
+    params["configOptions"].as_array().map_or(&[], Vec::as_slice)
 }

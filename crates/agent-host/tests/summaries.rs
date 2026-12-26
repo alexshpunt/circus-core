@@ -1,10 +1,11 @@
 //! The lines about the blocks of work, with a fake model.
+#![cfg(unix)]
 
 mod common;
 
 use std::sync::Arc;
 
-use circus_host::{
+use agent_host::{
     agents::Protocol,
     history::Store,
     summaries::{Choice, Settings},
@@ -78,17 +79,13 @@ async fn failed_line_waits_for_other_settings() {
 
 async fn start(name: &str, store: Arc<Store>) -> Run {
     let model = format!("{}/tests/fake-model.mjs", env!("CARGO_MANIFEST_DIR"));
-    let agent = fake_agent(Protocol::PiRpc, "fake-pi.mjs")
-        .asked_by(&["node", &model, "{model}", "{effort}", "{prompt}"]);
+    let agent =
+        fake_agent(Protocol::PiRpc, "fake-pi.mjs").asked_by(&["node", &model, "{model}", "{effort}", "{prompt}"]);
     Run::start_with_history(name, agent, store).await
 }
 
 fn chosen(model: &str) -> Settings {
-    let choice = Choice {
-        model: model.to_owned(),
-        effort: "low".to_owned(),
-        prompt: None,
-    };
+    let choice = Choice { model: model.to_owned(), effort: "low".to_owned(), prompt: None };
     let mut settings = Settings::default();
     settings.summaries.agents.insert("fake".to_owned(), choice);
     settings

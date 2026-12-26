@@ -18,10 +18,7 @@ pub fn add_meta(update: &mut Value, key: &str, value: &Value) {
     if value.is_null() {
         return;
     }
-    let meta = update
-        .as_object_mut()
-        .expect("an update is an object")
-        .entry("_meta")
-        .or_insert_with(|| Map::new().into());
+    let meta =
+        update.as_object_mut().expect("an update is an object").entry("_meta").or_insert_with(|| Map::new().into());
     meta[key] = value.clone();
 }

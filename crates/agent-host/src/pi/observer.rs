@@ -25,17 +25,11 @@ pub struct Seen {
 
 impl Seen {
     fn of_agent(signs: Vec<Sign>) -> Self {
-        Self {
-            signs,
-            is_own: false,
-        }
+        Self { signs, is_own: false }
     }
 
     fn own(signs: Vec<Sign>) -> Self {
-        Self {
-            signs,
-            is_own: true,
-        }
+        Self { signs, is_own: true }
     }
 }
 
@@ -50,12 +44,7 @@ pub struct Observer {
 
 impl Observer {
     pub fn new(folder: PathBuf) -> Self {
-        Self {
-            translator: Translator::new(folder.clone()),
-            folder,
-            prompts: HashSet::new(),
-            has_queue: false,
-        }
+        Self { translator: Translator::new(folder.clone()), folder, prompts: HashSet::new(), has_queue: false }
     }
 
     /// The commands for the title and the stored conversation. Their answers are only for the observer.
@@ -90,9 +79,7 @@ impl Observer {
             kind => {
                 self.follow_messages(kind, &record);
                 let mut signs = match self.translator.translate(&record) {
-                    Translation::Updates(updates) => {
-                        updates.into_iter().map(Sign::Update).collect()
-                    }
+                    Translation::Updates(updates) => updates.into_iter().map(Sign::Update).collect(),
                     Translation::Skipped(_) | Translation::Unknown => Vec::new(),
                 };
                 // After the updates: between a message and its work, the agent is never idle.
@@ -127,10 +114,7 @@ impl Observer {
             STATE_ID => {
                 let name = &data["sessionName"];
                 let title = json!({ "sessionUpdate": "session_info_update", "title": name });
-                Seen::own(vec![
-                    Sign::Update(title),
-                    Sign::Update(self.translator.state()),
-                ])
+                Seen::own(vec![Sign::Update(title), Sign::Update(self.translator.state())])
             }
             ENTRIES_ID => {
                 let mut stored = Translator::new(self.folder.clone());

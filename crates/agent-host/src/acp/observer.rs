@@ -95,11 +95,7 @@ impl Observer {
             "session/resume" | "session/load" => {
                 self.session = params["sessionId"].as_str().map(str::to_owned);
                 if method == "session/load" || !params["replayFrom"].is_null() {
-                    self.replay = Some(Replay {
-                        request: id.clone(),
-                        told: Vec::new(),
-                        messages: HashSet::new(),
-                    });
+                    self.replay = Some(Replay { request: id.clone(), told: Vec::new(), messages: HashSet::new() });
                 }
                 self.requests.insert(id, Request::Open { is_stored: true });
             }
@@ -186,9 +182,7 @@ impl Observer {
         let id = message["id"].to_string();
         let is_success = message.get("result").is_some();
         // A converter for v1 gives the request an ID of its own.
-        let letter = message["id"]
-            .as_str()
-            .and_then(|id| id.strip_prefix(LETTER));
+        let letter = message["id"].as_str().and_then(|id| id.strip_prefix(LETTER));
         self.answered_letter = letter.map(str::to_owned);
         let replay = self.replay.take_if(|replay| replay.request == id);
         match self.requests.remove(&id) {
@@ -281,10 +275,8 @@ mod tests {
         observer.session = Some("s".to_owned());
         let running = json!({ "sessionUpdate": "state_update", "state": "running" });
         let idle = json!({ "sessionUpdate": "state_update", "state": "idle" });
-        let prompt = |id: &str| {
-            json!({ "id": id, "method": "session/prompt", "params": { "sessionId": "s" } })
-                .to_string()
-        };
+        let prompt =
+            |id: &str| json!({ "id": id, "method": "session/prompt", "params": { "sessionId": "s" } }).to_string();
         let message = |id: &str| json!({ "sessionUpdate": "user_message", "messageId": id });
         let answer = |id: &str| json!({ "id": id, "result": { "messageId": id } }).to_string();
 

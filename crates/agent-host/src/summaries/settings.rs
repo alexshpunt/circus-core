@@ -35,11 +35,7 @@ pub struct Summaries {
 
 impl Default for Summaries {
     fn default() -> Self {
-        Self {
-            enabled: true,
-            prompt: None,
-            agents: BTreeMap::new(),
-        }
+        Self { enabled: true, prompt: None, agents: BTreeMap::new() }
     }
 }
 
@@ -60,16 +56,12 @@ pub struct SettingsFile {
 impl SettingsFile {
     pub fn open(path: &Path) -> Result<Self> {
         let settings = if path.exists() {
-            let text =
-                fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+            let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
             serde_json::from_str(&text).with_context(|| format!("read {}", path.display()))?
         } else {
             Settings::default()
         };
-        Ok(Self {
-            path: path.to_owned(),
-            current: watch::Sender::new(settings),
-        })
+        Ok(Self { path: path.to_owned(), current: watch::Sender::new(settings) })
     }
 
     pub fn get(&self) -> Settings {
@@ -95,11 +87,7 @@ impl SettingsFile {
         let Some(model) = small_model(options) else {
             return Ok(());
         };
-        let choice = Choice {
-            model,
-            effort: FIRST_EFFORT.to_owned(),
-            prompt: None,
-        };
+        let choice = Choice { model, effort: FIRST_EFFORT.to_owned(), prompt: None };
         settings.summaries.agents.insert(agent.to_owned(), choice);
         self.set(settings)
     }

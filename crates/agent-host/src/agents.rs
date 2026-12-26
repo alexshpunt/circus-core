@@ -113,13 +113,7 @@ pub fn known_agents(keepers: Option<Keepers>) -> Vec<AgentSpec> {
             "{effort}",
             "-",
         ]),
-        AgentSpec::new(
-            "claude",
-            "Claude Code",
-            Protocol::AcpV2,
-            &["claude-agent-acp"],
-        )
-        .asked_by(&[
+        AgentSpec::new("claude", "Claude Code", Protocol::AcpV2, &["claude-agent-acp"]).asked_by(&[
             "claude",
             "--print",
             "--no-session-persistence",
@@ -153,21 +147,9 @@ pub fn known_agents(keepers: Option<Keepers>) -> Vec<AgentSpec> {
             "--thinking",
             "{effort}",
         ]),
-        AgentSpec::new(
-            "opencode",
-            "OpenCode",
-            Protocol::AcpV1,
-            &["opencode", "acp"],
-        )
-        // It has no way to keep no session, so the session is at least not in the lists.
-        .asked_by(&[
-            "opencode",
-            "run",
-            "--standalone",
-            "--archived",
-            "--model",
-            "{model}#{effort}",
-        ]),
+        AgentSpec::new("opencode", "OpenCode", Protocol::AcpV1, &["opencode", "acp"])
+            // It has no way to keep no session, so the session is at least not in the lists.
+            .asked_by(&["opencode", "run", "--standalone", "--archived", "--model", "{model}#{effort}"]),
     ];
     let kept = agents.map(|agent| agent.kept_by(keepers.clone()));
     kept.into()

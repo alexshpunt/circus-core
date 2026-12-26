@@ -9,10 +9,7 @@ use crate::convert::patch;
 pub fn convert(call: &Value) -> Value {
     let mut call = call.clone();
     if let Some(contents) = call["content"].as_array_mut() {
-        for content in contents
-            .iter_mut()
-            .filter(|content| content["type"] == "diff")
-        {
+        for content in contents.iter_mut().filter(|content| content["type"] == "diff") {
             *content = patch::from_contents(
                 content["path"].as_str().unwrap_or_default(),
                 content["oldText"].as_str(),
@@ -37,10 +34,7 @@ pub fn cancelled(id: &str) -> Value {
 }
 
 pub fn has_ended(call: &Value) -> bool {
-    matches!(
-        call["status"].as_str(),
-        Some("completed" | "failed" | "cancelled")
-    )
+    matches!(call["status"].as_str(), Some("completed" | "failed" | "cancelled"))
 }
 
 /// OpenCode often gives only the name of the tool, only the file or only the number of files. A command stands alone.
@@ -56,9 +50,7 @@ fn title(call: &Value) -> Option<String> {
         1 => path.to_owned(),
         count => format!("{count} files"),
     };
-    [name, path, &files]
-        .contains(&title)
-        .then(|| format!("{name} {files}"))
+    [name, path, &files].contains(&title).then(|| format!("{name} {files}"))
 }
 
 #[cfg(test)]
@@ -69,8 +61,7 @@ mod tests {
     fn title_names_the_tool_and_the_file() {
         let locations = json!([{ "path": "/a.txt" }]);
         let title = |name: &str, title: &str, kind: &str| {
-            let call =
-                json!({ "name": name, "title": title, "kind": kind, "locations": locations });
+            let call = json!({ "name": name, "title": title, "kind": kind, "locations": locations });
             convert(&call)["title"].clone()
         };
         assert_eq!(title("read", "read", "read"), "read /a.txt");

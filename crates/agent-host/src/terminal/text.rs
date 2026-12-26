@@ -36,19 +36,11 @@ impl Conversation {
             "agent_message_chunk" => self.add(id, "", &text_of(&update["content"])),
             "agent_message" => {
                 // The parts of this message are printed already.
-                if self
-                    .message
-                    .as_ref()
-                    .is_some_and(|message| message.id == id)
-                {
+                if self.message.as_ref().is_some_and(|message| message.id == id) {
                     return self.end_message();
                 }
                 let mut lines = self.end_message();
-                lines.extend(
-                    clean(&text_of(&update["content"]))
-                        .lines()
-                        .map(str::to_owned),
-                );
+                lines.extend(clean(&text_of(&update["content"])).lines().map(str::to_owned));
                 lines
             }
             "tool_call_update" | "tool_call" => self.read_call(update),
@@ -68,10 +60,7 @@ impl Conversation {
         if self.message.as_ref().is_none_or(|message| message.id != id) {
             lines = self.end_message();
         }
-        let message = self.message.get_or_insert_with(|| Partial {
-            id: id.to_owned(),
-            line: mark.to_owned(),
-        });
+        let message = self.message.get_or_insert_with(|| Partial { id: id.to_owned(), line: mark.to_owned() });
         message.line.push_str(&clean(text));
         while let Some(end) = message.line.find('\n') {
             let rest = message.line.split_off(end + 1);
@@ -127,16 +116,12 @@ fn marked(mark: &str, text: &str) -> Vec<String> {
     let indent = " ".repeat(mark.chars().count());
     let text = clean(text);
     let lines = text.lines().enumerate();
-    lines
-        .map(|(number, line)| format!("{}{line}", if number == 0 { mark } else { &indent }))
-        .collect()
+    lines.map(|(number, line)| format!("{}{line}", if number == 0 { mark } else { &indent })).collect()
 }
 
 /// A model can write sequences that change the terminal.
 fn clean(text: &str) -> String {
-    text.chars()
-        .filter(|character| !character.is_control() || "\n\t".contains(*character))
-        .collect()
+    text.chars().filter(|character| !character.is_control() || "\n\t".contains(*character)).collect()
 }
 
 #[cfg(test)]
@@ -157,10 +142,7 @@ mod tests {
     fn a_turn_reads_as_text() {
         let call = |fields: Value| {
             let mut update = json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c" });
-            update
-                .as_object_mut()
-                .unwrap()
-                .extend(fields.as_object().unwrap().clone());
+            update.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
             update
         };
         let mut conversation = Conversation::default();
@@ -183,17 +165,7 @@ mod tests {
         .iter()
         .flat_map(|update| conversation.read(update))
         .collect();
-        assert_eq!(
-            lines,
-            [
-                "❯ Look",
-                "  here",
-                "I look.",
-                "And[2J read",
-                "• read notes.md",
-                "Done"
-            ]
-        );
+        assert_eq!(lines, ["❯ Look", "  here", "I look.", "And[2J read", "• read notes.md", "Done"]);
     }
 
     #[test]

@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use circus_host::{
+use agent_host::{
     agents::{AgentSpec, Protocol},
     connection::Connection,
     history::Store,
@@ -51,22 +51,13 @@ impl Run {
         // The run before this one can leave its settings.
         let _ = fs::remove_file(&settings);
         let settings = Arc::new(SettingsFile::open(&settings).unwrap());
-        let agent = Connection::start(agent, journal.clone(), schema, store, settings.clone())
-            .await
-            .unwrap();
-        Self {
-            agent,
-            folder,
-            settings,
-            journal,
-        }
+        let agent = Connection::start(agent, journal.clone(), schema, store, settings.clone()).await.unwrap();
+        Self { agent, folder, settings, journal }
     }
 
     pub fn send(&self, id: impl Into<Value>, method: &str, params: Value) {
         let id = id.into();
-        self.agent
-            .send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
-            .unwrap();
+        self.agent.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).unwrap();
     }
 
     pub async fn request(&self, id: u64, method: &str, params: Value) -> Value {
@@ -79,17 +70,14 @@ impl Run {
         let answer = self
             .wait_for(|record| {
                 let message = &record["message"];
-                message["id"] == id
-                    && message["method"].is_null()
-                    && record["direction"] == "from_agent"
+                message["id"] == id && message["method"].is_null() && record["direction"] == "from_agent"
             })
             .await;
         answer["message"].clone()
     }
 
     pub async fn resume(&self, session: &str) {
-        let params =
-            json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+        let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
         self.request(1, "session/resume", params).await;
     }
 
@@ -98,20 +86,14 @@ impl Run {
         let prompt = json!([{ "type": "text", "text": "Go" }]);
         let params = json!({ "sessionId": session, "prompt": prompt });
         self.request(2, "session/prompt", params).await;
-        let question = self
-            .wait_for(|record| record["message"]["method"] == "elicitation/create")
-            .await;
+        let question = self.wait_for(|record| record["message"]["method"] == "elicitation/create").await;
         let answer = json!({ "action": "accept", "content": { "answer": true } });
-        self.agent
-            .send(json!({ "jsonrpc": "2.0", "id": question["message"]["id"], "result": answer }))
-            .unwrap();
+        self.agent.send(json!({ "jsonrpc": "2.0", "id": question["message"]["id"], "result": answer })).unwrap();
         self.wait_until_idle().await;
     }
 
     pub async fn wait_until_idle(&self) -> Value {
-        let idle = self
-            .wait_for(|record| update(record)["stopReason"].is_string())
-            .await;
+        let idle = self.wait_for(|record| update(record)["stopReason"].is_string()).await;
         update(&idle).clone()
     }
 
@@ -145,9 +127,7 @@ impl Run {
 
     pub fn problems(&self) -> Vec<Value> {
         let records = self.records().into_iter();
-        records
-            .filter(|record| record["problems"].is_array())
-            .collect()
+        records.filter(|record| record["problems"].is_array()).collect()
     }
 }
 
@@ -155,10 +135,7 @@ pub fn records(journal: &Journal) -> Vec<Value> {
     let text = std::fs::read_to_string(journal.path()).unwrap();
     // The host can be in the middle of the last line.
     let whole = text.rfind('\n').map_or("", |end| &text[..end]);
-    whole
-        .lines()
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect()
+    whole.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
 }
 
 /// A history without a file.

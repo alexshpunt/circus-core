@@ -27,21 +27,14 @@ impl Work {
 
 /// Finds the newest finished block without a line. `is_over` tells whether the last block of the conversation is
 /// finished too: no message comes after it.
-pub fn newest_without_line(
-    session: &str,
-    items: Vec<Item>,
-    is_over: bool,
-    skipped: &HashSet<String>,
-) -> Option<Work> {
+pub fn newest_without_line(session: &str, items: Vec<Item>, is_over: bool, skipped: &HashSet<String>) -> Option<Work> {
     let mut finished = Vec::new();
     let mut request = None;
     let mut steps: Vec<Item> = Vec::new();
     let mut last_activity: Option<Timestamp> = None;
     let mut finish = |steps: &mut Vec<Item>, request: &Option<Item>| {
         let steps = std::mem::take(steps);
-        let needs_line = steps
-            .first()
-            .is_some_and(|first| first.line().is_none() && !skipped.contains(&first.key));
+        let needs_line = steps.first().is_some_and(|first| first.line().is_none() && !skipped.contains(&first.key));
         if needs_line {
             finished.push((request.clone(), steps));
         }
@@ -52,10 +45,8 @@ pub fn newest_without_line(
         if role == Role::Detail {
             continue;
         }
-        let is_after_pause = item
-            .time()
-            .zip(last_activity)
-            .is_some_and(|(start, last)| start.duration_since(last) >= PAUSE);
+        let is_after_pause =
+            item.time().zip(last_activity).is_some_and(|(start, last)| start.duration_since(last) >= PAUSE);
         if role != Role::Step || is_after_pause {
             finish(&mut steps, &request);
         }
@@ -71,11 +62,7 @@ pub fn newest_without_line(
     }
 
     let (request, steps) = finished.pop()?;
-    Some(Work {
-        session: session.to_owned(),
-        request,
-        steps,
-    })
+    Some(Work { session: session.to_owned(), request, steps })
 }
 
 #[cfg(test)]
@@ -122,10 +109,7 @@ mod tests {
         ];
         let first = Some(vec!["messageId/t1".to_owned(), "toolCallId/c1".to_owned()]);
         assert_eq!(newest(&items, false, &[]), first);
-        assert_eq!(
-            newest(&items, true, &[]),
-            Some(vec!["toolCallId/c2".to_owned()])
-        );
+        assert_eq!(newest(&items, true, &[]), Some(vec!["toolCallId/c2".to_owned()]));
         assert_eq!(newest(&items, true, &["toolCallId/c2"]), first);
     }
 
@@ -140,9 +124,6 @@ mod tests {
     #[test]
     fn long_pause_ends_a_block() {
         let items = [call("c1", "10:00:00"), call("c2", "10:02:00")];
-        assert_eq!(
-            newest(&items, false, &[]),
-            Some(vec!["toolCallId/c1".to_owned()])
-        );
+        assert_eq!(newest(&items, false, &[]), Some(vec!["toolCallId/c1".to_owned()]));
     }
 }

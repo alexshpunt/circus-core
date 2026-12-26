@@ -65,11 +65,7 @@ fn shape_of(update: &Value) -> Option<Shape> {
         // The state, the usage and the settings are not a part of the conversation.
         _ => return None,
     };
-    Some(Shape {
-        id_field,
-        whole,
-        change,
-    })
+    Some(Shape { id_field, whole, change })
 }
 
 /// The key of the item that the update belongs to. Only an update of the conversation has one.
@@ -129,9 +125,7 @@ impl Item {
     /// Returns the update that tells the interface only the line.
     pub fn set_line(&mut self, line: &str) -> Value {
         add_meta(&mut self.update, WORK_LINE, &line.into());
-        let id_field = shape_of(&self.update)
-            .expect("an item has a shape")
-            .id_field;
+        let id_field = shape_of(&self.update).expect("an item has a shape").id_field;
         json!({
             "sessionUpdate": self.update["sessionUpdate"],
             id_field: self.update[id_field],
@@ -155,9 +149,7 @@ impl Item {
     /// The text of a message, or the output of a call.
     pub fn text(&self) -> String {
         let blocks = self.update["content"].as_array().into_iter().flatten();
-        blocks
-            .filter_map(|block| block["text"].as_str().or(block["content"]["text"].as_str()))
-            .collect()
+        blocks.filter_map(|block| block["text"].as_str().or(block["content"]["text"].as_str())).collect()
     }
 
     pub fn begin_at(&mut self, time: &Value) {
@@ -187,9 +179,7 @@ impl Item {
 
     pub fn end(&self) -> Option<Timestamp> {
         let duration = self.update["_meta"][DURATION].as_i64().unwrap_or(0);
-        self.time()?
-            .checked_add(SignedDuration::from_millis(duration))
-            .ok()
+        self.time()?.checked_add(SignedDuration::from_millis(duration)).ok()
     }
 
     /// Calls have the ID of the model, so they need no likeness.
@@ -257,9 +247,7 @@ impl Item {
     /// The time of the item is its start. The time of a compaction is its end, where the summary stands.
     fn take_time(&mut self, time: Option<&str>) {
         let Some(time) = time else { return };
-        let ended = self.update["status"]
-            .as_str()
-            .is_some_and(|status| ENDED.contains(&status));
+        let ended = self.update["status"].as_str().is_some_and(|status| ENDED.contains(&status));
         let is_compaction = self.update["sessionUpdate"] == "compaction_update";
         let Some(start) = self.time() else {
             return add_meta(&mut self.update, TIME, &time.into());

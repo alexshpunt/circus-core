@@ -36,6 +36,7 @@ pub const FEATURES: &[&str] = &[
     "terminal_label_return_record",
     "terminal_input_fence",
     "recovery_record",
+    "agents",
 ];
 pub const FINISHED_LINES: usize = 1000;
 /// Terminal identity variables replaced by the core's defaults unless explicitly overridden.
@@ -185,6 +186,9 @@ methods! { Ctx<'_>;
     "machine.exec_stream" => machine_exec_stream, ExecStreamParams => ExecStreamResult,
         "Start a program here or on a machine (`on`) that keeps running, as a stream on this framed connection: its stdout arrives as DATA frames as it is written, bytes you send as DATA frames reach its stdin (an empty one closes it), and CREDIT frames pace both ways (256 KiB to start, as for an attach). It ends with CLOSE carrying `{code, signal, stderr}` (the last 16 KiB of stderr) once all stdout was delivered; a CLOSE from you, or your connection ending, ends it and everything it started. At most 16 run at once. There is no timeout.",
         errors ["invalid_params", "spawn_failed", "machine_unknown", "unavailable", "needs_update", "needs_framed"];
+    "agents.start" => agents_start, AgentsStartParams => AgentsStartResult,
+        "Start the agent host here or on a machine (`on`), if it does not run, and answer when it listens. It talks with agents such as Codex, Claude Code, Pi and OpenCode in their own protocols and serves HTTP/2 without TLS on a Unix socket. `hc agents connect` leads there, also on another machine. From then on the core starts it with itself, and again after a crash. Its agents run in terminals and outlive it.",
+        errors ["unsupported", "unavailable", "internal", "machine_unknown", "needs_update"];
     "file.read" => file_read, FileReadParams => FileReadResult,
         "Read a text file here or on a machine (`on`): lines from `offset`, at most `limit` and 8 MB, and how many it has.",
         errors ["invalid_params", "not_found", "not_text", "io", "machine_unknown", "unavailable", "needs_update"];
@@ -692,6 +696,10 @@ async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcEr
 
 async fn machine_exec(core: Ctx<'_>, p: ExecParams) -> Result<ExecResult, RpcError> {
     crate::exec::run(core, p, from_afar(core)).await
+}
+
+async fn agents_start(core: Ctx<'_>, _: AgentsStartParams) -> Result<AgentsStartResult, RpcError> {
+    crate::agents::start(core.core).await
 }
 
 async fn machine_exec_stream(core: Ctx<'_>, p: ExecStreamParams) -> Result<ExecStreamResult, RpcError> {

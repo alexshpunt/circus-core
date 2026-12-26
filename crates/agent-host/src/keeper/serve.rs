@@ -122,8 +122,7 @@ pub async fn serve(folder: &Path, session: &str) -> Result<()> {
 
     // A killed keeper leaves its socket.
     let _ = fs::remove_file(&socket);
-    let listener =
-        UnixListener::bind(&socket).with_context(|| format!("listen on {}", socket.display()))?;
+    let listener = UnixListener::bind(&socket).with_context(|| format!("listen on {}", socket.display()))?;
 
     let (sender, mut output) = mpsc::unbounded_channel();
     let mut keeper = Keeper::open(folder, files, start, is_woken, SocketFile(socket), sender)?;
@@ -176,12 +175,7 @@ impl Keeper {
             environment.extend(env::var(name).map(|value| (name.to_owned(), value)));
         }
         let program = &self.start.program;
-        let started = LineProcess::spawn_in(
-            &environment,
-            &program.command,
-            Some(&program.folder),
-            self.output.clone(),
-        );
+        let started = LineProcess::spawn_in(&environment, &program.command, Some(&program.folder), self.output.clone());
         match started {
             Ok(process) => {
                 for question in self.watch.questions() {
@@ -302,26 +296,13 @@ impl Keeper {
     }
 
     /// Shows the host everything since the last checkpoint. It replaces the host before it.
-    async fn attach(
-        &mut self,
-        lines: SocketLines,
-        writer: OwnedWriteHalf,
-        received: &mpsc::UnboundedSender<Received>,
-    ) {
+    async fn attach(&mut self, lines: SocketLines, writer: OwnedWriteHalf, received: &mpsc::UnboundedSender<Received>) {
         if self.waits_for_host {
             self.start_agent();
         }
         self.hosts += 1;
-        let mut host = Host {
-            number: self.hosts,
-            writer,
-            forgotten: 0,
-        };
-        if host
-            .show(self.state.clone(), &self.transcript)
-            .await
-            .is_err()
-        {
+        let mut host = Host { number: self.hosts, writer, forgotten: 0 };
+        if host.show(self.state.clone(), &self.transcript).await.is_err() {
             return;
         }
         tokio::spawn(read_host(lines, self.hosts, received.clone()));
@@ -384,9 +365,7 @@ impl Keeper {
                 let Some(host) = &mut self.host else {
                     return Ok(());
                 };
-                let more = lines
-                    .saturating_sub(host.forgotten)
-                    .min(self.transcript.output_lines());
+                let more = lines.saturating_sub(host.forgotten).min(self.transcript.output_lines());
                 host.forgotten += more;
                 self.transcript.forget(more)?;
                 self.state = Some(state);
@@ -394,9 +373,7 @@ impl Keeper {
             Some(Frame::Control(Order::Rename { session })) => {
                 // The agent works on under its old name if this fails. Its end would be worse.
                 if let Err(error) = self.rename(&session) {
-                    terminal::note(&format!(
-                        "The keeper of {session} has another name: {error}"
-                    ));
+                    terminal::note(&format!("The keeper of {session} has another name: {error}"));
                 }
             }
             Some(Frame::Control(Order::Taken { id })) => {
@@ -540,11 +517,7 @@ impl Host {
 }
 
 /// Sends an empty frame after the last one.
-async fn read_host(
-    mut lines: SocketLines,
-    number: usize,
-    received: mpsc::UnboundedSender<Received>,
-) {
+async fn read_host(mut lines: SocketLines, number: usize, received: mpsc::UnboundedSender<Received>) {
     while let Ok(Some(line)) = lines.next_line().await {
         if let Some(frame) = Frame::parse(&line) {
             let _ = received.send((number, Some(frame)));

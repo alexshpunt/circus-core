@@ -11,10 +11,7 @@ const MAX_VERSION_PART: u32 = 999;
 
 /// The newest small model of the provider that the session uses.
 pub fn small_model(options: &Value) -> Option<String> {
-    let option = options
-        .as_array()?
-        .iter()
-        .find(|option| option["category"] == "model")?;
+    let option = options.as_array()?.iter().find(|option| option["category"] == "model")?;
     let provider = provider_of(option["currentValue"].as_str().unwrap_or_default());
     values(&option["options"])
         .into_iter()

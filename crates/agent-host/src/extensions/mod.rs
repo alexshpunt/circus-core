@@ -1,6 +1,8 @@
 //! The extensions of Circus as the host sees them: whose data it passes on, and which of them the user turned off.
 //! The host does not understand the data.
 
+mod installed;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -11,6 +13,8 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::watch;
+
+pub use installed::installed_extensions;
 
 use crate::summaries::{Settings, SettingsFile};
 
@@ -71,10 +75,7 @@ pub fn write_bridge(folder: &Path) -> Result<PathBuf> {
 
 impl Switches {
     pub fn new(extensions: Vec<Extension>, settings: Arc<SettingsFile>) -> Self {
-        Self {
-            extensions: extensions.into(),
-            settings,
-        }
+        Self { extensions: extensions.into(), settings }
     }
 
     pub fn follow(&self) -> watch::Receiver<Settings> {
@@ -85,10 +86,7 @@ impl Switches {
         let off = self.settings.get().extensions_off;
         self.extensions
             .iter()
-            .map(|Extension { name, .. }| Switch {
-                name: name.clone(),
-                on: !off.contains(name),
-            })
+            .map(|Extension { name, .. }| Switch { name: name.clone(), on: !off.contains(name) })
             .collect()
     }
 
@@ -98,9 +96,6 @@ impl Switches {
             return false;
         };
         entry["type"] == "custom"
-            && self
-                .extensions
-                .iter()
-                .any(|extension| extension.entries.iter().any(|wanted| wanted == kind))
+            && self.extensions.iter().any(|extension| extension.entries.iter().any(|wanted| wanted == kind))
     }
 }

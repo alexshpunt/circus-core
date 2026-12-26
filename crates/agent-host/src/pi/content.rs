@@ -36,11 +36,7 @@ impl MessageIds {
     pub fn unique(&mut self, id: String) -> String {
         let count = self.given.entry(id.clone()).or_default();
         *count += 1;
-        if *count == 1 {
-            id
-        } else {
-            format!("{id}.{count}")
-        }
+        if *count == 1 { id } else { format!("{id}.{count}") }
     }
 }
 
@@ -56,9 +52,7 @@ pub fn to_blocks(content: &Value) -> Vec<Value> {
 fn to_block(block: &Value) -> Option<Value> {
     match block["type"].as_str()? {
         "text" => Some(text_block(block["text"].as_str()?)),
-        "image" => {
-            Some(json!({ "type": "image", "data": block["data"], "mimeType": block["mimeType"] }))
-        }
+        "image" => Some(json!({ "type": "image", "data": block["data"], "mimeType": block["mimeType"] })),
         _ => None,
     }
 }
@@ -67,10 +61,7 @@ fn to_block(block: &Value) -> Option<Value> {
 pub fn plain_text(content: &Value) -> String {
     match content {
         Value::String(text) => text.clone(),
-        Value::Array(blocks) => blocks
-            .iter()
-            .filter_map(|block| block["text"].as_str())
-            .collect(),
+        Value::Array(blocks) => blocks.iter().filter_map(|block| block["text"].as_str()).collect(),
         _ => String::new(),
     }
 }

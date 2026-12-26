@@ -64,9 +64,7 @@ impl Session {
                 self.awaits_replay = false;
                 false
             }
-            "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update" => {
-                self.awaits_replay
-            }
+            "agent_message_chunk" | "agent_thought_chunk" | "tool_call" | "tool_call_update" => self.awaits_replay,
             _ => false,
         }
     }
@@ -88,8 +86,7 @@ impl Session {
         match update["sessionUpdate"].as_str()? {
             "available_commands_update" => {
                 self.commands = list("availableCommands");
-                self.opens
-                    .then_some("The answer that opens the session gives the commands")
+                self.opens.then_some("The answer that opens the session gives the commands")
             }
             "config_option_update" => {
                 let options = list("configOptions");
@@ -105,20 +102,14 @@ impl Session {
     }
 
     pub fn withdraw(&mut self, request: &Value) -> Option<Prompt> {
-        let index = self
-            .queue
-            .iter()
-            .position(|prompt| prompt.request == *request)?;
+        let index = self.queue.iter().position(|prompt| prompt.request == *request)?;
         self.queue.remove(index)
     }
 
     /// The parameters of `_app.circus/queue`. The agent does not say when it takes a steering message.
     pub fn queue_content(&self, id: &str) -> Value {
-        let waiting: Vec<_> = self
-            .queue
-            .iter()
-            .map(|prompt| json!({ "text": prompt.text(), "requestId": prompt.request }))
-            .collect();
+        let waiting: Vec<_> =
+            self.queue.iter().map(|prompt| json!({ "text": prompt.text(), "requestId": prompt.request })).collect();
         json!({ "sessionId": id, "steering": [], "followUp": waiting })
     }
 }

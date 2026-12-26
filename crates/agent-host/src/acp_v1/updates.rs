@@ -78,14 +78,11 @@ impl Translator {
     /// The work is over: nothing that is still open gets an end from the agent.
     pub fn finish(&mut self) -> Vec<(String, Value)> {
         let calls = std::mem::take(&mut self.open_calls);
-        let calls = calls
-            .into_iter()
-            .map(|(id, session)| (session, tools::cancelled(&id)));
+        let calls = calls.into_iter().map(|(id, session)| (session, tools::cancelled(&id)));
         // OpenCode reports a subagent only while a prompt runs, so its state is unknown now.
         let children = std::mem::take(&mut self.children);
         let children = children.into_iter().map(|(child, parent)| {
-            let update =
-                json!({ "sessionUpdate": "subagent_update", "sessionId": child, "state": null });
+            let update = json!({ "sessionUpdate": "subagent_update", "sessionId": child, "state": null });
             (parent, update)
         });
         calls.chain(children).collect()
@@ -97,10 +94,7 @@ impl Translator {
             return self.session.clone();
         };
         if !self.children.contains_key(id) {
-            let parent = child["parentID"]
-                .as_str()
-                .unwrap_or(&self.session)
-                .to_owned();
+            let parent = child["parentID"].as_str().unwrap_or(&self.session).to_owned();
             let update = json!({
                 "sessionUpdate": "subagent_update",
                 "sessionId": id,
@@ -113,12 +107,7 @@ impl Translator {
         id.to_owned()
     }
 
-    fn convert(
-        &mut self,
-        target: &str,
-        child: &Value,
-        mut update: Value,
-    ) -> Result<Value, Translation> {
+    fn convert(&mut self, target: &str, child: &Value, mut update: Value) -> Result<Value, Translation> {
         use Translation::{Skipped, Unknown};
 
         match update["sessionUpdate"].as_str().unwrap_or_default() {
@@ -142,8 +131,7 @@ impl Translator {
                 update["configOptions"] = setup::config_options(&update["configOptions"]).into();
             }
             "plan" => {
-                let plan =
-                    json!({ "type": "items", "planId": "plan", "entries": update["entries"] });
+                let plan = json!({ "type": "items", "planId": "plan", "entries": update["entries"] });
                 return Ok(json!({ "sessionUpdate": "plan_update", "plan": plan }));
             }
             "session_info_update" => return session_info(update),
@@ -167,9 +155,7 @@ impl Translator {
         }
         // The session of the subagent already has this title.
         if let (Some(prefix), Some(title)) = (child["title"].as_str(), call["title"].as_str())
-            && let Some(title) = title
-                .strip_prefix(prefix)
-                .and_then(|title| title.strip_prefix(": "))
+            && let Some(title) = title.strip_prefix(prefix).and_then(|title| title.strip_prefix(": "))
         {
             call["title"] = title.to_owned().into();
         }
@@ -192,11 +178,7 @@ fn session_info(update: Value) -> Result<Value, Translation> {
             return Err(Translation::Skipped("The next answer shows the retry"));
         }
         let title = format!("Trying again, attempt {}", retry["attempt"]);
-        return Ok(notice(
-            "warning",
-            &title,
-            retry["error"]["message"].as_str(),
-        ));
+        return Ok(notice("warning", &title, retry["error"]["message"].as_str()));
     }
     if let Some(compaction) = meta.get(COMPACTION) {
         let status = match compaction["status"].as_str().unwrap_or_default() {
@@ -263,29 +245,13 @@ mod tests {
 
         let first = updates(translator.translate(&call));
         assert_eq!(first.len(), 2);
-        assert_eq!(
-            (first[0].0.as_str(), &first[0].1["sessionId"]),
-            ("s1", &json!("c1"))
-        );
-        assert_eq!(
-            (first[1].0.as_str(), &first[1].1["title"]),
-            ("c1", &json!("read"))
-        );
-        assert_eq!(
-            updates(translator.translate(&call)).len(),
-            1,
-            "announced once"
-        );
+        assert_eq!((first[0].0.as_str(), &first[0].1["sessionId"]), ("s1", &json!("c1")));
+        assert_eq!((first[1].0.as_str(), &first[1].1["title"]), ("c1", &json!("read")));
+        assert_eq!(updates(translator.translate(&call)).len(), 1, "announced once");
 
         let end = translator.finish();
-        assert_eq!(
-            (end[0].0.as_str(), &end[0].1["status"]),
-            ("c1", &json!("cancelled"))
-        );
-        assert_eq!(
-            (end[1].0.as_str(), &end[1].1["state"]),
-            ("s1", &Value::Null)
-        );
+        assert_eq!((end[0].0.as_str(), &end[0].1["status"]), ("c1", &json!("cancelled")));
+        assert_eq!((end[1].0.as_str(), &end[1].1["state"]), ("s1", &Value::Null));
     }
 
     #[test]

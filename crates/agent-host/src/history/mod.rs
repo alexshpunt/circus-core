@@ -117,14 +117,11 @@ impl Recorder {
     /// Notices a message to the agent that asks for a replay.
     pub fn sent(&self, message: &Value) {
         let params = &message["params"];
-        let (Some(session), false) = (params["sessionId"].as_str(), params["replayFrom"].is_null())
-        else {
+        let (Some(session), false) = (params["sessionId"].as_str(), params["replayFrom"].is_null()) else {
             return;
         };
         let mut state = self.state();
-        state
-            .requests
-            .insert(message["id"].to_string(), session.to_owned());
+        state.requests.insert(message["id"].to_string(), session.to_owned());
         let session = state.sessions.entry(session.to_owned()).or_default();
         // Two windows can ask one after the other. The past comes only once.
         session.replay.get_or_insert_default();
@@ -159,11 +156,7 @@ impl Recorder {
 
         let key = key_of(update)?;
         let mut state = self.state();
-        let State {
-            sessions,
-            saves_soon,
-            ..
-        } = &mut *state;
+        let State { sessions, saves_soon, .. } = &mut *state;
         let known = sessions.entry(session.to_owned()).or_default();
         let is_live = self.has_dated_replays && update["_meta"][TIME].is_null();
         if let Some(retold) = &mut known.replay {
@@ -261,11 +254,8 @@ impl Recorder {
             (open, state.failed_work.clone())
         };
         open.into_iter().find_map(|(id, start, is_over)| {
-            let items = self
-                .store
-                .since(self.of(&id), start.as_deref())
-                .map_err(|error| self.failed::<()>(&error))
-                .ok()?;
+            let items =
+                self.store.since(self.of(&id), start.as_deref()).map_err(|error| self.failed::<()>(&error)).ok()?;
             work::newest_without_line(&id, items, is_over, &failed)
         })
     }
@@ -319,10 +309,7 @@ impl Recorder {
         }
 
         let is_seen = session.seen.contains(&key);
-        let stored = self
-            .store
-            .find(self.of(id), &key)
-            .unwrap_or_else(|error| self.failed(&error));
+        let stored = self.store.find(self.of(id), &key).unwrap_or_else(|error| self.failed(&error));
         let item = match stored {
             Some(mut item) if is_seen => {
                 item.apply(update, Some(&now));
@@ -348,25 +335,12 @@ impl Recorder {
         self.save_session(id, session);
         let of = self.of(id);
         let told = retold.into_items(self.has_dated_replays);
-        session
-            .seen
-            .extend(told.iter().map(|item| item.key.clone()));
-        let now = self
-            .has_dated_replays
-            .then(|| format!("{:.3}", Timestamp::now()));
-        let page = self
-            .store
-            .merge(of, told.clone(), now.as_deref())
-            .and_then(|()| self.store.page(of, None));
-        let Page {
-            updates, before, ..
-        } = page.unwrap_or_else(|error| {
+        session.seen.extend(told.iter().map(|item| item.key.clone()));
+        let now = self.has_dated_replays.then(|| format!("{:.3}", Timestamp::now()));
+        let page = self.store.merge(of, told.clone(), now.as_deref()).and_then(|()| self.store.page(of, None));
+        let Page { updates, before, .. } = page.unwrap_or_else(|error| {
             self.failed::<()>(&error);
-            Page {
-                updates: told.into_iter().map(|item| item.update).collect(),
-                before: None,
-                entries: Vec::new(),
-            }
+            Page { updates: told.into_iter().map(|item| item.update).collect(), before: None, entries: Vec::new() }
         });
         session.start.clone_from(&before);
         self.work_changed.notify_one();
@@ -404,15 +378,10 @@ impl Recorder {
     }
 
     fn of<'a>(&'a self, session: &'a str) -> Conversation<'a> {
-        Conversation {
-            agent: &self.agent,
-            session,
-        }
+        Conversation { agent: &self.agent, session }
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state
-            .lock()
-            .expect("no code panics while it holds the history")
+        self.state.lock().expect("no code panics while it holds the history")
     }
 }

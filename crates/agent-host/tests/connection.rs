@@ -1,8 +1,9 @@
+#![cfg(unix)]
 mod common;
 
 use std::{path::Path, sync::Arc, time::Duration};
 
-use circus_host::{
+use agent_host::{
     agents::{AgentSpec, Protocol},
     connection::Connection,
     history::Store,
@@ -26,12 +27,7 @@ struct Fixture {
 async fn start(behavior: &str) -> Fixture {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(behavior);
     let journal = Arc::new(Journal::create(&folder).unwrap());
-    let agent = AgentSpec::new(
-        "fake",
-        "Fake",
-        Protocol::AcpV2,
-        &["node", FAKE_AGENT, behavior],
-    );
+    let agent = AgentSpec::new("fake", "Fake", Protocol::AcpV2, &["node", FAKE_AGENT, behavior]);
     let store = Arc::new(Store::open(Path::new(":memory:")).unwrap());
     let settings = Arc::new(SettingsFile::open(&folder.join("settings.json")).unwrap());
     let schema = Arc::new(Schema::pinned());
@@ -58,39 +54,20 @@ async fn journal_holds_both_directions_and_the_schema_problems() {
     let Fixture { journal, started } = start("answers").await;
     let agent = started.unwrap();
 
-    agent
-        .send(json!({ "jsonrpc": "2.0", "id": 6, "method": "session/new", "params": { "cwd": "/tmp" } }))
-        .unwrap();
-    wait_for(&journal, |record| {
-        record["message"]["result"]["sessionId"] == "s1"
-    })
-    .await;
+    agent.send(json!({ "jsonrpc": "2.0", "id": 6, "method": "session/new", "params": { "cwd": "/tmp" } })).unwrap();
+    wait_for(&journal, |record| record["message"]["result"]["sessionId"] == "s1").await;
     let prompt = json!({ "sessionId": "s1", "prompt": [{ "type": "text", "text": "Hi" }] });
-    agent
-        .send(json!({ "jsonrpc": "2.0", "id": 7, "method": "session/prompt", "params": prompt }))
-        .unwrap();
-    let answer = wait_for(&journal, |record| {
-        record["message"]["id"] == 7 && record["direction"] == "from_agent"
-    })
-    .await;
+    agent.send(json!({ "jsonrpc": "2.0", "id": 7, "method": "session/prompt", "params": prompt })).unwrap();
+    let answer = wait_for(&journal, |record| record["message"]["id"] == 7 && record["direction"] == "from_agent").await;
     assert_eq!(answer["message"]["result"]["messageId"], "u1");
 
     let records = records(&journal);
-    let sequence: Vec<_> = records
-        .iter()
-        .map(|record| record["seq"].as_u64().unwrap())
-        .collect();
+    let sequence: Vec<_> = records.iter().map(|record| record["seq"].as_u64().unwrap()).collect();
     assert_eq!(sequence, (1..=records.len() as u64).collect::<Vec<_>>());
 
-    let broken: Vec<_> = records
-        .iter()
-        .filter(|record| record.get("problems").is_some())
-        .collect();
+    let broken: Vec<_> = records.iter().filter(|record| record.get("problems").is_some()).collect();
     assert_eq!(broken.len(), 1, "{broken:#?}");
-    assert_eq!(
-        broken[0]["message"]["params"]["update"]["content"]["text"],
-        "No message ID"
-    );
+    assert_eq!(broken[0]["message"]["params"]["update"]["content"]["text"], "No message ID");
 
     agent.stop().await;
     let file = std::fs::read_to_string(journal.path()).unwrap();
@@ -110,9 +87,7 @@ async fn agent_that_ignores_the_stop_is_killed() {
     let agent = started.unwrap();
 
     let asked = Instant::now();
-    timeout(PATIENCE, agent.stop())
-        .await
-        .expect("the process ends");
+    timeout(PATIENCE, agent.stop()).await.expect("the process ends");
     assert!(asked.elapsed() >= Duration::from_secs(5));
     assert!(!agent.is_alive());
 }

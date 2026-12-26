@@ -86,8 +86,7 @@ impl Config {
                 .and_then(|group| group["options"].as_array_mut())
             {
                 Some(options) => options.push(option),
-                None => groups
-                    .push(json!({ "groupId": provider, "name": provider, "options": [option] })),
+                None => groups.push(json!({ "groupId": provider, "name": provider, "options": [option] })),
             }
         }
         groups
@@ -98,25 +97,17 @@ impl Config {
 pub fn set_command(option: &Value) -> Result<Value, String> {
     let id = option["configId"].as_str().unwrap_or_default();
     let value = &option["value"];
-    let text = || {
-        value
-            .as_str()
-            .ok_or_else(|| format!("The option {id} takes an ID"))
-    };
+    let text = || value.as_str().ok_or_else(|| format!("The option {id} takes an ID"));
     match id {
         MODEL => {
-            let (provider, model) = text()?
-                .split_once('/')
-                .ok_or("A model has the form provider/id")?;
+            let (provider, model) = text()?.split_once('/').ok_or("A model has the form provider/id")?;
             Ok(json!({ "type": "set_model", "provider": provider, "modelId": model }))
         }
         THINKING => Ok(json!({ "type": "set_thinking_level", "level": text()? })),
         STEERING => Ok(json!({ "type": "set_steering_mode", "mode": text()? })),
         FOLLOW_UP => Ok(json!({ "type": "set_follow_up_mode", "mode": text()? })),
         AUTO_COMPACTION => {
-            let enabled = value
-                .as_bool()
-                .ok_or_else(|| format!("The option {id} takes a boolean"))?;
+            let enabled = value.as_bool().ok_or_else(|| format!("The option {id} takes a boolean"))?;
             Ok(json!({ "type": "set_auto_compaction", "enabled": enabled }))
         }
         _ => Err(format!("Pi has no option {id}")),
@@ -158,10 +149,7 @@ mod tests {
     #[test]
     fn model_with_a_slash_in_its_id_keeps_it() {
         let command = set_command(&json!({ "configId": "model", "value": "router/a/b" }));
-        assert_eq!(
-            command.unwrap(),
-            json!({ "type": "set_model", "provider": "router", "modelId": "a/b" })
-        );
+        assert_eq!(command.unwrap(), json!({ "type": "set_model", "provider": "router", "modelId": "a/b" }));
     }
 
     #[test]

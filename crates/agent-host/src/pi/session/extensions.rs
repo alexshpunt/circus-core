@@ -21,9 +21,7 @@ pub struct Bridge {
 
 impl Bridge {
     pub fn find_in(&mut self, commands: &[Value]) {
-        self.is_there = commands
-            .iter()
-            .any(|command| command["name"] == SWITCH_COMMAND);
+        self.is_there = commands.iter().any(|command| command["name"] == SWITCH_COMMAND);
     }
 }
 
@@ -49,11 +47,7 @@ impl Session {
     }
 
     /// Hands data from the window half of an extension to its half in Pi.
-    pub async fn send_to_extension(
-        &self,
-        params: &Value,
-        cause: Option<usize>,
-    ) -> Result<Outcome, Failure> {
+    pub async fn send_to_extension(&self, params: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         if !self.state().bridge.is_there {
             return Err(Failure::internal(
                 "This Pi started before Circus had extensions. Close the chat and open it again",
@@ -65,18 +59,11 @@ impl Session {
             "data": params["data"],
         });
         let answer = self.call(command(SEND_COMMAND, &data), cause).await?;
-        Ok(Outcome {
-            result: json!({}),
-            cause: answer.cause,
-        })
+        Ok(Outcome { result: json!({}), cause: answer.cause })
     }
 
     /// Gives the interface the entries that an extension of Circus reads.
-    pub(super) fn tell_entries<'a>(
-        &self,
-        entries: impl Iterator<Item = &'a Value>,
-        cause: Option<usize>,
-    ) {
+    pub(super) fn tell_entries<'a>(&self, entries: impl Iterator<Item = &'a Value>, cause: Option<usize>) {
         let wanted: Vec<_> = entries.filter(|entry| self.switches.want(entry)).collect();
         if wanted.is_empty() {
             return;

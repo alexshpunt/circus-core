@@ -21,12 +21,7 @@ impl Transcript {
     /// Replaces the transcript that a killed keeper left.
     pub fn create(path: PathBuf) -> io::Result<Self> {
         let file = File::create(&path)?;
-        Ok(Self {
-            path,
-            file,
-            length: 0,
-            output_ends: VecDeque::new(),
-        })
+        Ok(Self { path, file, length: 0, output_ends: VecDeque::new() })
     }
 
     /// Returns the line in the form that the host gets.
@@ -105,10 +100,7 @@ mod tests {
 
         transcript.forget(0).unwrap();
         transcript.forget(1).unwrap();
-        assert_eq!(
-            fs::read_to_string(&path).unwrap(),
-            "!oops\n<two\n>more\n<three\n"
-        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "!oops\n<two\n>more\n<three\n");
         transcript.forget(1).unwrap();
         transcript.append(Pipe::Output, "four").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), ">more\n<three\n<four\n");

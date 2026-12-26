@@ -48,10 +48,7 @@ pub struct Merged {
 pub fn merge(stored: Vec<Item>, told: Vec<Item>) -> Vec<Merged> {
     let named: HashSet<_> = told.iter().map(|item| item.key.clone()).collect();
     let mut twins = Twins::new(&stored, &named);
-    let places: HashMap<_, _> = (0..)
-        .zip(&stored)
-        .map(|(place, item)| (item.key.clone(), place))
-        .collect();
+    let places: HashMap<_, _> = (0..).zip(&stored).map(|(place, item)| (item.key.clone(), place)).collect();
     let mut stored: Vec<_> = stored.into_iter().map(Slot::new).collect();
     let mut last_known = None;
     let mut unplaced = Vec::new();
@@ -78,17 +75,9 @@ pub fn merge(stored: Vec<Item>, told: Vec<Item>) -> Vec<Merged> {
         }
     }
 
-    let new = |item| Merged {
-        item,
-        is_changed: true,
-    };
+    let new = |item| Merged { item, is_changed: true };
     let mut merged = Vec::new();
-    for Slot {
-        before,
-        item,
-        after,
-    } in stored
-    {
+    for Slot { before, item, after } in stored {
         merged.extend(before.into_iter().map(new));
         merged.push(item);
         merged.extend(after.into_iter().map(new));
@@ -111,15 +100,8 @@ pub fn date_new(merged: &mut [Merged], now: &str) {
 
 /// How many of the next stored items the agent does not name, although they are older than the new one.
 fn count_forgotten(next: &[Slot], new: &Item, named: &HashSet<String>) -> usize {
-    let is_older = |old: &Item| {
-        old.time()
-            .zip(new.time())
-            .is_some_and(|(old, new)| old <= new)
-    };
-    next.iter()
-        .map(|slot| &slot.item.item)
-        .take_while(|old| !named.contains(&old.key) && is_older(old))
-        .count()
+    let is_older = |old: &Item| old.time().zip(new.time()).is_some_and(|(old, new)| old <= new);
+    next.iter().map(|slot| &slot.item.item).take_while(|old| !named.contains(&old.key) && is_older(old)).count()
 }
 
 /// A stored item with the new ones around it.
@@ -131,23 +113,13 @@ struct Slot {
 
 impl Slot {
     fn new(item: Item) -> Self {
-        Self {
-            before: Vec::new(),
-            item: Merged {
-                item,
-                is_changed: false,
-            },
-            after: Vec::new(),
-        }
+        Self { before: Vec::new(), item: Merged { item, is_changed: false }, after: Vec::new() }
     }
 
     fn tell_again(&mut self, mut item: Item) {
         item.keep_meta(&self.item.item);
         if item != self.item.item {
-            self.item = Merged {
-                item,
-                is_changed: true,
-            };
+            self.item = Merged { item, is_changed: true };
         }
     }
 }
@@ -168,10 +140,7 @@ impl Twins {
                 places.entry(likeness).or_default().push_back(place);
             }
         }
-        Self {
-            places,
-            times: stored.iter().map(Item::time).collect(),
-        }
+        Self { places, times: stored.iter().map(Item::time).collect() }
     }
 
     /// Prefers a twin behind the last item, because both sides tell the conversation in its order.
@@ -184,10 +153,8 @@ impl Twins {
             _ => true,
         };
         let is_next = |place: &usize| last_known.is_none_or(|last| *place > last);
-        let index = places
-            .iter()
-            .position(|place| is_next(place) && fits(place))
-            .or_else(|| places.iter().position(fits))?;
+        let index =
+            places.iter().position(|place| is_next(place) && fits(place)).or_else(|| places.iter().position(fits))?;
         places.remove(index)
     }
 }
@@ -241,12 +208,7 @@ mod tests {
         ]);
         assert_eq!(
             texts(&merge(stored, told)),
-            [
-                ("a1", "one", false),
-                ("a2", "two", false),
-                ("a3", "THREE", true),
-                ("a4", "four", true)
-            ]
+            [("a1", "one", false), ("a2", "two", false), ("a3", "THREE", true), ("a4", "four", true)]
         );
     }
 
@@ -282,21 +244,11 @@ mod tests {
 
     #[test]
     fn item_with_another_id_is_the_same_if_the_content_and_the_time_fit() {
-        let stored = items(&[
-            message("x1", "continue", "10:00:00"),
-            message("x2", "continue", "11:00:00"),
-        ]);
-        let told = items(&[
-            message("x-e2", "continue", "11:00:05"),
-            message("x-e3", "continue", "12:00:00"),
-        ]);
+        let stored = items(&[message("x1", "continue", "10:00:00"), message("x2", "continue", "11:00:00")]);
+        let told = items(&[message("x-e2", "continue", "11:00:05"), message("x-e3", "continue", "12:00:00")]);
         assert_eq!(
             texts(&merge(stored, told)),
-            [
-                ("x1", "continue", false),
-                ("x2", "continue", false),
-                ("x-e3", "continue", true)
-            ]
+            [("x1", "continue", false), ("x2", "continue", false), ("x-e3", "continue", true)]
         );
     }
 
@@ -307,15 +259,8 @@ mod tests {
             update["_meta"] = json!({});
             update
         };
-        let stored = items(&[
-            message("a1", "one", "10:00:00"),
-            message("a2", "two", "10:01:00"),
-        ]);
-        let told = items(&[
-            message("a1", "one", "10:00:00"),
-            undated("x2", "two"),
-            undated("a3", "three"),
-        ]);
+        let stored = items(&[message("a1", "one", "10:00:00"), message("a2", "two", "10:01:00")]);
+        let told = items(&[message("a1", "one", "10:00:00"), undated("x2", "two"), undated("a3", "three")]);
         let mut merged = merge(stored, told);
         date_new(&mut merged, "2026-01-01T12:00:00Z");
         let last = &merged[2].item;
@@ -326,13 +271,7 @@ mod tests {
 
     #[test]
     fn first_opening_takes_everything() {
-        let told = items(&[
-            message("a1", "one", "10:00:00"),
-            message("a2", "two", "10:01:00"),
-        ]);
-        assert_eq!(
-            texts(&merge(Vec::new(), told)),
-            [("a1", "one", true), ("a2", "two", true)]
-        );
+        let told = items(&[message("a1", "one", "10:00:00"), message("a2", "two", "10:01:00")]);
+        assert_eq!(texts(&merge(Vec::new(), told)), [("a1", "one", true), ("a2", "two", true)]);
     }
 }

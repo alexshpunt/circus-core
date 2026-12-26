@@ -25,10 +25,7 @@ impl Core {
     /// [`Self::recover_with`], it can sleep and restart.
     pub async fn run(&self, label: &str, folder: &Path, command: &[String]) -> Result<()> {
         let mut run = self.start(&["run", "--bg", "--no-parent", "--no-notify", "--rm"]);
-        run.args(["--label", &format!("{LABEL}={label}"), "--cwd"])
-            .arg(folder)
-            .arg("--")
-            .args(command);
+        run.args(["--label", &format!("{LABEL}={label}"), "--cwd"]).arg(folder).arg("--").args(command);
         answer(run).await?;
         Ok(())
     }
@@ -105,15 +102,9 @@ impl Core {
 }
 
 async fn answer(mut command: Command) -> Result<Vec<u8>> {
-    let output = command
-        .output()
-        .await
-        .with_context(|| format!("run {}", command.as_std().get_program().display()))?;
+    let output = command.output().await.with_context(|| format!("run {}", command.as_std().get_program().display()))?;
     if !output.status.success() {
-        bail!(
-            "Herdr Core refused: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
+        bail!("Herdr Core refused: {}", String::from_utf8_lossy(&output.stderr).trim());
     }
     Ok(output.stdout)
 }

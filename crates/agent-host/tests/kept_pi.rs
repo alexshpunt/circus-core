@@ -1,8 +1,9 @@
 //! A Pi session that outlives its host, with a fake Pi process and a fake Herdr Core.
+#![cfg(unix)]
 
 mod common;
 
-use circus_host::{agents::Protocol, history::Conversation};
+use agent_host::{agents::Protocol, history::Conversation};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
@@ -21,19 +22,14 @@ async fn resume(run: &Run, session: &str) {
 }
 
 async fn question(run: &Run) -> Value {
-    let asked = run
-        .wait_for(|record| record["message"]["method"] == "elicitation/create")
-        .await;
+    let asked = run.wait_for(|record| record["message"]["method"] == "elicitation/create").await;
     asked["message"]["id"].clone()
 }
 
 /// How many updates say this about a message, a call or the state.
 fn count(run: &Run, matches: impl Fn(&Value) -> bool) -> usize {
     let records = run.records();
-    records
-        .iter()
-        .filter(|record| matches(update(record)))
-        .count()
+    records.iter().filter(|record| matches(update(record))).count()
 }
 
 fn check_conversation(run: &Run) {
@@ -53,20 +49,14 @@ fn check_conversation(run: &Run) {
     };
     assert_eq!(text_of("agent_thought"), "Hm");
     assert_eq!(text_of("agent_message"), "Done");
-    assert_eq!(
-        count(run, |update| update["toolCallId"] == "t1"
-            && update["status"] == "completed"),
-        1
-    );
+    assert_eq!(count(run, |update| update["toolCallId"] == "t1" && update["status"] == "completed"), 1);
 }
 
 #[tokio::test]
 async fn next_host_continues_in_the_middle_of_the_work() {
     let hosts = hosts("middle");
     let first = hosts.start(1).await;
-    let opened = first
-        .request(1, "session/new", json!({ "cwd": "/tmp" }))
-        .await;
+    let opened = first.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
     let session = opened["sessionId"].as_str().unwrap();
     let prompt = json!([{ "type": "text", "text": PROMPT }]);
     let params = json!({ "sessionId": session, "prompt": prompt });
@@ -79,10 +69,7 @@ async fn next_host_continues_in_the_middle_of_the_work() {
     resume(&second, session).await;
     assert_eq!(question(&second).await, asked);
     let result = json!({ "action": "accept", "content": { "answer": true } });
-    second
-        .agent
-        .send(json!({ "jsonrpc": "2.0", "id": asked, "result": result }))
-        .unwrap();
+    second.agent.send(json!({ "jsonrpc": "2.0", "id": asked, "result": result })).unwrap();
     second
         .wait_for(|record| {
             // The checkpoint of the finished work.
@@ -103,15 +90,9 @@ async fn next_host_continues_in_the_middle_of_the_work() {
     resume(&third, session).await;
     check_conversation(&third);
     let records = third.records();
-    assert!(
-        !records
-            .iter()
-            .any(|record| record["message"]["method"] == "elicitation/create")
-    );
+    assert!(!records.iter().any(|record| record["message"]["method"] == "elicitation/create"));
 
-    third
-        .request(2, "session/close", json!({ "sessionId": session }))
-        .await;
+    third.request(2, "session/close", json!({ "sessionId": session })).await;
     third.wait_for(|_| hosts.files() == 0).await;
 }
 
@@ -120,9 +101,7 @@ async fn work_from_before_the_host_comes_once_and_with_its_times() {
     let hosts = hosts("once");
     let store = empty_history();
     let first = hosts.start_with_history(1, store.clone()).await;
-    let opened = first
-        .request(1, "session/new", json!({ "cwd": "/tmp" }))
-        .await;
+    let opened = first.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
     let session = opened["sessionId"].as_str().unwrap();
     let prompt = json!([{ "type": "text", "text": "Go and compact" }]);
     let params = json!({ "sessionId": session, "prompt": prompt });
@@ -161,8 +140,7 @@ async fn work_from_before_the_host_comes_once_and_with_its_times() {
         next.check_causes();
         assert!(next.problems().is_empty(), "{:#?}", next.problems());
         if number == 3 {
-            next.request(2, "session/close", json!({ "sessionId": session }))
-                .await;
+            next.request(2, "session/close", json!({ "sessionId": session })).await;
         }
         next.agent.leave().await;
     }
@@ -173,9 +151,7 @@ async fn work_that_a_lost_host_heard_already_is_not_told_or_stored_twice() {
     let hosts = hosts("lost");
     let store = empty_history();
     let first = hosts.start_with_history(1, store.clone()).await;
-    let opened = first
-        .request(1, "session/new", json!({ "cwd": "/tmp" }))
-        .await;
+    let opened = first.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
     let session = opened["sessionId"].as_str().unwrap();
     let prompt = json!([{ "type": "text", "text": PROMPT }]);
     let params = json!({ "sessionId": session, "prompt": prompt });
@@ -185,8 +161,7 @@ async fn work_that_a_lost_host_heard_already_is_not_told_or_stored_twice() {
     // A keeper serves one host, so the first one loses its agent.
     let other = hosts.start(2).await;
     resume(&other, session).await;
-    let lost =
-        |record: &Value| record["direction"] == "from_agent" && update(record)["state"] == "idle";
+    let lost = |record: &Value| record["direction"] == "from_agent" && update(record)["state"] == "idle";
     first.wait_for(lost).await;
     other.agent.leave().await;
 
@@ -198,30 +173,18 @@ async fn work_that_a_lost_host_heard_already_is_not_told_or_stored_twice() {
     let told: Vec<_> = records[heard..]
         .iter()
         .map(update)
-        .filter(|update| {
-            ["messageId", "toolCallId"]
-                .iter()
-                .any(|id| update[id].is_string())
-        })
+        .filter(|update| ["messageId", "toolCallId"].iter().any(|id| update[id].is_string()))
         .map(|update| (update["sessionUpdate"].as_str().unwrap(), text_of(update)))
         .collect();
-    let expected = [
-        ("user_message", "Go".to_owned()),
-        ("agent_thought", "Hm".to_owned()),
-        ("tool_call_update", String::new()),
-    ];
+    let expected =
+        [("user_message", "Go".to_owned()), ("agent_thought", "Hm".to_owned()), ("tool_call_update", String::new())];
     assert_eq!(told, expected);
 
-    let of = Conversation {
-        agent: "fake",
-        session,
-    };
+    let of = Conversation { agent: "fake", session };
     let stored = store.page(of, None).unwrap().updates;
     let stored: Vec<_> = stored.iter().map(text_of).collect();
     assert_eq!(stored, expected.map(|(_, text)| text));
-    first
-        .request(4, "session/close", json!({ "sessionId": session }))
-        .await;
+    first.request(4, "session/close", json!({ "sessionId": session })).await;
 }
 
 /// The text of an update that tells a whole item.
@@ -234,20 +197,12 @@ fn text_of(update: &Value) -> String {
 async fn session_that_a_former_host_left_can_be_closed() {
     let hosts = hosts("left");
     let first = hosts.start(1).await;
-    let opened = first
-        .request(1, "session/new", json!({ "cwd": "/tmp" }))
-        .await;
+    let opened = first.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
     first.agent.leave().await;
     assert_eq!(hosts.files(), 3);
 
     let second = hosts.start(2).await;
-    second
-        .request(
-            1,
-            "session/close",
-            json!({ "sessionId": opened["sessionId"] }),
-        )
-        .await;
+    second.request(1, "session/close", json!({ "sessionId": opened["sessionId"] })).await;
     second.wait_for(|_| hosts.files() == 0).await;
 }
 

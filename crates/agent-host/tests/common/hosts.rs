@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use circus_host::{
+use agent_host::{
     agents::{AgentSpec, Protocol},
     history::Store,
     keeper::Keepers,
@@ -38,17 +38,12 @@ pub struct Hosts {
 impl Hosts {
     pub fn new(name: &'static str, protocol: Protocol, script: &'static str) -> Self {
         let sockets = std::env::temp_dir().join(format!("circus-{name}-{}", std::process::id()));
-        Self {
-            name,
-            protocol,
-            script,
-            sockets,
-        }
+        Self { name, protocol, script, sockets }
     }
 
     /// The agent of the script, with the keepers.
     pub fn agent(&self) -> AgentSpec {
-        let program = Path::new(env!("CARGO_BIN_EXE_circus-host"));
+        let program = Path::new(env!("CARGO_BIN_EXE_agent-host"));
         let keepers = Keepers::new(CORE.to_owned(), program, self.sockets.clone()).unwrap();
         fake_agent(self.protocol, self.script).kept_by(Some(keepers))
     }
@@ -66,9 +61,7 @@ impl Hosts {
     pub fn files(&self) -> usize {
         let entries = fs::read_dir(&self.sockets).unwrap();
         let names = entries.map(|entry| entry.unwrap().file_name());
-        names
-            .filter(|name| !SHARED.contains(&name.to_str().unwrap()))
-            .count()
+        names.filter(|name| !SHARED.contains(&name.to_str().unwrap())).count()
     }
 
     pub fn folder(&self) -> &Path {
@@ -77,10 +70,7 @@ impl Hosts {
 
     /// The files of the terminals in the fake Core.
     fn terminals(&self) -> PathBuf {
-        self.sockets.with_file_name(format!(
-            "{}-terminals",
-            self.sockets.file_name().unwrap().display()
-        ))
+        self.sockets.with_file_name(format!("{}-terminals", self.sockets.file_name().unwrap().display()))
     }
 
     /// The only terminal.
@@ -97,9 +87,7 @@ impl Hosts {
     pub fn states(&self) -> Vec<String> {
         let screen = self.screen();
         let reports = screen.split("\x1b]7501;state=").skip(1);
-        let mut states: Vec<_> = reports
-            .map(|report| report.split(':').next().unwrap().to_owned())
-            .collect();
+        let mut states: Vec<_> = reports.map(|report| report.split(':').next().unwrap().to_owned()).collect();
         // A new title comes with the state too.
         states.dedup();
         states
@@ -116,10 +104,7 @@ impl Hosts {
 
     /// Runs a command of the fake Core for the terminal.
     pub fn core(&self, command: &str) {
-        let status = Command::new(CORE)
-            .args([command, &self.terminal()])
-            .status()
-            .unwrap();
+        let status = Command::new(CORE).args([command, &self.terminal()]).status().unwrap();
         assert!(status.success(), "{command}");
     }
 
@@ -136,10 +121,7 @@ impl Hosts {
     /// Ends the agent alone, as a crash does.
     pub fn crash_agent(&self) {
         let keeper = fs::read_to_string(format!("{}.pid", self.terminal())).unwrap();
-        let status = Command::new("pkill")
-            .args(["-KILL", "-P", &keeper])
-            .status()
-            .unwrap();
+        let status = Command::new("pkill").args(["-KILL", "-P", &keeper]).status().unwrap();
         assert!(status.success());
     }
 

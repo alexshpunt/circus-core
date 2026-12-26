@@ -18,14 +18,7 @@ pub const DELIVERY: &str = "app.circus/delivery";
 /// The folder of a request that opens a session.
 pub fn folder_of(params: &Value) -> Result<PathBuf, Failure> {
     let folder = PathBuf::from(params["cwd"].as_str().unwrap_or_default());
-    if folder.is_dir() {
-        Ok(folder)
-    } else {
-        Err(Failure::invalid(format!(
-            "There is no folder {}",
-            folder.display()
-        )))
-    }
+    if folder.is_dir() { Ok(folder) } else { Err(Failure::invalid(format!("There is no folder {}", folder.display()))) }
 }
 
 pub fn text_block(text: &str) -> Value {

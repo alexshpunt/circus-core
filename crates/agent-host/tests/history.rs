@@ -1,10 +1,11 @@
 //! Our own history of a conversation, also of one that the agent forgot.
+#![cfg(unix)]
 
 mod common;
 
 use std::{net::SocketAddr, path::Path, sync::Arc};
 
-use circus_host::{
+use agent_host::{
     agents::Protocol,
     history::Recorder,
     journal::{AgentLog, Journal},
@@ -36,8 +37,7 @@ fn replay_request(id: u64) -> Value {
 
 fn chunk(text: &str) -> Value {
     let content = json!({ "type": "text", "text": text });
-    let update =
-        json!({ "sessionUpdate": "agent_message_chunk", "messageId": "a1", "content": content });
+    let update = json!({ "sessionUpdate": "agent_message_chunk", "messageId": "a1", "content": content });
     json!({ "method": "session/update", "params": { "sessionId": SESSION, "update": update } })
 }
 
@@ -94,47 +94,23 @@ async fn conversation_that_the_agent_forgot_is_still_there() {
         .iter()
         .map(update)
         .filter(|update| !update["_meta"]["app.circus/time"].is_null())
-        .map(|update| {
-            (
-                text(&update["sessionUpdate"]),
-                text(&update["content"][0]["text"]),
-            )
-        })
+        .map(|update| (text(&update["sessionUpdate"]), text(&update["content"][0]["text"])))
         .collect();
     assert_eq!(
         told,
-        [
-            ("user_message", "Go"),
-            ("agent_thought", "Hm"),
-            ("tool_call_update", ""),
-            ("agent_message", "Done"),
-        ]
+        [("user_message", "Go"), ("agent_thought", "Hm"), ("tool_call_update", ""), ("agent_message", "Done"),]
     );
 
-    let call = records
-        .iter()
-        .map(update)
-        .find(|update| update["toolCallId"] == "t1")
-        .unwrap();
+    let call = records.iter().map(update).find(|update| update["toolCallId"] == "t1").unwrap();
     assert_eq!(call["status"], "completed");
     assert_eq!(call["rawInput"], json!({ "path": "a.txt" }));
     assert_eq!(call["_meta"]["app.circus/durationMs"], 4);
     assert!(call["_meta"]["app.circus/inputChunk"].is_null());
 
-    let complete = records
-        .iter()
-        .map(update)
-        .find(|update| update["sessionUpdate"] == "replay_complete")
-        .unwrap();
-    assert_eq!(
-        complete["_meta"],
-        json!({ "app.circus/history": { "before": null } })
-    );
+    let complete = records.iter().map(update).find(|update| update["sessionUpdate"] == "replay_complete").unwrap();
+    assert_eq!(complete["_meta"], json!({ "app.circus/history": { "before": null } }));
 
-    let older = second
-        .agent
-        .page(SESSION, Some("messageId/a400/0"))
-        .unwrap();
+    let older = second.agent.page(SESSION, Some("messageId/a400/0")).unwrap();
     assert_eq!(older.updates.len(), 3);
     assert_eq!(older.before, None);
 
@@ -164,23 +140,13 @@ async fn page_comes_without_the_agent() {
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, router(Arc::new(host))).await });
 
-    let page = post(
-        address,
-        "/agents/fake/history",
-        &json!({ "session": SESSION }),
-    )
-    .await;
+    let page = post(address, "/agents/fake/history", &json!({ "session": SESSION })).await;
     let told: Vec<_> = page["updates"].as_array().unwrap().iter().collect();
     assert_eq!(told.len(), 4);
     assert_eq!(told[3]["content"][0]["text"], "Done");
     assert_eq!(page["before"], Value::Null);
 
-    let unknown = post(
-        address,
-        "/agents/fake/history",
-        &json!({ "session": "none" }),
-    )
-    .await;
+    let unknown = post(address, "/agents/fake/history", &json!({ "session": "none" })).await;
     assert_eq!(unknown["updates"], json!([]));
     assert_eq!(records(&journal), Vec::<Value>::new());
 }

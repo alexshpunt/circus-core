@@ -1,10 +1,11 @@
 //! The terminal of a session of an ACP agent, as `hc` uses it. What it shares with Pi is in `terminal_pi.rs`.
+#![cfg(unix)]
 
 mod common;
 
 use std::path::Path;
 
-use circus_host::{agents::Protocol, keeper::Door};
+use agent_host::{agents::Protocol, keeper::Door};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -39,8 +40,7 @@ async fn open_in(run: &Run, folder: &Path) -> String {
 }
 
 async fn close(run: &Run, session: &str) {
-    run.request(9, "session/close", json!({ "sessionId": session }))
-        .await;
+    run.request(9, "session/close", json!({ "sessionId": session })).await;
 }
 
 fn is_permission(record: &Value) -> bool {
@@ -51,9 +51,7 @@ fn is_permission(record: &Value) -> bool {
 async fn allow(run: &Run) {
     let asked = run.wait_for(is_permission).await;
     let result = json!({ "outcome": { "outcome": "selected", "optionId": "once" } });
-    run.agent
-        .send(json!({ "jsonrpc": "2.0", "id": asked["message"]["id"], "result": result }))
-        .unwrap();
+    run.agent.send(json!({ "jsonrpc": "2.0", "id": asked["message"]["id"], "result": result })).unwrap();
 }
 
 /// How often the interface saw this message of the user.
@@ -73,25 +71,13 @@ async fn typed_message_is_a_turn_with_text_and_states() {
     let session = open(&run).await;
 
     hosts.type_keys(&typed("ask"));
-    until("the core knows the question", || {
-        hosts.states() == ["idle", "working", "blocked"]
-    })
-    .await;
+    until("the core knows the question", || hosts.states() == ["idle", "working", "blocked"]).await;
     allow(&run).await;
-    until("the core knows the end", || {
-        hosts.states() == ["idle", "working", "blocked", "working", "idle"]
-    })
-    .await;
+    until("the core knows the end", || hosts.states() == ["idle", "working", "blocked", "working", "idle"]).await;
 
     assert_eq!(messages(&run, "ask"), 1);
     let screen = hosts.screen();
-    for text in [
-        ":app=fake",
-        ASK_TITLE,
-        "❯ ask\r\n",
-        "• write\r\n",
-        "Done\r\n",
-    ] {
+    for text in [":app=fake", ASK_TITLE, "❯ ask\r\n", "• write\r\n", "Done\r\n"] {
         assert!(screen.contains(text), "{text:?} in {screen}");
     }
     until("the message is forgotten", || hosts.files() == 3).await;
@@ -109,10 +95,7 @@ async fn escape_stops_the_turn_and_keeps_the_agent() {
     hosts.type_keys(ESCAPE);
     let stopped = run.wait_until_idle().await;
     assert_eq!(stopped["stopReason"], "cancelled");
-    until("the core knows the end", || {
-        hosts.states().last().unwrap() == "idle"
-    })
-    .await;
+    until("the core knows the end", || hosts.states().last().unwrap() == "idle").await;
     hosts.type_keys(&typed("finish"));
     run.wait_for(|_| messages(&run, "finish") == 1).await;
     close(&run, &session).await;
@@ -161,8 +144,7 @@ async fn sleeping_session_keeps_its_name_and_wakes_for_a_message() {
 async fn send_into_work(hosts: &Hosts, run: &Run, folder: &Folder) -> String {
     let session = open_in(run, &folder.0).await;
     hosts.type_keys(&typed("alone"));
-    run.wait_for(|record| update(record)["sessionUpdate"] == "agent_message_chunk")
-        .await;
+    run.wait_for(|record| update(record)["sessionUpdate"] == "agent_message_chunk").await;
     hosts.type_keys(GO);
     run.wait_for(is_go).await;
     session
@@ -197,10 +179,7 @@ async fn new_session_has_its_own_name_for_the_core() {
     let session = open(&run).await;
 
     hosts.type_keys(GO);
-    until("the core knows the work", || {
-        hosts.states() == ["idle", "working"]
-    })
-    .await;
+    until("the core knows the work", || hosts.states() == ["idle", "working"]).await;
     assert!(hosts.screen().contains(TITLE));
     assert_eq!(messages(&run, "Go"), 1);
     until("the core can start the keeper again", || hosts.recovers()).await;

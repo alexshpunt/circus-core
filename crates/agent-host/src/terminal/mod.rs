@@ -144,8 +144,7 @@ impl Screen {
 
     pub fn end_questions(&mut self) {
         let now = Instant::now();
-        self.questions
-            .retain(|_, end| end.is_none_or(|end| end > now));
+        self.questions.retain(|_, end| end.is_none_or(|end| end > now));
         self.report();
     }
 
@@ -194,10 +193,7 @@ impl Screen {
         };
         let title = self.title.as_ref().map(|title| STANDARD.encode(title));
         let title = title.map_or_else(String::new, |title| format!(":title={title}"));
-        write(&format!(
-            "\x1b]7501;state={state}:app={}{title}\x1b\\",
-            self.name
-        ));
+        write(&format!("\x1b]7501;state={state}:app={}{title}\x1b\\", self.name));
         self.reported = Some(report);
     }
 
@@ -251,10 +247,7 @@ pub fn note(text: &str) {
 
 fn shorten(title: impl AsRef<str>) -> String {
     let title = title.as_ref().chars();
-    title
-        .filter(|character| !character.is_control())
-        .take(TITLE_LENGTH)
-        .collect()
+    title.filter(|character| !character.is_control()).take(TITLE_LENGTH).collect()
 }
 
 fn write(text: &str) {

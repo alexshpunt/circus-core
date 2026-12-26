@@ -15,9 +15,7 @@ pub fn remove_old_files(folder: &Path, limit: u64) -> io::Result<()> {
         let file = file?;
         let name = file.file_name();
         // The user chooses the folder, so it can have other files.
-        let is_journal = name
-            .to_str()
-            .is_some_and(|name| DateTime::strptime(NAME_FORMAT, name).is_ok());
+        let is_journal = name.to_str().is_some_and(|name| DateTime::strptime(NAME_FORMAT, name).is_ok());
         if is_journal {
             journals.push((name, file.metadata()?.len()));
         }
@@ -50,10 +48,8 @@ mod tests {
     }
 
     fn names(folder: &Path) -> Vec<String> {
-        let mut names: Vec<_> = fs::read_dir(folder)
-            .unwrap()
-            .map(|file| file.unwrap().file_name().into_string().unwrap())
-            .collect();
+        let mut names: Vec<_> =
+            fs::read_dir(folder).unwrap().map(|file| file.unwrap().file_name().into_string().unwrap()).collect();
         names.sort_unstable();
         names
     }
@@ -70,13 +66,7 @@ mod tests {
             ],
         );
         remove_old_files(&folder, 100).unwrap();
-        assert_eq!(
-            names(&folder),
-            [
-                "2026-01-03T00-00-00.000Z.jsonl",
-                "2026-01-04T00-00-00.000Z.jsonl"
-            ]
-        );
+        assert_eq!(names(&folder), ["2026-01-03T00-00-00.000Z.jsonl", "2026-01-04T00-00-00.000Z.jsonl"]);
         fs::remove_dir_all(folder).unwrap();
     }
 
@@ -84,17 +74,10 @@ mod tests {
     fn last_run_and_the_files_of_others_stay() {
         let folder = folder_with(
             "others",
-            &[
-                ("2026-01-01T00-00-00.000Z.jsonl", 10),
-                ("2026-01-02T00-00-00.000Z.jsonl", 500),
-                ("mine.jsonl", 500),
-            ],
+            &[("2026-01-01T00-00-00.000Z.jsonl", 10), ("2026-01-02T00-00-00.000Z.jsonl", 500), ("mine.jsonl", 500)],
         );
         remove_old_files(&folder, 100).unwrap();
-        assert_eq!(
-            names(&folder),
-            ["2026-01-02T00-00-00.000Z.jsonl", "mine.jsonl"]
-        );
+        assert_eq!(names(&folder), ["2026-01-02T00-00-00.000Z.jsonl", "mine.jsonl"]);
         fs::remove_dir_all(folder).unwrap();
     }
 }

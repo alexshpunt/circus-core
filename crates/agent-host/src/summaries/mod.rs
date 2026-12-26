@@ -45,45 +45,26 @@ impl Summaries {
 }
 
 /// Asks the model once, in a process of its own that keeps no session. `command` is [`crate::agents::AgentSpec::ask_once`].
-pub async fn write_line(
-    command: &[String],
-    summaries: &Summaries,
-    choice: &Choice,
-    work: &Work,
-) -> Result<String> {
+pub async fn write_line(command: &[String], summaries: &Summaries, choice: &Choice, work: &Work) -> Result<String> {
     let prompt = summaries.prompt(choice);
     let material = material::material(work);
     // Not every agent takes a prompt for the system.
     let has_prompt = command.iter().any(|part| part.contains(PROMPT));
-    let input = if has_prompt {
-        material
-    } else {
-        format!("{prompt}\n\n{material}")
-    };
+    let input = if has_prompt { material } else { format!("{prompt}\n\n{material}") };
     let command: Vec<_> = command
         .iter()
-        .map(|part| {
-            part.replace(MODEL, &choice.model)
-                .replace(EFFORT, &choice.effort)
-                .replace(PROMPT, prompt)
-        })
+        .map(|part| part.replace(MODEL, &choice.model).replace(EFFORT, &choice.effort).replace(PROMPT, prompt))
         .collect();
 
     let output = timeout(LIMIT, run(&command, &input))
         .await
         .with_context(|| format!("no line after {} s", LIMIT.as_secs()))??;
-    let line = output
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .context("the model wrote nothing")?;
+    let line = output.lines().map(str::trim).find(|line| !line.is_empty()).context("the model wrote nothing")?;
     Ok(line.chars().take(MAX_LINE).collect())
 }
 
 async fn run(command: &[String], input: &str) -> Result<String> {
-    let (program, arguments) = command
-        .split_first()
-        .expect("only an agent with a command writes lines");
+    let (program, arguments) = command.split_first().expect("only an agent with a command writes lines");
     let mut child = Command::new(program)
         .args(arguments)
         .env_clear()
@@ -103,10 +84,6 @@ async fn run(command: &[String], input: &str) -> Result<String> {
 
     let output = child.wait_with_output().await?;
     let errors = String::from_utf8_lossy(&output.stderr);
-    ensure!(
-        output.status.success(),
-        "{program} failed: {}",
-        errors.trim()
-    );
+    ensure!(output.status.success(), "{program} failed: {}", errors.trim());
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }

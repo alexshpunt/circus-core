@@ -39,11 +39,7 @@ pub struct LineProcess {
 
 impl LineProcess {
     /// Starts the command and sends everything that it prints to `output`.
-    pub fn spawn(
-        command: &[String],
-        folder: Option<&Path>,
-        output: mpsc::UnboundedSender<Output>,
-    ) -> Result<Self> {
+    pub fn spawn(command: &[String], folder: Option<&Path>, output: mpsc::UnboundedSender<Output>) -> Result<Self> {
         Self::spawn_in(&agent_environment(), command, folder, output)
     }
 
@@ -90,10 +86,7 @@ impl LineProcess {
             let _ = alive_sender.send(false);
         });
 
-        Ok(Self {
-            input: Mutex::new(Some(input)),
-            alive,
-        })
+        Ok(Self { input: Mutex::new(Some(input)), alive })
     }
 
     pub fn is_alive(&self) -> bool {
@@ -118,10 +111,7 @@ impl LineProcess {
     }
 
     pub fn close_input(&self) {
-        self.input
-            .lock()
-            .expect("no code panics while it holds the input")
-            .take();
+        self.input.lock().expect("no code panics while it holds the input").take();
     }
 }
 
@@ -145,11 +135,7 @@ async fn write_lines(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<S
     }
 }
 
-async fn read_lines(
-    source: impl AsyncRead + Unpin,
-    output: mpsc::UnboundedSender<Output>,
-    wrap: fn(String) -> Output,
-) {
+async fn read_lines(source: impl AsyncRead + Unpin, output: mpsc::UnboundedSender<Output>, wrap: fn(String) -> Output) {
     let mut lines = BufReader::new(source).lines();
     loop {
         match lines.next_line().await {

@@ -1,8 +1,9 @@
 //! Sessions of ACP agents that outlive their host, each in its own process.
+#![cfg(unix)]
 
 mod common;
 
-use circus_host::{agents::Protocol, history::Conversation};
+use agent_host::{agents::Protocol, history::Conversation};
 use serde_json::{Value, json};
 
 use common::{
@@ -12,9 +13,7 @@ use common::{
 };
 
 async fn open(run: &Run, id: u64, folder: &Folder) -> String {
-    let opened = run
-        .request(id, "session/new", json!({ "cwd": folder.0 }))
-        .await;
+    let opened = run.request(id, "session/new", json!({ "cwd": folder.0 })).await;
     opened["sessionId"].as_str().unwrap().to_owned()
 }
 
@@ -40,9 +39,7 @@ fn answer_of(run: &Run) -> String {
 fn count(run: &Run, kind: &str) -> usize {
     let records = run.records();
     let updates = records.iter().map(update);
-    updates
-        .filter(|update| update["sessionUpdate"] == kind)
-        .count()
+    updates.filter(|update| update["sessionUpdate"] == kind).count()
 }
 
 fn is_permission(record: &Value) -> bool {
@@ -66,10 +63,7 @@ async fn question_survives_the_host(name: &'static str, protocol: Protocol, scri
     let before = answer_of(&second);
     assert!(before.starts_with("One two "), "{before}");
     let allow = json!({ "outcome": { "outcome": "selected", "optionId": "once" } });
-    second
-        .agent
-        .send(json!({ "jsonrpc": "2.0", "id": asked["message"]["id"], "result": allow }))
-        .unwrap();
+    second.agent.send(json!({ "jsonrpc": "2.0", "id": asked["message"]["id"], "result": allow })).unwrap();
     assert_eq!(second.wait_until_idle().await["stopReason"], "end_turn");
     assert_eq!(answer_of(&second), before + "Done");
     assert_eq!(count(&second, "user_message"), 1);
@@ -94,10 +88,7 @@ async fn next_host_asks_a_question_of_acp_v1_again() {
 /// The agent would end the turn, so the host opens the session without it.
 #[tokio::test]
 async fn session_with_a_question_opens_with_its_facts() {
-    let (hosts, folder) = (
-        Hosts::new("facts", Protocol::AcpV2, "fake-codex.mjs"),
-        Folder::new("facts"),
-    );
+    let (hosts, folder) = (Hosts::new("facts", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("facts"));
     let first = hosts.start(1).await;
     let session = open(&first, 1, &folder).await;
     folder.write("go-on");
@@ -106,15 +97,11 @@ async fn session_with_a_question_opens_with_its_facts() {
     first.agent.leave().await;
 
     let second = hosts.start(2).await;
-    let params =
-        json!({ "sessionId": session, "cwd": folder.0, "replayFrom": { "type": "start" } });
+    let params = json!({ "sessionId": session, "cwd": folder.0, "replayFrom": { "type": "start" } });
     let opened = second.request(1, "session/resume", params).await;
     assert_eq!(opened["configOptions"][0]["currentValue"], "small");
     let records = second.records();
-    let mut states = records
-        .iter()
-        .map(update)
-        .filter_map(|update| update["state"].as_str());
+    let mut states = records.iter().map(update).filter_map(|update| update["state"].as_str());
     assert_eq!(states.next_back(), Some("requires_action"));
     second.agent.stop().await;
 }
@@ -122,10 +109,7 @@ async fn session_with_a_question_opens_with_its_facts() {
 /// Each window with the chat opens the session, and a replay removes the question from all of them.
 #[tokio::test]
 async fn question_comes_again_after_each_opening() {
-    let (hosts, folder) = (
-        Hosts::new("windows", Protocol::AcpV2, "fake-codex.mjs"),
-        Folder::new("windows"),
-    );
+    let (hosts, folder) = (Hosts::new("windows", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("windows"));
     let first = hosts.start(1).await;
     let session = open(&first, 1, &folder).await;
     folder.write("go-on");
@@ -134,14 +118,11 @@ async fn question_comes_again_after_each_opening() {
     first.agent.leave().await;
 
     let second = hosts.start(2).await;
-    let params =
-        json!({ "sessionId": session, "cwd": folder.0, "replayFrom": { "type": "start" } });
+    let params = json!({ "sessionId": session, "cwd": folder.0, "replayFrom": { "type": "start" } });
     let questions = || {
         let records = second.records().into_iter();
         let asked = records.filter(is_permission);
-        asked
-            .map(|record| record["message"].clone())
-            .collect::<Vec<_>>()
+        asked.map(|record| record["message"].clone()).collect::<Vec<_>>()
     };
     second.request(1, "session/resume", params.clone()).await;
     second.wait_for(|_| questions().len() == 1).await;
@@ -151,20 +132,14 @@ async fn question_comes_again_after_each_opening() {
     let asked = questions();
     assert_eq!(asked[0], asked[1]);
     let allow = json!({ "outcome": { "outcome": "selected", "optionId": "once" } });
-    second
-        .agent
-        .send(json!({ "jsonrpc": "2.0", "id": asked[1]["id"], "result": allow }))
-        .unwrap();
+    second.agent.send(json!({ "jsonrpc": "2.0", "id": asked[1]["id"], "result": allow })).unwrap();
     assert_eq!(second.wait_until_idle().await["stopReason"], "end_turn");
     second.agent.stop().await;
 }
 
 #[tokio::test]
 async fn next_host_continues_an_answer() {
-    let (hosts, folder) = (
-        Hosts::new("answer", Protocol::AcpV2, "fake-codex.mjs"),
-        Folder::new("answer"),
-    );
+    let (hosts, folder) = (Hosts::new("answer", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("answer"));
     let first = hosts.start(1).await;
     let session = open(&first, 1, &folder).await;
     prompt(&first, 2, &session, "alone").await;
@@ -182,10 +157,7 @@ async fn next_host_continues_an_answer() {
 /// A host that lost its agent hears the answer from its beginning when it finds the agent again.
 #[tokio::test]
 async fn answer_that_a_lost_host_heard_already_is_stored_once() {
-    let (hosts, folder) = (
-        Hosts::new("lost-acp", Protocol::AcpV2, "fake-codex.mjs"),
-        Folder::new("lost-acp"),
-    );
+    let (hosts, folder) = (Hosts::new("lost-acp", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("lost-acp"));
     let store = empty_history();
     let first = hosts.start_with_history(1, store.clone()).await;
     let session = open(&first, 1, &folder).await;
@@ -202,23 +174,15 @@ async fn answer_that_a_lost_host_heard_already_is_stored_once() {
     first.wait_for(is_lost).await;
     other.agent.leave().await;
 
-    let params =
-        json!({ "sessionId": session, "cwd": folder.0, "replayFrom": { "type": "start" } });
+    let params = json!({ "sessionId": session, "cwd": folder.0, "replayFrom": { "type": "start" } });
     first.request(3, "session/resume", params).await;
     folder.write("go-on");
-    first
-        .wait_for(|record| update(record)["stopReason"] == "end_turn")
-        .await;
+    first.wait_for(|record| update(record)["stopReason"] == "end_turn").await;
     first.agent.stop().await;
 
-    let of = Conversation {
-        agent: "fake",
-        session: &session,
-    };
+    let of = Conversation { agent: "fake", session: &session };
     let stored = store.page(of, None).unwrap().updates;
-    let answers = stored
-        .iter()
-        .filter(|update| update["sessionUpdate"] == "agent_message");
+    let answers = stored.iter().filter(|update| update["sessionUpdate"] == "agent_message");
     let blocks = answers.flat_map(|update| update["content"].as_array().into_iter().flatten());
     let answer: String = blocks.filter_map(|block| block["text"].as_str()).collect();
     // The agent says "more" once for each host that opens the session.
@@ -227,10 +191,7 @@ async fn answer_that_a_lost_host_heard_already_is_stored_once() {
 
 #[tokio::test]
 async fn answer_that_nobody_saw_comes_once() {
-    let (hosts, folder) = (
-        Hosts::new("alone", Protocol::AcpV2, "fake-codex.mjs"),
-        Folder::new("alone"),
-    );
+    let (hosts, folder) = (Hosts::new("alone", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("alone"));
     let first = hosts.start(1).await;
     let session = open(&first, 1, &folder).await;
     prompt(&first, 2, &session, "alone").await;
@@ -249,10 +210,7 @@ async fn answer_that_nobody_saw_comes_once() {
 /// The second answer has the text of the first one, but it is not the first one told again.
 #[tokio::test]
 async fn same_answer_that_nobody_saw_comes_too() {
-    let (hosts, folder) = (
-        Hosts::new("same", Protocol::AcpV2, "fake-codex.mjs"),
-        Folder::new("same"),
-    );
+    let (hosts, folder) = (Hosts::new("same", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("same"));
     let first = hosts.start(1).await;
     let session = open(&first, 1, &folder).await;
     folder.write("go-on");
@@ -275,10 +233,7 @@ async fn same_answer_that_nobody_saw_comes_too() {
 
 #[tokio::test]
 async fn end_of_one_session_leaves_the_others() {
-    let (hosts, folder) = (
-        Hosts::new("apart", Protocol::AcpV2, "fake-codex.mjs"),
-        Folder::new("apart"),
-    );
+    let (hosts, folder) = (Hosts::new("apart", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("apart"));
     let run = hosts.start(1).await;
     let gone = open(&run, 1, &folder).await;
     let closed = open(&run, 2, &folder).await;
@@ -304,10 +259,7 @@ async fn end_of_one_session_leaves_the_others() {
 
 #[tokio::test]
 async fn session_that_a_former_host_left_can_be_closed() {
-    let (hosts, folder) = (
-        Hosts::new("rest", Protocol::AcpV2, "fake-codex.mjs"),
-        Folder::new("rest"),
-    );
+    let (hosts, folder) = (Hosts::new("rest", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("rest"));
     let first = hosts.start(1).await;
     let session = open(&first, 1, &folder).await;
     first.agent.leave().await;

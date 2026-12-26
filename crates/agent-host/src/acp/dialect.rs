@@ -37,20 +37,13 @@ pub struct Ongoing {
 
 impl Dialect {
     pub fn v2(process: Arc<AgentProcess>, session: Option<&str>) -> Self {
-        Self::V2 {
-            process,
-            ongoing: Ongoing::default(),
-            facts: Box::new(Facts::of(session)),
-        }
+        Self::V2 { process, ongoing: Ongoing::default(), facts: Box::new(Facts::of(session)) }
     }
 
     pub fn v1(process: Arc<AgentProcess>, log: AgentLog) -> Self {
         let (sender, converted) = mpsc::unbounded_channel();
         let converter = Converter::new(Wire::new(process, log), Sink::new(sender));
-        Self::V1 {
-            converter: Box::new(converter),
-            converted,
-        }
+        Self::V1 { converter: Box::new(converter), converted }
     }
 
     /// Whether the messages of the agent are the ones of the interface. A converter writes its own to the journal.
@@ -66,10 +59,7 @@ impl Dialect {
                 let _ = process.write_line(&message.to_string());
                 Vec::new()
             }
-            Self::V1 {
-                converter,
-                converted,
-            } => {
+            Self::V1 { converter, converted } => {
                 converter.receive_from_interface(message, cause);
                 take_all(converted)
             }
@@ -92,10 +82,7 @@ impl Dialect {
                 facts.follow(&message);
                 vec![direct(message)]
             }
-            Self::V1 {
-                converter,
-                converted,
-            } => {
+            Self::V1 { converter, converted } => {
                 converter.receive_from_agent(message);
                 take_all(converted)
             }
@@ -106,10 +93,7 @@ impl Dialect {
     pub fn end(&mut self) -> Vec<Converted> {
         match self {
             Self::V2 { .. } => Vec::new(),
-            Self::V1 {
-                converter,
-                converted,
-            } => {
+            Self::V1 { converter, converted } => {
                 converter.end();
                 take_all(converted)
             }
@@ -187,11 +171,7 @@ impl Ongoing {
 }
 
 fn direct(message: Value) -> Converted {
-    Converted {
-        message,
-        cause: None,
-        is_past: false,
-    }
+    Converted { message, cause: None, is_past: false }
 }
 
 fn take_all(converted: &mut mpsc::UnboundedReceiver<Told>) -> Vec<Converted> {

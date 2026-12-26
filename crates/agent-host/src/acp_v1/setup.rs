@@ -43,13 +43,8 @@ pub fn initialized(answer: &Value) -> Value {
             capabilities[name] = json!({});
         }
     }
-    let deliveries: &[&str] = if supports_steering(answer) {
-        &["steer", "follow_up"]
-    } else {
-        &["follow_up"]
-    };
-    capabilities["_meta"] =
-        json!({ DELIVERY: deliveries, "app.circus/queue": {}, "app.circus/withdraw": {} });
+    let deliveries: &[&str] = if supports_steering(answer) { &["steer", "follow_up"] } else { &["follow_up"] };
+    capabilities["_meta"] = json!({ DELIVERY: deliveries, "app.circus/queue": {}, "app.circus/withdraw": {} });
 
     let methods = answer["authMethods"].as_array().into_iter().flatten();
     json!({
@@ -146,9 +141,6 @@ mod tests {
     fn server_that_is_a_process_has_no_type_in_v1() {
         let server = json!({ "type": "stdio", "name": "a", "command": "/a" });
         let opening = open_session(&json!({ "cwd": "/work", "mcpServers": [server] }));
-        assert_eq!(
-            opening["mcpServers"],
-            json!([{ "name": "a", "command": "/a" }])
-        );
+        assert_eq!(opening["mcpServers"], json!([{ "name": "a", "command": "/a" }]));
     }
 }

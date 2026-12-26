@@ -35,23 +35,12 @@ pub struct Schema {
 
 impl Schema {
     pub fn pinned() -> Self {
-        let mut pinned: Value =
-            serde_json::from_str(PINNED).expect("the build script writes valid JSON");
-        Self {
-            methods: pinned["methods"].take(),
-            types: pinned["types"].take(),
-            validators: Mutex::default(),
-        }
+        let mut pinned: Value = serde_json::from_str(PINNED).expect("the build script writes valid JSON");
+        Self { methods: pinned["methods"].take(), types: pinned["types"].take(), validators: Mutex::default() }
     }
 
     /// Returns the places where `value` breaks the schema. An extension method has no schema.
-    pub fn problems(
-        &self,
-        handler: Handler,
-        method: &str,
-        part: Part,
-        value: &Value,
-    ) -> Vec<String> {
+    pub fn problems(&self, handler: Handler, method: &str, part: Part, value: &Value) -> Vec<String> {
         if method.starts_with('_') {
             return Vec::new();
         }
@@ -70,19 +59,12 @@ impl Schema {
     }
 
     fn type_reference(&self, handler: Handler, method: &str, part: Part) -> Option<&str> {
-        let group = if method.starts_with("$/") {
-            "protocol"
-        } else {
-            handler.key()
-        };
+        let group = if method.starts_with("$/") { "protocol" } else { handler.key() };
         self.methods[group][method][part.key()].as_str()
     }
 
     fn validator(&self, reference: &str) -> Arc<Validator> {
-        let mut validators = self
-            .validators
-            .lock()
-            .expect("no code panics while it holds the validators");
+        let mut validators = self.validators.lock().expect("no code panics while it holds the validators");
         validators
             .entry(reference.to_owned())
             .or_insert_with(|| {

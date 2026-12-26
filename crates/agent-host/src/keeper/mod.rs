@@ -31,7 +31,8 @@ pub use door::{Door, Knock};
 pub use mail::Letter;
 pub use serve::serve;
 
-/// The newest program that has the `keep` command. The path stays when a build goes away.
+/// The newest program that has the `keep` command. The path stays when a build goes away. Herdr Core is this program
+/// too, under this name.
 const PROGRAM: &str = "circus-host";
 
 const CONTROL: char = '=';
@@ -62,9 +63,7 @@ impl Pipe {
     }
 
     fn of_mark(mark: char) -> Option<Self> {
-        [Self::Input, Self::Output, Self::Error]
-            .into_iter()
-            .find(|pipe| pipe.mark() == mark)
+        [Self::Input, Self::Output, Self::Error].into_iter().find(|pipe| pipe.mark() == mark)
     }
 }
 
@@ -118,12 +117,7 @@ impl<T: for<'a> Deserialize<'a>> Frame<T> {
         if mark == CONTROL {
             return serde_json::from_str(rest).ok().map(Self::Control);
         }
-        Pipe::of_mark(mark).map(|pipe| {
-            Self::Record(Record {
-                pipe,
-                line: rest.to_owned(),
-            })
-        })
+        Pipe::of_mark(mark).map(|pipe| Self::Record(Record { pipe, line: rest.to_owned() }))
     }
 }
 
@@ -144,10 +138,5 @@ fn split(connection: UnixStream) -> (SocketLines, OwnedWriteHalf) {
 /// The command that starts the keeper of the session, the first time and each time after.
 fn keep_command(folder: &Path, session: &str) -> Vec<String> {
     let text = |path: &Path| path.to_string_lossy().into_owned();
-    vec![
-        text(&folder.join(PROGRAM)),
-        "keep".to_owned(),
-        text(folder),
-        session.to_owned(),
-    ]
+    vec![text(&folder.join(PROGRAM)), "keep".to_owned(), text(folder), session.to_owned()]
 }

@@ -56,11 +56,7 @@ impl From<anyhow::Error> for Failure {
 
 impl Failure {
     pub fn new(code: i32, message: impl Into<String>) -> Self {
-        Self {
-            code,
-            message: message.into(),
-            cause: None,
-        }
+        Self { code, message: message.into(), cause: None }
     }
 
     pub fn internal(message: impl Into<String>) -> Self {
@@ -101,20 +97,12 @@ impl Sink {
 
     pub fn send(&self, message: Value, cause: Option<usize>) {
         // The receiver is gone only when the whole connection is.
-        let _ = self.0.send(Told::Message(Converted {
-            message,
-            cause,
-            is_past: false,
-        }));
+        let _ = self.0.send(Told::Message(Converted { message, cause, is_past: false }));
     }
 
     /// Sends an update that the agent made before this host found it.
     pub fn send_past(&self, message: Value, cause: Option<usize>) {
-        let _ = self.0.send(Told::Message(Converted {
-            message,
-            cause,
-            is_past: true,
-        }));
+        let _ = self.0.send(Told::Message(Converted { message, cause, is_past: true }));
     }
 
     pub fn typed(&self, session: &str, typed: Typed) {
@@ -139,18 +127,11 @@ impl Sink {
             return;
         }
         match outcome {
-            Ok(Outcome { result, cause }) => self.send(
-                json!({ "jsonrpc": "2.0", "id": request, "result": result }),
-                cause,
-            ),
-            Err(Failure {
-                code,
-                message,
-                cause,
-            }) => self.send(
-                json!({ "jsonrpc": "2.0", "id": request, "error": { "code": code, "message": message } }),
-                cause,
-            ),
+            Ok(Outcome { result, cause }) => {
+                self.send(json!({ "jsonrpc": "2.0", "id": request, "result": result }), cause)
+            }
+            Err(Failure { code, message, cause }) => self
+                .send(json!({ "jsonrpc": "2.0", "id": request, "error": { "code": code, "message": message } }), cause),
         }
     }
 }

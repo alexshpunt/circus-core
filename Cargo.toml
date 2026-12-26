@@ -13,6 +13,10 @@ lto = "fat"
 codegen-units = 1
 strip = true
 
+# An opened chat can have tens of megabytes of records.
+[profile.dev.package.agent-host]
+opt-level = 1
+
 # On top of clippy's defaults (CI denies warnings).
 [workspace.lints.clippy]
 dbg_macro = "warn"

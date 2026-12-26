@@ -79,22 +79,13 @@ pub(super) struct Opening {
 impl Opening {
     fn new(params: &Value) -> Self {
         let options = params["configOptions"].as_array().into_iter().flatten();
-        Self {
-            replays: false,
-            options: options.cloned().collect(),
-        }
+        Self { replays: false, options: options.cloned().collect() }
     }
 }
 
 impl Converter {
     pub fn new(wire: Wire, sink: Sink) -> Self {
-        Self {
-            wire,
-            sink,
-            calls: HashMap::new(),
-            sessions: HashMap::new(),
-            steers: false,
-        }
+        Self { wire, sink, calls: HashMap::new(), sessions: HashMap::new(), steers: false }
     }
 
     /// Takes over an agent of a former host. A prompt without an answer means that the agent still works on it.
@@ -134,13 +125,8 @@ impl Converter {
             let mut works = Session::new(session);
             works.works = true;
             self.sessions.insert(session.to_owned(), works);
-            let call = Call {
-                seq: None,
-                request: Value::Null,
-                purpose: Purpose::Prompt {
-                    session: session.to_owned(),
-                },
-            };
+            let call =
+                Call { seq: None, request: Value::Null, purpose: Purpose::Prompt { session: session.to_owned() } };
             self.calls.insert(id, call);
         }
     }
@@ -149,10 +135,7 @@ impl Converter {
     pub fn resting(&self) -> Option<Value> {
         let rests = self.calls.is_empty() && !self.sessions.values().any(|session| session.works);
         rests.then(|| {
-            let resting = Resting {
-                steers: self.steers,
-                next_id: self.wire.next_id(),
-            };
+            let resting = Resting { steers: self.steers, next_id: self.wire.next_id() };
             serde_json::to_value(resting).expect("the state has only text keys")
         })
     }
@@ -175,12 +158,7 @@ impl Converter {
         }
     }
 
-    fn request(
-        &mut self,
-        method: &str,
-        message: &Value,
-        cause: Option<usize>,
-    ) -> Result<(), Failure> {
+    fn request(&mut self, method: &str, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let params = &message["params"];
         let request = message["id"].clone();
         let (method, params, purpose) = match method {
@@ -193,10 +171,7 @@ impl Converter {
                 if !params["cursorId"].is_null() {
                     return Err(Failure::invalid("The agent forks only the whole session"));
                 }
-                let purpose = Purpose::Open {
-                    session: None,
-                    opening: Opening::new(params),
-                };
+                let purpose = Purpose::Open { session: None, opening: Opening::new(params) };
                 (method, setup::open_session(params), purpose)
             }
             "session/resume" => {
@@ -210,17 +185,11 @@ impl Converter {
                 };
                 let id = params["sessionId"].as_str().unwrap_or_default();
                 // Known from now on, because the replay comes before the answer.
-                let session = self
-                    .sessions
-                    .entry(id.to_owned())
-                    .or_insert_with(|| Session::new(id));
+                let session = self.sessions.entry(id.to_owned()).or_insert_with(|| Session::new(id));
                 session.awaits_replay = replays && session.works;
                 let mut opening = Opening::new(params);
                 opening.replays = replays;
-                let purpose = Purpose::Open {
-                    session: Some(id.to_owned()),
-                    opening,
-                };
+                let purpose = Purpose::Open { session: Some(id.to_owned()), opening };
                 let method = if replays { "session/load" } else { method };
                 (method, setup::open_session(params), purpose)
             }
@@ -264,39 +233,23 @@ impl Converter {
         cause: Option<usize>,
     ) {
         let (id, seq) = self.wire.request(method, params, cause);
-        let call = Call {
-            seq,
-            request,
-            purpose,
-        };
+        let call = Call { seq, request, purpose };
         self.calls.insert(id, call);
     }
 
-    fn submit(
-        &mut self,
-        request: Value,
-        params: &Value,
-        cause: Option<usize>,
-    ) -> Result<(), Failure> {
+    fn submit(&mut self, request: Value, params: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let id = self.open_session_id(params)?;
         let steers = match params["_meta"][DELIVERY].as_str() {
             Some("steer") => self.steers,
             Some("follow_up") | None => false,
             Some(other) => return Err(Failure::invalid(format!("Unknown delivery {other}"))),
         };
-        let prompt = Prompt {
-            request,
-            content: params["prompt"].clone(),
-            cause,
-        };
+        let prompt = Prompt { request, content: params["prompt"].clone(), cause };
         if !self.session(&id).works {
             self.start_work(&id, prompt, cause);
         } else if steers {
             let params = json!({ "sessionId": id, "prompt": prompt.content });
-            let purpose = Purpose::Steer {
-                session: id,
-                prompt,
-            };
+            let purpose = Purpose::Steer { session: id, prompt };
             self.call("_session/steering", &params, Value::Null, purpose, cause);
         } else {
             self.session(&id).queue.push_back(prompt);
@@ -308,16 +261,8 @@ impl Converter {
     /// v1 answers a prompt only after the work, so the interface hears at once that the message is taken.
     pub(super) fn start_work(&mut self, id: &str, prompt: Prompt, cause: Option<usize>) {
         let params = json!({ "sessionId": id, "prompt": prompt.content });
-        let purpose = Purpose::Prompt {
-            session: id.to_owned(),
-        };
-        self.call(
-            "session/prompt",
-            &params,
-            Value::Null,
-            purpose,
-            prompt.cause,
-        );
+        let purpose = Purpose::Prompt { session: id.to_owned() };
+        self.call("session/prompt", &params, Value::Null, purpose, prompt.cause);
 
         let session = self.session(id);
         if !session.works {
@@ -338,8 +283,7 @@ impl Converter {
         });
         self.sink.update(id, update, cause);
         let result = json!({ "messageId": message });
-        self.sink
-            .answer(&prompt.request, Ok(Outcome { result, cause }));
+        self.sink.answer(&prompt.request, Ok(Outcome { result, cause }));
     }
 
     pub(super) fn show_queue(&mut self, id: &str, cause: Option<usize>) {
@@ -384,11 +328,7 @@ impl Converter {
 
     fn open_session_id(&self, params: &Value) -> Result<String, Failure> {
         let id = params["sessionId"].as_str().unwrap_or_default();
-        if self.sessions.contains_key(id) {
-            Ok(id.to_owned())
-        } else {
-            Err(Failure::no_session(id))
-        }
+        if self.sessions.contains_key(id) { Ok(id.to_owned()) } else { Err(Failure::no_session(id)) }
     }
 
     /// The caller knows that the session is open.

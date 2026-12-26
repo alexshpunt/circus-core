@@ -1,9 +1,10 @@
 //! Alone in its file: the tests of one file share a process, and this one measures the process.
+#![cfg(unix)]
 #![cfg(target_os = "linux")]
 
 use std::{fs, path::Path};
 
-use circus_host::journal::{Direction, Entry, Journal};
+use agent_host::journal::{Direction, Entry, Journal};
 
 const LINES: usize = 2000;
 const LINE_BYTES: usize = 100_000;
@@ -19,10 +20,7 @@ fn resident_bytes() -> usize {
 async fn long_run_with_a_late_window_does_not_stay_in_memory() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("memory");
     let journal = Journal::create(&folder).unwrap();
-    let entry = Entry {
-        text: Some("x".repeat(LINE_BYTES)),
-        ..Entry::new("fake", Direction::FromAgent)
-    };
+    let entry = Entry { text: Some("x".repeat(LINE_BYTES)), ..Entry::new("fake", Direction::FromAgent) };
     let before = resident_bytes();
 
     for _ in 0..LINES {

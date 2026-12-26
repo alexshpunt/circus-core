@@ -28,12 +28,7 @@ pub struct Started {
 }
 
 /// Finds the process of the session, or starts it. Without keepers it ends with the host.
-pub async fn open(
-    keepers: Option<&Keepers>,
-    session: &str,
-    program: &Program,
-    log: &AgentLog,
-) -> Result<Started> {
+pub async fn open(keepers: Option<&Keepers>, session: &str, program: &Program, log: &AgentLog) -> Result<Started> {
     let Some(keepers) = keepers else {
         return start_child(&program.command, Some(&program.folder), log);
     };
@@ -42,11 +37,7 @@ pub async fn open(
         Some(_) => format!("Found the running agent of {session}"),
         None => format!("Started in Herdr Core: {}", program.command.join(" ")),
     });
-    Ok(Started {
-        process: AgentProcess::Kept(opened.process),
-        output: opened.output,
-        past: opened.past,
-    })
+    Ok(Started { process: AgentProcess::Kept(opened.process), output: opened.output, past: opened.past })
 }
 
 /// Starts a process that ends with the host.
@@ -54,11 +45,7 @@ pub fn start_child(command: &[String], folder: Option<&Path>, log: &AgentLog) ->
     let (sender, output) = mpsc::unbounded_channel();
     let process = LineProcess::spawn(command, folder, sender)?;
     log.note(format!("Started: {}", command.join(" ")));
-    Ok(Started {
-        process: AgentProcess::Child(process),
-        output,
-        past: None,
-    })
+    Ok(Started { process: AgentProcess::Child(process), output, past: None })
 }
 
 impl AgentProcess {

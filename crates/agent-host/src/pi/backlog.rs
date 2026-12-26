@@ -53,12 +53,8 @@ pub struct Backlog {
 
 impl Backlog {
     pub fn new(past: Past) -> Self {
-        let covered: Option<Covered> = past
-            .state
-            .and_then(|state| serde_json::from_value(state).ok());
-        let standing = covered
-            .iter()
-            .flat_map(|covered| covered.standing.0.values());
+        let covered: Option<Covered> = past.state.and_then(|state| serde_json::from_value(state).ok());
+        let standing = covered.iter().flat_map(|covered| covered.standing.0.values());
         let mut records: Vec<Value> = standing.cloned().collect();
 
         for Record { pipe, line } in past.records {
@@ -84,11 +80,7 @@ impl Backlog {
     }
 
     /// The stored entries that the backlog does not repeat, and their leaf.
-    pub fn covered<'a>(
-        &'a self,
-        entries: &'a [Value],
-        leaf: &'a Value,
-    ) -> (&'a [Value], &'a Value) {
+    pub fn covered<'a>(&'a self, entries: &'a [Value], leaf: &'a Value) -> (&'a [Value], &'a Value) {
         let Some(covered) = &self.covered else {
             return (entries, leaf);
         };
@@ -113,29 +105,18 @@ mod tests {
     use super::*;
 
     fn past(state: Option<Value>, lines: &[(Pipe, Value)]) -> Past {
-        let records = lines.iter().map(|(pipe, line)| Record {
-            pipe: *pipe,
-            line: line.to_string(),
-        });
-        Past {
-            state,
-            records: records.collect(),
-        }
+        let records = lines.iter().map(|(pipe, line)| Record { pipe: *pipe, line: line.to_string() });
+        Past { state, records: records.collect() }
     }
 
     #[test]
     fn answered_questions_do_not_come_back() {
-        let ask =
-            |id: &str| json!({ "type": "extension_ui_request", "id": id, "method": "confirm" });
+        let ask = |id: &str| json!({ "type": "extension_ui_request", "id": id, "method": "confirm" });
         let answer = |id: &str| json!({ "type": "extension_ui_response", "id": id });
         let mut standing = Standing::default();
         standing.keep(&ask("old"));
         standing.keep(&ask("older"));
-        let covered = Covered {
-            last_entry: None,
-            leaf: Value::Null,
-            standing,
-        };
+        let covered = Covered { last_entry: None, leaf: Value::Null, standing };
 
         let backlog = Backlog::new(past(
             Some(serde_json::to_value(covered).unwrap()),
@@ -160,14 +141,8 @@ mod tests {
             let state = json!({ "last_entry": last_entry, "leaf": "a", "standing": {} });
             Backlog::new(past(Some(state), &[]))
         };
-        assert_eq!(
-            with(Some("a")).covered(&entries, &leaf),
-            (&entries[..1], &json!("a"))
-        );
+        assert_eq!(with(Some("a")).covered(&entries, &leaf), (&entries[..1], &json!("a")));
         assert_eq!(with(None).covered(&entries, &leaf).0, &entries[..0]);
-        assert_eq!(
-            Backlog::new(past(None, &[])).covered(&entries, &leaf).0,
-            entries
-        );
+        assert_eq!(Backlog::new(past(None, &[])).covered(&entries, &leaf).0, entries);
     }
 }

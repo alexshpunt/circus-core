@@ -108,16 +108,11 @@ impl Queue {
     }
 
     pub fn submitted(&mut self, command_id: String, prompt: Prompt) {
-        self.submitted = Some(Submitted {
-            command_id,
-            prompt: Some(prompt),
-        });
+        self.submitted = Some(Submitted { command_id, prompt: Some(prompt) });
     }
 
     pub fn awaits_answer(&self, command_id: &Value) -> bool {
-        self.submitted
-            .as_ref()
-            .is_some_and(|submitted| *command_id == submitted.command_id)
+        self.submitted.as_ref().is_some_and(|submitted| *command_id == submitted.command_id)
     }
 
     /// Pi accepted the submitted prompt.
@@ -146,16 +141,10 @@ impl Queue {
     /// Takes the new content of the queues of Pi.
     pub fn update(&mut self, event: &Value) {
         let mut left = Vec::new();
-        for (queue, name, delivery) in [
-            (&mut self.steering, "steering", Delivery::Steer),
-            (&mut self.follow_up, "followUp", Delivery::FollowUp),
-        ] {
-            let texts: Vec<&str> = event[name]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect();
+        for (queue, name, delivery) in
+            [(&mut self.steering, "steering", Delivery::Steer), (&mut self.follow_up, "followUp", Delivery::FollowUp)]
+        {
+            let texts: Vec<&str> = event[name].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             let gone = synchronize(queue, &texts).into_iter();
             left.extend(gone.map(|queued| (queued, delivery)));
         }
@@ -190,18 +179,12 @@ impl Queue {
 
     /// Takes back one prompt that is not in the conversation. `InPi` means that Pi must empty its queues first.
     pub fn withdraw(&mut self, request: &Value) -> Withdrawal {
-        if let Some(index) = self
-            .waiting
-            .iter()
-            .position(|prompt| prompt.request == *request)
-        {
+        if let Some(index) = self.waiting.iter().position(|prompt| prompt.request == *request) {
             let prompt = self.waiting.remove(index).expect("the index was found");
             return Withdrawal::Done(prompt);
         }
         if let Some(submitted) = &mut self.submitted
-            && let Some(prompt) = submitted
-                .prompt
-                .take_if(|prompt| prompt.request == *request)
+            && let Some(prompt) = submitted.prompt.take_if(|prompt| prompt.request == *request)
         {
             return Withdrawal::Done(prompt);
         }
@@ -280,11 +263,8 @@ fn synchronize(queue: &mut Vec<Queued>, texts: &[&str]) -> Vec<Queued> {
     }
     left.reverse();
 
-    let added = texts.iter().skip(queue.len()).map(|text| Queued {
-        text: (*text).to_owned(),
-        prompt: None,
-        withdrawn: false,
-    });
+    let added =
+        texts.iter().skip(queue.len()).map(|text| Queued { text: (*text).to_owned(), prompt: None, withdrawn: false });
     queue.extend(added);
     left
 }
@@ -294,12 +274,7 @@ mod tests {
     use super::*;
 
     fn prompt(request: u64, delivery: Delivery) -> Prompt {
-        Prompt {
-            request: request.into(),
-            command: Value::Null,
-            delivery,
-            cause: None,
-        }
+        Prompt { request: request.into(), command: Value::Null, delivery, cause: None }
     }
 
     fn queues(steering: &[&str], follow_up: &[&str]) -> Value {
@@ -351,10 +326,7 @@ mod tests {
     #[test]
     fn withdrawal_sends_the_other_prompts_again() {
         let mut queue = two_queued();
-        assert_eq!(
-            queue.withdraw(&1.into()),
-            Withdrawal::InPi(prompt(1, Delivery::FollowUp))
-        );
+        assert_eq!(queue.withdraw(&1.into()), Withdrawal::InPi(prompt(1, Delivery::FollowUp)));
         queue.clear();
         queue.update(&queues(&[], &[]));
         assert_eq!(queue.next(), None, "Pi still empties its queues");

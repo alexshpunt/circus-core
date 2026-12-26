@@ -36,11 +36,7 @@ impl Input {
         let mut bytes = [mem::take(&mut self.rest).as_slice(), bytes].concat();
         let mut keys = Vec::new();
         while !bytes.is_empty() {
-            let used = if self.pastes {
-                self.read_paste(&bytes)
-            } else {
-                self.read_key(&bytes, &mut keys)
-            };
+            let used = if self.pastes { self.read_paste(&bytes) } else { self.read_key(&bytes, &mut keys) };
             if used == 0 {
                 self.rest = bytes;
                 break;
@@ -106,9 +102,7 @@ impl Input {
             // Alt with a key.
             return 2;
         }
-        let end = bytes[2..]
-            .iter()
-            .position(|byte| (0x40..=0x7e).contains(byte));
+        let end = bytes[2..].iter().position(|byte| (0x40..=0x7e).contains(byte));
         end.map_or(0, |end| end + 3)
     }
 
@@ -170,10 +164,6 @@ mod tests {
         assert_eq!(input.read(b"gone\x03no\x7f\x1b[Aw"), []);
         assert_eq!(input.draft(), "nw");
         assert_eq!(input.read(b"\x1b"), [Key::Interrupt]);
-        assert_eq!(
-            input.read(b"\r\r"),
-            [send("nw")],
-            "an empty line is no message"
-        );
+        assert_eq!(input.read(b"\r\r"), [send("nw")], "an empty line is no message");
     }
 }
