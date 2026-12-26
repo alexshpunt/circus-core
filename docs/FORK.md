@@ -6,6 +6,10 @@ A program that turns on focus reports (DEC mode 1004) gets the current focus at 
 
 A kept terminal can carry a recovery command: `hc keep <t> -- <argv>`, or `terminal.keep` with `recover: [...]`. The command is a durable recovery record (`recovery` on the terminal: `command`, `folder`, `env`, `revision`, plus the state of the attempts; `terminal.keep` with `recovery` and `expect_revision` for compare-and-set; hello feature `recovery_record`). After the terminal's program is lost to a reboot, a Core crash, a stopped core or a lost holder, the core runs that command again in place of the recovery shell, in the record's folder (else the last folder) with the program's environment plus `recovery.env`. The core stores the argv without reading it and never consumes it: starting it changes nothing, and it never starts a shell by itself while the record is set. A relaunch that fails or dies before it was stable (30 s) is retried at 1.5 s doubling to 60 s with no attempt limit, with the error on the record, in the `recovery.failed` event and on the screen. `hc keep <t> --no-recover` (`recover: []`) forgets it; `--off` forgets it too, and so does a kill or the program's own exit after it ran stable. Ordinary exits and kills stay final and never run it. Herdr App's Pi extension sets it to reopen the Pi session the terminal shows, so Pi agents come back after a reboot instead of bare shells. The feature is ported from gab-25's prototype (`gab-25/herdr-core`, branch `feat/recover-command`). An explicit recovery command takes precedence over upstream's OSC 7577 resume report after a loss. Deliberate sleep and wake use the explicit command; an OSC 7577 report alone does not make a terminal eligible for sleep.
 
+## Agent host
+
+The fork contains the agent host of Circus, [`crates/agent-host`](../crates/agent-host/README.md). It is a part of the `herdr-core` program, but it runs as a child process of the core: a failure there does not touch the terminals. `hc agents connect` starts it when a client needs it ([commands](commands.md)). It works on Linux and macOS, not on Windows. Its code is a crate of its own, so that merges from upstream seldom touch it.
+
 ## Isolated test environments
 
 On Windows, set `HC_NO_REGISTRY_ENV=1` in the Core's environment to make new programs inherit the Core's environment instead of refreshing it from the user registry. Any non-empty value other than `0` enables this test-isolation switch; unset, empty and `0` retain the normal refresh. An implicitly started Core retains the switch, but its own startup environment is still rebuilt normally. Set the desired environment on an explicitly started Core when tests require exact scratch paths. The switch has no effect on Linux or macOS.
@@ -25,6 +29,8 @@ powershell -c "irm https://github.com/alexshpunt/herdr-core/releases/latest/down
 The installer pins the checksum and archive to the same release. It stages and checks the binary before updating; an unchanged binary is not replaced. An update uses the installed core's `update --from`, preserving running terminals. `HC_INSTALL_DIR` sets a custom install directory; with that override the installer does not modify the user PATH. `HC_FORK_RELEASE_BASE` selects a pinned release mirror for testing.
 
 `hc update` uses the fork's releases, not upstream. Each build has a version such as `0.1.21-fork.18.2`; its run and attempt number distinguish builds made from the same upstream version. The latest manifest names the archive at one immutable release tag. `HERDR_RELEASES_URL` remains available for test mirrors using the upstream manifest layout.
+
+The repository had the name `herdr-core` before. The manifest and the core keep the old address, because older cores accept no other and GitHub redirects it. Never create another repository `alexshpunt/herdr-core`: the redirect would end, and the installed cores would lose their updates.
 
 ## Roll back persistent state
 

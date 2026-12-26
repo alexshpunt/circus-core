@@ -23,7 +23,10 @@ pub struct Target {
     pub sha256: String,
 }
 
+/// GitHub redirects this first name of the repository. Older cores accept only this one in a manifest.
 const FORK_RELEASES: &str = "https://github.com/alexshpunt/herdr-core/releases";
+/// The name of the repository now. A manifest can name it once no older core is in use.
+const RENAMED_RELEASES: &str = "https://github.com/alexshpunt/circus-herdr-core/releases";
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Version {
@@ -91,8 +94,9 @@ fn validate_manifest(m: &Manifest, version: Option<&str>, fork: bool) -> Result<
                 "linux-x86_64" | "linux-aarch64" | "macos-x86_64" | "macos-aarch64" => "tar.gz",
                 _ => return Err(unavailable("release list has an unknown target".into())),
             };
-            let expected = format!("{FORK_RELEASES}/download/{tag}/herdr-core-{target}.{ext}");
-            if artifact.url != expected {
+            let expected = [FORK_RELEASES, RENAMED_RELEASES]
+                .map(|releases| format!("{releases}/download/{tag}/herdr-core-{target}.{ext}"));
+            if !expected.contains(&artifact.url) {
                 return Err(unavailable("release list points outside its fork build".into()));
             }
         }
@@ -239,6 +243,9 @@ mod tests {
         assert!(validate_manifest(&valid, None, true).is_ok());
         assert!(validate_manifest(&valid, Some("0.1.21-fork.18.1"), true).is_err());
         let mut wrong = valid;
+        let url = &mut wrong.targets.get_mut("linux-x86_64").unwrap().url;
+        *url = url.replace("/herdr-core/", "/circus-herdr-core/");
+        assert!(validate_manifest(&wrong, None, true).is_ok());
         wrong.targets.get_mut("linux-x86_64").unwrap().url = "https://releases.herdr.dev/core/archive.tar.gz".into();
         assert!(validate_manifest(&wrong, None, true).is_err());
         assert!(validate_manifest(&wrong, None, false).is_ok());
