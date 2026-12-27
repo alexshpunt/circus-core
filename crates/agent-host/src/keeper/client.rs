@@ -1,10 +1,12 @@
 //! The side of the host: starts keepers in terminals of Herdr Core and talks to them.
 
 use std::{
+    collections::HashSet,
     fs::{self, DirBuilder},
     io, mem,
     os::unix::fs::{DirBuilderExt, symlink},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -35,9 +37,11 @@ const PRIVATE: u32 = 0o700;
 /// Starts and finds the keepers of the sessions.
 #[derive(Clone, Debug)]
 pub struct Keepers {
-    core: Core,
+    pub(super) core: Core,
     /// Has the files of the sessions.
     folder: PathBuf,
+    /// The terminals of the helpers that talk with the user.
+    with_user: Arc<Mutex<HashSet<String>>>,
 }
 
 /// The agent of a session with everything that it prints from now on.
@@ -75,6 +79,8 @@ pub struct Helper {
     pub title: Option<String>,
     /// Nothing if the helper was started outside of a chat, or if its owner is gone.
     pub owner: Option<Knock>,
+    /// The user wrote to it, so its owner hears nothing from it.
+    pub with_user: bool,
 }
 
 /// An agent behind its keeper. It works on when this value drops.
@@ -93,7 +99,7 @@ impl Keepers {
             .create(&folder)
             .with_context(|| format!("create {}", folder.display()))?;
         point_to(program, &folder.join(PROGRAM)).context("point to the program of the keepers")?;
-        Ok(Self { core: Core::new(core), folder })
+        Ok(Self { core: Core::new(core), folder, with_user: Arc::default() })
     }
 
     pub fn folder(&self) -> &Path {
@@ -149,9 +155,26 @@ impl Keepers {
             let files = self.files(&session);
             let start = files.start().ok()?;
             let owner = files.owner().and_then(|terminal| self.session_in(&terminal));
-            Some(Helper { session: Knock::new(&session, &start), title: start.title, owner })
+            let with_user = start.terminal.as_ref().is_some_and(|terminal| self.talks_with_user(terminal));
+            Some(Helper { session: Knock::new(&session, &start), title: start.title, owner, with_user })
         });
         Ok(known.collect())
+    }
+
+    /// The stops of the helper are for its owner again.
+    pub async fn give_back(&self, session: &str) -> Result<()> {
+        let terminal = self.files(session).start()?.terminal.context("the helper has no terminal")?;
+        self.core.give_back(&terminal).await
+    }
+
+    /// Returns whether this is new.
+    pub(super) fn set_with_user(&self, terminal: &str, with_user: bool) -> bool {
+        let mut talks = self.with_user.lock().unwrap();
+        if with_user { talks.insert(terminal.to_owned()) } else { talks.remove(terminal) }
+    }
+
+    fn talks_with_user(&self, terminal: &str) -> bool {
+        self.with_user.lock().unwrap().contains(terminal)
     }
 
     /// The terminal of an open session. The keeper can still be on the way to it or to the name of the session.

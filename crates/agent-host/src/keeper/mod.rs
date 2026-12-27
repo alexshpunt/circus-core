@@ -10,6 +10,7 @@ mod door;
 mod files;
 mod mail;
 mod recovery;
+mod relations;
 mod reports;
 mod serve;
 mod transcript;

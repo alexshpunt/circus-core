@@ -4,7 +4,10 @@ use std::{path::Path, process::Stdio};
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use tokio::{io::AsyncWriteExt, process::Command};
+use tokio::{
+    io::AsyncWriteExt,
+    process::{Child, Command},
+};
 
 const LABEL: &str = "circus";
 
@@ -73,6 +76,19 @@ impl Core {
     /// The user talks with the agent in this terminal, so its stops are for the user.
     pub async fn user_writes(&self, terminal: &str) -> Result<()> {
         self.ask("terminal.stopped", &json!({ "terminal": terminal, "with_user": true })).await
+    }
+
+    /// The stops of the agent are for its owner again.
+    pub async fn give_back(&self, terminal: &str) -> Result<()> {
+        self.ask("terminal.stopped", &json!({ "terminal": terminal, "with_user": false })).await
+    }
+
+    /// Prints all terminals and then each change, one JSON line each, until the core ends.
+    pub fn events(&self) -> Result<Child> {
+        // A core that ended comes back when somebody needs a terminal, not for a listener.
+        let mut events = self.start(&["events", "--json"]);
+        events.env("HC_NO_AUTOSTART", "1").stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+        events.spawn().with_context(|| format!("run {}", self.0))
     }
 
     /// Calls a method that has no command.

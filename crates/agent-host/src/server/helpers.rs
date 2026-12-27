@@ -3,7 +3,11 @@
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::Result;
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -11,13 +15,14 @@ use super::{Failure, Host};
 use crate::{
     connection::Connection,
     journal::{Direction, Entry},
+    keeper::{Keepers, Knock},
     options::choose,
 };
 
 /// An agent can load many extensions and servers at its start.
 const OPEN_LIMIT: Duration = Duration::from_secs(120);
-/// The note in the journal about a new helper.
-const HELPER_STARTED: &str = "_circus/helper_started";
+/// The note in the journal about a new helper, or about one with another owner or another person to talk with.
+const HELPERS_CHANGED: &str = "_circus/helpers_changed";
 
 #[derive(Deserialize)]
 pub struct Wanted {
@@ -51,6 +56,8 @@ pub struct Listed {
     folder: String,
     title: Option<String>,
     owner: Option<Owner>,
+    /// The user wrote to it, so its owner hears nothing from it until the user gives it back.
+    with_user: bool,
 }
 
 #[derive(Serialize)]
@@ -63,15 +70,37 @@ pub async fn list(State(host): State<Arc<Host>>) -> Result<Json<Vec<Listed>>, Fa
     Ok(Json(host.helpers()?))
 }
 
+pub async fn give_back(State(host): State<Arc<Host>>, Path(session): Path<String>) -> Result<StatusCode, Failure> {
+    let keepers = host.keepers().ok_or_else(|| Failure::refused("The agents have no terminals for helpers"))?;
+    keepers.give_back(&session).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn start(State(host): State<Arc<Host>>, Json(wanted): Json<Wanted>) -> Result<Json<Helper>, Failure> {
     Ok(Json(host.start_helper(wanted).await?))
 }
 
 impl Host {
+    /// Tells the windows about helpers that agents claim, release or give back, until the host ends.
+    pub async fn follow_helpers(&self) {
+        let Some(keepers) = self.keepers() else {
+            return;
+        };
+        let changed = |chat: &Knock| {
+            if let Err(error) = self.announce_helper(&chat.agent, &chat.session) {
+                println!("The windows do not know about {}: {error:#}", chat.session);
+            }
+        };
+        keepers.follow_relations(changed).await;
+    }
+
+    /// All agents have the same keepers.
+    fn keepers(&self) -> Option<&Keepers> {
+        self.agents.iter().find_map(|slot| slot.spec.keepers.as_ref())
+    }
+
     async fn start_helper(&self, wanted: Wanted) -> Result<Helper, Failure> {
-        let mut keepers = self.agents.iter().filter_map(|slot| slot.spec.keepers.as_ref());
-        // All agents have the same keepers.
-        let owner = wanted.owner.as_ref().and_then(|terminal| keepers.next()?.session_in(terminal));
+        let owner = wanted.owner.as_ref().and_then(|terminal| self.keepers()?.session_in(terminal));
         let agent = wanted.agent.as_ref().or(owner.as_ref().map(|owner| &owner.agent));
         let agent = agent.ok_or_else(|| Failure::refused("Name the agent: you are not in a chat of Circus"))?;
         let slot = self.slot(agent)?;
@@ -108,14 +137,13 @@ impl Host {
 
     /// The windows ask for the list again.
     fn announce_helper(&self, agent: &str, session: &str) -> Result<()> {
-        let message = json!({ "jsonrpc": "2.0", "method": HELPER_STARTED, "params": { "sessionId": session } });
+        let message = json!({ "jsonrpc": "2.0", "method": HELPERS_CHANGED, "params": { "sessionId": session } });
         self.journal.append(&Entry { message: Some(message), ..Entry::new(agent, Direction::Host) })?;
         Ok(())
     }
 
     fn helpers(&self) -> Result<Vec<Listed>> {
-        // All agents have the same keepers.
-        let Some(keepers) = self.agents.iter().find_map(|slot| slot.spec.keepers.as_ref()) else {
+        let Some(keepers) = self.keepers() else {
             return Ok(Vec::new());
         };
         let listed = keepers.helpers()?.into_iter().map(|helper| Listed {
@@ -124,6 +152,7 @@ impl Host {
             folder: helper.session.folder,
             title: helper.title,
             owner: helper.owner.map(|owner| Owner { agent: owner.agent, session: owner.session }),
+            with_user: helper.with_user,
         });
         Ok(listed.collect())
     }

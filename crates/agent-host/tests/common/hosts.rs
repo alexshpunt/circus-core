@@ -1,7 +1,8 @@
 //! Several hosts, one after the other, with the same keepers and a fake Herdr Core.
 
 use std::{
-    fs,
+    fs::{self, OpenOptions},
+    io::Write,
     path::{Path, PathBuf},
     process::Command,
     sync::Arc,
@@ -13,6 +14,7 @@ use agent_host::{
     history::Store,
     keeper::Keepers,
 };
+use serde_json::Value;
 use tokio::time::{sleep, timeout};
 
 use super::{Run, empty_history, fake_agent};
@@ -98,6 +100,17 @@ impl Hosts {
         self.screen().matches("\x1b[?2004h").count()
     }
 
+    /// The fake Core tells this to everybody who listens to its events.
+    pub fn tell(&self, event: &Value) {
+        let path = self.events();
+        let mut events = OpenOptions::new().create(true).append(true).open(path).unwrap();
+        writeln!(events, "{event}").unwrap();
+    }
+
+    fn events(&self) -> PathBuf {
+        self.terminals().with_extension("events")
+    }
+
     pub fn type_keys(&self, keys: &str) {
         fs::write(format!("{}.keys", self.terminal()), keys).unwrap();
     }
@@ -174,5 +187,6 @@ impl Drop for Hosts {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.sockets);
         let _ = fs::remove_dir_all(self.terminals());
+        let _ = fs::remove_file(self.events());
     }
 }
