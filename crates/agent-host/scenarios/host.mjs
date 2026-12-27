@@ -2,11 +2,12 @@
 import { spawn } from "node:child_process";
 import { connect as connectHttp } from "node:http2";
 import { connect } from "node:net";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
-const program = fileURLToPath(new URL("../../../target/debug/agent-host", import.meta.url));
+/** The host is a part of hc. The path must be absolute, because the keepers of the agents start through a link to it. */
+const program = resolve(process.env.HC ?? fileURLToPath(new URL("../../../target/debug/herdr-core", import.meta.url)));
 
 /** An agent that starts from here must not think that it runs inside another agent. */
 const FOREIGN = /^(HERDR|HC_|PI_|CLAUDE|CODEX_THREAD)/;
@@ -25,7 +26,7 @@ export class Host {
     const socket = join(folder, "host.sock");
     const own = Object.entries(process.env).filter(([name]) => !FOREIGN.test(name));
     // The host ends when its input ends.
-    this.#process = spawn(program, ["host", socket, join(folder, "agents"), "hc"], {
+    this.#process = spawn(program, ["agent-host", "host", socket, join(folder, "agents"), program], {
       stdio: ["pipe", "ignore", "inherit"],
       env: { ...Object.fromEntries(own), ...env },
     });

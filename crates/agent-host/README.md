@@ -190,7 +190,7 @@ The host does not use the ACP library for Rust. It passes messages as they are, 
 
 ## Scenarios
 
-[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build this crate first. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core.
+[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build `herdr-core` first, or name another `hc` with `HC=/path/to/hc`. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core.
 
 `hc: question` fails for Pi: its question waits in the form of an [extension](#extensions), and the keeper does not see it, so `hc` shows `working`.
 

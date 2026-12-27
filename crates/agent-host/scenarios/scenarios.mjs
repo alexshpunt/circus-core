@@ -2,7 +2,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { redSquare } from "./picture.mjs";
-import { Talk } from "./talk.mjs";
+import { Talk, updateOf } from "./talk.mjs";
 
 const pause = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
@@ -133,6 +133,33 @@ export const scenarios = {
     await talk.turn("Which color did the picture have? One word, no tools.");
     await talk.call("session/close", { sessionId: talk.sessionId });
     talk.sessionId = parent;
+  },
+
+  "fork in a command": async (talk) => {
+    const parent = talk.sessionId;
+    // Pi with many extensions needs almost half a minute to start its copy.
+    const working = await talk.answer(
+      await talk.prompt("The secret word is plum. Run the shell command `sleep 50; echo late` and wait for its end. Then say parent."),
+    );
+    await talk.update("tool_call_update", working.seq, (update) => update.rawInput?.command);
+    await pause(3);
+    const forked = await talk.call("session/fork", { sessionId: parent, cwd: talk.folder, mcpServers: [] });
+    if (forked.error) throw new Error(JSON.stringify(forked.error));
+    talk.sessionId = forked.result.sessionId;
+    for (const [option, value] of Object.entries(talk.profile.options)) await talk.set(option, value);
+    const before = talk.host.last;
+    await talk.turn("You are a copy now, the original waits for the command. Do not use tools. Reply only with the secret word.");
+    const answer = talk.lastAnswer(before);
+    const isEnded = talk.host.lines.some(
+      (line) => line.seq > working.seq && line.message?.params?.sessionId === parent && updateOf(line)?.state === "idle",
+    );
+    await talk.call("session/close", { sessionId: talk.sessionId });
+    talk.sessionId = parent;
+    await talk.idle(working.seq);
+    if (isEnded) throw new Error("The original ended its turn before the answer of the copy");
+    if (!/plum/i.test(answer)) throw new Error(`The copy does not know the message of the running turn: ${answer}`);
+    const end = talk.lastAnswer(working.seq);
+    if (!/parent/i.test(end)) throw new Error(`The original did not finish its turn: ${end}`);
   },
 
   "restart, then the old history": async (talk) => {
