@@ -10,6 +10,7 @@ use tokio::{
 };
 
 const LABEL: &str = "circus";
+const OUTPUT_LINES: &str = "1000";
 
 /// The command line of Herdr Core.
 #[derive(Clone, Debug)]
@@ -45,6 +46,18 @@ impl Core {
         self.check(terminal, label).await?;
         answer(self.start(&["kill", terminal])).await?;
         Ok(())
+    }
+
+    /// Ends the command of an agent. Its terminal stays with the output.
+    pub async fn end_command(&self, terminal: &str) -> Result<()> {
+        answer(self.start(&["kill", terminal])).await?;
+        Ok(())
+    }
+
+    /// The screen of the terminal and the last lines above it, as plain text.
+    pub async fn read(&self, terminal: &str) -> Result<String> {
+        let text = answer(self.start(&["read", terminal, "--lines", OUTPUT_LINES])).await?;
+        Ok(String::from_utf8_lossy(&text).trim_end().to_owned())
     }
 
     /// The core runs this command to wake or restart the terminal.

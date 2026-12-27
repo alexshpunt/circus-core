@@ -190,6 +190,10 @@ impl Shared {
                 let session = self.session(params)?;
                 session.set_title(&params["title"], cause).await
             }
+            "terminal/cancel" => {
+                self.session(params)?.end_command(&params["terminalId"]).await?;
+                done(json!({}))
+            }
             SEND => {
                 let session = self.session(params)?;
                 session.send_to_extension(params, cause).await
@@ -339,7 +343,8 @@ impl Shared {
         let started =
             open_pi(self.agent.keepers.as_ref(), &self.agent.program(arguments, &folder), &id, self.log.clone())
                 .await?;
-        let session = Session::new(id.clone(), folder, started, self.sink.clone(), self.switches.clone());
+        let keepers = self.agent.keepers.clone();
+        let session = Session::new(id.clone(), folder, started, self.sink.clone(), self.switches.clone(), keepers);
         // Known from the start: an extension can ask a question before the session is ready.
         self.sessions().insert(id, session.clone());
         Ok(session)

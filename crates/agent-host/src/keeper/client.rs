@@ -24,6 +24,7 @@ use super::{
     core::Core,
     files::{SessionFiles, Start, helpers, session_in},
     keep_command, record_line, split,
+    terminals::{CommandTerminal, Terminals},
 };
 use crate::{
     agents::Program,
@@ -42,6 +43,7 @@ pub struct Keepers {
     folder: PathBuf,
     /// The terminals of the helpers that talk with the user.
     with_user: Arc<Mutex<HashSet<String>>>,
+    pub(super) terminals: Terminals,
 }
 
 /// The agent of a session with everything that it prints from now on.
@@ -99,7 +101,7 @@ impl Keepers {
             .create(&folder)
             .with_context(|| format!("create {}", folder.display()))?;
         point_to(program, &folder.join(PROGRAM)).context("point to the program of the keepers")?;
-        Ok(Self { core: Core::new(core), folder, with_user: Arc::default() })
+        Ok(Self { core: Core::new(core), folder, with_user: Arc::default(), terminals: Terminals::default() })
     }
 
     pub fn folder(&self) -> &Path {
@@ -175,6 +177,24 @@ impl Keepers {
 
     fn talks_with_user(&self, terminal: &str) -> bool {
         self.with_user.lock().unwrap().contains(terminal)
+    }
+
+    /// The terminals of the commands that agents run.
+    pub fn terminals(&self) -> &Terminals {
+        &self.terminals
+    }
+
+    /// Ends the command in this terminal of an agent.
+    pub async fn end_command(&self, terminal: &CommandTerminal) -> Result<()> {
+        self.core.end_command(&terminal.address).await
+    }
+
+    /// What the terminal of a command shows. Nothing if the core has no such terminal any more.
+    pub async fn terminal_output(&self, id: &str) -> Result<Option<String>> {
+        match self.terminals.find(id) {
+            Some(terminal) => Ok(Some(self.core.read(&terminal.address).await?)),
+            None => Ok(None),
+        }
     }
 
     /// The terminal of an open session. The keeper can still be on the way to it or to the name of the session.

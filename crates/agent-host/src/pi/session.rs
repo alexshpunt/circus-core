@@ -6,11 +6,11 @@ use std::{
     collections::HashMap,
     mem,
     path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, Weak},
 };
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use self::extensions::Bridge;
 use super::{
@@ -34,7 +34,7 @@ use crate::{
     },
     extensions::Switches,
     journal::Direction,
-    keeper::{Past, Typed},
+    keeper::{CommandTerminal, Keepers, Past, Typed, background_of},
     process::Output,
 };
 
@@ -45,6 +45,8 @@ pub struct Session {
     rpc: Rpc,
     sink: Sink,
     switches: Switches,
+    /// Know the terminals of Pi. Without them the session tells nothing about its background work.
+    keepers: Option<Keepers>,
     was_running: bool,
     state: Mutex<State>,
 }
@@ -79,6 +81,8 @@ struct State {
     backlog: Option<Backlog>,
     /// What the user typed in the terminal before the session was open here. Empty after that.
     typed: Option<Vec<Typed>>,
+    /// The background terminals that the interface knows. Nothing before it has the conversation.
+    background: Option<Vec<CommandTerminal>>,
 }
 
 struct Shell {
@@ -88,7 +92,14 @@ struct Shell {
 
 impl Session {
     /// The session that this process opens or already has.
-    pub fn new(id: String, folder: PathBuf, started: StartedPi, sink: Sink, switches: Switches) -> Arc<Self> {
+    pub fn new(
+        id: String,
+        folder: PathBuf,
+        started: StartedPi,
+        sink: Sink,
+        switches: Switches,
+        keepers: Option<Keepers>,
+    ) -> Arc<Self> {
         let StartedPi { rpc, output, past } = started;
         let was_running = past.is_some();
         let printed = past.as_ref().map_or(0, Past::output_lines);
@@ -111,9 +122,13 @@ impl Session {
             printed,
             backlog: past.map(Backlog::new),
             typed: Some(Vec::new()),
+            background: None,
         };
-        let session = Arc::new(Self { id, rpc, sink, switches, was_running, state: Mutex::new(state) });
+        let session = Arc::new(Self { id, rpc, sink, switches, keepers, was_running, state: Mutex::new(state) });
         tokio::spawn(session.clone().read(output));
+        if let Some(keepers) = &session.keepers {
+            tokio::spawn(follow_background(Arc::downgrade(&session), keepers.terminals().follow()));
+        }
         session
     }
 
@@ -174,7 +189,7 @@ impl Session {
                 self.update(update, answer.cause);
             }
         }
-        let state = self.catch_up(answer.cause);
+        let mut state = self.catch_up(answer.cause);
         if replays {
             if !state.translator.is_running() {
                 for update in history::end_open_calls(&mut stored, entries) {
@@ -183,8 +198,36 @@ impl Session {
             }
             self.update(json!({ "sessionUpdate": "replay_complete" }), answer.cause);
         }
+        if let Some(keepers) = &self.keepers {
+            state.background = None;
+            let commands = background_of(&keepers.terminals().follow().borrow(), &self.id);
+            self.tell_background(&mut state, commands, answer.cause);
+        }
         self.update(state.translator.state(), answer.cause);
         Ok(())
+    }
+
+    /// Tells the interface each background terminal that changed. Returns whether other terminals run now.
+    fn tell_background(&self, state: &mut State, commands: Vec<CommandTerminal>, cause: Option<usize>) -> bool {
+        let known = state.background.take().unwrap_or_default();
+        for command in commands.iter().filter(|command| !known.contains(command)) {
+            self.update(command.update(), cause);
+        }
+        let running = commands.iter().filter(|command| command.is_running()).map(|command| command.id().to_owned());
+        let is_news = state.translator.set_background(running.collect());
+        state.background = Some(commands);
+        is_news
+    }
+
+    /// Ends one command in the background. The next update of its terminal confirms it.
+    pub async fn end_command(&self, id: &Value) -> Result<(), Failure> {
+        let keepers = self.keepers.as_ref();
+        let running = keepers.zip(id.as_str()).and_then(|(keepers, id)| {
+            let command = keepers.terminals().find(id).filter(|command| command.runs_for(&self.id))?;
+            Some((keepers, command))
+        });
+        let (keepers, command) = running.ok_or_else(|| Failure::invalid("The command does not run any more"))?;
+        Ok(keepers.end_command(&command).await?)
     }
 
     /// The session is open: what the user types in the terminal reaches it from now on.
@@ -220,7 +263,7 @@ impl Session {
             Some(backlog) => backlog.covered(entries, leaf),
             None => (entries, leaf),
         };
-        let mut translator = Translator::new(state.translator.folder().to_owned());
+        let mut translator = state.translator.restart();
         history::replay(&mut translator, entries, leaf);
         translator.cancel_open_calls();
         state.translator = translator;
@@ -829,6 +872,19 @@ impl Session {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().expect("no code panics while it holds the state")
+    }
+}
+
+/// Works until the session is gone.
+async fn follow_background(session: Weak<Session>, mut terminals: watch::Receiver<HashMap<String, CommandTerminal>>) {
+    while terminals.changed().await.is_ok() {
+        let Some(session) = session.upgrade() else { return };
+        let mut state = session.state();
+        let commands = background_of(&terminals.borrow_and_update(), &session.id);
+        // The end of the replay tells the first list.
+        if state.background.is_some() && session.tell_background(&mut state, commands, None) {
+            session.update(state.translator.state(), None);
+        }
     }
 }
 
