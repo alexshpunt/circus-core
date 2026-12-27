@@ -183,7 +183,7 @@ async fn new_session_has_its_own_name_for_the_core() {
     // The message waits for the host first. The name comes with its answer.
     until("the core knows the name", || hosts.screen().contains(TITLE)).await;
     // The screen and the journal are not in step: the record can come later.
-    run.wait_for(is_go).await;
+    until("the interface sees the message", || messages(&run, "Go") > 0).await;
     assert_eq!(messages(&run, "Go"), 1);
     until("the core can start the keeper again", || hosts.recovers()).await;
     assert!(hosts.recovery().contains(&session));

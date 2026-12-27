@@ -278,7 +278,8 @@ async fn connection(core: Arc<Core>, read: platform::AsyncRead, mut write: Write
         };
         stream_ready =
             fresh && request["method"] == "hello" && handled.reply.as_ref().is_some_and(|reply| reply.plain_hello);
-        fresh = false;
+        // The client greets once more after it checked that this core is its own.
+        fresh &= stream_ready;
         let wrote = match &handled.reply {
             Some(reply) => write.write_all(reply.json.as_bytes()).await,
             None => Ok(()),
