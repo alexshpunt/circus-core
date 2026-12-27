@@ -28,8 +28,9 @@ export const terminalScenarios = {
     let before = talk.host.last;
     const lists = (test) => (update) => update.background && test(update.background.map(({ terminalId }) => terminalId));
     await talk.turn(
-      "Start the shell command `for i in $(seq 600); do echo tick $i; sleep 1; done` as a background command of your shell " +
-        "tool. Do not wait for it and do not stop it. Then say started.",
+      // Codex likes to add `&`. The command leaves its terminal then, and nobody sees it.
+      "Start the shell command `for i in $(seq 600); do echo tick $i; sleep 1; done` with your shell tool and leave it " +
+        "running in the background. Do not add `&` or `nohup`. Do not wait for its end and do not stop it. Then say started.",
     );
     const state = updateOf(await talk.update("state_update", before, lists((ids) => ids.length === 1)));
     const [{ terminalId }] = state.background;
