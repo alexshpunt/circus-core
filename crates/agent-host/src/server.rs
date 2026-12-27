@@ -1,7 +1,9 @@
 //! The HTTP side of the host: the journal as a live stream, and messages to agents.
 
+mod branch;
 mod files;
 mod helpers;
+mod titles;
 
 use std::{env, fs, io, path::PathBuf, sync::Arc};
 
@@ -14,7 +16,7 @@ use axum::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use futures_util::{future, stream};
 use serde::{Deserialize, Serialize};
@@ -25,10 +27,11 @@ use uuid::Uuid;
 use crate::{
     agents::AgentSpec,
     connection::{Connection, OWN_REQUEST},
-    extensions::Extensions,
-    history::{Conversation, Page, Store},
+    extensions::{Extension, Extensions},
+    history::{Conversation, Message, Page, Store},
     journal::{Journal, Line},
     keeper::{Door, Knock},
+    name::Name,
     schema::Schema,
     summaries::{DEFAULT_PROMPT, Settings, SettingsFile},
 };
@@ -128,6 +131,11 @@ impl Host {
 }
 
 impl Slot {
+    /// Does not wait for an agent that starts.
+    fn connection_now(&self) -> Option<Arc<Connection>> {
+        self.connection.try_lock().ok()?.clone()
+    }
+
     async fn leave(&self) {
         if let Some(connection) = self.connection.lock().await.take() {
             connection.leave().await;
@@ -155,6 +163,9 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/messages", post(send_message))
         .route("/agents/{id}/history", post(tell_history))
         .route("/agents/{id}/stop", post(stop_agent))
+        .route("/branch", get(branch::tell))
+        .route("/blocks", post(tell_blocks))
+        .route("/extensions", put(bring_extensions))
         .route("/files", get(files::describe))
         .route("/files/content", get(files::read))
         .route("/files/names", get(files::names))
@@ -163,6 +174,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/helpers/{session}/give-back", post(helpers::give_back))
         .route("/journal", get(stream_journal))
         .route("/settings", get(tell_settings).put(change_settings))
+        .route("/titles", post(titles::rename))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
         .with_state(host)
 }
@@ -197,8 +209,7 @@ async fn tell_history(
     Path(id): Path<String>,
     Json(PageRequest { session, before }): Json<PageRequest>,
 ) -> Result<Json<Page>, Failure> {
-    let connection = host.slot(&id)?.connection.try_lock();
-    let connection = connection.ok().and_then(|current| current.clone());
+    let connection = host.slot(&id)?.connection_now();
 
     let store = host.store.clone();
     let page = spawn_blocking(move || match connection {
@@ -210,6 +221,53 @@ async fn tell_history(
     });
     let page = page.await.expect("no code panics while it reads a page")?;
     Ok(Json(page))
+}
+
+#[derive(Deserialize)]
+struct BlocksRequest {
+    language: Name,
+    sessions: Vec<SessionName>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct SessionName {
+    agent: String,
+    session: String,
+}
+
+#[derive(Serialize)]
+struct SessionBlocks {
+    #[serde(flatten)]
+    of: SessionName,
+    messages: Vec<Message>,
+}
+
+/// Looks through many chats at once, and none of them has to run.
+async fn tell_blocks(
+    State(host): State<Arc<Host>>,
+    Json(BlocksRequest { language, sessions }): Json<BlocksRequest>,
+) -> Result<Json<Vec<SessionBlocks>>, Failure> {
+    let blocks = spawn_blocking(move || {
+        for connection in host.agents.iter().filter_map(Slot::connection_now) {
+            connection.save();
+        }
+        let blocks_of = |of: SessionName| {
+            let conversation = Conversation { agent: &of.agent, session: &of.session };
+            let messages = host.store.blocks(conversation, &language)?;
+            Ok(SessionBlocks { of, messages })
+        };
+        sessions.into_iter().map(blocks_of).collect::<Result<_>>()
+    });
+    Ok(Json(blocks.await.expect("no code panics while it reads the blocks")?))
+}
+
+/// An interface with extensions of its own sends all of them after it connects.
+async fn bring_extensions(
+    State(host): State<Arc<Host>>,
+    Json(extensions): Json<Vec<Extension>>,
+) -> Result<StatusCode, Failure> {
+    host.extensions.bring(&extensions)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn stop_agent(State(host): State<Arc<Host>>, Path(id): Path<String>) -> Result<StatusCode, Failure> {

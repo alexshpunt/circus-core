@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use tokio::{sync::Notify, time::sleep};
 
 pub use item::Item;
-pub use store::{Conversation, Page, Store};
+pub use store::{Conversation, Message, Page, Store};
 pub use work::{Work, told_part_length};
 
 use crate::{convert::meta::TIME, extensions::ENTRIES, journal::AgentLog};

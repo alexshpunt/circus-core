@@ -2,7 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use serde_json::{Value, json};
@@ -74,6 +74,15 @@ impl Translator {
             without_cursor: VecDeque::new(),
             compaction: String::new(),
         }
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// The paths of the next calls start in this folder.
+    pub fn move_to(&mut self, folder: PathBuf) {
+        self.folder = folder;
     }
 
     pub fn translate(&mut self, event: &Value) -> Translation {

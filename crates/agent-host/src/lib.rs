@@ -12,12 +12,14 @@ pub mod extensions;
 pub mod history;
 pub mod journal;
 pub mod keeper;
+pub mod name;
 mod options;
 pub mod pi;
 pub mod process;
 mod program;
 pub mod schema;
 pub mod server;
+mod stored;
 pub mod summaries;
 mod terminal;
 

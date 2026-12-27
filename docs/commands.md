@@ -95,6 +95,7 @@ Commands:
   claim      Follow an agent that runs already: its stops come to you as messages
   release    Stop following a helper. It works on, for nobody
   give-back  Give a helper back to its owner after a person talked with it
+  rename     Give your own chat a title. Only an agent in a chat of Circus can run this
   help       Print this message or the help of the given subcommand(s)
 
 Options:
@@ -169,6 +170,21 @@ Usage: hc agents release [OPTIONS] <TERMINAL>
 
 Arguments:
   <TERMINAL>  
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+```
+
+## hc agents rename
+
+```text
+Give your own chat a title. Only an agent in a chat of Circus can run this
+
+Usage: hc agents rename [OPTIONS] <TITLE>
+
+Arguments:
+  <TITLE>  
 
 Options:
       --json  JSON output even in a terminal

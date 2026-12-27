@@ -27,6 +27,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | `history.sqlite` | The [history](#history) |
 | `sessions/` | The [running sessions](#agents-that-outlive-the-host) |
 | `settings.json` | The settings of the interface |
+| `extensions.json` | The [extensions](#extensions) that the interface brings with it |
 | `lock` | One host at a time has the folder. The host of a new core waits here for the end of the former one |
 
 The journal and the history hold your real messages. The errors of the host are in `agents.log` next to the folder.
@@ -51,7 +52,11 @@ The journal and the history hold your real messages. The errors of the host are 
 
 ### Extensions
 
-At its start and each time a window asks for `GET /agents`, the host looks for packages of Pi that have an extension of Circus ([installed.rs](./src/extensions/installed.rs)). It reads `circus.name`, `circus.entries` and `circus.instructions` from the `package.json` of each one ([extensions](./src/extensions)):
+At its start and each time a window asks for `GET /agents`, the host looks for packages of Pi that have an extension of Circus ([installed.rs](./src/extensions/installed.rs)). It reads `circus.name`, `circus.entries` and `circus.instructions` from the `package.json` of each one ([extensions](./src/extensions)).
+
+An interface can have extensions of its own, which are not packages of Pi. It sends all of them with `PUT /extensions`. The host keeps them in a file, so an agent that starts without a window knows them too. They come before the packages, and the first extension with a name wins.
+
+For all extensions:
 
 - Pi starts with a small extension of the host, the [bridge](./src/extensions/bridge.js). Before the first message, and after each change of the extensions or of `extensions_off` in the settings, the host writes `/circus-switch` with `{name, on, instructions}` to the input of Pi, and the bridge emits `circus:switch` with `{name, on}` there. It never starts a turn. A Pi without the bridge gets no command.
 - `circus.instructions` is a list of lines for the agent. While the extension is on, the bridge puts them in a section of the system prompt, from the next turn on. An ACP agent that advertises `session.systemPrompt` gets them with the request that opens the session in a new process. A process that already works keeps what it has, because Codex refuses a change during a turn. Claude Code keeps the first system prompt of a conversation until it compacts it.
@@ -69,6 +74,8 @@ When the interface asks for a replay, the agent tells its conversation to the ho
 - What Pi did without a host is a part of the replay too. The stored entries tell when it happened, and the events tell what is not over yet. An item that only the events have gets the time of the item before it.
 
 The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
+
+An extension can show a code block of its language in another way, and the interface can ask which chats have one: `POST /blocks` with `{language, sessions: [{agent, session}]}` answers `[{agent, session, messages: [{from_user, id, text, time}]}]`. `messages` has the messages of the agent with such a block, and each message of the user after the first of them, in their order. It comes from the file too, so no agent has to run. The host does not read the block: it looks for the text ` ```language `, so another language that begins with the same name counts too. The first request for a language makes an index in the file. For a history of 800 MB this takes 5 seconds.
 
 During a replay the host tells nothing of the conversation. Then it tells the last part with everything in it, and `replay_complete` has the same `before` in `_meta["app.circus/history"]`.
 
@@ -98,6 +105,7 @@ The terminal of a chat behaves like the terminal of an ordinary agent, with each
 | --- | --- |
 | `hc ls`, `hc get`, `hc wait` | The keeper tells the core the agent, the title of the chat and its status. It makes them from the output of the agent, so they are right without a host too |
 | `hc send` | The message goes to the host, which sends it as a message from the window. During work it steers the agent |
+| `hc agents rename` | An agent gives its own chat a title. A name that the user chose in the window stays. OpenCode refuses it |
 | `hc interrupt` | Stops the turn, as in the window. Without a host it does nothing |
 | `hc read`, `hc attach` | The conversation as plain text. What you type in an attached terminal goes to the agent after Enter |
 | `hc sleep`, `hc wake`, `hc restart` | The core runs the keeper again with the same session. Pi starts at once. Another agent starts when a host opens the session, because only a host can do that, so until then it takes no memory |
@@ -185,6 +193,9 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /agents` | The agents, their protocols, and which of them run |
 | `POST /agents/{id}/messages` | Sends one JSON-RPC message. Starts the agent if it does not run. The ID of a request must be unique, such as a UUID |
 | `POST /agents/{id}/stop` | Ends all processes of the agent |
+| `GET /branch?path=~/dev/shop` | `{branch}`: the Git branch that is checked out in the folder, or the start of the commit without a branch. `null` outside of a repository |
+| `POST /blocks` | The messages with a code block of one language in many chats, see [History](#history). Status 422 if the language has other characters than small letters, digits and `-` |
+| `PUT /extensions` | Replaces the [extensions](#extensions) of the interface: `[{name, entries, instructions}]`. Status 422 if a name has other characters than small letters, digits and `-` |
 | `GET /files?path=src&within=~/dev/shop` | What is at the path: `{kind: "folder", path, entries: [{name, folder}]}` or `{kind: "file", path, size, modified}`. `path` is absolute, starts with `~`, or starts in `within`. Status 404 if nothing is there |
 | `GET /files/content?path=…&within=…` | The bytes of a file. The header `range` asks for a part |
 | `GET /files/names?path=~/dev/shop` | `{names, cut}`: the files in a folder and in all its folders, for a search. What Git ignores is left out. `cut` tells that there are more than 100,000 |
@@ -195,6 +206,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
 | `PUT /settings` | Replaces the settings |
+| `POST /titles` | Gives a chat the title that its own agent wants: `{terminal, title}`. The windows hear of it from the agent, as `session_info_update` |
 
 The host does not use the ACP library for Rust. It passes messages as they are, so an unknown field of an agent is not lost.
 

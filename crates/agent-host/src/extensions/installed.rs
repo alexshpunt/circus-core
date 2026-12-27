@@ -1,9 +1,6 @@
 //! Finds the extensions of Circus among the packages of Pi.
 
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -23,29 +20,20 @@ enum Package {
     Filtered { source: String },
 }
 
-/// The first extension with a name wins, as in the window.
+/// In the order of the settings of Pi. Two packages can have the same name.
 pub fn find(pi: &Path, home: &Path) -> Vec<Extension> {
     let settings = std::fs::read_to_string(pi.join("settings.json")).unwrap_or_default();
     // Pi itself tells the user about settings that it cannot read.
     let settings: PiSettings = serde_json::from_str(&settings).unwrap_or_default();
-    let mut names = HashSet::new();
     let sources = settings.packages.into_iter().map(|package| match package {
         Package::Source(source) | Package::Filtered { source } => source,
     });
-    sources
-        .filter_map(|source| read(&folder_of(&source, pi, home)))
-        .filter(|extension| is_name(&extension.name) && names.insert(extension.name.clone()))
-        .collect()
+    sources.filter_map(|source| read(&folder_of(&source, pi, home))).collect()
 }
 
 /// Most packages of Pi have no part for Circus. A broken one must not stop the agents, and the window shows its problem.
 fn read(folder: &Path) -> Option<Extension> {
     Extension::read(folder).ok()
-}
-
-fn is_name(name: &str) -> bool {
-    let is_plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
-    name.starts_with(is_plain) && name.chars().all(|c| is_plain(c) || c == '-')
 }
 
 /// Where Pi keeps a package that its settings name.
@@ -95,24 +83,24 @@ mod tests {
     }
 
     #[test]
-    fn only_packages_with_a_valid_part_for_circus_count_and_the_first_name_wins() {
+    fn only_packages_with_a_valid_part_for_circus_count() {
         let pi = env::temp_dir().join(format!("circus-installed-{}", uuid::Uuid::now_v7()));
         let package = |folder: &str, text: &str| {
             fs::create_dir_all(pi.join(folder)).unwrap();
             fs::write(pi.join(folder).join("package.json"), text).unwrap();
         };
-        package("first", r#"{"circus":{"name":"notes","entries":["note"]}}"#);
-        package("second", r#"{"circus":{"name":"notes"}}"#);
+        package("notes", r#"{"circus":{"name":"notes","entries":["note"]}}"#);
         package("wrong-name", r#"{"circus":{"name":"No Name"}}"#);
         package("wrong-list", r#"{"circus":{"name":"wrong-list","instructions":"Text"}}"#);
         package("plain", r#"{"name":"plain"}"#);
         package("broken", "{");
-        let packages = r#"{"packages":["plain","broken","gone","wrong-name","wrong-list",{"source":"first","skills":[]},"second"]}"#;
+        let packages =
+            r#"{"packages":["plain","broken","gone","wrong-name","wrong-list",{"source":"notes","skills":[]}]}"#;
         fs::write(pi.join("settings.json"), packages).unwrap();
 
         let found = find(&pi, Path::new("/home"));
         assert_eq!(found.len(), 1);
-        assert_eq!((found[0].name.as_str(), &found[0].entries), ("notes", &vec!["note".to_owned()]));
+        assert_eq!((found[0].name.to_string().as_str(), &found[0].entries), ("notes", &vec!["note".to_owned()]));
         assert!(find(&pi.join("gone"), Path::new("/home")).is_empty());
         fs::remove_dir_all(pi).unwrap();
     }

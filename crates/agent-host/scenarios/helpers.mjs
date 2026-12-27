@@ -115,6 +115,14 @@ export const helperScenarios = {
     await until("closed with its own helper", async () => (await states()) === "gone, gone", 30);
   },
 
+  "an agent renames its own chat": async (talk) => {
+    const before = talk.host.last;
+    const title = "Fix the login";
+    const renamed = await commands(talk).hcAs(await terminalOf(talk), "agents", "rename", title);
+    equal(renamed.session, talk.sessionId);
+    await talk.update("session_info_update", before, (update) => update.title === title);
+  },
+
   "helper: one line is enough to start one": async (talk) => {
     // A helper of another kind, which has no conversation or tool in common with its owner.
     const other = talk.agent === "pi" ? agents.codex : agents.pi;

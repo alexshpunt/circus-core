@@ -1,4 +1,4 @@
-//! Our own fields in `_meta` of an update.
+//! Our own fields in `_meta` of an update or an answer.
 
 use serde_json::{Map, Value};
 
@@ -14,6 +14,8 @@ pub const CUSTOM_TYPE: &str = "app.circus/customType";
 pub const WORK_LINE: &str = "app.circus/workLine";
 /// The line about a part of a long block, on the first step of the part, and the ID of its last step.
 pub const WORK_PART: &str = "app.circus/workPart";
+/// Where the agent works now. It can move to another folder and keep its session.
+pub const FOLDER: &str = "app.circus/folder";
 
 /// Adds one of our own fields to an update.
 pub fn add_meta(update: &mut Value, key: &str, value: &Value) {

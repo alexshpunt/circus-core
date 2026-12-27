@@ -52,6 +52,11 @@ hc agents start --fork "Write the documents for what we just built."   # knows y
 - If a person talks with your helper, leave it alone: its stops come back to you after `hc agents give-back <t>`.
 - In Codex run `hc` as a command of its own, not in a pipe or after `cd`: only then it may leave the sandbox.
 
+## Name your chat
+
+`hc agents rename "Fix the login"` gives your own chat a title, so that your user finds it among the others. Do it when
+the task is clear and the title does not fit it, or when your user asks. A name that the user chose stays.
+
 ## Delegate work to other programs
 
 1. Check `hc templates` for a ready-made role (reviewer, implementer...).

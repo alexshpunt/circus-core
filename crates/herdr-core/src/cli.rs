@@ -195,6 +195,8 @@ enum AgentsCmd {
     Release { terminal: String },
     /// Give a helper back to its owner after a person talked with it.
     GiveBack { terminal: String },
+    /// Give your own chat a title. Only an agent in a chat of Circus can run this.
+    Rename { title: String },
 }
 
 const HELP: &str = include_str!("help.txt");
@@ -671,6 +673,7 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             AgentsCmd::Claim { terminal } => agents::claim(&paths, &terminal)?,
             AgentsCmd::Release { terminal } => agents::release(&paths, &terminal)?,
             AgentsCmd::GiveBack { terminal } => agents::give_back(&paths, &terminal)?,
+            AgentsCmd::Rename { title } => agents::rename(&paths, &title)?,
         },
         Cmd::Connect { session } => {
             let paths = match session {

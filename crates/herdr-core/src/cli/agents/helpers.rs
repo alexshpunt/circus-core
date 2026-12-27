@@ -117,6 +117,17 @@ pub(in crate::cli) fn give_back(paths: &Paths, terminal: &str) -> Result<Out, Rp
     Ok(Out { human: format!("{terminal} works for its owner again"), json })
 }
 
+pub(in crate::cli) fn rename(paths: &Paths, title: &str) -> Result<Out, RpcError> {
+    let Some(terminal) = own_agent(paths)? else {
+        let hint = "an agent runs it in its own chat";
+        return Err(RpcError::new("invalid_params", "only an agent can rename its chat", hint));
+    };
+    let host = call(paths, "agents.start", json!({}))?;
+    let wanted = json!({ "terminal": terminal, "title": title });
+    let json = post(host["socket"].as_str().unwrap_or_default(), "/titles", &wanted)?;
+    Ok(Out { human: format!("Your chat is called {} now", json["title"].as_str().unwrap_or_default()), json })
+}
+
 /// The agent that runs this command. A person at a shell needs no messages about a helper.
 fn own_agent(paths: &Paths) -> Result<Option<String>, RpcError> {
     let mut next = std::env::var("HC_TERMINAL_ID").ok();
@@ -152,9 +163,7 @@ fn post(socket: &str, path: &str, body: &Value) -> Result<Value, RpcError> {
     let (head, body) = answer.split_once("\r\n\r\n").ok_or_else(|| lost("it gave no answer"))?;
     match head.split_whitespace().nth(1) {
         Some("200") => serde_json::from_str(body).map_err(lost),
-        Some(status) if status.starts_with('4') => {
-            Err(RpcError::new("invalid_params", body, "see `hc agents start --help`"))
-        }
+        Some(status) if status.starts_with('4') => Err(RpcError::new("invalid_params", body, "see `hc agents --help`")),
         _ => Err(RpcError::new("unavailable", body, "")),
     }
 }

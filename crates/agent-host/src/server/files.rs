@@ -96,7 +96,7 @@ async fn find(wanted: Wanted) -> Result<Found, Failure> {
 }
 
 impl Wanted {
-    fn whole_path(&self, home: &Path) -> PathBuf {
+    pub fn whole_path(&self, home: &Path) -> PathBuf {
         let from_home = |path: &Path| path.strip_prefix("~").map_or_else(|_| path.to_owned(), |rest| home.join(rest));
         without_dots(&home.join(from_home(&self.within)).join(from_home(&self.path)))
     }
