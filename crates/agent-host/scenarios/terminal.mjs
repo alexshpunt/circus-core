@@ -24,6 +24,30 @@ export const terminalScenarios = {
     await talk.idle(accepted.seq);
   },
 
+  "hc: a command in the background": async (talk) => {
+    let before = talk.host.last;
+    const lists = (test) => (update) => update.background && test(update.background.map(({ terminalId }) => terminalId));
+    await talk.turn(
+      "Start the shell command `for i in $(seq 600); do echo tick $i; sleep 1; done` as a background command of your shell " +
+        "tool. Do not wait for it and do not stop it. Then say started.",
+    );
+    const state = updateOf(await talk.update("state_update", before, lists((ids) => ids.length === 1)));
+    const [{ terminalId }] = state.background;
+    const isIt = (update) => update.terminalId === terminalId;
+    const told = updateOf(await talk.update("terminal_update", before, isIt));
+    if (!told.capabilities?.cancel) return;
+
+    before = talk.host.last;
+    const stopped = await talk.call("terminal/cancel", { sessionId: talk.sessionId, terminalId });
+    equal(stopped.error, undefined);
+    await talk.update("terminal_update", before, (update) => isIt(update) && !!update.exitStatus);
+    await talk.update("state_update", before, lists((ids) => ids.length === 0));
+    // The agent works on.
+    before = talk.host.last;
+    await talk.turn("Reply with the single word: pear");
+    includes(talk.lastAnswer(before).toLowerCase(), "pear");
+  },
+
   "hc: question": async (talk) => {
     talk.thinks = 5;
     const isBlocked = async () => (await status(talk)).state === "blocked";

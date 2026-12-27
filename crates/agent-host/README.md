@@ -208,9 +208,16 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
 | `PUT /settings` | Replaces the settings |
+| `GET /terminals/{id}/output` | The end of what a terminal of an agent printed, as plain text. The ID is that of its `terminal_update`. Status 404 if the terminal is gone |
 | `POST /titles` | Gives a chat the title that its own agent wants: `{terminal, title}`. The windows hear of it from the agent, as `session_info_update` |
 
 The host does not use the ACP library for Rust. It passes messages as they are, so an unknown field of an agent is not lost.
+
+## Terminals in the background
+
+Each `state_update` has the list `background` of ACP with the terminals that the agent runs in the background. Codex and Claude Code tell it themselves. Pi starts its commands in terminals of the core with the label `pi.shell`, so the host makes the list from [the terminals of the core](./src/keeper/terminals.rs).
+
+A terminal belongs to the session that its label names, so the list survives a restart of the host and a new terminal of the chat. `terminal/cancel` ends one of them. ACP has no field for its name, machine, program, tool call and times, so they are in `_meta["app.circus/background"]`. The output is not in the updates, because the journal keeps each of them: a window asks for it with `GET /terminals/{id}/output`.
 
 ## Scenarios
 
