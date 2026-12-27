@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::os::unix::net::UnixListener;
+
 use agent_host::{agents::Protocol, history::Conversation};
 use jiff::Timestamp;
 use serde_json::{Value, json};
@@ -144,6 +146,39 @@ async fn work_from_before_the_host_comes_once_and_with_its_times() {
         }
         next.agent.leave().await;
     }
+}
+
+#[tokio::test]
+async fn journal_does_not_repeat_what_happened_before_the_host() {
+    let hosts = hosts("brief");
+    let first = hosts.start(1).await;
+    let opened = first.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
+    let session = opened["sessionId"].as_str().unwrap();
+    let prompt = json!([{ "type": "text", "text": PROMPT }]);
+    first.request(2, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
+    question(&first).await;
+    first.agent.leave().await;
+
+    let second = hosts.start(2).await;
+    resume(&second, session).await;
+    let from_pi = second.records().into_iter().filter(|record| record["direction"] == "from_agent");
+    let native: Vec<_> = from_pi.map(|record| record["native"].clone()).filter(|native| !native.is_null()).collect();
+    assert!(native.iter().all(|native| native["type"] == "response"), "{native:#?}");
+    let entries = native.iter().find(|native| native["command"] == "get_entries").unwrap();
+    assert_eq!(entries["data"]["entries"], 2);
+    second.request(2, "session/close", json!({ "sessionId": session })).await;
+}
+
+#[tokio::test]
+async fn session_opens_while_another_one_is_still_on_its_way() {
+    let hosts = hosts("way");
+    let run = hosts.start(1).await;
+    // This keeper takes the connection and never says anything.
+    let _silent = UnixListener::bind(hosts.folder().join("silent.sock")).unwrap();
+    let params = json!({ "sessionId": "silent", "cwd": "/tmp" });
+    run.send(2, "session/resume", params);
+    resume(&run, "0197-other").await;
+    run.request(3, "session/close", json!({ "sessionId": "0197-other" })).await;
 }
 
 #[tokio::test]

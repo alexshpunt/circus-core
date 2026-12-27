@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::Result;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
@@ -34,6 +34,8 @@ struct Call {
     /// The journal line of the command.
     seq: Option<usize>,
     done: Option<oneshot::Sender<Answer>>,
+    /// The journal gets only the number of the entries.
+    is_brief: bool,
 }
 
 /// The answer to a command and its journal line.
@@ -63,8 +65,24 @@ impl Rpc {
 
     /// As [`Self::call`], for a command whose events carry its ID.
     pub async fn call_with_id(&self, id: &str, command: Value, cause: Option<usize>) -> Result<Outcome, Failure> {
+        self.wait_for_answer(id, command, cause, false).await
+    }
+
+    /// Asks for all stored entries. They are the whole conversation, so the journal does not repeat them.
+    pub async fn read_entries(&self, cause: Option<usize>) -> Result<Outcome, Failure> {
+        self.wait_for_answer(&self.new_id(), json!({ "type": "get_entries" }), cause, true).await
+    }
+
+    async fn wait_for_answer(
+        &self,
+        id: &str,
+        command: Value,
+        cause: Option<usize>,
+        is_brief: bool,
+    ) -> Result<Outcome, Failure> {
         let (done, answer) = oneshot::channel();
-        self.submit(id, command, cause, Some(done)).map_err(|error| Failure::internal(format!("{error:#}")))?;
+        self.submit(id, command, cause, Some(done), is_brief)
+            .map_err(|error| Failure::internal(format!("{error:#}")))?;
         let Answer { mut record, seq } = answer.await.map_err(|_| Failure::internal("Pi exited before it answered"))?;
 
         if record["success"] == true {
@@ -77,7 +95,7 @@ impl Rpc {
 
     /// Sends a command. The session handles the answer itself.
     pub fn send(&self, id: &str, command: Value, cause: Option<usize>) -> Result<()> {
-        self.submit(id, command, cause, None)
+        self.submit(id, command, cause, None, false)
     }
 
     /// Sends a record that gets no answer.
@@ -88,10 +106,12 @@ impl Rpc {
     }
 
     /// Writes an answer of Pi to the journal and hands it to the call that waits for it.
-    pub fn receive_answer(&self, record: Value) -> Option<usize> {
+    pub fn receive_answer(&self, mut record: Value) -> Option<usize> {
         let call = record["id"].as_str().and_then(|id| self.calls().remove(id));
         let command = call.as_ref().and_then(|call| call.seq);
-        let seq = self.log_native(Direction::FromAgent, record.clone(), command, None, false);
+        let is_brief = call.as_ref().is_some_and(|call| call.is_brief);
+        let logged = if is_brief { without_entries(&mut record) } else { record.clone() };
+        let seq = self.log_native(Direction::FromAgent, logged, command, None, false);
         if let Some(done) = call.and_then(|call| call.done) {
             // The caller can be gone together with its session.
             let _ = done.send(Answer { record, seq });
@@ -119,11 +139,12 @@ impl Rpc {
         mut command: Value,
         cause: Option<usize>,
         done: Option<oneshot::Sender<Answer>>,
+        is_brief: bool,
     ) -> Result<()> {
         command["id"] = id.into();
         let line = command.to_string();
         let seq = self.log_native(Direction::ToAgent, command, cause, None, false);
-        self.calls().insert(id.to_owned(), Call { seq, done });
+        self.calls().insert(id.to_owned(), Call { seq, done, is_brief });
 
         self.process.write_line(&line).inspect_err(|_| {
             self.calls().remove(id);
@@ -152,4 +173,13 @@ impl Rpc {
     fn calls(&self) -> std::sync::MutexGuard<'_, HashMap<String, Call>> {
         self.calls.lock().expect("no code panics while it holds the calls")
     }
+}
+
+/// A copy of the answer with the number of its entries in their place.
+fn without_entries(answer: &mut Value) -> Value {
+    let entries = answer["data"]["entries"].take();
+    let mut copy = answer.clone();
+    copy["data"]["entries"] = entries.as_array().map_or(0, Vec::len).into();
+    answer["data"]["entries"] = entries;
+    copy
 }
