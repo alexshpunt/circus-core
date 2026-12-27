@@ -319,6 +319,26 @@ async fn detaching_a_relay_drops_output_waiting_for_credit() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn relay_reads_kind_7_by_the_size_control_of_the_stream() {
+    let size = [80, 0, 24, 0, 1];
+    for (size_control, sent, passed) in [
+        (true, wire::SIZE_CONTROL, true),
+        (true, wire::INPUT_REJECTED_SIZED, false),
+        (true, wire::RESIZE, false),
+        (false, wire::INPUT_REJECTED, false),
+        (false, wire::INPUT_REJECTED_SIZED, false),
+    ] {
+        let conn = Arc::new(Conn::default());
+        conn.with(|out| out.open(7));
+        let mut stream = Stream { sink: (conn.clone(), 7), remote_cols: None, size_control };
+        stream.size_or_refusal(sent, &size);
+        assert_eq!(stream.remote_cols, passed.then_some(80), "kind {sent}, size control {size_control}");
+        let known = passed || sent == wire::input_rejected(size_control);
+        assert_eq!(conn.outbox().next_frame(), known.then(|| wire::encode(7, sent, &size)));
+    }
+}
+
 #[tokio::test]
 async fn reattach_applies_missed_sizes_without_replaying_delivered_activity() {
     let root = crate::test_tmp().join(format!("hc-reattach-{}", crate::platform::random_hex()));

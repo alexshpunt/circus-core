@@ -28,6 +28,21 @@ struct Stream {
     size_control: bool,
 }
 
+impl Stream {
+    /// Passes on a size of the terminal or a refused input. With size control
+    /// kind 7 is a size, without it a refused input.
+    fn size_or_refusal(&mut self, kind: u8, payload: &[u8]) {
+        let (conn, here) = &self.sink;
+        let size = if self.size_control { (wire::SIZE_CONTROL, 5) } else { (wire::RESIZE, 4) };
+        if kind == wire::input_rejected(self.size_control) {
+            conn.with(|out| out.control(wire::encode(*here, kind, payload)));
+        } else if (kind, payload.len()) == size {
+            self.remote_cols = Some(u16::from_le_bytes([payload[0], payload[1]]));
+            conn.with(|out| out.size_marker(*here, kind, payload));
+        }
+    }
+}
+
 /// A pending reply, its stream sink and the features a resumed stream must keep.
 type StreamSink = (Sink, Vec<&'static str>);
 type Waiting = (oneshot::Sender<Value>, Option<StreamSink>);
@@ -653,17 +668,9 @@ async fn hold(core: &Arc<Core>, m: &Machine, mut d: crate::machines::Dialed) {
                     conn.with(|out| out.control(wire::encode(*here, wire::CREDIT, &payload)));
                 }
             }
-            // On a stream with size control kind 7 is a size, on any other a refused input.
             (there, wire::RESIZE | wire::SIZE_CONTROL | wire::INPUT_REJECTED_SIZED) => {
                 if let Some(stream) = lock(&line.streams).get_mut(&there) {
-                    let (conn, here) = &stream.sink;
-                    let size = if stream.size_control { (wire::SIZE_CONTROL, 5) } else { (wire::RESIZE, 4) };
-                    if kind == wire::input_rejected(stream.size_control) {
-                        conn.with(|out| out.control(wire::encode(*here, kind, &payload)));
-                    } else if (kind, payload.len()) == size {
-                        stream.remote_cols = Some(u16::from_le_bytes([payload[0], payload[1]]));
-                        conn.with(|out| out.size_marker(*here, kind, &payload));
-                    }
+                    stream.size_or_refusal(kind, &payload);
                 }
             }
             (there, wire::OUTPUT_LOST) if payload.is_empty() => {
