@@ -3,11 +3,11 @@
 
 mod common;
 
-use std::{fs, path::Path, process::Command, sync::Arc};
+use std::{fs, net::SocketAddr, path::Path, process::Command, sync::Arc};
 
 use agent_host::{
     agents::{AgentSpec, Protocol},
-    extensions::{Extension, Extensions},
+    extensions::{Extension, Extensions, Switches},
     history::Store,
     journal::Journal,
     schema::Schema,
@@ -17,7 +17,7 @@ use agent_host::{
 use serde_json::{Value, json};
 
 use common::{
-    Run, ask, empty_history, fake_agent,
+    Run, ask, empty_history, exchange, fake_agent,
     hosts::{Folder, Hosts, until},
     records, serve,
 };
@@ -26,7 +26,7 @@ const NAME: &str = "board";
 
 fn extended(agent: AgentSpec) -> AgentSpec {
     let board = Extension {
-        name: NAME.to_owned(),
+        name: NAME.to_owned().try_into().unwrap(),
         entries: vec!["test:got".to_owned()],
         instructions: vec!["Move".to_owned(), "the cards".to_owned()],
     };
@@ -97,32 +97,89 @@ async fn data_reaches_pi_and_only_the_wanted_entries_come_back_and_stay() {
     assert_eq!(kinds, ["test:got", "test:got"], "{entries:#?}");
 }
 
+/// A home with a package of Pi, which the settings of Pi do not name yet, and a host with a Pi that works.
+struct Machine {
+    home: Folder,
+    extensions: Extensions,
+    settings: Arc<SettingsFile>,
+    journal: Arc<Journal>,
+    address: SocketAddr,
+}
+
+impl Machine {
+    async fn start(name: &str) -> Self {
+        let home = Folder::new(name);
+        fs::create_dir_all(home.0.join(".pi/agent/board")).unwrap();
+        let package = json!({ "circus": { "name": NAME, "instructions": ["Move", "the cards"] } });
+        fs::write(home.0.join(".pi/agent/board/package.json"), package.to_string()).unwrap();
+        let extensions = Extensions::open_in(home.0.clone(), home.0.join("extensions.json"));
+
+        let journal = Arc::new(Journal::create(&home.0.join("journal")).unwrap());
+        let settings = Arc::new(SettingsFile::open(&home.0.join("settings.json")).unwrap());
+        let agent = fake_agent(Protocol::PiRpc, "fake-pi.mjs").extended_by(extensions.clone(), Path::new("bridge.js"));
+        let schema = Arc::new(Schema::pinned());
+        let host =
+            Host::new(vec![agent], extensions.clone(), journal.clone(), schema, empty_history(), settings.clone());
+        let address = serve(host).await;
+        let open = json!({ "jsonrpc": "2.0", "id": 1, "method": "session/new", "params": { "cwd": home.0 } });
+        ask(address, "POST", "/agents/fake/messages", &open.to_string()).await;
+        let opened = || records(&journal).iter().any(|record| record["message"]["result"]["sessionId"].is_string());
+        until("the session opens", opened).await;
+        Self { home, extensions, settings, journal, address }
+    }
+
+    fn install(&self) {
+        fs::write(self.home.0.join(".pi/agent/settings.json"), r#"{"packages":["board"]}"#).unwrap();
+    }
+
+    fn pi_knows(&self, switch: &Value) -> bool {
+        let command = format!("/circus-switch {switch}");
+        records(&self.journal).iter().any(|record| record["native"]["message"] == command)
+    }
+
+    async fn stop(self) {
+        ask(self.address, "POST", "/agents/fake/stop", "").await;
+    }
+}
+
 /// The user installs an extension while the host works, and opens Circus again.
 #[tokio::test]
 async fn a_new_window_brings_its_new_extension_to_a_working_pi() {
-    let home = Folder::new("extensions-new");
-    let pi = home.0.join(".pi/agent");
-    fs::create_dir_all(pi.join("board")).unwrap();
-    let package = json!({ "circus": { "name": NAME, "instructions": ["Move", "the cards"] } });
-    fs::write(pi.join("board/package.json"), package.to_string()).unwrap();
-    let extensions = Extensions::installed_in(&home.0);
+    let machine = Machine::start("extensions-new").await;
+    assert!(!machine.pi_knows(&switch(true)));
+    machine.install();
+    ask(machine.address, "GET", "/agents", "").await;
+    until("Pi learns the switch", || machine.pi_knows(&switch(true))).await;
+    machine.stop().await;
+}
 
-    let journal = Arc::new(Journal::create(&home.0.join("journal")).unwrap());
-    let settings = Arc::new(SettingsFile::open(&home.0.join("settings.json")).unwrap());
-    let agent = fake_agent(Protocol::PiRpc, "fake-pi.mjs").extended_by(extensions.clone(), Path::new("bridge.js"));
-    let schema = Arc::new(Schema::pinned());
-    let address = serve(Host::new(vec![agent], extensions, journal.clone(), schema, empty_history(), settings)).await;
-    let open = json!({ "jsonrpc": "2.0", "id": 1, "method": "session/new", "params": { "cwd": home.0 } });
-    ask(address, "POST", "/agents/fake/messages", &open.to_string()).await;
-    until("the session opens", || records(&journal).iter().any(|record| record["message"]["result"].is_object())).await;
+/// Circus comes with extensions of its own, which are no packages of Pi.
+#[tokio::test]
+async fn extensions_of_the_interface_reach_the_agents_and_stay_without_a_window() {
+    let machine = Machine::start("extensions-brought").await;
+    machine.install();
+    let bring = async |extensions: Value| {
+        let answer = exchange(machine.address, "PUT", "/extensions", "", &extensions.to_string()).await;
+        answer.split(' ').nth(1).unwrap().to_owned()
+    };
+    let pages = json!({ "name": "pages", "instructions": ["Show", "a page"] });
+    let own_board = json!({ "name": NAME, "instructions": ["Ask first"] });
+    assert_eq!(bring(json!([pages, own_board])).await, "204");
+    let told = json!({ "name": "pages", "on": true, "instructions": "Show\na page" });
+    until("Pi learns the switch", || machine.pi_knows(&told)).await;
 
-    let expected = format!("/circus-switch {}", switch(true));
-    let knows = || records(&journal).iter().any(|record| record["native"]["message"] == expected);
-    assert!(!knows());
-    fs::write(pi.join("settings.json"), r#"{"packages":["board"]}"#).unwrap();
-    ask(address, "GET", "/agents", "").await;
-    until("Pi learns the switch", knows).await;
-    ask(address, "POST", "/agents/fake/stop", "").await;
+    let instructions = |extensions| Switches::new(extensions, machine.settings.clone()).instructions();
+    let expected = Some("Show\na page\n\nAsk first".to_owned());
+    assert_eq!(instructions(machine.extensions.clone()), expected);
+    // The next host starts an agent before a window comes.
+    let next = Extensions::open_in(machine.home.0.clone(), machine.home.0.join("extensions.json"));
+    assert_eq!(instructions(next), expected);
+
+    assert_eq!(bring(json!([{ "name": "No Name" }])).await, "422");
+    assert_eq!(instructions(machine.extensions.clone()), expected);
+    assert_eq!(bring(json!([])).await, "204");
+    assert_eq!(instructions(machine.extensions.clone()), Some("Move\nthe cards".to_owned()));
+    machine.stop().await;
 }
 
 /// The instructions that came with the last request that opened a session.

@@ -16,7 +16,7 @@ use agent_host::{
 };
 use serde_json::{Value, json};
 
-use common::{Run, ask, empty_history, fake_agent, records, serve, update};
+use common::{Run, ask, empty_history, exchange, fake_agent, hosts::until, records, serve, update};
 
 const SESSION: &str = "0197-forgotten";
 
@@ -148,6 +148,72 @@ async fn page_comes_without_the_agent() {
 
     assert_eq!(page("none").await["updates"], json!([]));
     assert_eq!(records(&journal), Vec::<Value>::new());
+}
+
+/// The interface asks for them for many chats at once, and most of these sleep.
+#[tokio::test]
+async fn blocks_of_all_chats_come_at_once_with_and_without_the_agent() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("history-blocks");
+    let store = empty_history();
+    let start = async |name: &str| {
+        let journal = Arc::new(Journal::create(&folder.join(name)).unwrap());
+        let settings = Arc::new(SettingsFile::open(&folder.join(name).join("settings.json")).unwrap());
+        let agent = fake_agent(Protocol::PiRpc, "fake-pi.mjs");
+        let schema = Arc::new(Schema::pinned());
+        let host = Host::new(vec![agent], Extensions::default(), journal.clone(), schema, store.clone(), settings);
+        (serve(host).await, journal)
+    };
+    let blocks = async |address| {
+        let sessions = [SESSION, "0197-quiet"].map(|session| json!({ "agent": "fake", "session": session }));
+        let request = json!({ "language": "notes", "sessions": sessions }).to_string();
+        serde_json::from_str::<Value>(&ask(address, "POST", "/blocks", &request).await).unwrap()
+    };
+
+    let (address, journal) = start("awake").await;
+    let send = async |message: Value| {
+        ask(address, "POST", "/agents/fake/messages", &message.to_string()).await;
+    };
+    let told = async |matches: &dyn Fn(&Value) -> bool| {
+        until("the agent tells it", || records(&journal).iter().any(matches)).await;
+        records(&journal).into_iter().find(matches).unwrap()
+    };
+    let session = json!({ "sessionId": SESSION, "cwd": "/tmp" });
+    send(json!({ "jsonrpc": "2.0", "id": 1, "method": "session/resume", "params": session })).await;
+    told(&|record| record["message"]["id"] == 1 && record["message"]["result"].is_object()).await;
+    let prompt = json!({ "sessionId": SESSION, "prompt": [{ "type": "text", "text": "Give a block" }] });
+    send(json!({ "jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": prompt })).await;
+    let question = told(&|record| record["message"]["method"] == "elicitation/create").await;
+    let answer = json!({ "action": "accept", "content": { "answer": true } });
+    send(json!({ "jsonrpc": "2.0", "id": question["message"]["id"], "result": answer })).await;
+    told(&|record| update(record)["stopReason"].is_string()).await;
+
+    // The history can still wait with the last words.
+    let awake = blocks(address).await;
+    let messages = awake[0]["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 1, "{awake:#}");
+    assert_eq!(messages[0]["text"], "Look:\n\n```notes\nA\n```");
+    assert_eq!(messages[0]["from_user"], false);
+    assert_eq!(awake[1], json!({ "agent": "fake", "session": "0197-quiet", "messages": [] }));
+    ask(address, "POST", "/agents/fake/stop", "").await;
+
+    let (address, journal) = start("asleep").await;
+    assert_eq!(blocks(address).await, awake);
+    assert_eq!(records(&journal), Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn blocks_of_a_language_with_a_strange_name_are_refused() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("history-strange");
+    let journal = Arc::new(Journal::create(&folder).unwrap());
+    let settings = Arc::new(SettingsFile::open(&folder.join("settings.json")).unwrap());
+    let schema = Arc::new(Schema::pinned());
+    let host = Host::new(Vec::new(), Extensions::default(), journal, schema, empty_history(), settings);
+    let address = serve(host).await;
+    for language in ["", "-notes", "Notes", "notes') > 0; --"] {
+        let request = json!({ "language": language, "sessions": [] }).to_string();
+        let answer = exchange(address, "POST", "/blocks", "", &request).await;
+        assert!(answer.starts_with("HTTP/1.1 422"), "{language}: {answer}");
+    }
 }
 
 fn text(value: &Value) -> &str {

@@ -4,6 +4,7 @@
 mod installed;
 
 use std::{
+    collections::HashSet,
     env, fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -14,7 +15,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::watch;
 
-use crate::summaries::{Settings, SettingsFile};
+use crate::{
+    name::Name,
+    stored::write_json,
+    summaries::{Settings, SettingsFile},
+};
 
 /// Data that extensions stored in a session. The interface adds it to what it has, by the ID of each entry.
 pub const ENTRIES: &str = "_app.circus/entries";
@@ -24,9 +29,9 @@ pub const SEND: &str = "_app.circus/session/send";
 const BRIDGE: &str = include_str!("bridge.js");
 
 /// The part `circus` of a `package.json`.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Extension {
-    pub name: String,
+    pub name: Name,
     /// The types of the stored entries that it reads. The entries of all extensions of a session can take 100 MB.
     #[serde(default)]
     pub entries: Vec<String>,
@@ -44,8 +49,17 @@ struct Package {
 #[derive(Clone, Debug, Default)]
 pub struct Extensions {
     known: Arc<watch::Sender<Vec<Extension>>>,
-    /// Pi keeps its settings there. Empty if nothing can change.
-    home: Option<PathBuf>,
+    /// Empty if nothing can change.
+    sources: Option<Sources>,
+}
+
+/// Where the host finds the extensions.
+#[derive(Clone, Debug)]
+struct Sources {
+    /// The ones that the interface brings with it. An agent can start while no window is open, so they are in a file.
+    brought: PathBuf,
+    /// Pi keeps its settings there.
+    home: PathBuf,
 }
 
 /// Whether an extension is on, and what the agent has to know while it is.
@@ -75,31 +89,52 @@ impl Extension {
 
 impl From<Vec<Extension>> for Extensions {
     fn from(extensions: Vec<Extension>) -> Self {
-        Self { known: Arc::new(watch::Sender::new(extensions)), home: None }
+        Self { known: Arc::new(watch::Sender::new(extensions)), sources: None }
     }
 }
 
 impl Extensions {
-    /// The ones among the packages of Pi.
-    pub fn installed() -> Self {
-        env::home_dir().map(|home| Self::installed_in(&home)).unwrap_or_default()
+    /// The ones that the interface left in the file `brought`, and the ones among the packages of Pi.
+    pub fn open(brought: PathBuf) -> Self {
+        env::home_dir().map(|home| Self::open_in(home, brought)).unwrap_or_default()
     }
 
-    pub fn installed_in(home: &Path) -> Self {
-        let extensions = Self { home: Some(home.to_owned()), ..Self::default() };
+    pub fn open_in(home: PathBuf, brought: PathBuf) -> Self {
+        let extensions = Self { sources: Some(Sources { brought, home }), ..Self::default() };
         extensions.read_again();
         extensions
     }
 
     /// The host works on for days, and the user installs, changes and removes extensions meanwhile.
     pub fn read_again(&self) {
-        let Some(home) = &self.home else { return };
-        let installed = installed::find(&home.join(".pi/agent"), home);
+        let Some(sources) = &self.sources else { return };
+        let found = sources.read();
         self.known.send_if_modified(|known| {
-            let is_new = *known != installed;
-            *known = installed;
+            let is_new = *known != found;
+            *known = found;
             is_new
         });
+    }
+
+    /// Takes the extensions that the interface brings, in place of the ones that it brought before.
+    pub fn bring(&self, extensions: &[Extension]) -> Result<()> {
+        let sources = self.sources.as_ref().context("the extensions of this host do not change")?;
+        write_json(&sources.brought, &extensions)?;
+        self.read_again();
+        Ok(())
+    }
+}
+
+impl Sources {
+    /// The first extension with a name wins, as in the window.
+    fn read(&self) -> Vec<Extension> {
+        let brought = fs::read_to_string(&self.brought).unwrap_or_default();
+        // Without a good file they are missing only until the next window brings them again.
+        let brought: Vec<Extension> = serde_json::from_str(&brought).unwrap_or_default();
+        let installed = installed::find(&self.home.join(".pi/agent"), &self.home);
+        let mut names = HashSet::new();
+        let all = brought.into_iter().chain(installed);
+        all.filter(|extension| names.insert(extension.name.clone())).collect()
     }
 }
 
@@ -128,10 +163,9 @@ impl Switches {
         let known = self.extensions.known.borrow();
         known
             .iter()
-            .map(|extension| Switch {
-                name: extension.name.clone(),
-                on: !off.contains(&extension.name),
-                instructions: extension.instructions.join("\n"),
+            .map(|extension| {
+                let name = extension.name.to_string();
+                Switch { on: !off.contains(&name), name, instructions: extension.instructions.join("\n") }
             })
             .collect()
     }

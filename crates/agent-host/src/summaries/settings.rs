@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use super::models::small_model;
+use crate::stored::write_json;
 
 const PART_SIZE: NonZeroUsize = NonZeroUsize::new(10).unwrap();
 /// A line needs little thought.
@@ -77,7 +78,7 @@ impl SettingsFile {
     }
 
     pub fn set(&self, settings: Settings) -> Result<()> {
-        self.write(&settings)?;
+        write_json(&self.path, &settings)?;
         self.current.send_replace(settings);
         Ok(())
     }
@@ -94,16 +95,5 @@ impl SettingsFile {
         let choice = Choice { model, effort: FIRST_EFFORT.to_owned(), prompt: None };
         settings.summaries.agents.insert(agent.to_owned(), choice);
         self.set(settings)
-    }
-
-    fn write(&self, settings: &Settings) -> Result<()> {
-        let context = || format!("write {}", self.path.display());
-        if let Some(folder) = self.path.parent() {
-            fs::create_dir_all(folder).with_context(context)?;
-        }
-        // A crash must not leave half of the file.
-        let new = self.path.with_extension("new");
-        fs::write(&new, serde_json::to_string_pretty(settings)?).with_context(context)?;
-        fs::rename(&new, &self.path).with_context(context)
     }
 }
