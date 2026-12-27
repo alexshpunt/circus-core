@@ -1,4 +1,5 @@
 // Speaks the RPC mode of Pi with fixed answers. One run has thoughts, a tool call, a question and an answer.
+// A prompt with "long" gets two more calls.
 import { createInterface } from "node:readline";
 
 const print = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
@@ -28,6 +29,7 @@ const says = { ...thinks, content: [{ type: "text", text: "Done" }], timestamp: 
 let entries = [];
 let aborts = 0;
 let queued = false;
+let moreCalls = [];
 
 const stream = (assistantMessageEvent) => print({ type: "message_update", assistantMessageEvent });
 const keep = (entry) => entries.push({ id: `e${entries.length}`, parentId: entries.at(-1)?.id ?? null, timestamp: new Date().toISOString(), ...entry });
@@ -63,6 +65,12 @@ function startRun(compacts) {
 function endRun() {
   print({ type: "tool_execution_end", toolCallId: "t1", toolName: "read", result, isError: false, durationMs: 4 });
   show(result);
+  for (const toolCallId of moreCalls) {
+    show({ ...thinks, content: [{ ...call, id: toolCallId }] });
+    print({ type: "tool_execution_start", toolCallId, toolName: "read", args: call.arguments });
+    print({ type: "tool_execution_end", toolCallId, toolName: "read", result, isError: false, durationMs: 4 });
+    show({ ...result, toolCallId });
+  }
   show(says);
   stream({ type: "text_delta", contentIndex: 0, delta: "Done" });
   stream({ type: "text_end", contentIndex: 0, content: "Done" });
@@ -99,6 +107,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   if (type === "prompt") {
     respond({ disposition: "started" });
+    moreCalls = rest.message.includes("long") ? ["t2", "t3"] : [];
     return startRun(rest.message.includes("compact"));
   }
   if (type === "clone") answers.get_state = { ...answers.get_state, sessionId: `${flag("--session")}-fork` };

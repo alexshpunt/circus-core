@@ -1,4 +1,5 @@
-//! One line about each finished block of work, written by a small model that the user chooses.
+//! One line about each finished block of work and about each part of a long one, written by a small model that the
+//! user chooses.
 
 mod material;
 mod models;

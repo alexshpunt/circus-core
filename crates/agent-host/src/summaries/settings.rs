@@ -4,6 +4,7 @@
 use std::{
     collections::BTreeMap,
     fs,
+    num::NonZeroUsize,
     path::{Path, PathBuf},
 };
 
@@ -13,6 +14,7 @@ use tokio::sync::watch;
 
 use super::models::small_model;
 
+const PART_SIZE: NonZeroUsize = NonZeroUsize::new(10).unwrap();
 /// A line needs little thought.
 const FIRST_EFFORT: &str = "low";
 
@@ -30,12 +32,14 @@ pub struct Summaries {
     pub enabled: bool,
     /// Without it, the host uses its own.
     pub prompt: Option<String>,
+    /// A block with more calls gets a line for each part with this number of calls.
+    pub part_size: NonZeroUsize,
     pub agents: BTreeMap<String, Choice>,
 }
 
 impl Default for Summaries {
     fn default() -> Self {
-        Self { enabled: true, prompt: None, agents: BTreeMap::new() }
+        Self { enabled: true, prompt: None, part_size: PART_SIZE, agents: BTreeMap::new() }
     }
 }
 
