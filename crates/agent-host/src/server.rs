@@ -2,6 +2,7 @@
 
 mod files;
 mod helpers;
+mod titles;
 
 use std::{env, fs, io, path::PathBuf, sync::Arc};
 
@@ -163,6 +164,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/helpers/{session}/give-back", post(helpers::give_back))
         .route("/journal", get(stream_journal))
         .route("/settings", get(tell_settings).put(change_settings))
+        .route("/titles", post(titles::rename))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
         .with_state(host)
 }

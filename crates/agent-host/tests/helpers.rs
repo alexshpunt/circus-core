@@ -86,6 +86,48 @@ async fn the_windows_hear_who_a_helper_works_for_and_who_talks_with_it() {
 }
 
 #[tokio::test]
+async fn an_agent_renames_its_own_chat() {
+    let hosts = Hosts::new("titles", Protocol::PiRpc, "fake-pi.mjs");
+    let folder = Folder::new("titles");
+    let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
+    let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
+    let schema = Arc::new(Schema::pinned());
+    let agents = vec![hosts.agent()];
+    let host = Host::new(agents, Extensions::default(), journal.clone(), schema, empty_history(), settings);
+    let address = serve(host).await;
+    let post = async |path: &str, body: Value| ask(address, "POST", path, &body.to_string()).await;
+    let start = async || {
+        let answer = post("/helpers", json!({ "folder": folder.0, "agent": "fake" })).await;
+        serde_json::from_str::<Value>(&answer).unwrap_or_else(|_| panic!("{answer}"))
+    };
+    let (chat, _other) = (start().await, start().await);
+
+    let answer = post("/titles", json!({ "terminal": chat["terminal"], "title": " Fix the login " })).await;
+    let renamed: Value = serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer}"));
+    assert_eq!(renamed, json!({ "agent": "fake", "session": chat["session"], "title": "Fix the login" }));
+
+    // The windows hear it, and only about this chat.
+    let told = || -> Vec<Value> {
+        let records = records(&journal);
+        let updates = records.iter().map(|record| &record["message"]["params"]);
+        let titles = updates.filter(|params| params["update"]["sessionUpdate"] == "session_info_update");
+        titles.map(|params| json!([params["sessionId"], params["update"]["title"]])).collect()
+    };
+    until("the title", || !told().is_empty()).await;
+    assert_eq!(told(), [json!([chat["session"], "Fix the login"])]);
+
+    let before = records(&journal).len();
+    for refused in
+        [json!({ "terminal": "/no/terminal", "title": "A" }), json!({ "terminal": chat["terminal"], "title": " " })]
+    {
+        let answer = post("/titles", refused).await;
+        assert!(serde_json::from_str::<Value>(&answer).is_err(), "{answer}");
+    }
+    assert_eq!(records(&journal).len(), before, "the agent hears nothing of a refused title");
+    ask(address, "POST", "/agents/fake/stop", "").await;
+}
+
+#[tokio::test]
 async fn an_agent_starts_a_helper_and_forks_itself() {
     let hosts = Hosts::new("helpers", Protocol::PiRpc, "fake-pi.mjs");
     let folder = Folder::new("helpers");

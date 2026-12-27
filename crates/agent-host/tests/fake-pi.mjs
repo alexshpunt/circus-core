@@ -110,6 +110,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     moreCalls = rest.message.includes("long") ? ["t2", "t3"] : [];
     return startRun(rest.message.includes("compact"));
   }
+  if (type === "set_session_name") print({ type: "session_info_changed", name: rest.name });
   if (type === "clone") answers.get_state = { ...answers.get_state, sessionId: `${flag("--session")}-fork` };
   if (type === "abort") {
     aborts += 1;
