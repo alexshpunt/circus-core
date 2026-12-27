@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{fs, net::SocketAddr, os::unix::fs::symlink, process::Command, sync::Arc};
+use std::{fs, net::SocketAddr, os::unix::fs::symlink, path::Path, process::Command, sync::Arc};
 
 use agent_host::{extensions::Extensions, journal::Journal, schema::Schema, server::Host, summaries::SettingsFile};
 use serde_json::{Value, json};
@@ -91,6 +91,39 @@ async fn what_nobody_can_read_is_an_error() {
     }
     let folder_content = format!("/files/content?path={}", folder.0.display());
     assert_eq!(status(&exchange(address, "GET", &folder_content, "", "").await), "400");
+}
+
+#[tokio::test]
+async fn a_folder_tells_the_branch_that_is_checked_out_there() {
+    let (address, folder) = start("files-branch").await;
+    let root = folder.0.join("shop");
+    let git = |inside: &Path, arguments: &[&str]| {
+        let identity = ["-c", "user.name=Ann", "-c", "user.email=ann@example.com"];
+        let output = Command::new("git").arg("-C").arg(inside).args(identity).args(arguments).output().unwrap();
+        assert!(output.status.success(), "{arguments:?}: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let branch = async |path: &Path| {
+        let answer = ask(address, "GET", &format!("/branch?path={}", path.display()), "").await;
+        serde_json::from_str::<Value>(&answer).unwrap()["branch"].clone()
+    };
+
+    fs::create_dir_all(root.join("src/deep")).unwrap();
+    assert_eq!(branch(&root).await, Value::Null, "no repository");
+
+    git(&root, &["init", "--initial-branch=main"]);
+    assert_eq!(branch(&root).await, "main", "before the first commit");
+    git(&root, &["commit", "--allow-empty", "--message=Start"]);
+    git(&root, &["switch", "--create", "feature/pay"]);
+    assert_eq!(branch(&root.join("src/deep")).await, "feature/pay");
+
+    git(&root, &["worktree", "add", "../shop-fix", "-b", "fix"]);
+    assert_eq!(branch(&folder.0.join("shop-fix")).await, "fix");
+    assert_eq!(branch(&root).await, "feature/pay", "another worktree changes nothing");
+
+    git(&root, &["switch", "--detach"]);
+    let commit = git(&root, &["rev-parse", "HEAD"]);
+    assert_eq!(branch(&root).await, commit[..7]);
 }
 
 /// A host without agents, and a folder for the files.

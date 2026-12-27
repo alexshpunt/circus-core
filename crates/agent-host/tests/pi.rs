@@ -74,6 +74,31 @@ async fn replay_has_the_ids_of_the_live_messages() {
 }
 
 #[tokio::test]
+async fn a_session_that_moves_tells_its_new_folder_before_the_work_there_ends() {
+    let run = Run::start("pi-jump", Protocol::PiRpc, "fake-pi.mjs").await;
+    let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
+    let session = &opened["sessionId"];
+    assert_eq!(opened["_meta"]["app.circus/folder"], json!(run.folder));
+
+    let place = run.folder.join("worktree");
+    std::fs::create_dir_all(&place).unwrap();
+    let prompt = json!([{ "type": "text", "text": format!("jump {}", place.display()) }]);
+    run.request(2, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
+
+    // The fake agent waits for an answer to its question now, so its work is not over.
+    let moved = run.wait_for(|record| !update(record)["_meta"]["app.circus/folder"].is_null()).await;
+    assert_eq!(update(&moved)["sessionUpdate"], "session_info_update");
+    assert_eq!(update(&moved)["_meta"]["app.circus/folder"], json!(place));
+
+    // A window that missed it learns it when it opens the chat again.
+    let again = run.request(3, "session/resume", json!({ "sessionId": session, "cwd": run.folder })).await;
+    assert_eq!(again["_meta"]["app.circus/folder"], json!(place));
+    let open = run.request(4, "session/list", json!({})).await;
+    assert_eq!(open["sessions"][0]["cwd"], json!(place));
+    run.agent.stop().await;
+}
+
+#[tokio::test]
 async fn change_of_the_model_never_shows_the_old_model_with_the_new_thinking() {
     let (run, session, _) = until_question("pi-model").await;
 

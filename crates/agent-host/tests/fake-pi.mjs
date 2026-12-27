@@ -1,5 +1,7 @@
 // Speaks the RPC mode of Pi with fixed answers. One run has thoughts, a tool call, a question and an answer.
-// A prompt with "long" gets two more calls, and one with "block" gets an answer with a code block.
+// A prompt with "long" gets two more calls, and one with "block" gets an answer with a code block. One with
+// "jump <folder>" first moves the session to that folder.
+import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const print = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
@@ -42,6 +44,13 @@ const compact = () => {
   print({ type: "compaction_end", reason: "threshold", result: { summary: "Went" }, aborted: false, willRetry: false });
   keep({ type: "compaction", summary: "Went" });
 };
+
+// The session gets a new file, and only its first line tells the new folder.
+function jumpTo(folder) {
+  const sessionFile = `${folder}/${sessionId}.jsonl`;
+  writeFileSync(sessionFile, `${JSON.stringify({ type: "session", id: sessionId, cwd: folder })}\n{"type":"message"}\n`);
+  answers.get_state = { ...answers.get_state, sessionFile };
+}
 
 function startRun(compacts) {
   print({ type: "agent_start" });
@@ -109,6 +118,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "prompt") {
     respond({ disposition: "started" });
     moreCalls = rest.message.includes("long") ? ["t2", "t3"] : [];
+    const [, folder] = /^jump (.+)$/.exec(rest.message) ?? [];
+    if (folder) jumpTo(folder);
     says = rest.message.includes("block") ? "Look:\n\n```notes\nA\n```" : "Done";
     return startRun(rest.message.includes("compact"));
   }
