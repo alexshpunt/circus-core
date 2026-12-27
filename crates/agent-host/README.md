@@ -105,6 +105,7 @@ The terminal of a chat behaves like the terminal of an ordinary agent, with each
 | --- | --- |
 | `hc ls`, `hc get`, `hc wait` | The keeper tells the core the agent, the title of the chat and its status. It makes them from the output of the agent, so they are right without a host too |
 | `hc send` | The message goes to the host, which sends it as a message from the window. During work it steers the agent |
+| `hc agents rename` | An agent gives its own chat a title. A name that the user chose in the window stays. OpenCode refuses it |
 | `hc interrupt` | Stops the turn, as in the window. Without a host it does nothing |
 | `hc read`, `hc attach` | The conversation as plain text. What you type in an attached terminal goes to the agent after Enter |
 | `hc sleep`, `hc wake`, `hc restart` | The core runs the keeper again with the same session. Pi starts at once. Another agent starts when a host opens the session, because only a host can do that, so until then it takes no memory |
@@ -205,6 +206,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
 | `PUT /settings` | Replaces the settings |
+| `POST /titles` | Gives a chat the title that its own agent wants: `{terminal, title}`. The windows hear of it from the agent, as `session_info_update` |
 
 The host does not use the ACP library for Rust. It passes messages as they are, so an unknown field of an agent is not lost.
 

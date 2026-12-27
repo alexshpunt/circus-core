@@ -1,0 +1,46 @@
+//! The title that an agent gives its own chat. The agent asks for it with `hc agents rename`.
+
+use std::{sync::Arc, time::Duration};
+
+use axum::{Json, extract::State};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::{Failure, Host};
+
+/// The agent works while it renames its chat, so the answer can wait for a step of its own.
+const RENAME_LIMIT: Duration = Duration::from_secs(30);
+
+#[derive(Deserialize)]
+pub struct Wanted {
+    /// The terminal of the agent that asks.
+    terminal: String,
+    title: String,
+}
+
+#[derive(Serialize)]
+pub struct Renamed {
+    agent: String,
+    session: String,
+    title: String,
+}
+
+pub async fn rename(State(host): State<Arc<Host>>, Json(wanted): Json<Wanted>) -> Result<Json<Renamed>, Failure> {
+    Ok(Json(host.rename_chat(wanted).await?))
+}
+
+impl Host {
+    /// The windows hear of the title from the agent, as when it finds one by itself.
+    async fn rename_chat(&self, wanted: Wanted) -> Result<Renamed, Failure> {
+        let title = wanted.title.trim();
+        if title.is_empty() {
+            return Err(Failure::refused("The title is empty"));
+        }
+        let chat = self.keepers().and_then(|keepers| keepers.session_in(&wanted.terminal));
+        let chat = chat.ok_or_else(|| Failure::refused("You are not in a chat of Circus"))?;
+        let connection = self.running(self.slot(&chat.agent)?).await?;
+        let params = json!({ "sessionId": chat.session, "title": title });
+        connection.ask("session/set_title", params, RENAME_LIMIT).await?;
+        Ok(Renamed { agent: chat.agent, session: chat.session, title: title.to_owned() })
+    }
+}

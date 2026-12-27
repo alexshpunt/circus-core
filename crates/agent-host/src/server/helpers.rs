@@ -95,7 +95,7 @@ impl Host {
     }
 
     /// All agents have the same keepers.
-    fn keepers(&self) -> Option<&Keepers> {
+    pub(super) fn keepers(&self) -> Option<&Keepers> {
         self.agents.iter().find_map(|slot| slot.spec.keepers.as_ref())
     }
 
@@ -175,7 +175,7 @@ async fn set_options(
 }
 
 impl Failure {
-    fn refused(message: impl Into<String>) -> Self {
+    pub(super) fn refused(message: impl Into<String>) -> Self {
         Self { status: StatusCode::BAD_REQUEST, message: message.into() }
     }
 }
