@@ -10,7 +10,7 @@ use super::item::{Item, Role};
 /// The screen begins a new block after a pause as long as this.
 const PAUSE: SignedDuration = SignedDuration::from_mins(2);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Extent {
     Block,
     /// Some calls in a row of a long block, with the thoughts before each of them.
