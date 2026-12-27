@@ -19,9 +19,10 @@ concurrency:
 env:
   RUST_TOOLCHAIN: 1.95.0
 
+# The owner, not the name, as in fork-release.yml.
 jobs:
   prepare:
-    if: github.repository == 'alexshpunt/herdr-core' && github.ref == 'refs/heads/develop'
+    if: github.repository_owner == 'alexshpunt' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:

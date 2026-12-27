@@ -17,9 +17,10 @@ concurrency:
 env:
   RUST_TOOLCHAIN: 1.95.0
 
+# The jobs check the owner, not the name: with a fixed name they were skipped in silence after a rename.
 jobs:
   verify:
-    if: github.repository == 'alexshpunt/herdr-core' && github.ref == 'refs/heads/master'
+    if: github.repository_owner == 'alexshpunt' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 100
     permissions:
@@ -51,7 +52,7 @@ jobs:
           [ "$actual" = "$GITHUB_SHA" ] || { echo 'CI ran on another commit'; exit 1; }
 
   build:
-    if: github.repository == 'alexshpunt/herdr-core' && github.ref == 'refs/heads/master'
+    if: github.repository_owner == 'alexshpunt' && github.ref == 'refs/heads/master'
     strategy:
       fail-fast: false
       matrix:
@@ -140,7 +141,7 @@ jobs:
 
   publish:
     needs: [verify, build]
-    if: github.repository == 'alexshpunt/herdr-core' && github.ref == 'refs/heads/master'
+    if: github.repository_owner == 'alexshpunt' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
