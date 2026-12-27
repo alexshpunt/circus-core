@@ -762,8 +762,12 @@ async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcEr
         crate::notes::sender(name)
             .map_err(|problem| RpcError::new("invalid_params", problem, "use the name of the script"))?;
     }
-    // A script that gives its name speaks for itself.
-    let speaker = if p.sender.is_some() { p.caller.clone() } else { core.speaker(p.caller.as_deref()) };
+    // A script that gives its name speaks for itself, and so does a program that writes to the agent above it.
+    let speaker = match p.sender {
+        Some(_) => None,
+        None => core.speaker(p.caller.as_deref()).filter(|agent| crate::terminals::parse_id(agent) != Some(id)),
+    }
+    .or_else(|| p.caller.clone());
     let text = core.tagged(speaker.as_deref(), p.sender.as_deref(), id, &p.text, false);
     // With a tag, it is a message for an agent, which can hold the news that did not call the agent.
     let (notes, told) = if text == p.text { Default::default() } else { core.quiet_stops(id) };
