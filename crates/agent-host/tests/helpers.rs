@@ -128,6 +128,32 @@ async fn an_agent_renames_its_own_chat() {
 }
 
 #[tokio::test]
+async fn an_agent_renames_its_chat_before_the_new_host_opened_it() {
+    let hosts = Hosts::new("titles-restart", Protocol::PiRpc, "fake-pi.mjs");
+    let folder = Folder::new("titles-restart");
+    let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
+    let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
+    let schema = Arc::new(Schema::pinned());
+    let new_host = || {
+        let (journal, settings) = (journal.clone(), settings.clone());
+        let extensions = Extensions::default();
+        Arc::new(Host::new(vec![hosts.agent()], extensions, journal, schema.clone(), empty_history(), settings))
+    };
+    let host = new_host();
+    let wanted = json!({ "folder": folder.0, "agent": "fake" });
+    let answer = ask(serve(host.clone()).await, "POST", "/helpers", &wanted.to_string()).await;
+    let chat: Value = serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer}"));
+    host.leave_all().await;
+
+    let address = serve(new_host()).await;
+    let wanted = json!({ "terminal": chat["terminal"], "title": "Fix the login" });
+    let answer = ask(address, "POST", "/titles", &wanted.to_string()).await;
+    let renamed: Value = serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer}"));
+    assert_eq!(renamed["session"], chat["session"]);
+    ask(address, "POST", "/agents/fake/stop", "").await;
+}
+
+#[tokio::test]
 async fn an_agent_starts_a_helper_and_forks_itself() {
     let hosts = Hosts::new("helpers", Protocol::PiRpc, "fake-pi.mjs");
     let folder = Folder::new("helpers");
