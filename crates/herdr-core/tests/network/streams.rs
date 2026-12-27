@@ -55,7 +55,7 @@ fn streams_share_a_live_terminal_line() {
     let denied = framed.call("stream.check", json!({"on":"box-b"}));
     assert_eq!(denied["error"]["data"]["kind"], "denied");
     let args = a.hc(&["stream", "--on", "box-b", "--cwd", "state", "--", "printf", "%s", "--literal value"]);
-    assert_eq!(args.stdout, b"--literal value");
+    assert_eq!(args.stdout, b"--literal value", "{}", String::from_utf8_lossy(&args.stderr));
     let pwd = a.hc(&["stream", "--on", "box-b", "--cwd", "state", "pwd"]);
     assert_eq!(
         std::path::Path::new(String::from_utf8_lossy(&pwd.stdout).trim()).canonicalize().unwrap(),

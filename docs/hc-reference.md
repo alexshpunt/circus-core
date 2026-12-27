@@ -408,5 +408,5 @@ cannot observe them.
   explicit start/restart ignore it.
 - Errors are `{error: {kind, message, hint}}` on stderr. Exit codes include
   3 not_found, 7 needs_target, 9 blocked, 10 status_mismatch, 11 finished, 12 no_server.
-- Codex must run with `--no-daemon` (including templates), or its commands
+- Codex must run as `codex --no-daemon` (including templates), or its commands
   execute outside hc.

@@ -276,7 +276,7 @@ fn the_install_script_installs_when_the_temp_dir_cannot_execute() {
     // install dir on a normal filesystem. (Root cannot bypass noexec: the
     // refusal is a mount flag, not a permission bit.)
     let script = format!(
-        "set -e; mount --make-rprivate /; mount -t tmpfs -o size=256M,noexec tmpfs {}; \
+        "set -e; mount --make-rprivate /; mount -t tmpfs -o size=1G,noexec tmpfs {}; \
          export TAR_OPTIONS=--no-same-owner; \
          export HC_INSTALL_DIR={} TMPDIR={} HERDR_RELEASES_URL={}; \
          /usr/bin/sh {}/../../distribution/install.sh; \
