@@ -1,5 +1,6 @@
 //! The HTTP side of the host: the journal as a live stream, and messages to agents.
 
+mod branch;
 mod files;
 mod helpers;
 
@@ -155,6 +156,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/messages", post(send_message))
         .route("/agents/{id}/history", post(tell_history))
         .route("/agents/{id}/stop", post(stop_agent))
+        .route("/branch", get(branch::tell))
         .route("/files", get(files::describe))
         .route("/files/content", get(files::read))
         .route("/files/names", get(files::names))

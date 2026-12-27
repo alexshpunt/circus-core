@@ -128,6 +128,7 @@ The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/
 | Arguments of a call while the model writes them | ACP has only the complete `rawInput` | `_meta` key `app.circus/inputChunk` of the tool call: the next part of the JSON text. The complete `rawInput` replaces all parts |
 | Tool duration | ACP does not report it | `_meta` key `app.circus/durationMs` of the tool call |
 | Time of an old message | A replay comes at once, without the original times | `_meta` key `app.circus/time` of each update in a replay |
+| Folder of a session that moves, such as with Teleport | ACP has one `cwd` for the life of a session | `_meta` key `app.circus/folder` of the answer that opens the session, and of `session_info_update` after each move. The converter finds it in the header of a new session file |
 | Sessions on disk | The RPC mode of Pi has no list | `session/list` with `cwd` asks the session manager of Pi. Without `cwd` it has only the open sessions, because Pi reads each file for a list |
 | `bash` command of the user | A terminal in ACP belongs to the agent | Request `_app.circus/session/shell`. The output uses `terminal_update` |
 

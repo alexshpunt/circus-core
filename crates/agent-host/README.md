@@ -185,6 +185,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /agents` | The agents, their protocols, and which of them run |
 | `POST /agents/{id}/messages` | Sends one JSON-RPC message. Starts the agent if it does not run. The ID of a request must be unique, such as a UUID |
 | `POST /agents/{id}/stop` | Ends all processes of the agent |
+| `GET /branch?path=~/dev/shop` | `{branch}`: the Git branch that is checked out in the folder, or the start of the commit without a branch. `null` outside of a repository |
 | `GET /files?path=src&within=~/dev/shop` | What is at the path: `{kind: "folder", path, entries: [{name, folder}]}` or `{kind: "file", path, size, modified}`. `path` is absolute, starts with `~`, or starts in `within`. Status 404 if nothing is there |
 | `GET /files/content?path=…&within=…` | The bytes of a file. The header `range` asks for a part |
 | `GET /files/names?path=~/dev/shop` | `{names, cut}`: the files in a folder and in all its folders, for a search. What Git ignores is left out. `cut` tells that there are more than 100,000 |

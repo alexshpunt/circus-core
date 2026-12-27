@@ -22,10 +22,12 @@ use super::{
     process::StartedPi,
     queue::{Accepted, Prompt, Queue, Withdrawal},
     rpc::Rpc,
+    stored,
 };
 use crate::{
     agent_process::AgentProcess,
     convert::{
+        meta::FOLDER,
         notice,
         sink::{Failure, INVALID_REQUEST, NOT_FOUND, Outcome, Sink},
         text_block,
@@ -40,7 +42,6 @@ const EXITED: &str = "Pi exited";
 
 pub struct Session {
     id: String,
-    folder: PathBuf,
     rpc: Rpc,
     sink: Sink,
     switches: Switches,
@@ -56,6 +57,8 @@ struct State {
     commands: Vec<Value>,
     bridge: Bridge,
     title: Option<String>,
+    /// The file that told the folder of the session.
+    file: Option<String>,
     /// The last stored entry that the converter looked at.
     last_entry: Option<String>,
     /// The terminals of running shell commands, by the ID of the Pi command.
@@ -90,13 +93,14 @@ impl Session {
         let was_running = past.is_some();
         let printed = past.as_ref().map_or(0, Past::output_lines);
         let state = State {
-            translator: Translator::new(folder.clone()),
+            translator: Translator::new(folder),
             queue: Queue::default(),
             dialogs: Dialogs::default(),
             config: Config::default(),
             commands: Vec::new(),
             bridge: Bridge::default(),
             title: None,
+            file: None,
             last_entry: None,
             terminals: HashMap::new(),
             handled_commands: 0,
@@ -108,7 +112,7 @@ impl Session {
             backlog: past.map(Backlog::new),
             typed: Some(Vec::new()),
         };
-        let session = Arc::new(Self { id, folder, rpc, sink, switches, was_running, state: Mutex::new(state) });
+        let session = Arc::new(Self { id, rpc, sink, switches, was_running, state: Mutex::new(state) });
         tokio::spawn(session.clone().read(output));
         session
     }
@@ -128,7 +132,8 @@ impl Session {
     }
 
     pub fn info(&self) -> Value {
-        json!({ "sessionId": self.id, "cwd": self.folder, "title": self.state().title })
+        let state = self.state();
+        json!({ "sessionId": self.id, "cwd": state.translator.folder(), "title": state.title })
     }
 
     /// The settings and commands, for the answer that opens the session.
@@ -148,6 +153,7 @@ impl Session {
             result: json!({
                 "configOptions": state.config.options(),
                 "availableCommands": state.commands,
+                "_meta": { FOLDER: state.translator.folder() },
             }),
             cause: commands.cause,
         })
@@ -162,7 +168,7 @@ impl Session {
         self.continue_after(entries, leaf);
         self.tell_entries(history::active_entries(entries, leaf), answer.cause);
 
-        let mut stored = Translator::new(self.folder.clone());
+        let mut stored = Translator::new(self.state().translator.folder().to_owned());
         if replays {
             for update in history::replay(&mut stored, entries, leaf) {
                 self.update(update, answer.cause);
@@ -214,7 +220,7 @@ impl Session {
             Some(backlog) => backlog.covered(entries, leaf),
             None => (entries, leaf),
         };
-        let mut translator = Translator::new(self.folder.clone());
+        let mut translator = Translator::new(state.translator.folder().to_owned());
         history::replay(&mut translator, entries, leaf);
         translator.cancel_open_calls();
         state.translator = translator;
@@ -360,8 +366,11 @@ impl Session {
         let id = self.rpc.new_id();
         let terminal = format!("shell-{id}");
         let shell = Shell { terminal: terminal.clone(), request };
-        self.state().terminals.insert(id.clone(), shell);
-        let folder = self.folder.to_string_lossy();
+        let folder = {
+            let mut state = self.state();
+            state.terminals.insert(id.clone(), shell);
+            state.translator.folder().to_string_lossy().into_owned()
+        };
         self.update(history::shell_start(&terminal, command, &folder), cause);
 
         let record = json!({
@@ -528,6 +537,9 @@ impl Session {
             "agent_start" if state.held => self.tell_pi(json!({ "type": "abort" }), seq),
             // The session asks once after it caught up.
             _ if state.backlog.is_some() => {}
+            "agent_start" => {
+                tokio::spawn(self.clone().look_for_folder());
+            }
             "turn_end" | "compaction_end" => {
                 tokio::spawn(self.clone().refresh(false));
             }
@@ -675,6 +687,35 @@ impl Session {
         Ok(())
     }
 
+    /// An extension of Pi, such as Teleport, moves a session between two runs. No event tells it.
+    async fn look_for_folder(self: Arc<Self>) {
+        // A failure means that the process is gone, and `end` tells it.
+        if let Ok(current) = self.call(json!({ "type": "get_state" }), None).await {
+            self.follow_folder(&current).await;
+        }
+    }
+
+    /// A session that moves gets a new file.
+    async fn follow_folder(&self, current: &Outcome) {
+        let Some(file) = current.result["sessionFile"].as_str() else {
+            return;
+        };
+        if self.state().file.as_deref() == Some(file) {
+            return;
+        }
+        // Pi writes the file of a new session with its first answer. Until then the session is where it started.
+        let Ok(folder) = stored::folder_of(file).await else {
+            return;
+        };
+        let mut state = self.state();
+        state.file = Some(file.to_owned());
+        if state.translator.folder() != folder {
+            let update = json!({ "sessionUpdate": "session_info_update", "_meta": { FOLDER: folder } });
+            state.translator.move_to(folder);
+            self.update(update, current.cause);
+        }
+    }
+
     async fn load_config(&self, cause: Option<usize>) -> Result<Option<usize>, Failure> {
         // Without this first answer the process ended before it opened the session.
         let mut current = self.call(json!({ "type": "get_state" }), cause).await.map_err(|failure| {
@@ -684,6 +725,7 @@ impl Session {
                 Failure::new(NOT_FOUND, format!("Pi did not open session {}", self.id))
             }
         })?;
+        self.follow_folder(&current).await;
         let mut models = self.call(json!({ "type": "get_available_models" }), cause).await?;
         let mut levels = self.call(json!({ "type": "get_available_thinking_levels" }), cause).await?;
 
