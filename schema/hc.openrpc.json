@@ -6131,6 +6131,18 @@
           }
         },
         {
+          "description": "The name of the script that sends, for the agent that reads it. A message from an agent has its address anyway.",
+          "name": "sender",
+          "required": false,
+          "schema": {
+            "description": "The name of the script that sends, for the agent that reads it. A message from an agent has its address anyway.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
           "description": "The terminal: `t7`, a name, or `machine/t7`.",
           "name": "terminal",
           "required": true,

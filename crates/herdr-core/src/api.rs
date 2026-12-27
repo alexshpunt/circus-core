@@ -530,6 +530,7 @@ async fn terminal_process(core: Ctx<'_>, p: ProcessParams) -> Result<ProcessResu
 
 async fn terminal_kill(core: Ctx<'_>, p: TerminalParams) -> Result<Public, RpcError> {
     let id = resolve(core, &p.terminal)?;
+    let mut held = None;
     let live = {
         let mut st = core.lock();
         let t = st.reg.terminals.get(&id).expect("resolved terminal");
@@ -541,7 +542,12 @@ async fn terminal_kill(core: Ctx<'_>, p: TerminalParams) -> Result<Public, RpcEr
             core.save(&st);
             false
         } else if t.is_live() {
+            let rm = t.rm;
             st.killing.insert(id);
+            // Someone else that already holds it lets it go.
+            if rm && st.waited_removals.insert(id) {
+                held = Some(KillHold { core, id });
+            }
             true
         } else {
             false
@@ -552,8 +558,23 @@ async fn terminal_kill(core: Ctx<'_>, p: TerminalParams) -> Result<Public, RpcEr
     }
     core.saw(p.caller.as_deref(), id); // covers the exit it caused
     let result = record(core, id).map(Public);
+    drop(held);
     core.flush_saved().await?;
     result
+}
+
+/// Keeps a `--rm` terminal until the kill that ends it has its last record.
+struct KillHold<'a> {
+    core: &'a Core,
+    id: u32,
+}
+
+impl Drop for KillHold<'_> {
+    fn drop(&mut self) {
+        let mut st = self.core.lock();
+        st.waited_removals.remove(&self.id);
+        self.core.remove_if_done(&mut st, self.id);
+    }
 }
 
 async fn terminal_rm(core: Ctx<'_>, p: TerminalParams) -> Result<RemoveResult, RpcError> {

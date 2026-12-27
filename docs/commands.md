@@ -713,6 +713,7 @@ Options:
       --if <STATUS>        Only type if the status is exactly this [possible values: idle, working]
       --wait               Then wait for the turn this send started
       --timeout <TIMEOUT>  With wait: seconds before it checks in (default: config, else 180)
+      --from <NAME>        The name of the script that sends, for the agent that reads it. A message from an agent has its address anyway
   -h, --help               Print help
 ```
 

@@ -90,7 +90,7 @@ pub struct State {
     pub last_send: HashMap<(String, u32), u64>,
     /// Waits in progress by (caller, terminal): a parent waiting needs no note.
     pub waiting: HashMap<(String, u32), usize>,
-    /// Waited runs holding their `--rm` terminal through output collection.
+    /// Waited runs and kills that hold a `--rm` terminal until they have its result.
     pub waited_removals: HashSet<u32>,
     /// A message was typed into this agent while it worked (so it sits in its
     /// queue) and no wait of its has returned since: who sent it.

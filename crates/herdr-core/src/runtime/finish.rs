@@ -72,7 +72,12 @@ impl Core {
         {
             let _ = writeln!(io::stderr(), "core: cannot save screen of {}: {e}", crate::terminals::address(id));
         }
-        // `--rm`: gone now, unless a run or its parent is waiting for the result.
+        self.remove_if_done(st, id);
+        self.prune(st);
+    }
+
+    /// `--rm`: gone once it ended, unless a run, a kill or its parent waits for the result.
+    pub(crate) fn remove_if_done(&self, st: &mut State, id: u32) {
         let rm = st.reg.terminals.get(&id).is_some_and(|t| {
             t.state == "finished"
                 && t.rm
@@ -85,7 +90,6 @@ impl Core {
         if rm {
             self.remove(st, id);
         }
-        self.prune(st);
     }
 
     /// Forgets finished terminals past their retention. Runs when one finishes,

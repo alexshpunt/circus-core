@@ -79,7 +79,9 @@ async function started(talk, work) {
   if (startsTerminals) await talk.set(...startsTerminals);
   await work();
   if (startsTerminals) await talk.set(...works);
-  const added = (await helpersOf(talk)).filter((address) => !known.has(address));
+  let added = [];
+  // An agent can end its turn while its command still starts the helper.
+  await until("started", async () => (added = (await helpersOf(talk)).filter((address) => !known.has(address))).length, 60);
   equal(added.length, 1);
   return added[0];
 }
