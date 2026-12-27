@@ -35,6 +35,17 @@ const ENTRIES_TABLE: &str = "
         PRIMARY KEY (agent, session, id)
     ) STRICT;
 ";
+/// The items up to the mark are the same as the ones of the agent, and the agent does not change them any more. So a
+/// replay needs only the part after it. A host that does not know the table leaves an older mark, which is true too.
+/// A change of how we translate the stored entries of an agent must delete the marks, or old items stay as they are.
+const MARKS_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS marks (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        key TEXT NOT NULL,
+        PRIMARY KEY (agent, session)
+    ) STRICT;
+";
 /// Another host can write for a moment while one ends and the next one starts.
 const WAIT_FOR_LOCK: Duration = Duration::from_secs(5);
 
@@ -121,11 +132,21 @@ impl Store {
         Ok(change.commit()?)
     }
 
-    /// Takes a whole replay in one step. With `now`, no new item stays without a time.
-    pub fn merge(&self, of: Conversation, told: Vec<Item>, now: Option<&str>) -> Result<()> {
+    /// Takes a whole replay in one step. `now` is for an agent that tells the times and never changes what it stored.
+    /// With it, no new item stays without a time.
+    pub fn merge(&self, of: Conversation, mut told: Vec<Item>, now: Option<&str>) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (stored, positions) = whole(&change, of)?.into_iter().unzip();
+        let settled: Vec<_> = told[..settled_part(&told)].iter().map(|item| item.key.clone()).collect();
+        let mut start = 1;
+        if now.is_some()
+            && let Some((key, position)) = mark(&change, of)?
+            && let Some(known) = told.iter().position(|item| item.key == key)
+        {
+            told.drain(..known);
+            start = position;
+        }
+        let (stored, positions) = items_from(&change, of, start)?.into_iter().unzip();
         let mut merged = merge(stored, told);
         if let Some(now) = now {
             date_new(&mut merged, now);
@@ -139,7 +160,7 @@ impl Store {
                 }
             }
         } else {
-            for (position, Merged { item, is_changed }) in (1..).zip(&merged) {
+            for (position, Merged { item, is_changed }) in (start..).zip(&merged) {
                 if *is_changed {
                     put(&change, of, item, position)?;
                 } else {
@@ -151,6 +172,9 @@ impl Store {
                         .execute(params![of.agent, of.session, item.key, position])?;
                 }
             }
+        }
+        if now.is_some() {
+            set_mark(&change, of, &settled)?;
         }
         Ok(change.commit()?)
     }
@@ -261,6 +285,7 @@ fn open_database(path: &Path) -> Result<Connection> {
         other => bail!("the history has version {other}, and this host knows {VERSION}"),
     }
     database.execute_batch(ENTRIES_TABLE)?;
+    database.execute_batch(MARKS_TABLE)?;
     Ok(database)
 }
 
@@ -300,10 +325,45 @@ fn entries_of(database: &Connection, of: Conversation) -> Result<Vec<Value>> {
     texts.map(|text| Ok(serde_json::from_str(&text.map(|text: String| text)?)?)).collect()
 }
 
-fn whole(change: &Transaction, of: Conversation) -> Result<Vec<(Item, i64)>> {
-    let mut query = change
-        .prepare_cached("SELECT key, item, position FROM items WHERE agent = ? AND session = ? ORDER BY position")?;
-    let mut rows = query.query(params![of.agent, of.session])?;
+/// How many of the first items the agent does not change any more. It did not store an item without a time yet. A call
+/// can still get its result, but not after the next message of the user.
+fn settled_part(told: &[Item]) -> usize {
+    let last_request = told.iter().rposition(Item::is_user_message).unwrap_or(0);
+    let can_change = |(place, item): (usize, &Item)| {
+        item.time().is_none() || place >= last_request && item.is_call() && !item.has_ended()
+    };
+    told.iter().enumerate().position(can_change).unwrap_or(told.len())
+}
+
+/// The key and the position of the marked item.
+fn mark(change: &Transaction, of: Conversation) -> Result<Option<(String, i64)>> {
+    let mut query = change.prepare_cached(
+        "SELECT key, position FROM marks JOIN items USING (agent, session, key) WHERE agent = ? AND session = ?",
+    )?;
+    Ok(query.query_row(params![of.agent, of.session], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
+}
+
+/// Marks the last of the settled items. The file can have an item with another ID than the agent, and then an item
+/// before it gets the mark.
+fn set_mark(change: &Transaction, of: Conversation, settled: &[String]) -> Result<()> {
+    let mut query = change.prepare_cached(
+        "INSERT INTO marks (agent, session, key)
+        SELECT agent, session, key FROM items WHERE agent = ? AND session = ? AND key = ?
+        ON CONFLICT DO UPDATE SET key = excluded.key",
+    )?;
+    for key in settled.iter().rev() {
+        if query.execute(params![of.agent, of.session, key])? > 0 {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn items_from(change: &Transaction, of: Conversation, start: i64) -> Result<Vec<(Item, i64)>> {
+    let mut query = change.prepare_cached(
+        "SELECT key, item, position FROM items WHERE agent = ? AND session = ? AND position >= ? ORDER BY position",
+    )?;
+    let mut rows = query.query(params![of.agent, of.session, start])?;
     let mut items = Vec::new();
     while let Some(row) = rows.next()? {
         let item = read(row.get(0)?, &row.get::<_, String>(1)?)?;
@@ -453,5 +513,55 @@ mod tests {
         let page = store.page(CHAT, None).unwrap();
         let ids: Vec<_> = page.updates.iter().map(|update| update["messageId"].as_str().unwrap()).collect();
         assert_eq!(ids, ["1", "2", "3", "4"]);
+    }
+
+    #[test]
+    fn item_that_the_agent_stores_later_gets_its_time_then() {
+        const NOW: &str = "2026-01-02T04:00:00.000Z";
+        let live = [("user_message", 1), ("agent_message", 2), ("agent_message", 3), ("user_message", 4)]
+            .map(|(kind, number)| message(kind, number));
+        let mut stored = live.clone();
+        for (second, item) in stored.iter_mut().enumerate() {
+            item.begin_at(&format!("2026-01-02T03:00:{second:02}.000Z").into());
+        }
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.merge(CHAT, [&stored[..1], &live[1..]].concat(), Some(NOW)).unwrap();
+        store.merge(CHAT, stored.to_vec(), Some(NOW)).unwrap();
+        assert_eq!(store.since(CHAT, None).unwrap(), stored);
+    }
+
+    #[test]
+    fn next_replay_reads_only_what_the_last_one_left_open() {
+        const NOW: &str = "2026-01-02T04:00:00.000Z";
+        let dated = |mut update: Value, second: u32| {
+            update["_meta"] = json!({ TIME: format!("2026-01-02T03:00:{second:02}.000Z") });
+            Item::new(key_of(&update).unwrap(), &update, None)
+        };
+        let said = |kind: &str, second: u32, text: &str| {
+            let content = json!([{ "type": "text", "text": text }]);
+            dated(json!({ "sessionUpdate": kind, "messageId": second.to_string(), "content": content }), second)
+        };
+        let called = |second: u32, status: &str| {
+            let id = second.to_string();
+            dated(json!({ "sessionUpdate": "tool_call_update", "toolCallId": id, "status": status }), second)
+        };
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        // The first call never gets its result, because the user went on.
+        let first = [called(1, "in_progress"), said("user_message", 2, "Go"), said("agent_message", 3, "Yes")];
+        let told = [&first[..], &[called(4, "in_progress"), called(5, "completed")]].concat();
+        store.merge(CHAT, told, Some(NOW)).unwrap();
+
+        // The other text shows that the next replay does not compare this message.
+        let ours = said("user_message", 2, "Ours");
+        store.save(CHAT, &[ours.clone(), said("agent_message", 6, "Li")]).unwrap();
+        let rest = [called(4, "completed"), called(5, "completed"), said("agent_message", 6, "Live")];
+        let told = [&first[..], &rest, &[said("agent_message", 7, "New")]].concat();
+        store.merge(CHAT, told.clone(), Some(NOW)).unwrap();
+
+        let mut expected = told;
+        expected[1] = ours;
+        let stored = store.since(CHAT, None).unwrap();
+        assert_eq!(stored.iter().map(Item::id).collect::<Vec<_>>(), ["1", "2", "3", "4", "5", "6", "7"]);
+        assert_eq!(stored, expected);
     }
 }

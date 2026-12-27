@@ -163,7 +163,7 @@ impl Session {
     /// What happened without a host is a part of the replay: the entries know its times, and the events know
     /// what is not over yet.
     pub async fn load_history(self: &Arc<Self>, replays: bool, cause: Option<usize>) -> Result<(), Failure> {
-        let answer = self.call(json!({ "type": "get_entries" }), cause).await?;
+        let answer = self.rpc.read_entries(cause).await?;
         let (entries, leaf) = (entries_of(&answer.result), &answer.result["leafId"]);
         self.continue_after(entries, leaf);
         self.tell_entries(history::active_entries(entries, leaf), answer.cause);
@@ -174,7 +174,7 @@ impl Session {
                 self.update(update, answer.cause);
             }
         }
-        let state = self.catch_up();
+        let state = self.catch_up(answer.cause);
         if replays {
             if !state.translator.is_running() {
                 for update in history::end_open_calls(&mut stored, entries) {
@@ -228,20 +228,29 @@ impl Session {
     }
 
     /// Takes the events that Pi sent before the session was ready for them. No event comes in between while the
-    /// caller holds the returned state.
-    fn catch_up(self: &Arc<Self>) -> MutexGuard<'_, State> {
+    /// caller holds the returned state. `cause` is the journal line that stands for the ones from before this host.
+    fn catch_up(self: &Arc<Self>, cause: Option<usize>) -> MutexGuard<'_, State> {
+        let past = self.state().backlog.as_mut().map(|backlog| mem::take(&mut backlog.past)).unwrap_or_default();
+        if !past.is_empty() {
+            let count = past.len();
+            self.rpc.log().note(format!("Session {} has {count} events from before this host", self.id));
+        }
+        for record in past {
+            self.take_event(record, cause);
+        }
+
         let mut state = self.state();
         while let Some(backlog) = &mut state.backlog {
-            if backlog.records.is_empty() {
+            if backlog.live.is_empty() {
                 state.backlog = None;
                 let settled = !state.translator.is_running();
                 tokio::spawn(self.clone().refresh(settled));
                 break;
             }
-            let records = mem::take(&mut backlog.records);
+            let live = mem::take(&mut backlog.live);
             drop(state);
-            for record in records {
-                self.take_event(record);
+            for record in live {
+                self.take_event(record, None);
             }
             state = self.state();
         }
@@ -467,28 +476,29 @@ impl Session {
             return self.receive_answer(record);
         }
         if let Some(backlog) = &mut self.state().backlog {
-            backlog.records.push(record);
+            backlog.live.push(record);
             return;
         }
-        self.take_event(record);
+        self.take_event(record, None);
     }
 
-    fn take_event(self: &Arc<Self>, record: Value) {
+    /// `past` is the journal line that stands for an event from before this host.
+    fn take_event(self: &Arc<Self>, record: Value, past: Option<usize>) {
         self.state().standing.keep(&record);
         match record["type"].as_str().unwrap_or_default() {
-            "extension_ui_request" => self.receive_ui_request(record),
+            "extension_ui_request" => self.receive_ui_request(record, past),
             "queue_update" => {
                 let mut state = self.state();
                 state.queue.update(&record);
-                let seq = self.rpc.log_event(record, None, false);
+                let seq = self.log_event(record, past, None, false);
                 let mut params = state.queue.content();
                 params["sessionId"] = self.id.as_str().into();
                 let message = json!({ "jsonrpc": "2.0", "method": "_app.circus/queue", "params": params });
                 self.sink.send(message, seq);
             }
-            "bash_execution_update" => self.receive_shell_output(record),
+            "bash_execution_update" => self.receive_shell_output(record, past),
             "entry_appended" if self.switches.want(&record["entry"]) => {
-                let seq = self.rpc.log_event(record.clone(), None, false);
+                let seq = self.log_event(record.clone(), past, None, false);
                 self.tell_entries([&record["entry"]].into_iter(), seq);
             }
             "thinking_level_changed" => {
@@ -497,18 +507,30 @@ impl Session {
                 if state.option_changes > 0 {
                     // A new model can change the level. Pi says so before it names the new model.
                     let reason = "The answer to the change gives all options";
-                    self.rpc.log_event(record, Some(reason), false);
+                    self.log_event(record, past, Some(reason), false);
                     return;
                 }
                 let options = state.config.options();
-                let seq = self.rpc.log_event(record, None, false);
+                let seq = self.log_event(record, past, None, false);
                 self.update(config_update(options), seq);
             }
-            _ => self.receive_event(record),
+            _ => self.receive_event(record, past),
         }
     }
 
-    fn receive_event(self: &Arc<Self>, record: Value) {
+    /// Writes an event to the journal, but not one of the past: they can be hundreds of megabytes. The journal of the
+    /// former host has the ones that it heard.
+    fn log_event(
+        &self,
+        record: Value,
+        past: Option<usize>,
+        skipped: Option<&'static str>,
+        unknown: bool,
+    ) -> Option<usize> {
+        past.or_else(|| self.rpc.log_event(record, skipped, unknown))
+    }
+
+    fn receive_event(self: &Arc<Self>, record: Value, past: Option<usize>) {
         let mut state = self.state();
         let translation = state.translator.translate(&record);
         let kind = record["type"].as_str().unwrap_or_default().to_owned();
@@ -521,7 +543,7 @@ impl Session {
             Translation::Skipped(reason) => (Vec::new(), Some(reason), false),
             Translation::Unknown => (Vec::new(), None, true),
         };
-        let seq = self.rpc.log_event(record, skipped, unknown);
+        let seq = self.log_event(record, past, skipped, unknown);
         for update in updates {
             let message = (update["sessionUpdate"] == "user_message").then(|| update["messageId"].clone());
             self.update(update, seq);
@@ -591,12 +613,12 @@ impl Session {
         self.send_next(&mut state);
     }
 
-    fn receive_ui_request(self: &Arc<Self>, record: Value) {
+    fn receive_ui_request(self: &Arc<Self>, record: Value, past: Option<usize>) {
         let mut state = self.state();
         let pi_id = record["id"].clone();
         match state.dialogs.show(&self.id, &record) {
             Shown::Question { id, request, limit } => {
-                let seq = self.rpc.log_event(record, None, false);
+                let seq = self.log_event(record, past, None, false);
                 self.sink.send(request, seq);
                 if let Some(limit) = limit {
                     let session = self.clone();
@@ -614,30 +636,30 @@ impl Session {
                 }
             }
             Shown::Update(update) => {
-                let seq = self.rpc.log_event(record, None, false);
+                let seq = self.log_event(record, past, None, false);
                 self.update(update, seq);
             }
             Shown::Notification(message) => {
-                let seq = self.rpc.log_event(record, None, false);
+                let seq = self.log_event(record, past, None, false);
                 self.sink.send(message, seq);
             }
             Shown::Skipped(reason) => {
-                self.rpc.log_event(record, Some(reason), false);
+                self.log_event(record, past, Some(reason), false);
             }
             Shown::Unknown => {
-                self.rpc.log_event(record, None, true);
+                self.log_event(record, past, None, true);
             }
         }
     }
 
-    fn receive_shell_output(&self, record: Value) {
+    fn receive_shell_output(&self, record: Value, past: Option<usize>) {
         let state = self.state();
         let update = record["id"].as_str().and_then(|id| state.terminals.get(id)).map(|shell| {
             let output = record["delta"].as_str().unwrap_or_default();
             history::shell_output(&shell.terminal, output)
         });
         let unknown = update.is_none();
-        let seq = self.rpc.log_event(record, None, unknown);
+        let seq = self.log_event(record, past, None, unknown);
         if let Some(update) = update {
             self.update(update, seq);
         }

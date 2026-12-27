@@ -48,7 +48,10 @@ fn question(id: &Value) -> String {
 pub struct Backlog {
     /// Empty if the former host was gone before its first checkpoint.
     covered: Option<Covered>,
-    pub records: Vec<Value>,
+    /// What the former host heard already, or what happened without a host.
+    pub past: Vec<Value>,
+    /// What Pi told this host meanwhile.
+    pub live: Vec<Value>,
 }
 
 impl Backlog {
@@ -76,7 +79,7 @@ impl Backlog {
             // events that matter, except for what an extension asks at the start.
             records.retain(is_question);
         }
-        Self { covered, records }
+        Self { covered, past: records, live: Vec::new() }
     }
 
     /// The stored entries that the backlog does not repeat, and their leaf.
@@ -130,7 +133,7 @@ mod tests {
             ],
         ));
         let agent_start = json!({ "type": "agent_start" });
-        assert_eq!(backlog.records, [ask("older"), ask("new"), agent_start]);
+        assert_eq!(backlog.past, [ask("older"), ask("new"), agent_start]);
     }
 
     #[test]

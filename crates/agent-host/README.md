@@ -72,6 +72,7 @@ When the interface asks for a replay, the agent tells its conversation to the ho
 - Where both know an item, the agent wins. An item that the agent forgot stays.
 - An item with another ID is the same one if its content and its time fit.
 - What Pi did without a host is a part of the replay too. The stored entries tell when it happened, and the events tell what is not over yet. An item that only the events have gets the time of the item before it.
+- Pi does not change what it stored. So the host marks the last item that is complete, and the next replay compares only the part from there.
 
 The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
 
@@ -182,7 +183,7 @@ Each line is one JSON object with `seq`, `time`, `agent` and `direction`. The ot
 | `skipped` | Why a raw record has no ACP message |
 | `problems` | What breaks the schema, or that the converter does not know the record |
 
-The host reads the journal for an interface from its file, so the memory of the host does not grow with it. Each start of the host makes a new file. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. The current file has no limit: a day with several busy chats can write gigabytes.
+The host reads the journal for an interface from its file, so the memory of the host does not grow with it. Each start of the host makes a new file. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. A new file does not repeat what an agent did before this host. A line tells the number of these events, and the file of the former host has the ones that it heard. What happened while no host ran is in no file. For the stored entries that the host reads when it opens a session of Pi, the file has only their number. The current file has no limit: a day with several busy chats can write gigabytes.
 
 The host also uses [one heap for all threads](./src/program.rs). With the heaps of glibc for each thread, a replay of a recorded run took 1.3 GB instead of 0.3 GB.
 

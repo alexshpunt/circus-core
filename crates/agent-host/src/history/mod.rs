@@ -76,6 +76,8 @@ struct Session {
     start: Option<String>,
     /// The last turn reached its end. A stopped one did not.
     is_over: bool,
+    /// Something changed since the last look for work without a line.
+    may_have_work: bool,
 }
 
 #[derive(Default)]
@@ -178,7 +180,7 @@ impl Recorder {
         let is_new = !known.seen.contains(&key);
         self.record(session, known, key, update);
         if is_new {
-            self.work_changed.notify_one();
+            self.look_for_work(known);
         }
         if !mem::replace(saves_soon, true) {
             tokio::spawn(self.clone().save_soon());
@@ -208,7 +210,7 @@ impl Recorder {
         let page = self.store.page(self.of(session), before)?;
         if let Some(known) = self.state().sessions.get_mut(session) {
             known.start.clone_from(&page.before);
-            self.work_changed.notify_one();
+            self.look_for_work(known);
         }
         Ok(page)
     }
@@ -246,21 +248,27 @@ impl Recorder {
     /// `part_size` has parts.
     pub fn next_work(&self, part_size: NonZeroUsize) -> Option<Work> {
         self.save();
-        let (open, failed) = {
-            let state = self.state();
-            let open: Vec<_> = state
-                .sessions
-                .iter()
-                .filter(|(_, session)| session.replay.is_none())
-                .map(|(id, session)| (id.clone(), session.start.clone(), session.is_over))
-                .collect();
-            (open, state.failed_work.clone())
-        };
-        open.into_iter().find_map(|(id, start, is_over)| {
-            let items =
-                self.store.since(self.of(&id), start.as_deref()).map_err(|error| self.failed::<()>(&error)).ok()?;
-            work::next_without_line(&id, items, is_over, part_size, &failed)
-        })
+        loop {
+            let (id, start, is_over, failed) = {
+                let mut state = self.state();
+                let State { sessions, failed_work, .. } = &mut *state;
+                let mut changed = sessions.iter_mut().filter(|(_, session)| session.replay.is_none());
+                let (id, session) = changed.find(|(_, session)| session.may_have_work)?;
+                // It can change again while its items are read.
+                session.may_have_work = false;
+                (id.clone(), session.start.clone(), session.is_over, failed_work.clone())
+            };
+            let items = self
+                .store
+                .since(self.of(&id), start.as_deref())
+                .unwrap_or_else(|error| self.failed(&error).unwrap_or_default());
+            if let Some(work) = work::next_without_line(&id, items, is_over, part_size, &failed) {
+                if let Some(session) = self.state().sessions.get_mut(&id) {
+                    session.may_have_work = true;
+                }
+                return Some(work);
+            }
+        }
     }
 
     /// Keeps the line of a block or a part. Returns the message that tells it to the interface.
@@ -288,7 +296,17 @@ impl Recorder {
     }
 
     pub fn try_failed_work_again(&self) {
-        self.state().failed_work.clear();
+        let mut state = self.state();
+        state.failed_work.clear();
+        // The settings also tell how long a part is.
+        for session in state.sessions.values_mut() {
+            session.may_have_work = true;
+        }
+    }
+
+    fn look_for_work(&self, session: &mut Session) {
+        session.may_have_work = true;
+        self.work_changed.notify_one();
     }
 
     fn keep_entries(&self, params: &Value) {
@@ -302,9 +320,10 @@ impl Recorder {
     fn take_state(&self, id: &str, update: &Value) {
         let is_over = update["state"] == "idle" && update["stopReason"] != "cancelled";
         let mut state = self.state();
-        state.sessions.entry(id.to_owned()).or_default().is_over = is_over;
+        let session = state.sessions.entry(id.to_owned()).or_default();
+        session.is_over = is_over;
         if is_over {
-            self.work_changed.notify_one();
+            self.look_for_work(session);
         }
     }
 
@@ -349,7 +368,7 @@ impl Recorder {
             Page { updates: told.into_iter().map(|item| item.update).collect(), before: None, entries: Vec::new() }
         });
         session.start.clone_from(&before);
-        self.work_changed.notify_one();
+        self.look_for_work(session);
 
         let complete = json!({
             "sessionUpdate": "replay_complete",
