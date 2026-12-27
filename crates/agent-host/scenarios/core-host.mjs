@@ -31,8 +31,18 @@ export class CoreHost extends Host {
   }
 
   /** Runs a command of this core and gives its answer. */
-  async hc(...args) {
-    const { stdout } = await run(program, [...args, "--json"], { env: this.#env });
+  hc(...args) {
+    return this.#hc(this.#env, args);
+  }
+
+  /** Runs a command as the agent in `terminal` does. */
+  hcAs(terminal, ...args) {
+    return this.#hc({ ...this.#env, HC_TERMINAL_ID: terminal }, args);
+  }
+
+  async #hc(env, args) {
+    // First, because `hc run` gives everything after its program to that program.
+    const { stdout } = await run(program, ["--json", ...args], { env });
     return JSON.parse(stdout);
   }
 

@@ -10,6 +10,12 @@ A core can refuse input, for example while a program in the terminal is replaced
 
 `hc --skill` prints upstream's short manual with a section about the fork. The details for agents are in [the hc reference](hc-reference.md).
 
+An agent uses it when its instructions, such as `AGENTS.md` or `CLAUDE.md`, have this line:
+
+> Start and message other agents, such as Pi, Codex, Claude Code and OpenCode, with `hc`, not with your own subagent tool, which cannot reach them. Run `hc --skill` first.
+
+The second half of the first sentence is needed: without it, an agent with a subagent tool of its own can take that tool and only pretend to be the other agent.
+
 ## Agent host
 
 The fork contains the agent host of Circus, [`crates/agent-host`](../crates/agent-host/README.md). It is a part of the `herdr-core` program, but it runs as a child process of the core: a failure there does not touch the terminals. `hc agents connect` starts it when a client needs it ([commands](commands.md)). It works on Linux and macOS, not on Windows. Its code is a crate of its own, so that merges from upstream seldom touch it.

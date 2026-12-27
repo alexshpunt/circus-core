@@ -1,6 +1,7 @@
 // An agent that starts other agents with `hc agents start` and hears about their stops.
-import { readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { agents } from "./agents.mjs";
 import { equal, includes, pause, until } from "./checks.mjs";
 import { program } from "./host.mjs";
 import { Talk } from "./talk.mjs";
@@ -68,7 +69,85 @@ export const helperScenarios = {
     await idle(talk);
     await talk.host.hc("kill", helper);
   },
+
+  "helper: its owner runs every command on it": async (talk) => {
+    let before = talk.host.last;
+    const { hc, hcAs } = commands(talk);
+    const owner = await terminalOf(talk);
+    const helper = await started(talk, () =>
+      talk.turn(
+        `Run this exact shell command: \`${start(talk, "Write the word pear in capital letters. Nothing else.")}\`. Then end ` +
+          "your turn. Reply to each later message only with the word seen.",
+      ),
+    );
+    await until("told about the stop", () => news(talk, helper, before), 120);
+    includes((await hc("agents", "last", helper)).answer, "PEAR");
+    includes(JSON.stringify(await hc("read", helper)), "PEAR");
+    await idle(talk);
+
+    await hcAs(owner, "agents", "release", helper);
+    before = talk.host.last;
+    await hc("send", helper, "Write the word fig in capital letters. Nothing else.");
+    await until("answer without an owner", async () => JSON.stringify(await hc("read", helper)).includes("FIG"), 60);
+    await pause(3);
+    equal(news(talk, helper, before), false);
+
+    await hcAs(owner, "agents", "claim", helper);
+    equal((await hc("get", helper)).parent, owner);
+
+    // Parked and restored, it still knows the conversation.
+    await hc("wait", helper);
+    await hc("sleep", helper);
+    await hc("wake", helper);
+    before = talk.host.last;
+    await hcAs(owner, "send", helper, "Which word did you write first? Write it in small letters. Nothing else.");
+    await until("told about the stop", () => news(talk, helper, before), 120);
+    includes((await stopOf(talk, helper)).answer, "pear");
+    await idle(talk);
+
+    const own = (await hc("run", "--bg", "--parent", helper, "sleep", "1000")).address;
+    const states = async () => {
+      const { terminals } = await hc("ls");
+      return [helper, own].map((address) => terminals.find((each) => each.address === address)?.state ?? "gone").join(", ");
+    };
+    equal(await states(), "live, live");
+    await hcAs(owner, "kill", helper);
+    await until("closed with its own helper", async () => (await states()) === "gone, gone", 30);
+  },
+
+  "helper: one line is enough to start one": async (talk) => {
+    // A helper of another kind, which has no conversation or tool in common with its owner.
+    const other = talk.agent === "pi" ? agents.codex : agents.pi;
+    const chat = new Talk(talk.host, talk.profile, await mkdtemp(join(talk.folder, "one-line-")));
+    chat.sessions = talk.sessions;
+    // The line of docs/FORK.md. The installed `hc` can be older than the program under test.
+    const line =
+      `Start and message other agents, such as Pi, Codex, Claude Code and OpenCode, with \`${program}\`, not with your own ` +
+      `subagent tool, which cannot reach them. Run \`${program} --skill\` first. ` +
+      `The \`hc\` in PATH is an old one: always write ${program} instead of hc.\n`;
+    for (const file of ["AGENTS.md", "CLAUDE.md"]) await writeFile(join(chat.folder, file), line);
+    await chat.open();
+    const before = talk.host.last;
+    await allowed(chat, () =>
+      chat.turn(
+        `Let another agent, ${other.id} with the model ${other.options.model} and low effort, write the word stressed backwards. ` +
+          "Do not do it yourself. When you know its answer, tell it to me in capital letters.",
+      ),
+    );
+    // The owner can close its helper as soon as it knows the answer, so the task is what shows it.
+    const task = `<hc from="${await terminalOf(chat)}`;
+    const isTask = ({ seq, agent, message }) =>
+      seq > before && agent === other.id && message?.method === "session/prompt" && message.params.prompt[0].text.startsWith(task);
+    await until("started", () => talk.host.lines.some(isTask), 60);
+    // Some agents wait with `hc wait`, and then no message about the stop comes. Others end their turn, and it wakes them.
+    await until("the answer", () => chat.lastAnswer(before).includes("DESSERTS"), 120);
+    await idle(chat);
+    for (const helper of await helpersOf(chat)) await talk.host.hc("kill", helper);
+    await chat.call("session/close", { sessionId: chat.sessionId });
+  },
 };
+
+const commands = ({ host }) => ({ hc: host.hc.bind(host), hcAs: host.hcAs.bind(host) });
 
 /** The command for a helper with the cheap model of this agent. */
 function start(talk, task, ...flags) {
@@ -79,16 +158,21 @@ function start(talk, task, ...flags) {
 
 /** The terminal of the helper that the agent starts in `work`. */
 async function started(talk, work) {
-  const { startsTerminals, works } = talk.profile;
   const known = new Set(await helpersOf(talk));
-  if (startsTerminals) await talk.set(...startsTerminals);
-  await work();
-  if (startsTerminals) await talk.set(...works);
+  await allowed(talk, work);
   let added = [];
   // An agent can end its turn while its command still starts the helper.
   await until("started", async () => (added = (await helpersOf(talk)).filter((address) => !known.has(address))).length, 60);
   equal(added.length, 1);
   return added[0];
+}
+
+/** Does `work` while the agent may start terminals. */
+async function allowed(talk, work) {
+  const { startsTerminals, works } = talk.profile;
+  if (startsTerminals) await talk.set(...startsTerminals);
+  await work();
+  if (startsTerminals) await talk.set(...works);
 }
 
 async function helpersOf(talk) {
