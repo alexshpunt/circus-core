@@ -1,4 +1,9 @@
-//! `hc agents`: the way for a window to the agent host, here or on another machine.
+//! `hc agents`: the way for a window to the agent host, here or on another machine, and the commands with which
+//! agents start and follow helpers.
+
+mod helpers;
+
+pub(super) use helpers::{StartArgs, claim, give_back, last, release, start};
 
 use super::*;
 use crate::attach::read_frame;

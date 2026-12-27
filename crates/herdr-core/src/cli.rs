@@ -184,6 +184,17 @@ enum AgentsCmd {
         #[arg(long, value_name = "MACHINE")]
         on: Option<String>,
     },
+    /// Start an agent in a chat of its own and give it a task. When an agent
+    /// runs this, the new one is its helper: each stop comes back as a message.
+    Start(agents::StartArgs),
+    /// The last answer of a helper, whole.
+    Last { terminal: String },
+    /// Follow an agent that runs already: its stops come to you as messages.
+    Claim { terminal: String },
+    /// Stop following a helper. It works on, for nobody.
+    Release { terminal: String },
+    /// Give a helper back to its owner after a person talked with it.
+    GiveBack { terminal: String },
 }
 
 const HELP: &str = include_str!("help.txt");
@@ -650,10 +661,17 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             }
             Out { json: r, human: String::new() }
         }
-        Cmd::Agents { action: AgentsCmd::Connect { on } } => {
-            agents::connect_agents(&paths, on.as_deref())?;
-            return Ok(None);
-        }
+        Cmd::Agents { action } => match action {
+            AgentsCmd::Connect { on } => {
+                agents::connect_agents(&paths, on.as_deref())?;
+                return Ok(None);
+            }
+            AgentsCmd::Start(args) => agents::start(&paths, args)?,
+            AgentsCmd::Last { terminal } => agents::last(&paths, &terminal)?,
+            AgentsCmd::Claim { terminal } => agents::claim(&paths, &terminal)?,
+            AgentsCmd::Release { terminal } => agents::release(&paths, &terminal)?,
+            AgentsCmd::GiveBack { terminal } => agents::give_back(&paths, &terminal)?,
+        },
         Cmd::Connect { session } => {
             let paths = match session {
                 Some(s) => {
