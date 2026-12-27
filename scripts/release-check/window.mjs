@@ -73,11 +73,12 @@ export class Window {
   async #listen() {
     const stream = this.#send("GET", "/journal");
     stream.setTimeout(0);
-    // It ends with the window or with the host.
-    stream.on("error", () => {});
     const { promise, resolve } = Promise.withResolvers();
     stream.on("response", resolve);
-    createInterface({ input: stream }).on("line", (line) => {
+    const lines = createInterface({ input: stream });
+    // The journal ends with the window or with the host. The lines pass its error on.
+    lines.on("error", () => {});
+    lines.on("line", (line) => {
       if (!line.startsWith("data:")) return;
       const { message } = JSON.parse(line.slice("data:".length));
       if (message && !message.method) this.#waiting.get(message.id)?.(message);
