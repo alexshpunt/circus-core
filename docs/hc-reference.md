@@ -3,6 +3,28 @@
 Details that the short agent manual (`hc --skill`) leaves out. They describe this fork,
 [docs/FORK.md](./FORK.md) lists what it changes. Exact flags: `hc <command> --help`.
 
+## Agents with helpers
+
+An agent can start other agents and follow them. Each helper is a chat of its own on the agent host.
+
+- `hc agents start "<task>"` starts one in this folder. It is the same agent as yours unless you name another one with
+  `--agent claude`, `codex`, `opencode` or `pi`. `--model` and `--effort` take a part of a name that only one value
+  has. `--set <option>=<value>` sets any other option of that agent. A wrong value is refused with the list of the
+  right ones, and no helper stays behind.
+- `hc agents start --fork "<task>"` starts the helper with your whole conversation. This works for an agent that is
+  itself a chat of the host, and only with the same agent.
+- The core tells you about each stop: the last answer of the helper comes as a message and starts your turn. A stop
+  that needs nothing from you waits for your next message: the helper waits for its own helpers, asks a person, or talks
+  with a person. If you leave a helper that waits for you alone, one reminder comes after five minutes.
+- `hc agents last <t>` prints the last answer whole. `hc read <t>` shows the conversation as text. Write to a helper
+  with `hc send`.
+- `hc agents claim <t>` follows an agent that runs already, `hc agents release <t>` ends that. One agent has one owner.
+- When a person writes to a helper in a window, its stops are for that person. `hc agents give-back <t>` returns it.
+- The API: `terminal.follow` sets or clears the `owner`. A program tells about its stop with `terminal.stopped` right
+  before it reports the new status: `stop` has the `answer` and `waits_for` (`nothing`, `own_work`, `user` or
+  `unknown`), `with_user` says whether a person talks with it. Both facts are in `following` of `terminal.get`, and
+  changes come as the event `follow`.
+
 ## Read and wait
 
 ```sh

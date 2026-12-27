@@ -671,6 +671,16 @@ fn keep_events_preserve_the_fallback_fact_until_wake() {
 }
 
 #[test]
+fn follow_events_change_the_owner_and_keep_the_last_stop() {
+    let stop = json!({"answer": "Done", "waits_for": "nothing"});
+    let mut record = json!({"parent": null, "following": {"stop": stop}});
+    apply(&mut record, "follow", &json!({"parent": "vps/t1", "followed": true, "with_user": true}));
+    assert_eq!(record, json!({"parent": "vps/t1", "following": {"stop": stop, "with_user": true}}));
+    apply(&mut record, "follow", &json!({"parent": null, "followed": false, "with_user": false}));
+    assert_eq!(record, json!({"parent": null}));
+}
+
+#[test]
 fn the_line_lost_notice_shows_even_if_the_line_dropped_mid_sequence() {
     let mut peer = ghostty_vt::Terminal::new(48, 3, 1 << 20);
     peer.write(b"top-row\r\nsecond-row\r\nbottom-row");
