@@ -673,6 +673,7 @@ impl Network {
                 },
                 network: true,
                 state: if member.blocked { "blocked" } else { "inbound_only" }.into(),
+                features: Vec::new(),
                 since_ms: None,
                 why: None,
                 shadows_network: None,

@@ -171,6 +171,7 @@ async fn image_streams_share_one_timer_task_and_keep_the_latest_deadline() {
             },
         )
         .unwrap()
+        .0
     };
     let channel = attach();
     while frames.try_recv().is_ok() {}
@@ -398,7 +399,16 @@ async fn plain_status_reply_precedes_the_rest_of_a_key_batch() {
             st.reg.create(crate::terminals::NewTerminal { argv: vec!["sh".into()], ..Default::default() }, 0).unwrap();
         st.reg.terminals.get_mut(&id).unwrap().holder = Some("fake".into());
         st.screens.insert(id, Screen::new(80, 24, 1 << 20));
-        st.holders.push(Link { writer, pid: 0, instance: "fake".into(), current: true, bye, bye_rx: None });
+        st.holders.push(Link {
+            writer,
+            pid: 0,
+            instance: "fake".into(),
+            current: true,
+            exit_fallback: false,
+            exit_fallback_ready: false,
+            bye,
+            bye_rx: None,
+        });
         id
     };
     {
@@ -1181,7 +1191,16 @@ async fn cancelled_stitch_restores_viewport_before_releasing_busy_gate() {
     let (bye, bye_rx) = mpsc::channel::<()>();
     let id = {
         let mut st = core.lock();
-        st.holders.push(Link { writer, pid: 1, instance: "fake".into(), current: true, bye, bye_rx: Some(bye_rx) });
+        st.holders.push(Link {
+            writer,
+            pid: 1,
+            instance: "fake".into(),
+            current: true,
+            exit_fallback: false,
+            exit_fallback_ready: false,
+            bye,
+            bye_rx: Some(bye_rx),
+        });
         let id = st
             .reg
             .create(

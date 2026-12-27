@@ -996,8 +996,8 @@ impl Pty {
         }
         // On Linux the writer can be retired without interrupting the reader
         // or closing the master when ownership changes.
-        let (stop, sender) = Stream::pair()?;
-        Ok((PtyIo { master: self.master.try_clone()?, stop }, Some(sender)))
+        let (stop, sender) = std::os::unix::net::UnixStream::pair()?;
+        Ok((PtyIo { master: self.master.try_clone()?, stop }, Some(Stream::Unix(sender))))
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {

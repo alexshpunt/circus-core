@@ -446,11 +446,7 @@ impl Core {
                 self.changed.notify_waiters();
             }
             st.reg.terminals.get_mut(&id).expect("viewer terminal").activity_ms = crate::runtime::now_ms();
-        } else {
-            let input = viewer.answers.input(bytes, false);
-            self.apply_size(&mut st, id, index);
-            input
-        };
+        }
         let (bytes, answered) = st.viewers.get_mut(&id).unwrap()[index].answers.input(bytes, automatic);
         let human_forwarded = !automatic && !bytes.is_empty();
         let mut now = Vec::new();

@@ -305,6 +305,7 @@ async fn detaching_a_relay_drops_output_waiting_for_credit() {
             active_at: std::time::Instant::now(),
             size_pending: false,
             automatic_input: false,
+            exec_stream: false,
         },
     );
 

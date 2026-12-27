@@ -392,7 +392,7 @@ impl Core {
         Ok(false)
     }
 
-    fn spawn_result(&self, st: &mut State, instance: &str, id: u32, result: Result<u32, String>) {
+    pub(super) fn spawn_result(&self, st: &mut State, instance: &str, id: u32, result: Result<u32, String>) {
         if st.reg.terminals.get(&id).is_some_and(|t| t.state == "waking") {
             let t = st.reg.terminals.get_mut(&id).expect("waking terminal");
             let outcome = match result {

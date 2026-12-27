@@ -122,7 +122,7 @@ pub fn serve() -> io::Result<()> {
         let import = core.start_document_import();
         let term = platform::termination();
         tokio::pin!(term);
-        let result = loop {
+        let result: io::Result<()> = loop {
             tokio::select! {
                 accepted = listener.accept() => {
                     match accepted {
@@ -314,8 +314,9 @@ pub(crate) async fn network_hello(
     if message.get("id").is_none() || message.get("stream").is_some() || params.get("on").is_some() {
         return Err(io::Error::other("invalid network hello"));
     }
-    let handled = handle(core, None, None, None, &serde_json::to_vec(&message)?).await;
+    let handled = handle(core, None, None, None, None, &serde_json::to_vec(&message)?).await;
     let reply = handled.reply.ok_or_else(|| io::Error::other("missing hello reply"))?;
+    let reply: Value = serde_json::from_str(&reply.json)?;
     if !handled.framed {
         crate::stream::line(tx, &reply).await?;
         return Err(io::Error::other("network hello rejected"));
@@ -885,7 +886,7 @@ mod tests {
             tokio::pin!(stopped);
             stopped.as_mut().enable();
             let handled = Handled {
-                reply: Some(serde_json::json!({"id": 1, "result": {"stopped": true}})),
+                reply: Some(Reply::new(serde_json::json!({"id": 1, "result": {"stopped": true}}), true)),
                 framed: false,
                 stop: true,
             };

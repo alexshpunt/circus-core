@@ -158,7 +158,7 @@ async fn filtered_peer_snapshot_and_live_events_use_the_same_parent() {
     {
         let mut st = core.lock();
         assert_eq!(core.snapshot(&st, &filter)["terminals"][0]["parent"], "mac-id/t1");
-        core.subscribe(&mut st, filter, Sink::Plain { tx, behind: Default::default() });
+        core.subscribe(&mut st, filter, Sink::Plain { tx, behind: Default::default(), pid: None });
         core.emit(&mut st, "created", kid, json!({"parent":"mbp/t1"}));
     }
     let event: Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
