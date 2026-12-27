@@ -92,18 +92,21 @@ export class Stand {
     });
   }
 
-  /** What runs the agent of a chat, in a terminal of the core. */
-  #keeperOf({ session }) {
-    return this.processes().find(({ command }) => command.includes("\0keep\0") && command.includes(session));
-  }
-
-  terminalOf(chat) {
-    return this.#keeperOf(chat).environment.match(/HC_TERMINAL_ID=([^\0]+)/)[1];
-  }
-
-  agentPid(chat) {
-    const keeper = this.#keeperOf(chat);
+  /** A chat has a terminal whose program, the keeper, runs the agent. */
+  agentPid({ terminal }) {
+    const keeper = this.programIn(terminal);
     return this.processes().find(({ parent }) => parent === keeper.pid).pid;
+  }
+
+  terminals() {
+    return this.ask("ls").terminals.map(({ address }) => address);
+  }
+
+  /** The terminal that `run` opens. */
+  async terminalOf(run) {
+    const before = this.terminals();
+    await run();
+    return until("new terminal", () => this.terminals().find((terminal) => !before.includes(terminal)));
   }
 
   /** Kills all processes at once, as a power cut does. */

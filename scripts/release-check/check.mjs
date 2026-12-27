@@ -100,9 +100,10 @@ async function startWork() {
   };
   const chats = [];
   for (const [agent, text] of Object.entries(prompts)) {
-    const chat = await window.start(agent, stand.folder(`work/${agent}`));
+    let chat;
+    const terminal = await stand.terminalOf(async () => (chat = await window.start(agent, stand.folder(`work/${agent}`))));
     await window.prompt(chat, text);
-    chats.push(chat);
+    chats.push({ ...chat, terminal });
   }
   return chats;
 }
@@ -136,18 +137,19 @@ async function reopen(chats) {
 
 /** Types into the terminal of the chat, as `hc send` of another agent does. */
 async function tell(chat, text) {
-  stand.hc("send", stand.terminalOf(chat), text);
+  stand.hc("send", chat.terminal, text);
   await until(`answer to "${text}"`, async () => (await window.conversation(chat)).includes(`Read: ${text}`));
 }
 
 async function helper(owner) {
-  await window.prompt(owner, "run: hc agents start --agent pi 'Look around'");
+  const start = "run: hc agents start --agent pi 'Look around'";
+  const terminal = await stand.terminalOf(() => window.prompt(owner, start));
   const mine = ({ owner: its }) => its?.session === owner.session;
   const { session } = await until("helper", async () => (await window.get("/helpers")).find(mine));
   const chat = { agent: "pi", session };
   await until("answer of the helper", async () => (await window.conversation(chat)).includes("Read: Look around"));
   await until("message about the end of the helper", async () => /Read: <hc/.test(await window.conversation(owner)));
-  await window.prompt(owner, `run: hc agents last ${stand.terminalOf(chat)} | sed 's/^/last: /'`);
+  await window.prompt(owner, `run: hc agents last ${terminal} | sed 's/^/last: /'`);
   await until("last answer of the helper", async () => (await window.conversation(owner)).includes("last: Read: Look around"));
 }
 
