@@ -217,6 +217,11 @@ impl Core {
         }
         t.resume = resume;
         t.scope = Some(scope);
+        // Another program takes the place: news for the lost one is not its news.
+        let replaced = !resuming && !recovering;
+        if replaced {
+            t.afar.clear();
+        }
         t.holder = Some(instance);
         t.recovering = recovering;
         // The upstream helper argv names a private launch file, not the public command.
@@ -270,6 +275,9 @@ impl Core {
         });
         screen.set_xtversion(&identity);
         st.screens.insert(id, screen);
+        if replaced {
+            st.afar_notes.remove(&id);
+        }
         if recovering {
             self.recovery_attempt(st, id);
         }

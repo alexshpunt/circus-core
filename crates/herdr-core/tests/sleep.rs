@@ -38,7 +38,7 @@ async fn changing_machine_timeout_concurrently_with_terminal_options_keeps_the_n
             let options = std::thread::spawn(move || {
                 let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
                 runtime.block_on(async {
-                    let call = api::Call { core: &options_core, conn: None, plain: None };
+                    let call = api::Call { core: &options_core, conn: None, peer: None, plain: None, can_wait: true };
                     api::dispatch(&call, "terminal.sleep_options", json!({"terminal": format!("t{id}"), "hold": true}))
                         .await
                         .unwrap()
@@ -52,7 +52,7 @@ async fn changing_machine_timeout_concurrently_with_terminal_options_keeps_the_n
             let setter = std::thread::spawn(move || {
                 let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
                 runtime.block_on(async {
-                    let call = api::Call { core: &setter_core, conn: None, plain: None };
+                    let call = api::Call { core: &setter_core, conn: None, peer: None, plain: None, can_wait: true };
                     api::dispatch(&call, "server.sleep_settings", json!({"sleep_after": 42})).await.unwrap()
                 })
             });
@@ -181,7 +181,7 @@ async fn overlapping_wakes_share_an_attempt_that_survives_interrupted_startup() 
         t.state = "asleep".into();
         t.address.clone()
     };
-    let call = api::Call { core: &core, conn: None, plain: None };
+    let call = api::Call { core: &core, conn: None, peer: None, plain: None, can_wait: true };
     let params = json!({"terminal": terminal});
     let mut first = std::pin::pin!(api::dispatch(&call, "terminal.wake", params.clone()));
     let mut second = std::pin::pin!(api::dispatch(&call, "terminal.wake", params));

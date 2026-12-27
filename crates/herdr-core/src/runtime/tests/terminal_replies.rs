@@ -16,7 +16,7 @@ fn terminal(core: &Core) -> String {
 async fn terminal_get_can_select_public_fields() {
     let (core, root) = test_core();
     let address = terminal(&core);
-    let call = crate::api::Call { core: &core, conn: None, plain: None };
+    let call = crate::api::Call { core: &core, conn: None, peer: None, plain: None, can_wait: true };
     let get = |params| crate::api::dispatch(&call, "terminal.get", params);
     let hello = crate::api::dispatch(&call, "hello", json!({})).await.unwrap();
     let full = get(json!({"terminal": address})).await.unwrap();
@@ -45,7 +45,7 @@ async fn requesting_every_public_field_matches_the_full_terminal_record() {
     let address = terminal(&core);
     let doc = crate::api::openrpc();
     let props = doc["components"]["schemas"]["Terminal"]["properties"].as_object().unwrap();
-    let call = crate::api::Call { core: &core, conn: None, plain: None };
+    let call = crate::api::Call { core: &core, conn: None, peer: None, plain: None, can_wait: true };
     let get = |params| crate::api::dispatch(&call, "terminal.get", params);
     let fields = props.keys().collect::<Vec<_>>();
     let full = get(json!({"terminal": address})).await.unwrap();
@@ -86,7 +86,7 @@ async fn requesting_every_public_field_matches_the_full_terminal_record() {
 async fn terminal_label_can_confirm_a_change_without_returning_the_record() {
     let (core, root) = test_core();
     let address = terminal(&core);
-    let call = crate::api::Call { core: &core, conn: None, plain: None };
+    let call = crate::api::Call { core: &core, conn: None, peer: None, plain: None, can_wait: true };
     let label = |params| crate::api::dispatch(&call, "terminal.label", params);
     let hello = crate::api::dispatch(&call, "hello", json!({})).await.unwrap();
     let params = json!({"terminal": address, "labels": {"project": "test"}, "return_record": false});

@@ -23,7 +23,7 @@ On Linux (including WSL), run `hc update` to update an existing fork install wit
 Install or update on Windows:
 
 ```powershell
-powershell -c "irm https://github.com/alexshpunt/herdr-core/releases/latest/download/fork-install.ps1 | iex"
+powershell -c "irm https://github.com/alexshpunt/circus-herdr-core/releases/latest/download/fork-install.ps1 | iex"
 ```
 
 The installer pins the checksum and archive to the same release. It stages and checks the binary before updating; an unchanged binary is not replaced. An update uses the installed core's `update --from`, preserving running terminals. `HC_INSTALL_DIR` sets a custom install directory; with that override the installer does not modify the user PATH. `HC_FORK_RELEASE_BASE` selects a pinned release mirror for testing.
@@ -50,6 +50,6 @@ If upstream modifies the root `AGENTS.md` that the fork deleted, `scripts/fork-r
 
 Candidate pushes and PR merges use the `FORK_SYNC_TOKEN` repository secret: a fine-grained personal access token of the owner, limited to this repository and `alexshpunt/herdr-app`, with Contents, Workflows, Actions and Pull requests write access and no expiration. The default `GITHUB_TOKEN` cannot push upstream commits that change `.github/workflows`. The candidate preparation job never holds the token: it hands the candidate to a fresh job as a git bundle.
 
-When the merge, CI or a push fails, the run fails and `master` stays unchanged. A candidate PR can remain open for inspection if `develop` moved. The webhook receiver of agent-infrastructure on pi-vps alerts the owner: an email, the Linear issue "Upstream sync of alexshpunt/herdr-core is failing" (opened, or commented while it is open) and a row in the GitHub Inbox of herdr-app-plugins. It matches the workflow by the word "upstream" in its name, so keep that word when renaming it, and it reads the cause from the failed steps' `::error::` annotations, which `scripts/fork-sync.py` prints. The repository needs no secret for alerts. Close the issue once a hand merge lands. Enable GitHub Actions for the fork. Disable the inherited upstream `release.yml` in this fork; it uses upstream signing and storage infrastructure, not the fork release path.
+When the merge, CI or a push fails, the run fails and `master` stays unchanged. A candidate PR can remain open for inspection if `develop` moved. The webhook receiver of agent-infrastructure on pi-vps alerts the owner: an email, the Linear issue "Upstream sync of alexshpunt/circus-herdr-core is failing" (opened, or commented while it is open) and a row in the GitHub Inbox of herdr-app-plugins. It matches the workflow by the word "upstream" in its name, so keep that word when renaming it, and it reads the cause from the failed steps' `::error::` annotations, which `scripts/fork-sync.py` prints. The repository needs no secret for alerts. Close the issue once a hand merge lands. Enable GitHub Actions for the fork. Disable the inherited upstream `release.yml` in this fork; it uses upstream signing and storage infrastructure, not the fork release path.
 
 Windows CI and the fork release run on `windows-2022`: on the `windows-2025` image with Visual Studio 2026, MSVC 14.52's STL rejects the clang in zig 0.16 (STL1000) when ghostty builds simdutf.

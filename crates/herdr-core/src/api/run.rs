@@ -55,7 +55,10 @@ pub(super) async fn terminal_run(core: Ctx<'_>, mut p: RunParams) -> Result<RunR
     let paint_end = attach.as_ref().map(|(_, req)| req.paint_end);
     let observer_input = attach.as_ref().map(|(_, req)| req.observe && req.observer_input);
     let input_notifications = attach.as_ref().map(|(_, req)| req.input_notifications);
-    let (started, channel, resize_notifications) = start(core, p, template, attach).await?;
+    let (mut started, channel, resize_notifications, removal) = start(core, p, template, attach).await?;
+    if started.parent.as_ref().is_some_and(|p| p.contains('/')) && from_afar(core) {
+        started.parent = caller.clone();
+    }
     let id = started.id();
     let first_message = match first.filter(|text| !text.is_empty()) {
         Some(text) => Some(core.first_message(id, quiet_ready, &text, caller.as_deref()).await),
@@ -68,23 +71,30 @@ pub(super) async fn terminal_run(core: Ctx<'_>, mut p: RunParams) -> Result<RunR
             core.save(&st);
         }
     }
-    let (wait, output) = match timeout {
-        None => (None, None),
+    let waited = match timeout {
+        None => Ok((None, None)),
         Some(timeout) => {
             // A template's task: wait for the turn it started, not the idle before it.
             let after_turn = first_message.as_ref().and_then(|f| f.turn);
-            let r = watch(core, caller.clone(), id, WaitSpec { output: None, timeout, after_turn }).await;
-            let full_screen = core.lock().screens.get(&id).is_some_and(|s| s.alt_screen());
-            let read = ReadParams {
-                terminal: crate::terminals::address(id),
-                caller: None,
-                lines: if full_screen { 0 } else { FINISHED_LINES },
-            };
-            let text = tail(terminal_read(core, read).await.map(|r| r.text).unwrap_or_default(), id);
-            has_seen(core, caller.as_deref(), id);
-            (Some(r), Some(text))
+            let spec = WaitSpec { output: None, timeout, after_turn };
+            tokio::select! {
+                biased;
+                () = crate::server::request_cancelled() => Err(crate::server::cancelled()),
+                r = watch(core, caller.clone(), id, spec) => {
+                    let full_screen = core.lock().screens.get(&id).is_some_and(|s| s.alt_screen());
+                    let read = ReadParams {
+                        terminal: crate::terminals::address(id),
+                        caller: None,
+                        lines: if full_screen { 0 } else { FINISHED_LINES },
+                    };
+                    let text = tail(terminal_read(core, read).await.map(|r| r.text).unwrap_or_default(), id);
+                    has_seen(core, caller.as_deref(), id);
+                    Ok((Some(r), Some(text)))
+                }
+            }
         }
     };
+    drop(removal);
     if let Err(error) = core.flush_saved().await {
         if let (Some(conn), Some(channel)) = (core.conn, channel) {
             core.detach(conn, Some(channel));
@@ -92,6 +102,7 @@ pub(super) async fn terminal_run(core: Ctx<'_>, mut p: RunParams) -> Result<RunR
         }
         return Err(error);
     }
+    let (wait, output) = waited?;
     Ok(RunResult {
         observer_input,
         input_notifications,
@@ -135,12 +146,27 @@ pub(crate) fn not_stopping(st: &crate::runtime::State) -> Result<(), RpcError> {
     }
 }
 
-pub(super) async fn start(
-    core: &Arc<Core>,
+struct RemoveAfterRun<'a> {
+    core: &'a Core,
+    id: u32,
+}
+
+impl Drop for RemoveAfterRun<'_> {
+    fn drop(&mut self) {
+        let mut st = self.core.lock();
+        st.waited_removals.remove(&self.id);
+        if st.reg.terminals.get(&self.id).is_some_and(|t| t.state == "finished") {
+            self.core.remove(&mut st, self.id);
+        }
+    }
+}
+
+async fn start<'a>(
+    core: &'a Arc<Core>,
     p: RunParams,
     template: Option<crate::templates::Template>,
     attach: Option<(&Arc<crate::wire::Conn>, RunAttach)>,
-) -> Result<(Terminal, Option<u32>, Option<bool>), RpcError> {
+) -> Result<(Terminal, Option<u32>, Option<bool>, Option<RemoveAfterRun<'a>>), RpcError> {
     not_stopping(&core.lock())?;
     if let Some(fallback) = &p.exit_fallback {
         fallback.validate(p.keep)?;
@@ -205,7 +231,7 @@ pub(super) async fn start(
         let new = NewTerminal {
             template,
             die_with_parent: parent.is_some() && !p.outlive_parent,
-            parent,
+            parent: parent.map(|p| crate::remote::display_address(&st, &p)),
             notify: !p.no_notify,
             rm: p.rm,
             keep: p.keep,
@@ -215,6 +241,7 @@ pub(super) async fn start(
             cwd: cwd.clone(),
             cols,
             rows,
+            sized: p.size.is_some(),
             identity: identity.clone(),
         };
         let sleep_after =
@@ -253,6 +280,7 @@ pub(super) async fn start(
                 paint_end: req.paint_end,
                 resize_notifications: req.resize_notifications,
                 input_rejections: req.input_rejections,
+                size_control: false,
                 history: req.history,
                 size: (req.cols, req.rows),
                 display: req.display.clone(),
@@ -266,18 +294,22 @@ pub(super) async fn start(
         let (cols, rows) = (st.reg.terminals[&id].cols, st.reg.terminals[&id].rows);
         let (tx, rx) = tokio::sync::oneshot::channel();
         st.pending.insert(id, tx);
+        if p.wait && p.rm {
+            st.waited_removals.insert(id);
+        }
         let spawn = proto::Spawn { argv: p.argv, env, cwd, cols, rows, exit_fallback, inherited_fence: false };
         // Queue the snapshot before spawning; the next start kills any unrecorded spawn.
         core.save(&st);
         st.link(id).expect("assigned holder").send(&proto::json_frame(proto::SPAWN, id, &spawn));
         (id, rx, channel, resize_notifications)
     };
+    let removal = if p.wait && p.rm { Some(RemoveAfterRun { core, id }) } else { None };
     let spawn_ms = std::env::var("HC_SPAWN_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(10_000);
     let spawned = tokio::time::timeout(Duration::from_millis(spawn_ms), rx).await;
     let mut st = core.lock();
     match spawned {
         // As it was when it started: with --rm it may already be gone.
-        Ok(Ok(Ok(started))) => Ok((started, channel, resize_notifications)),
+        Ok(Ok(Ok(started))) => Ok((started, channel, resize_notifications, removal)),
         other => {
             st.pending.remove(&id);
             let keep = st.reg.terminals.get(&id).is_some_and(|t| {
