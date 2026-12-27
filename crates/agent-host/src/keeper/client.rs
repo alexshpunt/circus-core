@@ -18,9 +18,9 @@ use tokio::{
 };
 
 use super::{
-    Frame, Order, PROGRAM, Pipe, Record, Report, SocketLines, control_line,
+    Frame, Knock, Order, PROGRAM, Pipe, Record, Report, SocketLines, control_line,
     core::Core,
-    files::{SessionFiles, Start},
+    files::{SessionFiles, Start, session_in},
     keep_command, record_line, split,
 };
 use crate::{
@@ -121,6 +121,24 @@ impl Keepers {
             let _ = self.core.kill(terminal, &start.label).await;
         }
         files.remove().context("remove the files of the session")
+    }
+
+    /// The agent in this terminal.
+    pub fn session_in(&self, terminal: &str) -> Option<Knock> {
+        let (session, start) = session_in(&self.folder, terminal)?;
+        Some(Knock::new(&session, &start))
+    }
+
+    /// The terminal of an open session. The keeper can still be on the way to it or to the name of the session.
+    pub async fn terminal_of(&self, session: &str) -> Result<String> {
+        let end = Instant::now() + START_LIMIT;
+        while Instant::now() < end {
+            if let Ok(Start { terminal: Some(terminal), .. }) = self.files(session).start() {
+                return Ok(terminal);
+            }
+            sleep(LOOK_AGAIN).await;
+        }
+        bail!("{session} has no terminal")
     }
 
     async fn connect(&self, session: &str) -> Option<Connection> {

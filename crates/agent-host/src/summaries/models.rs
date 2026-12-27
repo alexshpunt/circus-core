@@ -4,6 +4,8 @@ use std::cmp::Reverse;
 
 use serde_json::Value;
 
+use crate::options::values;
+
 /// The small models of the providers. Without one of them the user has to choose: another model can be expensive.
 const SMALL: [&str; 2] = ["haiku", "luna"];
 /// A longer number in a name is a date.
@@ -19,16 +21,6 @@ pub fn small_model(options: &Value) -> Option<String> {
         .filter(|model| SMALL.iter().any(|name| model.contains(name)))
         .max_by_key(|model| (version_of(model), Reverse(model.len())))
         .map(str::to_owned)
-}
-
-fn values(options: &Value) -> Vec<&str> {
-    let options = options.as_array().into_iter().flatten();
-    options
-        .flat_map(|option| match option["value"].as_str() {
-            Some(value) => vec![value],
-            None => values(&option["options"]),
-        })
-        .collect()
 }
 
 fn provider_of(model: &str) -> Option<&str> {

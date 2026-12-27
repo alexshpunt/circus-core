@@ -116,10 +116,28 @@ impl SessionFiles {
 
 /// The sessions with messages that no host took yet.
 pub fn sessions_with_mail(folder: &Path) -> io::Result<Vec<String>> {
+    sessions_with(folder, MAIL)
+}
+
+/// The session of the agent in this terminal. The files of a session that ended stay, and the core can give an old
+/// address to another program, so the newest one counts.
+pub fn session_in(folder: &Path, terminal: &str) -> Option<(String, Start)> {
+    let sessions = sessions_with(folder, START).ok()?.into_iter();
+    let found = sessions.filter_map(|session| {
+        let files = SessionFiles::new(folder, &session);
+        let start = files.start().ok().filter(|start| start.terminal.as_deref() == Some(terminal))?;
+        let changed = fs::metadata(files.with_ending(START)).and_then(|file| file.modified()).ok()?;
+        Some((changed, session, start))
+    });
+    let (_, session, start) = found.max_by_key(|(changed, ..)| *changed)?;
+    Some((session, start))
+}
+
+fn sessions_with(folder: &Path, ending: &str) -> io::Result<Vec<String>> {
     let mut sessions = Vec::new();
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
-        if path.extension() == Some(OsStr::new(MAIL))
+        if path.extension() == Some(OsStr::new(ending))
             && let Some(session) = path.file_stem().and_then(OsStr::to_str)
         {
             sessions.push(session.to_owned());

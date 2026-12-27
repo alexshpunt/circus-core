@@ -1,5 +1,7 @@
 //! The HTTP side of the host: the journal as a live stream, and messages to agents.
 
+mod helpers;
+
 use std::{env, fs, io, path::PathBuf, sync::Arc};
 
 use anyhow::Result;
@@ -21,7 +23,7 @@ use uuid::Uuid;
 
 use crate::{
     agents::AgentSpec,
-    connection::Connection,
+    connection::{Connection, OWN_REQUEST},
     extensions::Extensions,
     history::{Conversation, Page, Store},
     journal::{Journal, Line},
@@ -93,7 +95,7 @@ impl Host {
         let connection = self.running(self.slot(&knock.agent)?).await?;
         connection.send(json!({
             "jsonrpc": "2.0",
-            "id": format!("circus-host/open/{}", Uuid::now_v7()),
+            "id": format!("{OWN_REQUEST}open/{}", Uuid::now_v7()),
             "method": "session/resume",
             "params": { "sessionId": knock.session, "cwd": knock.folder, "mcpServers": [] },
         }))?;
@@ -153,6 +155,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/history", post(tell_history))
         .route("/agents/{id}/stop", post(stop_agent))
         .route("/folders", get(list_folders))
+        .route("/helpers", post(helpers::start))
         .route("/journal", get(stream_journal))
         .route("/settings", get(tell_settings).put(change_settings))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))

@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex, MutexGuard, Weak},
     time::Duration,
 };
 
@@ -12,6 +12,7 @@ use tokio::{
     sync::{mpsc, oneshot},
     time::timeout,
 };
+use uuid::Uuid;
 
 use crate::{
     acp::AcpAgent,
@@ -30,7 +31,8 @@ use crate::{
 };
 
 const PROTOCOL_VERSION: u64 = 2;
-const HANDSHAKE_ID: &str = "circus-host/initialize";
+/// Starts the IDs of the requests that the host makes for itself.
+pub const OWN_REQUEST: &str = "circus-host/";
 const HANDSHAKE_LIMIT: Duration = Duration::from_secs(30);
 /// A model that does not work must not start a process for each block of a long conversation.
 const MAX_FAILED_LINES: usize = 3;
@@ -43,7 +45,8 @@ pub struct Connection {
     recorder: Arc<Recorder>,
     settings: Arc<SettingsFile>,
     open_requests: Mutex<OpenRequests>,
-    handshake: Mutex<Option<oneshot::Sender<Value>>>,
+    /// The requests of the host itself without an answer, by their ID.
+    own_requests: Mutex<HashMap<String, oneshot::Sender<Value>>>,
 }
 
 /// What stands on the other side of the connection and speaks ACP v2.
@@ -93,7 +96,6 @@ impl Connection {
         let log = AgentLog::new(&agent.id, journal);
         let has_dated_replays = agent.protocol == Protocol::PiRpc;
         let recorder = Arc::new(Recorder::new(&agent.id, store, log.clone(), has_dated_replays));
-        let (handshake, answer) = oneshot::channel();
         let (sender, told) = mpsc::unbounded_channel();
         let peer = match agent.protocol {
             Protocol::AcpV2 | Protocol::AcpV1 => {
@@ -113,11 +115,11 @@ impl Connection {
             recorder,
             settings,
             open_requests: Mutex::default(),
-            handshake: Mutex::new(Some(handshake)),
+            own_requests: Mutex::default(),
         });
         tokio::spawn(connection.clone().read_told(told));
 
-        if let Err(error) = connection.shake_hands(answer).await {
+        if let Err(error) = connection.shake_hands().await {
             connection.stop().await;
             return Err(error);
         }
@@ -182,28 +184,37 @@ impl Connection {
         }
     }
 
-    async fn shake_hands(&self, answer: oneshot::Receiver<Value>) -> Result<()> {
-        self.send(json!({
-            "jsonrpc": "2.0",
-            "id": HANDSHAKE_ID,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": PROTOCOL_VERSION,
-                "info": { "name": env!("CARGO_PKG_NAME"), "title": "Circus", "version": env!("CARGO_PKG_VERSION") },
-                "capabilities": { "elicitation": { "form": {}, "url": {} } },
-            },
-        }))?;
+    /// Makes a request of the host itself and returns its result.
+    pub async fn ask(&self, method: &str, params: Value, limit: Duration) -> Result<Value> {
+        let id = format!("{OWN_REQUEST}{}", Uuid::now_v7());
+        let (sender, answer) = oneshot::channel();
+        self.own_requests().insert(id.clone(), sender);
+        let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let answer = match self.send(request) {
+            Ok(()) => Ok(timeout(limit, answer).await),
+            Err(error) => Err(error),
+        };
+        self.own_requests().remove(&id);
 
         let name = &self.agent.name;
-        let answer = timeout(HANDSHAKE_LIMIT, answer)
-            .await
-            .with_context(|| format!("{name} did not answer initialize in {} s", HANDSHAKE_LIMIT.as_secs()))?
-            .with_context(|| format!("{name} exited before it answered initialize"))?;
-
+        let mut answer = answer?
+            .with_context(|| format!("{name} did not answer {method} in {} s", limit.as_secs()))?
+            .with_context(|| format!("{name} exited before it answered {method}"))?;
         if let Some(error) = answer.get("error") {
-            bail!("{name} refused initialize: {error}");
+            bail!("{name} refused {method}: {error}");
         }
-        let version = &answer["result"]["protocolVersion"];
+        Ok(answer["result"].take())
+    }
+
+    async fn shake_hands(&self) -> Result<()> {
+        let params = json!({
+            "protocolVersion": PROTOCOL_VERSION,
+            "info": { "name": env!("CARGO_PKG_NAME"), "title": "Circus", "version": env!("CARGO_PKG_VERSION") },
+            "capabilities": { "elicitation": { "form": {}, "url": {} } },
+        });
+        let answer = self.ask("initialize", params, HANDSHAKE_LIMIT).await?;
+        let name = &self.agent.name;
+        let version = &answer["protocolVersion"];
         if version != PROTOCOL_VERSION {
             bail!("{name} speaks ACP version {version}, not {PROTOCOL_VERSION}");
         }
@@ -224,8 +235,8 @@ impl Connection {
                 Told::SessionEnded(session) => self.recorder.session_ended(&session),
             }
         }
-        // Wakes a handshake that waits for an answer which cannot come any more.
-        self.take_handshake();
+        // Wakes everyone who waits for an answer which cannot come any more.
+        self.own_requests().clear();
     }
 
     /// The words of the user in the terminal go the same way as the ones in the window.
@@ -317,15 +328,16 @@ impl Connection {
         self.log.add(&entry);
 
         let message = entry.message.expect("the entry was made with a message");
-        let answers_handshake = message["id"] == HANDSHAKE_ID && message.get("method").is_none();
-        if answers_handshake && let Some(handshake) = self.take_handshake() {
-            // The handshake stops to wait only after its limit, and then the connection stops too.
-            let _ = handshake.send(message);
+        let answers = message.get("method").is_none();
+        let asked = message["id"].as_str().filter(|_| answers).and_then(|id| self.own_requests().remove(id));
+        if let Some(asked) = asked {
+            // Whoever asked can have reached the limit meanwhile.
+            let _ = asked.send(message);
         }
     }
 
-    fn take_handshake(&self) -> Option<oneshot::Sender<Value>> {
-        self.handshake.lock().expect("no code panics while it holds the handshake").take()
+    fn own_requests(&self) -> MutexGuard<'_, HashMap<String, oneshot::Sender<Value>>> {
+        self.own_requests.lock().expect("no code panics while it holds the requests")
     }
 
     fn check_outgoing(&self, message: &Value) -> Vec<String> {

@@ -101,6 +101,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     respond({ disposition: "started" });
     return startRun(rest.message.includes("compact"));
   }
+  if (type === "clone") answers.get_state = { ...answers.get_state, sessionId: `${flag("--session")}-fork` };
   if (type === "abort") {
     aborts += 1;
     print({ type: "agent_settled", aborted: true });
