@@ -65,7 +65,7 @@ This is a fast-forward, never a merge or squash. The push starts the fork releas
 
 GitHub refuses each other commit. The ruleset `master: protect history` requires the checks `ci-ok` and `release-check` on the pushed commit, and forbids deletion and pushes that are no fast-forward. Nobody can bypass it. `master: restricted updates` lets only the GitHub App `alexshpunt-clanker` of the agents push. `master` does not require linear history, because `develop` has merge commits of upstream and of PRs.
 
-The ruleset `develop PR only` requires a PR and `ci-ok`, and forbids deletion and pushes that are no fast-forward. It does not require an up-to-date branch. Only the administrator of the repository can bypass it, not the App. In an emergency, disable the rule for one merge, restore it, and record the exception in the task.
+The ruleset `develop PR only` requires a PR, and forbids deletion and pushes that are no fast-forward. Only the administrator of the repository can bypass it, not the App. It requires no check: GitHub also merges a PR with a failed `ci-ok`. Such a commit stays in `develop`, because `master` refuses it.
 
 ## Upstream synchronization
 
