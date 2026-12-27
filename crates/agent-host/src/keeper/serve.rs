@@ -380,6 +380,7 @@ impl Keeper {
                 self.watch.mail.taken(&id, &self.files)?;
                 self.show_delivery();
             }
+            Some(Frame::Control(Order::UserWrites)) => self.watch.screen.user_writes(),
             Some(Frame::Control(Order::Close)) => {
                 self.is_closed = true;
                 if let Some(process) = &self.process {

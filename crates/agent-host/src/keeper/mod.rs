@@ -10,6 +10,7 @@ mod door;
 mod files;
 mod mail;
 mod recovery;
+mod reports;
 mod serve;
 mod transcript;
 mod watch;
@@ -86,6 +87,8 @@ enum Order {
     Rename { session: String },
     /// The agent got the message with this ID.
     Taken { id: String },
+    /// The user wrote to the agent in a window. The message follows.
+    UserWrites,
     /// Ends the agent.
     Close,
 }

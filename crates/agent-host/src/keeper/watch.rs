@@ -6,6 +6,7 @@ use tokio::time::{Instant, sleep_until};
 use super::{
     files::{SessionFiles, Start},
     mail::Mail,
+    reports,
 };
 use crate::{
     acp,
@@ -38,7 +39,7 @@ impl Watch {
     /// `is_woken`: the terminal had this session before.
     pub fn new(start: &Start, files: &SessionFiles, is_woken: bool) -> Result<Self> {
         let program = &start.program;
-        let mut screen = Screen::open(&program.agent, start.title.clone());
+        let mut screen = Screen::open(&program.agent, start.title.clone(), reports::pass_on(start));
         let observer = match program.protocol {
             Protocol::PiRpc => {
                 let folder = program.folder.clone();

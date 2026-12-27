@@ -1,7 +1,7 @@
 //! Who works for whom: an agent becomes the followed child of another one, and stops being it.
 
 use super::{Ctx, Public, record, resolve};
-use crate::followed::{Following, Stop};
+use crate::followed::{Following, Stop, WaitsFor};
 use crate::rpc::RpcError;
 use crate::runtime::State;
 use crate::terminals::{Terminal, address, parse_id};
@@ -79,12 +79,16 @@ fn check_owner(st: &State, id: u32, owner: u32) -> Result<(), RpcError> {
 pub async fn stopped(core: Ctx<'_>, p: StoppedParams) -> Result<Public, RpcError> {
     let id = resolve(core, &p.terminal)?;
     let mut st = core.lock();
+    let has_helpers = has_working_child(&st, id);
     let t = st.reg.terminals.get_mut(&id).expect("resolved terminal");
     let Some(following) = &mut t.following else {
         drop(st);
         return Ok(Public(record(core, id)?));
     };
-    if let Some(stop) = p.stop {
+    if let Some(mut stop) = p.stop {
+        if has_helpers && matches!(stop.waits_for, WaitsFor::Nothing | WaitsFor::Unknown) {
+            stop.waits_for = WaitsFor::OwnWork;
+        }
         following.stop = Some(stop);
     }
     let is_back = following.with_user && p.with_user == Some(false);
@@ -96,6 +100,13 @@ pub async fn stopped(core: Ctx<'_>, p: StoppedParams) -> Result<Public, RpcError
     told(core, &mut st, id);
     drop(st);
     Ok(Public(record(core, id)?))
+}
+
+/// Whether an agent works for `id`. Its stop starts the next turn of `id`, which the program in `id` cannot know.
+fn has_working_child(st: &State, id: u32) -> bool {
+    let address = address(id);
+    let mut children = st.reg.terminals.values().filter(|t| t.parent.as_deref() == Some(address.as_str()));
+    children.any(|child| child.is_live() && crate::status::state(child) == Some("working"))
 }
 
 /// Windows show the owner, and who talks with the child.

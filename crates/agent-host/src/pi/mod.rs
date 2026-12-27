@@ -223,14 +223,18 @@ impl Shared {
             Some("follow_up") | None => Delivery::FollowUp,
             Some(other) => return Err(Failure::invalid(format!("Unknown delivery {other}"))),
         };
+        let id = message["id"].as_str().unwrap_or_default();
+        let letter = id.strip_prefix(LETTER);
+        if letter.is_none() {
+            session.user_writes();
+        }
         session.submit(Prompt {
             request: message["id"].clone(),
             command: prompt_command(&text, &images, delivery),
             delivery,
             cause,
         });
-        let id = message["id"].as_str().unwrap_or_default();
-        if let Some(letter) = id.strip_prefix(LETTER) {
+        if let Some(letter) = letter {
             session.took(letter);
         }
         Ok(())

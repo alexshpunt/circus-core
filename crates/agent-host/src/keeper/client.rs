@@ -278,6 +278,11 @@ impl KeptProcess {
         let _ = self.queue(control_line(&Order::Taken { id }));
     }
 
+    /// The user writes to the agent in a window. Call this before the message itself.
+    pub fn user_writes(&self) {
+        let _ = self.queue(control_line(&Order::UserWrites));
+    }
+
     /// Ends the agent and returns when it is gone.
     pub async fn stop(&self) {
         let _ = self.queue(control_line(&Order::Close));

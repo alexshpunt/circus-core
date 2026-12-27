@@ -68,6 +68,24 @@ fn an_owner_gets_the_answer_when_it_is_needed_and_the_rest_with_it() {
 }
 
 #[test]
+fn a_child_that_waits_for_its_own_helper_does_not_call() {
+    let s = session(60_000);
+    let owner = run(&s, "boss", OWNER);
+    let child = run(&s, "lead", "r state=working; w a; r state=idle; sleep 100");
+    let helper = run(&s, "helper", "r state=working; sleep 100");
+    follow(&s, &child, Some(&owner));
+    follow(&s, &helper, Some(&child));
+    wait_state(&s, &helper, "working");
+
+    stopped(&s, &child, "My helper builds it.", "unknown");
+    touch(&s, "a");
+    wait_state(&s, &child, "idle");
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(get(&s, &child)["following"]["stop"]["waits_for"], "own_work");
+    assert!(!text(&s, &owner).contains("<hc>"), "the helper wakes the child");
+}
+
+#[test]
 fn an_owner_that_does_nothing_gets_one_reminder() {
     let s = session(1500);
     let owner = run(&s, "boss", OWNER);

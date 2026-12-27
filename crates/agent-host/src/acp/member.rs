@@ -174,6 +174,7 @@ impl Member {
 
     /// Passes a message of the interface to the agent. The answer goes to the interface.
     pub fn forward(self: &Arc<Self>, message: &Value, cause: Option<usize>, purpose: Purpose) {
+        let is_of_user = matches!(purpose, Purpose::Interface) && message["method"] == "session/prompt";
         let mut state = self.state();
         if let Some(id) = message.get("id") {
             if state.has_ended {
@@ -182,6 +183,9 @@ impl Member {
             }
             let request = Request { id: id.clone(), purpose };
             state.requests.insert(id.to_string(), request);
+        }
+        if is_of_user && let AgentProcess::Kept(process) = &*self.process {
+            process.user_writes();
         }
         state.is_initialized |= message["method"] == "initialize";
         let opens = message["method"] == "session/resume" && state.has_question();

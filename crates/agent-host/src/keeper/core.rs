@@ -61,15 +61,28 @@ impl Core {
     /// By default, the core puts an idle agent to sleep. In Circus only the user does this, because an agent
     /// without a turn can still wait for its background work.
     pub async fn sleep_only_on_command(&self, terminal: &str) -> Result<()> {
-        let request = json!({
-            "id": 1,
-            "method": "terminal.sleep_options",
-            "params": { "terminal": terminal, "sleep_after": 0 },
-        });
+        self.ask("terminal.sleep_options", &json!({ "terminal": terminal, "sleep_after": 0 })).await
+    }
+
+    /// Tells the agent that follows the one in this terminal about its stop.
+    pub async fn stopped(&self, terminal: &str, answer: &str) -> Result<()> {
+        let stop = json!({ "answer": answer });
+        self.ask("terminal.stopped", &json!({ "terminal": terminal, "stop": stop })).await
+    }
+
+    /// The user talks with the agent in this terminal, so its stops are for the user.
+    pub async fn user_writes(&self, terminal: &str) -> Result<()> {
+        self.ask("terminal.stopped", &json!({ "terminal": terminal, "with_user": true })).await
+    }
+
+    /// Calls a method that has no command.
+    async fn ask(&self, method: &str, params: &Value) -> Result<()> {
+        let request = json!({ "id": 1, "method": method, "params": params });
         let mut child = self
             .start(&["connect"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .kill_on_drop(true)
             .spawn()
             .with_context(|| format!("run {}", self.0))?;
         let mut stdin = child.stdin.take().expect("the input is a pipe");
@@ -78,7 +91,7 @@ impl Core {
         let output = child.wait_with_output().await?;
         let answer: Value = serde_json::from_slice(&output.stdout).context("read the answer")?;
         if let Some(error) = answer.get("error") {
-            bail!("Herdr Core refused terminal.sleep_options: {error}");
+            bail!("Herdr Core refused {method}: {error}");
         }
         Ok(())
     }
