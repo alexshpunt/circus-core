@@ -56,3 +56,11 @@ test("the session says which messages an extension wrote", () => {
   pi.startMessage("user", "Approved", 5);
   assert.deepEqual(pi.entries, [{ type: "circus:extension-message", data: { timestamp: 4 } }]);
 });
+
+test("a lost message of an extension does not claim the same words of the user", () => {
+  const pi = createPi();
+  pi.write("extension", "Approved");
+  pi.write("rpc", "Approved");
+  pi.startMessage("user", "Approved", 1);
+  assert.deepEqual(pi.entries, []);
+});

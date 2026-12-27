@@ -39,9 +39,11 @@ export default function (pi) {
   });
   // An extension can write in the name of the user. Pi tells this only when the text comes in, and the message can wait
   // in a queue after that. The session keeps the entry, so a replay knows it too.
-  const fromExtensions = [];
+  let fromExtensions = [];
   pi.on('input', ({ source, text }) => {
     if (source === 'extension') fromExtensions.push(text);
+    // A text of an extension can be lost on its way. Then the same words of the user must not count as its message.
+    else fromExtensions = fromExtensions.filter((other) => other !== text);
   });
   pi.on('message_start', ({ message }) => {
     if (message.role !== 'user') return;
