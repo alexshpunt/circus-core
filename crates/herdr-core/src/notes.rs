@@ -81,6 +81,18 @@ pub struct AfarNote {
     pub(crate) peer: Option<crate::network::Peer>,
 }
 
+/// The name of a script as a sender. It must not look like the address of an agent or end the tag.
+pub fn sender(name: &str) -> Result<String, String> {
+    if name.trim().is_empty() || name.contains(['"', '<', '>']) || name.contains(char::is_control) {
+        return Err("a sender needs a name without quotes, < and >".into());
+    }
+    let first = name.split_whitespace().next().unwrap_or_default();
+    if parse_id(first.rsplit('/').next().unwrap_or_default()).is_some() {
+        return Err(format!("{first} is the address of a terminal, not the name of a script"));
+    }
+    Ok(name.to_owned())
+}
+
 /// `t7 reviewer`: address, then name or template.
 pub fn who(t: &Terminal) -> String {
     match t.name.as_ref().or(t.template.as_ref()) {
@@ -214,8 +226,9 @@ impl Core {
 
     /// Text from the agent `from` (a caller address) to the agent `to`, wrapped in
     /// a tag that says who sent it. As is when either isn't an agent: a person,
-    /// a shell, a dialog. `reach`: also say how to answer (a worker's first message).
-    pub fn tagged(&self, from: Option<&str>, to: u32, text: &str, reach: bool) -> String {
+    /// a shell, a dialog. A script can give its `name` instead. `reach`: also say how to answer (a worker's first
+    /// message).
+    pub fn tagged(&self, from: Option<&str>, name: Option<&str>, to: u32, text: &str, reach: bool) -> String {
         // `notes = false`: nothing hc adds on its own, tags included.
         if !self.notes_on() {
             return text.to_string();
@@ -235,7 +248,10 @@ impl Core {
                 format!("<hc from=\"{}\" reach=\"hc send {} when done or stuck\">{text}</hc>", who(s), s.address)
             }
             Some(s) => format!("<hc from=\"{}\">{text}</hc>", who(s)),
-            None => text.to_string(),
+            None => match name.filter(|_| target.is_some_and(|t| t.status.is_some())) {
+                Some(name) => format!("<hc from=\"{name}\">{text}</hc>"),
+                None => text.to_string(),
+            },
         }
     }
 
@@ -511,6 +527,14 @@ impl Core {
 mod tests {
     use super::*;
     use crate::terminals::{NewTerminal, Registry};
+
+    #[test]
+    fn a_script_cannot_look_like_an_agent() {
+        assert_eq!(sender("nightly build").as_deref(), Ok("nightly build"));
+        for name in ["", " ", "t7", "t7 boss", "vps/t7 boss", "a\"b", "<hc>", "a\nb"] {
+            assert!(sender(name).is_err(), "{name:?}");
+        }
+    }
 
     #[test]
     fn notes_say_what_happened_and_where_to_look() {

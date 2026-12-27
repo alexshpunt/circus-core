@@ -7,10 +7,13 @@ import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
 /** The host is a part of hc. The path must be absolute, because the keepers of the agents start through a link to it. */
-const program = resolve(process.env.HC ?? fileURLToPath(new URL("../../../target/debug/herdr-core", import.meta.url)));
+export const program = resolve(process.env.HC ?? fileURLToPath(new URL("../../../target/debug/herdr-core", import.meta.url)));
 
 /** An agent that starts from here must not think that it runs inside another agent. */
 const FOREIGN = /^(HERDR|HC_|PI_|CLAUDE|CODEX_THREAD)/;
+
+export const ownEnvironment = () =>
+  Object.fromEntries(Object.entries(process.env).filter(([name]) => !FOREIGN.test(name)));
 
 export class Host {
   lines = [];
@@ -24,15 +27,19 @@ export class Host {
   async start(folder = this.#folder, env = this.#env) {
     [this.#folder, this.#env] = [folder, env];
     const socket = join(folder, "host.sock");
-    const own = Object.entries(process.env).filter(([name]) => !FOREIGN.test(name));
     // The host ends when its input ends.
     this.#process = spawn(program, ["agent-host", "host", socket, join(folder, "agents"), program], {
       stdio: ["pipe", "ignore", "inherit"],
-      env: { ...Object.fromEntries(own), ...env },
+      env: { ...ownEnvironment(), ...env },
     });
+    await this.connect(() => connect(socket));
+  }
+
+  /** Follows the journal over the connection that `open` makes. */
+  async connect(open) {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        this.#http = connectHttp("http://agents", { createConnection: () => connect(socket) });
+        this.#http = connectHttp("http://agents", { createConnection: open });
         // Each request reports the failure too.
         this.#http.on("error", () => {});
         this.#follow(await this.#ask("GET", "/journal"), this.last);

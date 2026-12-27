@@ -359,6 +359,8 @@ fn messages_between_agents_say_who_sent_them() {
     s.json(&["send", &agent, "from a person"]);
     let line = |t: &str, want: &str| text(&s, t).lines().any(|l| l.trim_end() == want);
     wait_until("a person's send is untouched", || line(&agent, "got:from a person"));
+    s.json(&["send", &agent, "--from", "nightly build", "it failed"]);
+    wait_until("a script gives its name", || line(&agent, "got:<hc from=\"nightly build\">it failed</hc>"));
     hc_in(&s, &sender, &["send", &shell, "ls"]);
     wait_until("a shell gets the command as is", || line(&shell, "got:ls"));
 }

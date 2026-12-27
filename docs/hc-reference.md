@@ -20,6 +20,8 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   with `hc send`.
 - `hc agents claim <t>` follows an agent that runs already, `hc agents release <t>` ends that. One agent has one owner.
 - When a person writes to a helper in a window, its stops are for that person. `hc agents give-back <t>` returns it.
+- A message from an agent has its sender: `<hc from="t7 review">`. A script gives its name with
+  `hc send --from <name>`. Without it the message looks like one from the user.
 - The API: `terminal.follow` sets or clears the `owner`. A program tells about its stop with `terminal.stopped` right
   before it reports the new status: `stop` has the `answer` and `waits_for` (`nothing`, `own_work`, `user` or
   `unknown`), `with_user` says whether a person talks with it. Both facts are in `following` of `terminal.get`, and

@@ -168,7 +168,7 @@ impl Core {
         if !live(&self.lock()) {
             return not_sent("it exited before it was ready".into());
         }
-        let text = self.tagged(from, id, text, true);
+        let text = self.tagged(from, None, id, text, true);
         loop {
             match self.send_first_task(id, &text).await {
                 Ok(sent) => {

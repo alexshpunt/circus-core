@@ -731,7 +731,11 @@ async fn terminal_attach(core: Ctx<'_>, p: AttachParams) -> Result<AttachResult,
 async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcError> {
     let timeout = wait_timeout(core, p.timeout)?; // checked before anything is typed
     let id = resolve(core, &p.terminal)?;
-    let text = core.tagged(p.caller.as_deref(), id, &p.text, false);
+    if let Some(name) = &p.sender {
+        crate::notes::sender(name)
+            .map_err(|problem| RpcError::new("invalid_params", problem, "use the name of the script"))?;
+    }
+    let text = core.tagged(p.caller.as_deref(), p.sender.as_deref(), id, &p.text, false);
     core.core.wake_for_send(id).await?;
     let only_if = p.only_if.map(|w| word(&w));
     let sent = core.send(id, &text, p.force, only_if.as_deref()).await?;
