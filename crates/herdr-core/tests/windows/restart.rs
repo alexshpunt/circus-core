@@ -200,7 +200,7 @@ fn takeover_cancels_an_old_holder_pipe_stalled_under_conpty_output() {
         conn.write_all(&proto::json_frame(
             proto::HELLO,
             0,
-            &proto::Hello { version: proto::VERSION, tail_offsets: true },
+            &proto::Hello { version: proto::VERSION, tail_offsets: true, exit_fallback: false },
         ))
         .unwrap();
         let (kind, _, payload) = proto::read(&mut conn).unwrap().unwrap();
@@ -226,6 +226,8 @@ while ($true) { [Console]::WriteLine('x' * 120) }
         cwd: s.root.to_string_lossy().into_owned(),
         cols: 120,
         rows: 24,
+        exit_fallback: None,
+        inherited_fence: false,
     };
     stuck.write_all(&proto::json_frame(proto::SPAWN, 1, &spawn)).unwrap();
     assert_eq!(proto::read(&mut stuck).unwrap().unwrap().0, proto::SPAWNED);
