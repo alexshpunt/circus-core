@@ -89,8 +89,28 @@ The agent host: chats with agents, for windows that show them
 Usage: hc agents [OPTIONS] <COMMAND>
 
 Commands:
-  connect  Speak HTTP/2 with the agent host over stdin/stdout, starting it if needed
-  help     Print this message or the help of the given subcommand(s)
+  connect    Speak HTTP/2 with the agent host over stdin/stdout, starting it if needed
+  start      Start an agent in a chat of its own and give it a task. When an agent runs this, the new one is its helper: each stop comes back as a message
+  last       The last answer of a helper, whole
+  claim      Follow an agent that runs already: its stops come to you as messages
+  release    Stop following a helper. It works on, for nobody
+  give-back  Give a helper back to its owner after a person talked with it
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+```
+
+## hc agents claim
+
+```text
+Follow an agent that runs already: its stops come to you as messages
+
+Usage: hc agents claim [OPTIONS] <TERMINAL>
+
+Arguments:
+  <TERMINAL>  
 
 Options:
       --json  JSON output even in a terminal
@@ -108,6 +128,72 @@ Options:
       --json          JSON output even in a terminal
       --on <MACHINE>  On another machine (see `hc machine ls`)
   -h, --help          Print help
+```
+
+## hc agents give-back
+
+```text
+Give a helper back to its owner after a person talked with it
+
+Usage: hc agents give-back [OPTIONS] <TERMINAL>
+
+Arguments:
+  <TERMINAL>  
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+```
+
+## hc agents last
+
+```text
+The last answer of a helper, whole
+
+Usage: hc agents last [OPTIONS] <TERMINAL>
+
+Arguments:
+  <TERMINAL>  
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+```
+
+## hc agents release
+
+```text
+Stop following a helper. It works on, for nobody
+
+Usage: hc agents release [OPTIONS] <TERMINAL>
+
+Arguments:
+  <TERMINAL>  
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+```
+
+## hc agents start
+
+```text
+Start an agent in a chat of its own and give it a task. When an agent runs this, the new one is its helper: each stop comes back as a message
+
+Usage: hc agents start [OPTIONS] <MESSAGE>
+
+Arguments:
+  <MESSAGE>  The task, as the first message
+
+Options:
+      --agent <AGENT>       claude, codex, opencode or pi (default: the same as yours)
+      --json                JSON output even in a terminal
+      --fork                Let the helper start with your whole conversation
+      --cwd <CWD>           Its folder (default: this one)
+      --model <MODEL>       The model, or a part of its name that only one model has
+      --effort <EFFORT>     How much it thinks, such as low or high
+      --set <OPTION=VALUE>  Another option of the agent
+  -h, --help                Print help
 ```
 
 ## hc attach
@@ -627,6 +713,7 @@ Options:
       --if <STATUS>        Only type if the status is exactly this [possible values: idle, working]
       --wait               Then wait for the turn this send started
       --timeout <TIMEOUT>  With wait: seconds before it checks in (default: config, else 180)
+      --from <NAME>        The name of the script that sends, for the agent that reads it. A message from an agent has its address anyway
   -h, --help               Print help
 ```
 

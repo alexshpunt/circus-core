@@ -83,6 +83,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     ));
     let answers = host.clone();
     tokio::spawn(async move { answers.answer_door(door).await });
+    let listens = host.clone();
+    tokio::spawn(async move { listens.follow_helpers().await });
 
     // Herdr Core takes a connection as the sign that the host is ready, so this comes last.
     let listener = listen(socket).with_context(|| format!("listen on {}", socket.display()))?;

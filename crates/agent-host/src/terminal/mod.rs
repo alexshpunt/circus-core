@@ -1,6 +1,7 @@
 //! The session in the terminal of its keeper, for `hc` and for a person who attaches to it. Herdr Core learns from it
 //! the title and the state of the agent.
 
+mod answer;
 mod input;
 mod text;
 
@@ -17,7 +18,10 @@ use serde_json::Value;
 use tokio::{sync::mpsc, time::Instant};
 
 pub use self::input::{Input, Key};
-use self::text::{Conversation, text_of};
+use self::{
+    answer::Answer,
+    text::{Conversation, text_of},
+};
 
 const PASTE_MODE: &str = "\x1b[?2004h";
 const NO_WRAP: &str = "\x1b[?7l";
@@ -48,6 +52,19 @@ pub enum Sign {
     History(Vec<Value>),
 }
 
+/// What the core has to know.
+#[derive(Debug)]
+pub enum Report {
+    /// The agent has another state or title. The core reads the sequence from the terminal.
+    State {
+        sequence: String,
+        /// The last answer of an agent that stopped just now.
+        answer: Option<String>,
+    },
+    /// The user wrote to the agent in a window.
+    UserWrites,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Status {
     Idle,
@@ -58,6 +75,7 @@ enum Status {
 pub struct Screen {
     name: String,
     conversation: Conversation,
+    answer: Answer,
     draft: String,
     title: Option<String>,
     works: bool,
@@ -67,14 +85,16 @@ pub struct Screen {
     /// When each open question ends by itself.
     questions: HashMap<String, Option<Instant>>,
     reported: Option<(Status, Option<String>)>,
+    reports: mpsc::UnboundedSender<Report>,
 }
 
 impl Screen {
     /// `name` is what the core calls the agent.
-    pub fn open(name: &str, title: Option<String>) -> Self {
+    pub fn open(name: &str, title: Option<String>, reports: mpsc::UnboundedSender<Report>) -> Self {
         let screen = Self {
             name: name.to_owned(),
             conversation: Conversation::default(),
+            answer: Answer::default(),
             draft: String::new(),
             title,
             works: false,
@@ -82,6 +102,7 @@ impl Screen {
             delivers: false,
             questions: HashMap::new(),
             reported: None,
+            reports,
         };
         write(&format!("{PASTE_MODE}{}", screen.input_line()));
         screen
@@ -91,6 +112,7 @@ impl Screen {
         match sign {
             Sign::Update(update) => {
                 self.learn(&update);
+                self.answer.read(&update);
                 let lines = self.conversation.read(&update);
                 self.print(&lines);
             }
@@ -173,6 +195,12 @@ impl Screen {
         }
     }
 
+    /// The user wrote to the agent in a window.
+    pub fn user_writes(&self) {
+        // Without a reader, the program ends.
+        let _ = self.reports.send(Report::UserWrites);
+    }
+
     /// Tells the core the state in OSC 7501, if it changed.
     fn report(&mut self) {
         let status = if !self.questions.is_empty() {
@@ -193,8 +221,11 @@ impl Screen {
         };
         let title = self.title.as_ref().map(|title| STANDARD.encode(title));
         let title = title.map_or_else(String::new, |title| format!(":title={title}"));
-        write(&format!("\x1b]7501;state={state}:app={}{title}\x1b\\", self.name));
-        self.reported = Some(report);
+        let sequence = format!("\x1b]7501;state={state}:app={}{title}\x1b\\", self.name);
+        let last = self.reported.replace(report);
+        let has_stopped = status != Status::Working && last.is_some_and(|(last, _)| last != status);
+        let answer = has_stopped.then(|| self.answer.text());
+        let _ = self.reports.send(Report::State { sequence, answer });
     }
 
     /// Puts the lines above the input line.
@@ -250,7 +281,7 @@ fn shorten(title: impl AsRef<str>) -> String {
     title.filter(|character| !character.is_control()).take(TITLE_LENGTH).collect()
 }
 
-fn write(text: &str) {
+pub fn write(text: &str) {
     let mut terminal = io::stdout().lock();
     // The agent works on without its terminal.
     let _ = terminal.write_all(text.as_bytes());

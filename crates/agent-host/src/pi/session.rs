@@ -189,6 +189,13 @@ impl Session {
         }
     }
 
+    /// The user writes to Pi in a window.
+    pub fn user_writes(&self) {
+        if let AgentProcess::Kept(process) = self.rpc.process() {
+            process.user_writes();
+        }
+    }
+
     /// Pi gets this message from the terminal, so the keeper can forget it.
     pub fn took(&self, letter: &str) {
         if let AgentProcess::Kept(process) = self.rpc.process() {

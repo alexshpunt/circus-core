@@ -94,8 +94,16 @@ pub fn may_autostart(_explicit: bool) -> Result<(), crate::rpc::RpcError> {
     Ok(())
 }
 
-pub fn connect_error(_error: &io::Error, _existing_only: bool) -> Option<crate::rpc::RpcError> {
-    None
+/// File permissions refuse a socket with EACCES. EPERM is the sandbox that an
+/// agent puts around its commands, and only the user can open it.
+pub fn connect_error(error: &io::Error, _existing_only: bool) -> Option<crate::rpc::RpcError> {
+    (error.raw_os_error() == Some(libc::EPERM)).then(|| {
+        crate::rpc::RpcError::new(
+            "unavailable",
+            "the sandbox around this command does not let it connect to the core",
+            "run hc outside the sandbox. In Codex, ask for that with the command, or have the user add this line to ~/.codex/rules/default.rules and start Codex again: prefix_rule(pattern=[\"hc\"], decision=\"allow\")",
+        )
+    })
 }
 
 pub fn merge_env(
@@ -486,6 +494,15 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "display socket stayed live after listener drop");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn a_sandbox_that_blocks_the_socket_is_named_with_its_rule() {
+        let sandbox = connect_error(&io::Error::from_raw_os_error(libc::EPERM), true).unwrap();
+        assert!(sandbox.message.contains("sandbox"), "{}", sandbox.message);
+        assert!(sandbox.hint.contains("prefix_rule(pattern=[\"hc\"], decision=\"allow\")"), "{}", sandbox.hint);
+        // A socket of another user is a matter of file permissions.
+        assert!(connect_error(&io::Error::from_raw_os_error(libc::EACCES), true).is_none());
     }
 
     #[test]

@@ -12,6 +12,7 @@ pub mod extensions;
 pub mod history;
 pub mod journal;
 pub mod keeper;
+mod options;
 pub mod pi;
 pub mod process;
 mod program;

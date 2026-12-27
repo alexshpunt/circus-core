@@ -20,6 +20,15 @@ fn kept_terminals_close_only_on_exit_or_kill() {
 }
 
 #[test]
+fn a_kill_answers_with_the_last_record_of_a_terminal_that_goes_by_itself() {
+    let s = Session::new();
+    let t = run(&s, &["--rm", "sleep", "100"]);
+    assert_eq!(s.json(&["kill", &t])["reason"], "killed");
+    let list = s.json(&["ls", "--all"]);
+    assert!(list["terminals"].as_array().unwrap().iter().all(|one| one["address"] != t.as_str()));
+}
+
+#[test]
 fn lost_kept_terminal_restarts_in_place_in_its_last_folder() {
     let mut s = Session::new();
     s.env.push(("HC_FOREGROUND_MS".into(), "30".into()));
@@ -111,7 +120,7 @@ fn failed_shell_restart_stays_live_and_retries() {
     assert_eq!(s.json(&["ls"])["terminals"].as_array().unwrap().len(), 1);
     let r = get(&s, &t);
     assert!(r["reason"].is_null());
-    s.err(&["kill", &t]); // --rm removes it before kill can return its record.
+    assert_eq!(s.json(&["kill", &t])["reason"], "killed");
     assert_eq!(s.err(&["get", &t]).1["error"]["kind"], "not_found");
 }
 

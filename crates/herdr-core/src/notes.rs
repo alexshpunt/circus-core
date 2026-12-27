@@ -1,6 +1,7 @@
 //! Parents and children: news about a child is typed into its parent agent
 //! as a marked note, only when the parent can take it and hasn't seen it.
 
+use crate::followed::Following;
 use crate::input::{Step, paste};
 use crate::rpc::RpcError;
 use crate::runtime::{Core, State, now_ms};
@@ -35,6 +36,26 @@ fn stuck(t: &Terminal) -> bool {
     blocked(t) || says(t, "error")
 }
 
+/// Whether the parent has to hear of the child now. A followed child has more to tell than a stuck one.
+fn calls_parent(t: &Terminal) -> bool {
+    match t.following {
+        Some(_) => crate::followed::reason(t).is_some_and(crate::followed::Reason::wakes_owner),
+        None => stuck(t) || t.state == "finished",
+    }
+}
+
+/// Whether the owner still has to get the reminder. It can come late, and by then the child can work again.
+fn is_reminder(t: &Terminal) -> bool {
+    let is_due = |following: &Following| following.reminder == crate::followed::Reminder::Due;
+    t.following.as_ref().is_some_and(is_due) && t.seen < t.news && calls_parent(t)
+}
+
+/// Whether the owner of a followed child that ended is there and does not know of the end yet.
+pub(crate) fn must_hear_end(st: &State, t: &Terminal) -> bool {
+    let has_owner = || parent_id(t).and_then(|id| st.reg.terminals.get(&id)).is_some_and(|p| p.state != "finished");
+    t.following.is_some() && t.notify && t.news > t.seen.max(t.noted) && has_owner()
+}
+
 /// The last lines a plain program wrote, for its exit note: blanks dropped,
 /// long lines cut, no control characters (the note is typed in).
 fn last_lines(text: &str) -> Vec<String> {
@@ -67,6 +88,21 @@ pub struct AfarNote {
     pub text: String,
     pub grant: String,
     pub(crate) peer: Option<crate::network::Peer>,
+}
+
+/// How many terminals can be between a command and its agent.
+pub(crate) const MAX_DEPTH: usize = 8;
+
+/// The name of a script as a sender. It must not look like the address of an agent or end the tag.
+pub fn sender(name: &str) -> Result<String, String> {
+    if name.trim().is_empty() || name.contains(['"', '<', '>']) || name.contains(char::is_control) {
+        return Err("a sender needs a name without quotes, < and >".into());
+    }
+    let first = name.split_whitespace().next().unwrap_or_default();
+    if parse_id(first.rsplit('/').next().unwrap_or_default()).is_some() {
+        return Err(format!("{first} is the address of a terminal, not the name of a script"));
+    }
+    Ok(name.to_owned())
 }
 
 /// `t7 reviewer`: address, then name or template.
@@ -114,7 +150,15 @@ fn fit_tail_lines(lines: &[String], budget: usize) -> Vec<&str> {
 /// lines of a plain program that ended, shown before where to read more.
 fn note(t: &Terminal, address: &str, last: &[String], max_bytes: Option<usize>) -> String {
     let status = crate::status::active(t);
-    let (what, look) = if blocked(t) {
+    // The status of a stuck child and the exit code say more than the reason.
+    let stopped = crate::followed::reason(t).filter(|reason| match reason {
+        crate::followed::Reason::Exited => false,
+        crate::followed::Reason::WithUser => true,
+        _ => !stuck(t),
+    });
+    let (what, look) = if let Some(reason) = stopped {
+        (reason.text().to_string(), "See")
+    } else if blocked(t) {
         let kind = status.and_then(|s| s.kind.as_deref()).unwrap_or("waiting");
         (format!("is blocked ({kind})"), "See")
     } else if stuck(t) {
@@ -131,20 +175,18 @@ fn note(t: &Terminal, address: &str, last: &[String], max_bytes: Option<usize>) 
         (format!("exited ({how})"), "Read")
     };
     let name = t.name.as_ref().or(t.template.as_ref()).map(|n| format!(" {n}")).unwrap_or_default();
-    let head = format!("<hc>{address}{name} {what}");
+    let still = if is_reminder(t) { "still waits for you: it " } else { "" };
+    let head = format!("<hc>{address}{name} {still}{what}");
+    let label = if t.following.is_some() { "Its answer" } else { "Last lines" };
     let tail = format!("{look}: hc read {address}</hc>");
     let kept: Vec<&str> = match max_bytes {
         Some(limit) => {
-            let overhead = head.len() + ". Last lines:\n\n".len() + tail.len();
+            let overhead = head.len() + format!(". {label}:\n\n").len() + tail.len();
             fit_tail_lines(last, limit.saturating_sub(overhead))
         }
         None => last.iter().map(String::as_str).collect(),
     };
-    if kept.is_empty() {
-        format!("{head}. {tail}")
-    } else {
-        format!("{head}. Last lines:\n{}\n{tail}", kept.join("\n"))
-    }
+    if kept.is_empty() { format!("{head}. {tail}") } else { format!("{head}. {label}:\n{}\n{tail}", kept.join("\n")) }
 }
 
 impl Core {
@@ -153,9 +195,12 @@ impl Core {
         let t = &st.reg.terminals[&id];
         // Any end the parent hasn't seen is news, a success too: a background
         // build that worked is what it waits to hear. A plain program's shows its last lines.
-        let last = match t.state == "finished" && !t.reported {
-            true => last_lines(&self.screen_text(st, id).unwrap_or_default()),
-            false => Vec::new(),
+        let last = match &t.following {
+            // The owner has the answer already.
+            Some(Following { told_ms: Some(_), .. }) => Vec::new(),
+            Some(Following { stop: Some(stop), .. }) => crate::followed::shown_answer(&stop.answer),
+            _ if t.state == "finished" && !t.reported => last_lines(&self.screen_text(st, id).unwrap_or_default()),
+            _ => Vec::new(),
         };
         note(t, address, &last, max_bytes)
     }
@@ -164,7 +209,11 @@ impl Core {
     pub fn news(&self, st: &mut State, id: u32) {
         let Some(t) = st.reg.terminals.get_mut(&id) else { return };
         t.news += 1;
-        if std::mem::take(&mut t.told_parent) && !stuck(t) && t.is_live() {
+        if let Some(following) = &mut t.following {
+            following.reminder = Default::default();
+        }
+        // A message of a followed child can be about anything, so its owner hears of the stop too.
+        if std::mem::take(&mut t.told_parent) && t.following.is_none() && !stuck(t) && t.is_live() {
             t.seen = t.news; // a turn that ended after reporting to the parent
         }
         match (parent_id(t), &t.parent) {
@@ -177,10 +226,18 @@ impl Core {
         }
     }
 
+    /// An ordinary child tells its parent nothing about a wake that failed.
+    pub fn wake_failed_news(&self, st: &mut State, id: u32) {
+        if st.reg.terminals.get(&id).is_some_and(|t| t.following.is_some()) {
+            self.news(st, id);
+        }
+    }
+
     /// The caller looked at `id`; if it is the parent, that news is seen.
     pub fn saw(&self, caller: Option<&str>, id: u32) {
+        let caller = self.looker(caller.map(str::to_owned), id);
         let mut st = self.lock();
-        let caller = caller.map(|c| crate::remote::display_address(&st, c));
+        let caller = caller.map(|c| crate::remote::display_address(&st, &c));
         if let Some(t) = st.reg.terminals.get_mut(&id)
             && caller.is_some()
             && t.parent == caller
@@ -192,10 +249,32 @@ impl Core {
         }
     }
 
+    /// The agent that calls. It can run its commands in terminals of their own, below its terminal.
+    pub fn speaker(&self, caller: Option<&str>) -> Option<String> {
+        let st = self.lock();
+        let mut next = caller.and_then(parse_id);
+        for _ in 0..MAX_DEPTH {
+            let Some(terminal) = next.and_then(|id| st.reg.terminals.get(&id)) else { break };
+            if terminal.reported {
+                return Some(terminal.address.clone());
+            }
+            next = terminal.parent.as_deref().and_then(parse_id);
+        }
+        caller.map(str::to_owned)
+    }
+
+    /// Who looks at `id`: its parent, also when that agent runs the command in a terminal below its own.
+    pub fn looker(&self, caller: Option<String>, id: u32) -> Option<String> {
+        let speaker = self.speaker(caller.as_deref());
+        let is_parent = speaker.is_some() && self.lock().reg.terminals.get(&id).is_some_and(|t| t.parent == speaker);
+        if is_parent { speaker } else { caller }
+    }
+
     /// Text from the agent `from` (a caller address) to the agent `to`, wrapped in
     /// a tag that says who sent it. As is when either isn't an agent: a person,
-    /// a shell, a dialog. `reach`: also say how to answer (a worker's first message).
-    pub fn tagged(&self, from: Option<&str>, to: u32, text: &str, reach: bool) -> String {
+    /// a shell, a dialog. A script can give its `name` instead. `reach`: also say how to answer (a worker's first
+    /// message).
+    pub fn tagged(&self, from: Option<&str>, name: Option<&str>, to: u32, text: &str, reach: bool) -> String {
         // `notes = false`: nothing hc adds on its own, tags included.
         if !self.notes_on() {
             return text.to_string();
@@ -215,7 +294,10 @@ impl Core {
                 format!("<hc from=\"{}\" reach=\"hc send {} when done or stuck\">{text}</hc>", who(s), s.address)
             }
             Some(s) => format!("<hc from=\"{}\">{text}</hc>", who(s)),
-            None => text.to_string(),
+            None => match name.filter(|_| target.is_some_and(|t| t.status.is_some())) {
+                Some(name) => format!("<hc from=\"{name}\">{text}</hc>"),
+                None => text.to_string(),
+            },
         }
     }
 
@@ -227,10 +309,82 @@ impl Core {
             .terminals
             .values()
             .filter(|t| t.parent.as_deref() == Some(address) && t.notify)
-            .filter(|t| t.news > t.seen.max(t.noted) && (stuck(t) || t.state == "finished"))
+            .filter(|t| (t.news > t.seen.max(t.noted) || is_reminder(t)) && calls_parent(t))
             .filter(|t| !st.waited_removals.contains(&t.id()) && !st.waiting.contains_key(&(key.clone(), t.id())))
             .map(Terminal::id)
             .collect()
+    }
+
+    /// Stops of followed children that need nothing from `parent`. They go along with what it gets anyway.
+    fn quiet(&self, st: &State, address: &str) -> Vec<u32> {
+        st.reg
+            .terminals
+            .values()
+            .filter(|t| t.parent.as_deref() == Some(address) && t.notify && t.following.is_some())
+            .filter(|t| t.news > t.seen.max(t.noted) && !calls_parent(t) && crate::followed::reason(t).is_some())
+            .map(Terminal::id)
+            .collect()
+    }
+
+    /// The quiet stops for `parent` as notes, with the news that they tell, for a message that it gets now.
+    pub fn quiet_stops(&self, parent: u32) -> (Vec<String>, Vec<(u32, u64)>) {
+        let st = self.lock();
+        let quiet = self.quiet(&st, &crate::terminals::address(parent)).into_iter();
+        quiet
+            .map(|id| {
+                let child = &st.reg.terminals[&id];
+                (self.note_for(&st, id, &child.address, None), (id, child.news))
+            })
+            .unzip()
+    }
+
+    /// The parent knows this news of its children now.
+    pub fn mark_told(&self, told: &[(u32, u64)]) {
+        let now = now_ms();
+        let mut st = self.lock();
+        for (id, news) in told {
+            if let Some(t) = st.reg.terminals.get_mut(id) {
+                t.noted = t.noted.max(*news);
+                let was_reminder = is_reminder(t);
+                if let Some(following) = &mut t.following {
+                    following.told_ms = Some(now);
+                    if was_reminder {
+                        following.reminder = crate::followed::Reminder::Sent;
+                    }
+                }
+            }
+        }
+        self.save_facts(&st, told.iter().map(|(id, _)| *id));
+        for (id, _) in told {
+            self.remove_if_done(&mut st, *id);
+        }
+    }
+
+    /// Reminds each owner once about a child that it left alone.
+    fn remind(&self, limit: Duration) {
+        let now = now_ms();
+        let mut st = self.lock();
+        let forgotten = |t: &&mut Terminal| t.notify && crate::followed::is_forgotten(t, now, limit);
+        let mut reminded = Vec::new();
+        for t in st.reg.terminals.values_mut().filter(forgotten) {
+            let Some(owner) = parent_id(t) else { continue };
+            if let Some(following) = &mut t.following {
+                following.reminder = crate::followed::Reminder::Due;
+            }
+            reminded.push(t.id());
+            let _ = self.jobs.send(Job::Notes(owner));
+        }
+        self.save_facts(&st, reminded);
+    }
+
+    /// Reminds owners for as long as the core runs.
+    pub async fn run_reminders(self: Arc<Self>) {
+        let limit = crate::followed::remind_after();
+        let mut look = tokio::time::interval((limit / 20).max(Duration::from_millis(50)));
+        loop {
+            look.tick().await;
+            self.remind(limit);
+        }
     }
 
     /// Runs jobs for as long as the core runs.
@@ -366,7 +520,11 @@ impl Core {
                 if !can_take_note(t) {
                     return Err(RpcError::new("busy", "the parent got busy", ""));
                 }
-                let kids = self.unseen(st, &crate::terminals::address(parent));
+                let address = crate::terminals::address(parent);
+                let mut kids = self.unseen(st, &address);
+                if !kids.is_empty() {
+                    kids.extend(self.quiet(st, &address));
+                }
                 let mut text: Vec<String> =
                     kids.iter().map(|id| self.note_for(st, *id, &st.reg.terminals[id].address, None)).collect();
                 let mut delivered_seqs = Vec::new();
@@ -430,12 +588,8 @@ impl Core {
                 st.afar_notes.remove(&parent);
             }
         }
-        for (id, news) in &told {
-            if let Some(t) = st.reg.terminals.get_mut(id) {
-                t.noted = t.noted.max(*news);
-            }
-        }
-        self.save_facts(&st, told.iter().map(|(id, _)| *id));
+        drop(st);
+        self.mark_told(&told);
         Ok(!told.is_empty() || sent_afar)
     }
 }
@@ -444,6 +598,14 @@ impl Core {
 mod tests {
     use super::*;
     use crate::terminals::{NewTerminal, Registry};
+
+    #[test]
+    fn a_script_cannot_look_like_an_agent() {
+        assert_eq!(sender("nightly build").as_deref(), Ok("nightly build"));
+        for name in ["", " ", "t7", "t7 boss", "vps/t7 boss", "a\"b", "<hc>", "a\nb"] {
+            assert!(sender(name).is_err(), "{name:?}");
+        }
+    }
 
     #[test]
     fn notes_say_what_happened_and_where_to_look() {

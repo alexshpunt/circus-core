@@ -3,6 +3,34 @@
 Details that the short agent manual (`hc --skill`) leaves out. They describe this fork,
 [docs/FORK.md](./FORK.md) lists what it changes. Exact flags: `hc <command> --help`.
 
+## Agents with helpers
+
+An agent can start other agents and follow them. Each helper is a chat of its own on the agent host.
+
+- `hc agents start "<task>"` starts one in this folder. It is the same agent as yours unless you name another one with
+  `--agent claude`, `codex`, `opencode` or `pi`. `--model` and `--effort` take a part of a name that only one value
+  has. `--set <option>=<value>` sets any other option of that agent. A wrong value is refused with the list of the
+  right ones, and no helper stays behind.
+- `hc agents start --fork "<task>"` starts the helper with your whole conversation. This works for an agent that is
+  itself a chat of the host, and only with the same agent.
+- The core tells you about each stop: the last answer of the helper comes as a message and starts your turn. A stop
+  that needs nothing from you waits for the next `<hc>` message to you: the helper waits for its own helpers, asks a
+  person, or talks with a person. If you leave a helper that waits for you alone, one reminder comes five minutes
+  after you got the news.
+- A helper that you started ends with you, and `hc kill <t>` ends it with its own helpers. One that you claimed stays.
+- `hc agents last <t>` prints the last answer whole, up to 20,000 characters. The record of `hc get` and `hc ls` has
+  only its beginning. `hc read <t>` shows the conversation as text. Write to a helper with `hc send`.
+- `hc agents claim <t>` follows an agent that runs already, `hc agents release <t>` ends that. One agent has one owner,
+  and both are on the same machine.
+- When a person writes to a helper in a window, its stops are for that person. `hc agents give-back <t>` returns it.
+- A message from an agent has its sender: `<hc from="t7 review">`. A script gives its name with
+  `hc send --from <name>`. Without it the message looks like one from the user.
+- The API: `terminal.follow` sets or clears the `owner`. With `ends_with_owner`, the terminal ends when the owner
+  ends. A program tells about its stop with `terminal.stopped` right before it reports the new status: `stop` has the
+  `answer` and `waits_for` (`nothing`, `own_work`, `user` or `unknown`), `with_user` says whether a person talks
+  with it. Both facts are in `following` of `terminal.get`, and changes come as the event `follow`. A whole answer
+  needs `"fields": ["following"]`.
+
 ## Read and wait
 
 ```sh
@@ -410,3 +438,6 @@ cannot observe them.
   3 not_found, 7 needs_target, 9 blocked, 10 status_mismatch, 11 finished, 12 no_server.
 - Codex must run as `codex --no-daemon` (including templates), or its commands
   execute outside hc.
+- The sandbox of an agent can block the socket of the core. In Codex, the line
+  `prefix_rule(pattern=["hc"], decision="allow")` in `~/.codex/rules/default.rules`
+  runs `hc` outside of it. Codex reads the rules when it starts.

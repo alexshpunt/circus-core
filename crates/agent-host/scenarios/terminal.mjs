@@ -3,11 +3,11 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { equal, includes, pause, until } from "./checks.mjs";
 import { scenarios } from "./scenarios.mjs";
 import { updateOf } from "./talk.mjs";
 
 const run = promisify(execFile);
-const pause = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
 export const terminalScenarios = {
   "hc: title and state": async (talk) => {
@@ -128,7 +128,7 @@ export const terminalScenarios = {
   },
 };
 
-async function terminalOf(talk) {
+export async function terminalOf(talk) {
   const start = await readFile(join(talk.sessions, `${talk.sessionId}.start`), "utf8");
   return JSON.parse(start).terminal;
 }
@@ -147,7 +147,7 @@ async function screen(talk) {
 }
 
 /** Whether the line shows a message of the user with this word. An agent sends it whole or in chunks. */
-function isMessage(line, word) {
+export function isMessage(line, word) {
   const { sessionUpdate, content } = updateOf(line) ?? {};
   return Boolean(sessionUpdate?.startsWith("user_message")) && JSON.stringify(content).includes(word);
 }
@@ -156,17 +156,4 @@ function isMessage(line, word) {
 function messages(talk, after, word) {
   const shown = talk.host.lines.filter((line) => line.seq > after && isMessage(line, word));
   return new Set(shown.map((line) => updateOf(line).messageId)).size;
-}
-
-async function until(what, isTrue, seconds) {
-  for (const end = Date.now() + seconds * 1000; Date.now() < end; await pause(0.1)) if (await isTrue()) return;
-  throw new Error(`Not ${what} after ${seconds} s`);
-}
-
-function equal(actual, expected) {
-  if (actual !== expected) throw new Error(`${JSON.stringify(actual)} instead of ${JSON.stringify(expected)}`);
-}
-
-function includes(whole, part) {
-  if (!whole.includes(part)) throw new Error(`No ${JSON.stringify(part)} in ${JSON.stringify(whole)}`);
 }

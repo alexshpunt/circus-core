@@ -144,10 +144,11 @@ pub fn records(journal: &Journal) -> Vec<Value> {
     whole.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
 }
 
-pub async fn serve(host: Host) -> SocketAddr {
+pub async fn serve(host: impl Into<Arc<Host>>) -> SocketAddr {
+    let host = host.into();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, router(Arc::new(host))).await });
+    tokio::spawn(async move { axum::serve(listener, router(host)).await });
     address
 }
 

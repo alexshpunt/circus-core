@@ -1,10 +1,12 @@
 //! The side of the host: starts keepers in terminals of Herdr Core and talks to them.
 
 use std::{
+    collections::HashSet,
     fs::{self, DirBuilder},
     io, mem,
     os::unix::fs::{DirBuilderExt, symlink},
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -18,9 +20,9 @@ use tokio::{
 };
 
 use super::{
-    Frame, Order, PROGRAM, Pipe, Record, Report, SocketLines, control_line,
+    Frame, Knock, Order, PROGRAM, Pipe, Record, Report, SocketLines, control_line,
     core::Core,
-    files::{SessionFiles, Start},
+    files::{SessionFiles, Start, helpers, session_in},
     keep_command, record_line, split,
 };
 use crate::{
@@ -35,9 +37,11 @@ const PRIVATE: u32 = 0o700;
 /// Starts and finds the keepers of the sessions.
 #[derive(Clone, Debug)]
 pub struct Keepers {
-    core: Core,
+    pub(super) core: Core,
     /// Has the files of the sessions.
     folder: PathBuf,
+    /// The terminals of the helpers that talk with the user.
+    with_user: Arc<Mutex<HashSet<String>>>,
 }
 
 /// The agent of a session with everything that it prints from now on.
@@ -69,6 +73,16 @@ impl Past {
     }
 }
 
+/// A session that an agent started for its own work.
+pub struct Helper {
+    pub session: Knock,
+    pub title: Option<String>,
+    /// Nothing if the helper was started outside of a chat, or if its owner is gone.
+    pub owner: Option<Knock>,
+    /// The user wrote to it, so its owner hears nothing from it.
+    pub with_user: bool,
+}
+
 /// An agent behind its keeper. It works on when this value drops.
 pub struct KeptProcess {
     lines: mpsc::UnboundedSender<String>,
@@ -85,7 +99,7 @@ impl Keepers {
             .create(&folder)
             .with_context(|| format!("create {}", folder.display()))?;
         point_to(program, &folder.join(PROGRAM)).context("point to the program of the keepers")?;
-        Ok(Self { core: Core::new(core), folder })
+        Ok(Self { core: Core::new(core), folder, with_user: Arc::default() })
     }
 
     pub fn folder(&self) -> &Path {
@@ -121,6 +135,58 @@ impl Keepers {
             let _ = self.core.kill(terminal, &start.label).await;
         }
         files.remove().context("remove the files of the session")
+    }
+
+    /// The agent in this terminal.
+    pub fn session_in(&self, terminal: &str) -> Option<Knock> {
+        let (session, start) = session_in(&self.folder, terminal)?;
+        Some(Knock::new(&session, &start))
+    }
+
+    /// Remembers who started the session. `owner` is a terminal, because the session in it can change.
+    pub fn set_owner(&self, session: &str, owner: Option<&str>) -> Result<()> {
+        self.files(session).write_owner(owner.unwrap_or_default()).context("write the owner of the helper")
+    }
+
+    /// The helpers that work, wait or sleep.
+    pub fn helpers(&self) -> Result<Vec<Helper>> {
+        let sessions = helpers(&self.folder).context("read the helpers")?;
+        let known = sessions.into_iter().filter_map(|session| {
+            let files = self.files(&session);
+            let start = files.start().ok()?;
+            let owner = files.owner().and_then(|terminal| self.session_in(&terminal));
+            let with_user = start.terminal.as_ref().is_some_and(|terminal| self.talks_with_user(terminal));
+            Some(Helper { session: Knock::new(&session, &start), title: start.title, owner, with_user })
+        });
+        Ok(known.collect())
+    }
+
+    /// The stops of the helper are for its owner again.
+    pub async fn give_back(&self, session: &str) -> Result<()> {
+        let terminal = self.files(session).start()?.terminal.context("the helper has no terminal")?;
+        self.core.give_back(&terminal).await
+    }
+
+    /// Returns whether this is new.
+    pub(super) fn set_with_user(&self, terminal: &str, with_user: bool) -> bool {
+        let mut talks = self.with_user.lock().unwrap();
+        if with_user { talks.insert(terminal.to_owned()) } else { talks.remove(terminal) }
+    }
+
+    fn talks_with_user(&self, terminal: &str) -> bool {
+        self.with_user.lock().unwrap().contains(terminal)
+    }
+
+    /// The terminal of an open session. The keeper can still be on the way to it or to the name of the session.
+    pub async fn terminal_of(&self, session: &str) -> Result<String> {
+        let end = Instant::now() + START_LIMIT;
+        while Instant::now() < end {
+            if let Ok(Start { terminal: Some(terminal), .. }) = self.files(session).start() {
+                return Ok(terminal);
+            }
+            sleep(LOOK_AGAIN).await;
+        }
+        bail!("{session} has no terminal")
     }
 
     async fn connect(&self, session: &str) -> Option<Connection> {
@@ -276,6 +342,11 @@ impl KeptProcess {
         let id = id.to_owned();
         // Without a keeper the message waits in its file.
         let _ = self.queue(control_line(&Order::Taken { id }));
+    }
+
+    /// The user writes to the agent in a window. Call this before the message itself.
+    pub fn user_writes(&self) {
+        let _ = self.queue(control_line(&Order::UserWrites));
     }
 
     /// Ends the agent and returns when it is gone.

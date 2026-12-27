@@ -185,6 +185,9 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /files/content?path=…&within=…` | The bytes of a file. The header `range` asks for a part |
 | `GET /files/names?path=~/dev/shop` | `{names, cut}`: the files in a folder and in all its folders, for a search. What Git ignores is left out. `cut` tells that there are more than 100,000 |
 | `GET /folders?within=dev` | `{home, folders}`: the home of the user, and the names of the folders in this folder of it |
+| `GET /helpers` | The chats that agents started with `hc agents start`: `[{agent, session, folder, title, owner, with_user}]`. `owner` is `{agent, session}` or `null`. `with_user` tells that the user wrote to the helper, so its owner hears nothing from it. After each start and each change of the owner or of `with_user`, also by a command of an agent, the journal has the note `_circus/helpers_changed` |
+| `POST /helpers` | Starts a helper: `{owner, agent, folder, fork, model, options}` |
+| `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
 | `PUT /settings` | Replaces the settings |
@@ -193,7 +196,7 @@ The host does not use the ACP library for Rust. It passes messages as they are, 
 
 ## Scenarios
 
-[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build this crate first. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core.
+[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build `herdr-core` first, or name another `hc` with `HC=/path/to/hc`. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core. The scenarios of [helpers.mjs](./scenarios/helpers.mjs) start a core of their own, because the core of the user must not get its commands: `run.mjs codex helpers`.
 
 `hc: question` fails for Pi: its question waits in the form of an [extension](#extensions), and the keeper does not see it, so `hc` shows `working`.
 

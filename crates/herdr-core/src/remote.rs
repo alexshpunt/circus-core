@@ -992,6 +992,17 @@ fn apply(record: &mut Value, kind: &str, data: &Value) {
         "turn" => set(record, &["turn"]),
         "title" => set(record, &["title"]),
         "labels" => set(record, &["labels"]),
+        "follow" => {
+            set(record, &["parent"]);
+            if data["followed"] == true {
+                // The event does not have the stop, so the last one stays.
+                let mut following = record["following"].as_object().cloned().unwrap_or_default();
+                following.insert("with_user".into(), data["with_user"].clone());
+                record["following"] = following.into();
+            } else {
+                record.as_object_mut().map(|r| r.remove("following"));
+            }
+        }
         "keep" => {
             set(record, &["keep"]);
             if data["keep"] == false {

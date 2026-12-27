@@ -1,0 +1,44 @@
+//! What the core has to know about the agent, in the order in which it happened.
+
+use std::time::Duration;
+
+use tokio::{sync::mpsc, time::timeout};
+
+use super::{core::Core, files::Start};
+use crate::terminal::{self, Report};
+
+/// A core that hangs must not hide the state of the agent.
+const CORE_LIMIT: Duration = Duration::from_secs(5);
+
+/// Passes the reports on for as long as the keeper runs. The core gets the facts about a stop before the state that
+/// shows it, because the state makes it tell the owner of the agent.
+pub fn pass_on(start: &Start) -> mpsc::UnboundedSender<Report> {
+    let (sender, mut reports) = mpsc::unbounded_channel();
+    let core = Core::new(start.core.clone());
+    let own_terminal = start.terminal.clone();
+    tokio::spawn(async move {
+        let mut has_failed = false;
+        while let Some(report) = reports.recv().await {
+            if let Some(own_terminal) = &own_terminal
+                && let Err(error) = tell(&core, own_terminal, &report).await
+                && !has_failed
+            {
+                // The next stops would only repeat it.
+                has_failed = true;
+                terminal::note(&format!("The core does not know why the agent stopped: {error:#}"));
+            }
+            if let Report::State { sequence, .. } = report {
+                terminal::write(&sequence);
+            }
+        }
+    });
+    sender
+}
+
+async fn tell(core: &Core, terminal: &str, report: &Report) -> anyhow::Result<()> {
+    match report {
+        Report::State { answer: Some(answer), .. } => timeout(CORE_LIMIT, core.stopped(terminal, answer)).await?,
+        Report::State { answer: None, .. } => Ok(()),
+        Report::UserWrites => timeout(CORE_LIMIT, core.user_writes(terminal)).await?,
+    }
+}

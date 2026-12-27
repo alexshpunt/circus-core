@@ -1,18 +1,22 @@
-// Runs the scenarios with one agent: node crates/agent-host/scenarios/run.mjs codex ["short answer" …]
+// Runs the scenarios with one agent: node crates/agent-host/scenarios/run.mjs codex [helpers] ["short answer" …]
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agents } from "./agents.mjs";
+import { CoreHost } from "./core-host.mjs";
+import { helperScenarios } from "./helpers.mjs";
 import { Host } from "./host.mjs";
 import { scenarios as chatScenarios } from "./scenarios.mjs";
 import { Talk } from "./talk.mjs";
 import { terminalScenarios } from "./terminal.mjs";
 
-const scenarios = { ...chatScenarios, ...terminalScenarios };
 const [name, ...wanted] = process.argv.slice(2);
 const agent = agents[name];
 if (!agent) throw new Error(`Choose an agent: ${Object.keys(agents).join(", ")}`);
+const withHelpers = wanted[0] === "helpers";
+if (withHelpers) wanted.shift();
+const scenarios = withHelpers ? helperScenarios : { ...chatScenarios, ...terminalScenarios };
 const names = wanted.length ? wanted : Object.keys(scenarios);
 const unknown = names.filter((each) => !scenarios[each]);
 if (unknown.length) throw new Error(`There is no scenario: ${unknown.join(", ")}`);
@@ -23,12 +27,12 @@ await mkdir(results, { recursive: true });
 const folder = await mkdtemp(join(tmpdir(), `circus-${name}-`));
 for (const [file, content] of Object.entries(agent.files ?? {})) await writeFile(join(folder, file), content);
 
-const host = new Host();
+const host = withHelpers ? new CoreHost() : new Host();
 // Another folder than the one of Herdr Core, which has a host of its own. Short, because the path of a socket has a limit.
 const state = await mkdtemp(join(tmpdir(), "agent-host-"));
 await host.start(state, { PI_CODING_AGENT_SESSION_DIR: join(results, "pi-sessions") });
 const talk = new Talk(host, agent, folder);
-talk.sessions = join(state, "agents", "sessions");
+talk.sessions = join(host.state ?? state, "agents", "sessions");
 talk.answerQuestions();
 
 const parts = [];

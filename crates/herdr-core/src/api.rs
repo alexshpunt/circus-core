@@ -47,6 +47,7 @@ pub const IDENTITY_VARS: &[&str] = &["TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSI
 
 mod doc;
 mod exit_fallback;
+mod follow;
 mod input_fence;
 mod keep;
 mod put;
@@ -186,6 +187,10 @@ methods! { Ctx<'_>;
         "Restart a kept terminal in place using its recovery command, preserving its children. Returns after wake.", errors ["not_found", "machine_unknown", "not_eligible", "unavailable", "spawn_failed", "denied"];
     "terminal.sleep_options" => terminal_sleep_options, SleepOptionsParams => Public,
         "Set the terminal sleep timeout override or hold; null resets and an absent field is unchanged.", errors ["not_found", "machine_unknown", "unavailable", "denied"];
+    "terminal.follow" => follow::follow, follow::FollowParams => Public,
+        "Make an agent the followed child of `owner`: the owner gets a note when the child stops and needs it, hears of its other stops with the next note, and gets one reminder after 5 minutes. A null owner ends that.", errors ["not_found", "invalid_params", "conflict", "unavailable", "denied"];
+    "terminal.stopped" => follow::stopped, follow::StoppedParams => Public,
+        "For the program of a followed child: its last answer and what it waits for, sent before the status that ends the turn, and whether a person talks with it. Changes nothing for other terminals.", errors ["not_found", "unavailable", "denied"];
     "terminal.label" => terminal_label, LabelParams => LabelResult,
         "Set or remove labels (free-form `key=value`, never interpreted). With return_record false, return only the address and whether labels changed.",
         errors ["not_found", "machine_unknown", "invalid_params", "unavailable", "denied"];
@@ -525,6 +530,7 @@ async fn terminal_process(core: Ctx<'_>, p: ProcessParams) -> Result<ProcessResu
 
 async fn terminal_kill(core: Ctx<'_>, p: TerminalParams) -> Result<Public, RpcError> {
     let id = resolve(core, &p.terminal)?;
+    let mut held = None;
     let live = {
         let mut st = core.lock();
         let t = st.reg.terminals.get(&id).expect("resolved terminal");
@@ -536,7 +542,12 @@ async fn terminal_kill(core: Ctx<'_>, p: TerminalParams) -> Result<Public, RpcEr
             core.save(&st);
             false
         } else if t.is_live() {
+            let rm = t.rm;
             st.killing.insert(id);
+            // Someone else that already holds it lets it go.
+            if rm && st.waited_removals.insert(id) {
+                held = Some(KillHold { core, id });
+            }
             true
         } else {
             false
@@ -547,8 +558,29 @@ async fn terminal_kill(core: Ctx<'_>, p: TerminalParams) -> Result<Public, RpcEr
     }
     core.saw(p.caller.as_deref(), id); // covers the exit it caused
     let result = record(core, id).map(Public);
+    drop(held);
     core.flush_saved().await?;
     result
+}
+
+/// Keeps a `--rm` terminal until the kill that ends it has its last record.
+struct KillHold<'a> {
+    core: &'a Core,
+    id: u32,
+}
+
+impl Drop for KillHold<'_> {
+    fn drop(&mut self) {
+        let mut st = self.core.lock();
+        st.waited_removals.remove(&self.id);
+        self.core.remove_if_done(&mut st, self.id);
+        // It is still there when its owner has to hear of the end.
+        if let Some(owner) =
+            st.reg.terminals.get(&self.id).and_then(|t| t.parent.as_deref()).and_then(crate::terminals::parse_id)
+        {
+            let _ = self.core.jobs.send(crate::notes::Job::Notes(owner));
+        }
+    }
 }
 
 async fn terminal_rm(core: Ctx<'_>, p: TerminalParams) -> Result<RemoveResult, RpcError> {
@@ -726,11 +758,21 @@ async fn terminal_attach(core: Ctx<'_>, p: AttachParams) -> Result<AttachResult,
 async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcError> {
     let timeout = wait_timeout(core, p.timeout)?; // checked before anything is typed
     let id = resolve(core, &p.terminal)?;
-    let text = core.tagged(p.caller.as_deref(), id, &p.text, false);
+    if let Some(name) = &p.sender {
+        crate::notes::sender(name)
+            .map_err(|problem| RpcError::new("invalid_params", problem, "use the name of the script"))?;
+    }
+    // A script that gives its name speaks for itself.
+    let speaker = if p.sender.is_some() { p.caller.clone() } else { core.speaker(p.caller.as_deref()) };
+    let text = core.tagged(speaker.as_deref(), p.sender.as_deref(), id, &p.text, false);
+    // With a tag, it is a message for an agent, which can hold the news that did not call the agent.
+    let (notes, told) = if text == p.text { Default::default() } else { core.quiet_stops(id) };
+    let text = [vec![text], notes].concat().join("\n");
     core.core.wake_for_send(id).await?;
     let only_if = p.only_if.map(|w| word(&w));
     let sent = core.send(id, &text, p.force, only_if.as_deref()).await?;
-    if let Some(child) = p.caller.as_deref().and_then(crate::terminals::parse_id) {
+    core.mark_told(&told);
+    if let Some(child) = speaker.as_deref().and_then(crate::terminals::parse_id) {
         let mut st = core.lock();
         if let Some(c) = st
             .reg
@@ -743,13 +785,12 @@ async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcEr
     }
     if sent.status.as_deref() == Some("working") {
         let mut st = core.lock();
-        let from = p
-            .caller
+        let from = speaker
             .as_deref()
             .and_then(crate::terminals::parse_id)
             .and_then(|c| st.reg.terminals.get(&c))
             .map(|t| t.address.clone())
-            .or_else(|| p.caller.clone().filter(|c| c.contains('/')));
+            .or_else(|| speaker.clone().filter(|c| c.contains('/')));
         st.messages.insert(id, from);
         drop(st);
         core.changed.notify_waiters();

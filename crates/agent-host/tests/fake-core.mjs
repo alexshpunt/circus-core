@@ -2,6 +2,7 @@
 // Stands for `hc`. The address of a terminal is the path of its file, so the commands share nothing else.
 import { execFileSync, spawn } from "node:child_process";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   openSync,
@@ -10,6 +11,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 
 const [command, ...words] = process.argv.slice(2);
 const [address] = words;
@@ -18,6 +21,9 @@ const program = words.slice(end + 1);
 const after = (name) => words[words.indexOf(name) + 1];
 
 const part = (terminal, name) => `${terminal}.${name}`;
+/** The events so far, one line each. The tests write there too. */
+const eventsOf = (folder) => `${folder}.events`;
+const linesOf = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
 const read = (terminal) => JSON.parse(readFileSync(terminal, "utf8"));
 
 function pid(terminal) {
@@ -77,8 +83,28 @@ const commands = {
   },
   connect() {
     const { id, params } = JSON.parse(readFileSync(0, "utf8"));
+    if (params.with_user === false) {
+      const events = eventsOf(dirname(params.terminal));
+      const { data } = linesOf(events)
+        .map((line) => JSON.parse(line).params)
+        .findLast((event) => event.terminal === params.terminal);
+      const event = { terminal: params.terminal, type: "follow", data: { ...data, with_user: false } };
+      appendFileSync(events, `${JSON.stringify({ method: "event", params: event })}\n`);
+    }
     const answer = existsSync(params.terminal) ? { result: {} } : { error: "no terminal" };
     console.log(JSON.stringify({ id, ...answer }));
+  },
+  events() {
+    const test = process.ppid;
+    const isOurs = (name) => name.startsWith("circus-") && name.endsWith(`-${test}-terminals.events`);
+    let told = 0;
+    console.log(JSON.stringify({ terminals: [] }));
+    setInterval(() => {
+      if (process.ppid !== test) process.exit();
+      const lines = readdirSync(tmpdir()).filter(isOurs).flatMap((name) => linesOf(`${tmpdir()}/${name}`));
+      for (const line of lines.slice(told)) console.log(line);
+      told = lines.length;
+    }, 20);
   },
 };
 commands[command]();

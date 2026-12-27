@@ -480,6 +480,39 @@
         ],
         "type": "object"
       },
+      "Following": {
+        "properties": {
+          "reminder": {
+            "$ref": "#/components/schemas/Reminder",
+            "description": "The owner left the last stop alone for too long."
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Stop"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the program told about its last stop; null for one that tells nothing."
+          },
+          "told_ms": {
+            "description": "When the owner got the last stop; null while it does not know of it.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "with_user": {
+            "description": "A person talks with it, so its stops are for that person until they give it back.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "Foreground": {
         "properties": {
           "argv": {
@@ -1907,6 +1940,15 @@
         ],
         "type": "object"
       },
+      "Reminder": {
+        "description": "The one reminder about a stop.",
+        "enum": [
+          "none",
+          "due",
+          "sent"
+        ],
+        "type": "string"
+      },
       "RemoveResult": {
         "properties": {
           "removed": {
@@ -2104,6 +2146,17 @@
               }
             ],
             "description": "Template runs: whether the first message went in."
+          },
+          "following": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Following"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "It works for its parent, which hears of each of its stops; null for an ordinary child."
           },
           "foreground": {
             "anyOf": [
@@ -2622,6 +2675,21 @@
         ],
         "type": "object"
       },
+      "Stop": {
+        "description": "What only the program itself knows about a stop.",
+        "properties": {
+          "answer": {
+            "default": "",
+            "description": "The last answer of the agent.",
+            "type": "string"
+          },
+          "waits_for": {
+            "$ref": "#/components/schemas/WaitsFor",
+            "default": "unknown"
+          }
+        },
+        "type": "object"
+      },
       "StopResult": {
         "properties": {
           "stopped": {
@@ -2831,6 +2899,17 @@
               }
             ],
             "description": "A template first message that was not sent; retained for later inspection."
+          },
+          "following": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Following"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "It works for its parent, which hears of each of its stops; null for an ordinary child."
           },
           "foreground": {
             "anyOf": [
@@ -3114,6 +3193,7 @@
           "parent",
           "notify",
           "die_with_parent",
+          "following",
           "rm",
           "template",
           "first_message",
@@ -3235,6 +3315,32 @@
           "children"
         ],
         "type": "object"
+      },
+      "WaitsFor": {
+        "description": "What starts the next turn of the agent.",
+        "oneOf": [
+          {
+            "enum": [
+              "unknown"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "nothing",
+            "description": "Only a new message.",
+            "type": "string"
+          },
+          {
+            "const": "own_work",
+            "description": "The end of its background work.",
+            "type": "string"
+          },
+          {
+            "const": "user",
+            "description": "The answer of a person to a form.",
+            "type": "string"
+          }
+        ]
       }
     }
   },
@@ -5399,6 +5505,154 @@
       }
     },
     {
+      "description": "Make an agent the followed child of `owner`: the owner gets a note when the child stops and needs it, hears of its other stops with the next note, and gets one reminder after 5 minutes. A null owner ends that.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32602,
+          "data": {
+            "kind": "invalid_params"
+          },
+          "message": "invalid_params"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "conflict"
+          },
+          "message": "conflict"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.follow",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "End it when the owner ends, as for a helper that the owner started for its own work.",
+          "name": "ends_with_owner",
+          "required": false,
+          "schema": {
+            "default": false,
+            "description": "End it when the owner ends, as for a helper that the owner started for its own work.",
+            "type": "boolean"
+          }
+        },
+        {
+          "description": "The agent that it works for from now on. Null ends that.",
+          "name": "owner",
+          "required": false,
+          "schema": {
+            "description": "The agent that it works for from now on. Null ends that.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "name": "terminal",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
+      "description": "For the program of a followed child: its last answer and what it waits for, sent before the status that ends the turn, and whether a person talks with it. Changes nothing for other terminals.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.stopped",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "stop",
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Stop"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        {
+          "name": "terminal",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "description": "True when a person writes to it, false when they give it back to its owner.",
+          "name": "with_user",
+          "required": false,
+          "schema": {
+            "description": "True when a person writes to it, false when they give it back to its owner.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
       "description": "Set or remove labels (free-form `key=value`, never interpreted). With return_record false, return only the address and whether labels changed.",
       "errors": [
         {
@@ -5893,6 +6147,18 @@
               }
             ],
             "description": "Only type if the status is exactly this."
+          }
+        },
+        {
+          "description": "The name of the script that sends, for the agent that reads it. A message from an agent has its address anyway.",
+          "name": "sender",
+          "required": false,
+          "schema": {
+            "description": "The name of the script that sends, for the agent that reads it. A message from an agent has its address anyway.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         {

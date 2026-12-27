@@ -826,6 +826,9 @@ pub struct SendParams {
     /// With wait: seconds before it checks in (default: config, else 180).
     #[arg(long, value_parser = cli_seconds)]
     pub timeout: Option<f64>,
+    /// The name of the script that sends, for the agent that reads it. A message from an agent has its address anyway.
+    #[arg(long = "from", value_name = "NAME", value_parser = crate::notes::sender)]
+    pub sender: Option<String>,
     /// Who is sending (`HC_TERMINAL_ID`, else the calling process's parent), so a
     /// bare wait from the same caller waits for this send's turn.
     #[arg(skip)]
