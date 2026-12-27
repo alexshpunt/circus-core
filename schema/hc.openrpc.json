@@ -497,6 +497,15 @@
             ],
             "description": "What the program told about its last stop; null for one that tells nothing."
           },
+          "told_ms": {
+            "description": "When the owner got the last stop; null while it does not know of it.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "with_user": {
             "description": "A person talks with it, so its stops are for that person until they give it back.",
             "type": "boolean"
@@ -5537,6 +5546,16 @@
       "name": "terminal.follow",
       "paramStructure": "by-name",
       "params": [
+        {
+          "description": "End it when the owner ends, as for a helper that the owner started for its own work.",
+          "name": "ends_with_owner",
+          "required": false,
+          "schema": {
+            "default": false,
+            "description": "End it when the owner ends, as for a helper that the owner started for its own work.",
+            "type": "boolean"
+          }
+        },
         {
           "description": "The agent that it works for from now on. Null ends that.",
           "name": "owner",
