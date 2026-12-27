@@ -85,6 +85,13 @@ pub struct Call<'a> {
     pub can_wait: bool,
 }
 
+impl<'a> Call<'a> {
+    /// A call from this process, without a connection.
+    pub fn local(core: &'a Arc<Core>) -> Self {
+        Self { core, conn: None, peer: None, plain: None, can_wait: true }
+    }
+}
+
 impl std::ops::Deref for Call<'_> {
     type Target = Arc<Core>;
     fn deref(&self) -> &Arc<Core> {
