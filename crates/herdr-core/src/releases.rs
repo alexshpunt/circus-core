@@ -26,7 +26,7 @@ pub struct Target {
 /// GitHub redirects this first name of the repository. Older cores accept only this one in a manifest.
 const FORK_RELEASES: &str = "https://github.com/alexshpunt/herdr-core/releases";
 /// The name of the repository now. A manifest can name it once no older core is in use.
-const RENAMED_RELEASES: &str = "https://github.com/alexshpunt/circus-herdr-core/releases";
+const RENAMED_RELEASES: &str = "https://github.com/alexshpunt/circus-core/releases";
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Version {
@@ -244,7 +244,7 @@ mod tests {
         assert!(validate_manifest(&valid, Some("0.1.21-fork.18.1"), true).is_err());
         let mut wrong = valid;
         let url = &mut wrong.targets.get_mut("linux-x86_64").unwrap().url;
-        *url = url.replace("/herdr-core/", "/circus-herdr-core/");
+        *url = url.replace("/herdr-core/", "/circus-core/");
         assert!(validate_manifest(&wrong, None, true).is_ok());
         wrong.targets.get_mut("linux-x86_64").unwrap().url = "https://releases.herdr.dev/core/archive.tar.gz".into();
         assert!(validate_manifest(&wrong, None, true).is_err());
