@@ -102,6 +102,27 @@ fn an_owner_that_does_nothing_gets_one_reminder() {
 }
 
 #[test]
+fn a_reminder_that_comes_too_late_is_dropped() {
+    let s = session(3000);
+    let body = format!("r state=idle; w dialog; r state=blocked:kind=permission; w answered; {OWNER}");
+    let owner = run(&s, "boss", &body);
+    let child = run(&s, "asker", "r state=working; w a; r state=idle; w b; r state=working; sleep 100");
+    follow(&s, &child, Some(&owner));
+    stopped(&s, &child, "Which branch?", "nothing");
+    touch(&s, "a");
+    wait_until("the note", || get(&s, &child)["following"]["told_ms"].is_u64());
+    touch(&s, "dialog");
+    wait_until("the reminder", || get(&s, &child)["following"]["reminder"] == "due");
+
+    touch(&s, "b");
+    wait_state(&s, &child, "working");
+    touch(&s, "answered");
+    wait_until("the first note", || text(&s, &owner).contains("got:Which branch?"));
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(!text(&s, &owner).contains("still waits for you"), "{}", text(&s, &owner));
+}
+
+#[test]
 fn an_owner_that_reads_the_answer_in_a_terminal_below_its_own_gets_no_reminder() {
     let s = session(1500);
     let owner = run(&s, "boss", OWNER);

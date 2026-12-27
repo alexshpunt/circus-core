@@ -39,13 +39,15 @@ fn stuck(t: &Terminal) -> bool {
 /// Whether the parent has to hear of the child now. A followed child has more to tell than a stuck one.
 fn calls_parent(t: &Terminal) -> bool {
     match t.following {
-        Some(_) => crate::followed::reason(t).is_some_and(crate::followed::Reason::wakes_owner) || is_reminder(t),
+        Some(_) => crate::followed::reason(t).is_some_and(crate::followed::Reason::wakes_owner),
         None => stuck(t) || t.state == "finished",
     }
 }
 
+/// Whether the owner still has to get the reminder. It can come late, and by then the child can work again.
 fn is_reminder(t: &Terminal) -> bool {
-    t.following.as_ref().is_some_and(|following| following.reminder == crate::followed::Reminder::Due)
+    let is_due = |following: &Following| following.reminder == crate::followed::Reminder::Due;
+    t.following.as_ref().is_some_and(is_due) && t.seen < t.news && calls_parent(t)
 }
 
 /// Whether the owner of a followed child that ended is there and does not know of the end yet.
