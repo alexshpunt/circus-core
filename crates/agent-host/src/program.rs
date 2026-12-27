@@ -69,7 +69,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let journal = Arc::new(Journal::create(&folder.join("journal"))?);
     println!("Journal: {}", journal.path().display());
 
-    let extensions = Extensions::installed();
+    let extensions = Extensions::open(folder.join("extensions.json"));
     let bridge = write_bridge(folder)?;
     let extend = |agent: AgentSpec| agent.extended_by(extensions.clone(), &bridge);
 

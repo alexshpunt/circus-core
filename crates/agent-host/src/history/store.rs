@@ -8,9 +8,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{
-    item::Item,
+    item::{Item, Role},
     merge::{Merged, date_new, merge},
 };
+use crate::{convert::meta::TIME, name::Name};
 
 const VERSION: u32 = 1;
 const TABLES: &str = "
@@ -57,6 +58,27 @@ pub struct Page {
     pub before: Option<String>,
     /// The data that extensions stored in the session. Only the last part of the conversation has it.
     pub entries: Vec<Value>,
+}
+
+/// A message of a conversation without its pictures.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Message {
+    pub from_user: bool,
+    pub id: String,
+    pub text: String,
+    /// Nothing if the agent did not tell it.
+    pub time: Value,
+}
+
+impl From<Item> for Message {
+    fn from(item: Item) -> Self {
+        Self {
+            from_user: item.is_user_message(),
+            id: item.id().to_owned(),
+            text: item.text(),
+            time: item.update["_meta"][TIME].clone(),
+        }
+    }
 }
 
 pub struct Store {
@@ -202,6 +224,21 @@ impl Store {
         rows.into_iter().map(|(key, text)| read(key, &text)).collect()
     }
 
+    /// The messages of the agent that have a code block of this language, and each message of the user after the
+    /// first of them, in their order. The search is by text, so a language that only begins with this name counts too.
+    pub fn blocks(&self, of: Conversation, language: &Name) -> Result<Vec<Message>> {
+        let database = self.database();
+        let answers = items_with(&database, of, &format!("blocks_{language}"), &format!("```{language}"), 0)?;
+        let answers: Vec<_> = answers.into_iter().filter(|(_, item)| item.role() == Role::Reply).collect();
+        let Some((first, _)) = answers.first() else {
+            return Ok(Vec::new());
+        };
+        let replies = items_with(&database, of, "user_messages", r#""sessionUpdate":"user_message""#, *first)?;
+        let mut found: Vec<_> = answers.into_iter().chain(replies).collect();
+        found.sort_by_key(|(position, _)| *position);
+        Ok(found.into_iter().map(|(_, item)| Message::from(item)).collect())
+    }
+
     fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.database.lock().expect("no code panics while it holds the database")
     }
@@ -225,6 +262,34 @@ fn open_database(path: &Path) -> Result<Connection> {
     }
     database.execute_batch(ENTRIES_TABLE)?;
     Ok(database)
+}
+
+/// The items after this position whose JSON has the text, with their positions. The first search for a text reads the
+/// whole file, a few seconds for a gigabyte. Then it has an index of its own with only these items. A host that does
+/// not know the index keeps it up to date too, so the version stays. `index` and `text` go into the SQL as they are.
+fn items_with(
+    database: &Connection,
+    of: Conversation,
+    index: &str,
+    text: &str,
+    after: i64,
+) -> Result<Vec<(i64, Item)>> {
+    // SQLite takes the index only for a query with the same condition, so the text cannot be a parameter.
+    let has_text = format!("instr(item, '{text}') > 0");
+    database.execute_batch(&format!(
+        r#"CREATE INDEX IF NOT EXISTS "{index}" ON items (agent, session, position) WHERE {has_text}"#
+    ))?;
+    let mut query = database.prepare_cached(&format!(
+        "SELECT position, key, item FROM items
+        WHERE agent = ? AND session = ? AND position > ? AND {has_text}
+        ORDER BY position"
+    ))?;
+    let mut rows = query.query(params![of.agent, of.session, after])?;
+    let mut items = Vec::new();
+    while let Some(row) = rows.next()? {
+        items.push((row.get(0)?, read(row.get(1)?, &row.get::<_, String>(2)?)?));
+    }
+    Ok(items)
 }
 
 /// In the order in which the agent stored them.
@@ -332,6 +397,49 @@ mod tests {
         let mut named = called["content"].clone();
         named[0]["content"]["data"] = "".into();
         assert_eq!(page.updates[1]["content"], named);
+    }
+
+    #[test]
+    fn blocks_come_with_the_messages_of_the_user_after_them() {
+        let said = |kind: &str, id: &str, text: &str| {
+            let content = json!([{ "type": "text", "text": text }]);
+            let update = json!({ "sessionUpdate": kind, "messageId": id, "content": content });
+            Item::new(key_of(&update).unwrap(), &update, Some("2026-01-02T03:04:05.678Z"))
+        };
+        let block = "Look:\n\n```notes\nA\n```";
+        let read = json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "t1",
+            "content": [{ "type": "content", "content": { "type": "text", "text": block } }],
+        });
+        let items = [
+            said("user_message", "1", "Before"),
+            Item::new(key_of(&read).unwrap(), &read, None),
+            said("agent_thought", "2", block),
+            said("agent_message", "3", "```other\n```"),
+            said("agent_message", "4", block),
+            said("user_message", "5", "Between"),
+            said("agent_message", "6", "No block"),
+            said("agent_message", "7", block),
+            said("user_message", "8", "After"),
+        ];
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.save(CHAT, &items[..5]).unwrap();
+        let notes = Name::try_from("notes".to_owned()).unwrap();
+        let ids = |of| {
+            let messages = store.blocks(of, &notes).unwrap().into_iter();
+            messages.map(|message| (message.id, message.from_user)).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(CHAT), [("4".to_owned(), false)]);
+
+        // The index of the first search must take the new items too.
+        store.save(CHAT, &items[5..]).unwrap();
+        let expected = [("4", false), ("5", true), ("7", false), ("8", true)];
+        assert_eq!(ids(CHAT), expected.map(|(id, from_user)| (id.to_owned(), from_user)));
+        assert_eq!(ids(Conversation { session: "s2", ..CHAT }), []);
+
+        let first = &store.blocks(CHAT, &notes).unwrap()[0];
+        assert_eq!((first.text.as_str(), &first.time), (block, &json!("2026-01-02T03:04:05.678Z")));
     }
 
     #[test]

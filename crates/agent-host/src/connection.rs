@@ -166,6 +166,11 @@ impl Connection {
         self.recorder.page(session, before)
     }
 
+    /// After this, the history has everything that the agent told until now.
+    pub fn save(&self) {
+        self.recorder.save();
+    }
+
     /// Returns when the processes of the agent are gone.
     pub async fn stop(&self) {
         self.recorder.save();

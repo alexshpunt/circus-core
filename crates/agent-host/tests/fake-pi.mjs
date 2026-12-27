@@ -1,5 +1,5 @@
 // Speaks the RPC mode of Pi with fixed answers. One run has thoughts, a tool call, a question and an answer.
-// A prompt with "long" gets two more calls.
+// A prompt with "long" gets two more calls, and one with "block" gets an answer with a code block.
 import { createInterface } from "node:readline";
 
 const print = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
@@ -25,7 +25,7 @@ const call = { type: "toolCall", id: "t1", name: "read", arguments: { path: "a.t
 const usage = { input: 5, output: 3, cacheRead: 2, cacheWrite: 0, reasoning: 1, totalTokens: 10 };
 const thinks = { role: "assistant", content: [{ type: "thinking", thinking: "Hm" }, call], timestamp: 200, provider: "fake", model: "small", usage, stopReason: "toolUse" };
 const result = { role: "toolResult", toolCallId: "t1", toolName: "read", content: [{ type: "text", text: "A" }], isError: false, timestamp: 300 };
-const says = { ...thinks, content: [{ type: "text", text: "Done" }], timestamp: 400, stopReason: "stop" };
+let says = "Done";
 let entries = [];
 let aborts = 0;
 let queued = false;
@@ -71,10 +71,11 @@ function endRun() {
     print({ type: "tool_execution_end", toolCallId, toolName: "read", result, isError: false, durationMs: 4 });
     show({ ...result, toolCallId });
   }
-  show(says);
-  stream({ type: "text_delta", contentIndex: 0, delta: "Done" });
-  stream({ type: "text_end", contentIndex: 0, content: "Done" });
-  print({ type: "message_end", message: says });
+  const message = { ...thinks, content: [{ type: "text", text: says }], timestamp: 400, stopReason: "stop" };
+  show(message);
+  stream({ type: "text_delta", contentIndex: 0, delta: says });
+  stream({ type: "text_end", contentIndex: 0, content: says });
+  print({ type: "message_end", message });
   print({ type: "made_up_event" });
   print({ type: "agent_settled", aborted: false });
 }
@@ -108,6 +109,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "prompt") {
     respond({ disposition: "started" });
     moreCalls = rest.message.includes("long") ? ["t2", "t3"] : [];
+    says = rest.message.includes("block") ? "Look:\n\n```notes\nA\n```" : "Done";
     return startRun(rest.message.includes("compact"));
   }
   if (type === "clone") answers.get_state = { ...answers.get_state, sessionId: `${flag("--session")}-fork` };
