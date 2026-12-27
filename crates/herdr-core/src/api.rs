@@ -298,11 +298,16 @@ fn record_or_removed(st: &crate::runtime::State, id: u32) -> Result<&Terminal, R
 fn record(core: Ctx<'_>, id: u32) -> Result<Terminal, RpcError> {
     let afar = from_afar(core);
     let st = core.lock();
-    let mut t = record_or_removed(&st, id)?.clone();
+    Ok(record_for(&st, afar, record_or_removed(&st, id)?))
+}
+
+/// A copy of the record. A caller on another machine gets a parent address that stays valid there.
+fn record_for(st: &crate::runtime::State, afar: bool, terminal: &Terminal) -> Terminal {
+    let mut t = terminal.clone();
     if afar && let Some(p) = &t.parent {
-        t.parent = Some(crate::remote::stable_address(&st, p));
+        t.parent = Some(crate::remote::stable_address(st, p));
     }
-    Ok(t)
+    t
 }
 
 async fn hello(core: Ctx<'_>, p: HelloParams) -> Result<HelloResult, RpcError> {

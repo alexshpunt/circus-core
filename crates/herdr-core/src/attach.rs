@@ -250,7 +250,7 @@ pub fn run(paths: &Paths, terminal: &str, observe: bool, history: usize) -> Resu
                         out(&shown(&payload));
                         send(channel, wire::CREDIT, &(payload.len() as u32).to_le_bytes());
                     }
-                    (true, wire::INPUT_REJECTED) => {
+                    (true, kind) if kind == wire::input_rejected(size_control) => {
                         out(format!("\x07\r\n{}\r\n", String::from_utf8_lossy(&payload)).as_bytes());
                     }
                     (true, wire::CLOSE) => {
