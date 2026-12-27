@@ -4,9 +4,12 @@
 use crate::terminals::Terminal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 /// How long an owner can leave a stopped child alone before it gets its one reminder.
-pub const REMIND_AFTER_MS: u64 = 5 * 60 * 1000;
+pub fn remind_after() -> Duration {
+    crate::input::env_ms("HC_REMIND_MS", 5 * 60 * 1000)
+}
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
 pub struct Following {
@@ -140,12 +143,12 @@ pub fn reason(child: &Terminal) -> Option<Reason> {
 }
 
 /// Whether the owner knows about this stop, which needs it, and did nothing for too long.
-pub fn is_forgotten(child: &Terminal, now_ms: u64) -> bool {
+pub fn is_forgotten(child: &Terminal, now_ms: u64, limit: Duration) -> bool {
     let not_reminded = child.following.as_ref().is_some_and(|following| following.reminder == Reminder::None);
     let is_told = child.noted >= child.news && child.seen < child.news;
     let needs_owner = reason(child).is_some_and(|reason| reason != Reason::Exited && reason.wakes_owner());
     let stopped_ms = child.status_ms.unwrap_or(now_ms);
-    not_reminded && is_told && needs_owner && now_ms.saturating_sub(stopped_ms) >= REMIND_AFTER_MS
+    not_reminded && is_told && needs_owner && Duration::from_millis(now_ms.saturating_sub(stopped_ms)) >= limit
 }
 
 /// The answer as a note can hold it: no control characters, and only the beginning of a long one.
@@ -273,19 +276,20 @@ mod tests {
     fn an_owner_that_does_nothing_is_reminded_once() {
         let mut stopped = child("idle", "Which branch?", WaitsFor::Nothing);
         (stopped.news, stopped.noted, stopped.status_ms) = (1, 1, Some(1000));
-        let later = 1000 + REMIND_AFTER_MS;
-        assert!(is_forgotten(&stopped, later));
-        assert!(!is_forgotten(&stopped, later - 1));
+        let limit = Duration::from_millis(500);
+        let later = 1500;
+        assert!(is_forgotten(&stopped, later, limit));
+        assert!(!is_forgotten(&stopped, later - 1, limit));
 
         stopped.seen = 1;
-        assert!(!is_forgotten(&stopped, later), "the owner looked at it");
+        assert!(!is_forgotten(&stopped, later, limit), "the owner looked at it");
         stopped.seen = 0;
         stopped.following.as_mut().unwrap().reminder = Reminder::Sent;
-        assert!(!is_forgotten(&stopped, later), "it was reminded");
+        assert!(!is_forgotten(&stopped, later, limit), "it was reminded");
 
         let mut waits = child("idle", "The build runs.", WaitsFor::OwnWork);
         (waits.news, waits.noted, waits.status_ms) = (1, 1, Some(1000));
-        assert!(!is_forgotten(&waits, later), "nobody has to act");
+        assert!(!is_forgotten(&waits, later, limit), "nobody has to act");
     }
 
     #[test]

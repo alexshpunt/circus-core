@@ -100,6 +100,7 @@ terminal_fields! {
     Parent: parent,
     Notify: notify,
     DieWithParent: die_with_parent,
+    Following: following unless Option::is_none,
     Rm: rm,
     Template: template,
     FirstMessage: first_message unless Option::is_none,

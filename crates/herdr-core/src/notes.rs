@@ -265,10 +265,10 @@ impl Core {
     }
 
     /// Reminds each owner once about a child that it left alone.
-    fn remind(&self) {
+    fn remind(&self, limit: Duration) {
         let now = now_ms();
         let mut st = self.lock();
-        let forgotten = |t: &&mut Terminal| t.notify && crate::followed::is_forgotten(t, now);
+        let forgotten = |t: &&mut Terminal| t.notify && crate::followed::is_forgotten(t, now, limit);
         let mut reminded = Vec::new();
         for t in st.reg.terminals.values_mut().filter(forgotten) {
             let Some(owner) = parent_id(t) else { continue };
@@ -283,10 +283,11 @@ impl Core {
 
     /// Reminds owners for as long as the core runs.
     pub async fn run_reminders(self: Arc<Self>) {
-        let mut look = tokio::time::interval(Duration::from_secs(15));
+        let limit = crate::followed::remind_after();
+        let mut look = tokio::time::interval((limit / 20).max(Duration::from_millis(50)));
         loop {
             look.tick().await;
-            self.remind();
+            self.remind(limit);
         }
     }
 
