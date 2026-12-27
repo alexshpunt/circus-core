@@ -100,7 +100,7 @@ export const helperScenarios = {
     await hc("sleep", helper);
     await hc("wake", helper);
     before = talk.host.last;
-    await hcAs(owner, "send", helper, "Which word did you write first? Write it in small letters. Nothing else.");
+    await hcAs(owner, "send", helper, "List each word that you wrote in this chat, in small letters. Nothing else.");
     await until("told about the stop", () => news(talk, helper, before), 120);
     includes((await stopOf(talk, helper)).answer, "pear");
     await idle(talk);
