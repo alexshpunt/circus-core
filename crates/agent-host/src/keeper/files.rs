@@ -16,6 +16,7 @@ use crate::{agents::Program, process::Environment};
 const PRIVATE: u32 = 0o600;
 const START: &str = "start";
 const MAIL: &str = "mail";
+const OWNER: &str = "owner";
 
 #[derive(Clone, Debug)]
 pub struct SessionFiles {
@@ -82,10 +83,19 @@ impl SessionFiles {
         self.replace(MAIL, text.as_bytes())
     }
 
+    /// The terminal of the agent that started this session as its helper. Empty if the helper has no such agent.
+    pub fn owner(&self) -> Option<String> {
+        fs::read_to_string(self.with_ending(OWNER)).ok()
+    }
+
+    pub fn write_owner(&self, terminal: &str) -> io::Result<()> {
+        self.replace(OWNER, terminal.as_bytes())
+    }
+
     /// The files that stay without a keeper get the name of the other session.
     pub fn rename(&mut self, session: &str) -> io::Result<()> {
         let new = Self::new(&self.folder, session);
-        for ending in [START, MAIL] {
+        for ending in [START, MAIL, OWNER] {
             match fs::rename(self.with_ending(ending), new.with_ending(ending)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
                 _ => {}
@@ -98,6 +108,7 @@ impl SessionFiles {
     /// The session has no agent any more.
     pub fn remove(&self) -> io::Result<()> {
         remove(&self.with_ending(START))?;
+        remove(&self.with_ending(OWNER))?;
         remove(&self.with_ending(MAIL))
     }
 
@@ -117,6 +128,11 @@ impl SessionFiles {
 /// The sessions with messages that no host took yet.
 pub fn sessions_with_mail(folder: &Path) -> io::Result<Vec<String>> {
     sessions_with(folder, MAIL)
+}
+
+/// The sessions that agents started for their own work.
+pub fn helpers(folder: &Path) -> io::Result<Vec<String>> {
+    sessions_with(folder, OWNER)
 }
 
 /// The session of the agent in this terminal. The files of a session that ended stay, and the core can give an old

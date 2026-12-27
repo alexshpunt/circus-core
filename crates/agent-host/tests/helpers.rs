@@ -3,12 +3,13 @@
 
 mod common;
 
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use agent_host::{
     agents::Protocol, extensions::Extensions, journal::Journal, schema::Schema, server::Host, summaries::SettingsFile,
 };
 use serde_json::{Value, json};
+use tokio::time::{Instant, sleep};
 
 use common::{
     ask, empty_history,
@@ -49,6 +50,29 @@ async fn an_agent_starts_a_helper_and_forks_itself() {
 
     let forked = started(&start(json!({ "folder": folder.0, "owner": terminal, "fork": true })).await);
     assert_eq!(forked["session"], format!("{}-fork", owner["session"].as_str().unwrap()));
+
+    // The windows learn about each helper, and which chat it belongs to.
+    let news = |record: &Value| record["message"]["method"] == "_circus/helper_started";
+    assert_eq!(records(&journal).iter().filter(|record| news(record)).count(), 3);
+    let listed = started(&ask(address, "GET", "/helpers", "").await);
+    let owner_of = |chat: &Value| {
+        let mut entries = listed.as_array().unwrap().iter();
+        let entry = entries.find(|entry| entry["session"] == chat["session"]).unwrap_or_else(|| panic!("{listed}"));
+        assert_eq!(entry["agent"], "fake");
+        assert_eq!(entry["folder"], json!(folder.0));
+        entry["owner"].clone()
+    };
+    let expected = json!({ "agent": "fake", "session": owner["session"] });
+    assert_eq!([&owner, &helper, &forked].map(owner_of), [Value::Null, expected.clone(), expected]);
+
+    // A helper that ended is in no list.
+    let close = json!({ "id": 1, "method": "session/close", "params": { "sessionId": helper["session"] } });
+    ask(address, "POST", "/agents/fake/messages", &close.to_string()).await;
+    let end = Instant::now() + Duration::from_secs(10);
+    while ask(address, "GET", "/helpers", "").await.contains(&format!("\"{}\"", helper["session"].as_str().unwrap())) {
+        assert!(Instant::now() < end, "the helper is still in the list");
+        sleep(Duration::from_millis(50)).await;
+    }
 
     let refusal = start(json!({ "folder": folder.0, "agent": "fake", "model": "tiny" })).await;
     assert_eq!(refusal, "There is no model tiny. Choose one of: fake/small, fake/large");

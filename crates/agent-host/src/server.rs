@@ -155,7 +155,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/history", post(tell_history))
         .route("/agents/{id}/stop", post(stop_agent))
         .route("/folders", get(list_folders))
-        .route("/helpers", post(helpers::start))
+        .route("/helpers", get(helpers::list).post(helpers::start))
         .route("/journal", get(stream_journal))
         .route("/settings", get(tell_settings).put(change_settings))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))

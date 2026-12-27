@@ -8,10 +8,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{Failure, Host};
-use crate::{connection::Connection, options::choose};
+use crate::{
+    connection::Connection,
+    journal::{Direction, Entry},
+    options::choose,
+};
 
 /// An agent can load many extensions and servers at its start.
 const OPEN_LIMIT: Duration = Duration::from_secs(120);
+/// The note in the journal about a new helper.
+const HELPER_STARTED: &str = "_circus/helper_started";
 
 #[derive(Deserialize)]
 pub struct Wanted {
@@ -35,6 +41,26 @@ pub struct Helper {
     agent: String,
     session: String,
     terminal: String,
+}
+
+/// What a window needs to show a helper under its owner.
+#[derive(Serialize)]
+pub struct Listed {
+    agent: String,
+    session: String,
+    folder: String,
+    title: Option<String>,
+    owner: Option<Owner>,
+}
+
+#[derive(Serialize)]
+struct Owner {
+    agent: String,
+    session: String,
+}
+
+pub async fn list(State(host): State<Arc<Host>>) -> Result<Json<Vec<Listed>>, Failure> {
+    Ok(Json(host.helpers()?))
 }
 
 pub async fn start(State(host): State<Arc<Host>>, Json(wanted): Json<Wanted>) -> Result<Json<Helper>, Failure> {
@@ -75,7 +101,31 @@ impl Host {
             return Err(failure);
         }
         let terminal = keepers.terminal_of(&session).await?;
+        keepers.set_owner(&session, wanted.owner.as_deref())?;
+        self.announce_helper(agent, &session)?;
         Ok(Helper { agent: agent.clone(), session, terminal })
+    }
+
+    /// The windows ask for the list again.
+    fn announce_helper(&self, agent: &str, session: &str) -> Result<()> {
+        let message = json!({ "jsonrpc": "2.0", "method": HELPER_STARTED, "params": { "sessionId": session } });
+        self.journal.append(&Entry { message: Some(message), ..Entry::new(agent, Direction::Host) })?;
+        Ok(())
+    }
+
+    fn helpers(&self) -> Result<Vec<Listed>> {
+        // All agents have the same keepers.
+        let Some(keepers) = self.agents.iter().find_map(|slot| slot.spec.keepers.as_ref()) else {
+            return Ok(Vec::new());
+        };
+        let listed = keepers.helpers()?.into_iter().map(|helper| Listed {
+            agent: helper.session.agent,
+            session: helper.session.session,
+            folder: helper.session.folder,
+            title: helper.title,
+            owner: helper.owner.map(|owner| Owner { agent: owner.agent, session: owner.session }),
+        });
+        Ok(listed.collect())
     }
 }
 

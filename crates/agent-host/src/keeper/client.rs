@@ -20,7 +20,7 @@ use tokio::{
 use super::{
     Frame, Knock, Order, PROGRAM, Pipe, Record, Report, SocketLines, control_line,
     core::Core,
-    files::{SessionFiles, Start, session_in},
+    files::{SessionFiles, Start, helpers, session_in},
     keep_command, record_line, split,
 };
 use crate::{
@@ -67,6 +67,14 @@ impl Past {
         let records = self.records.iter();
         records.filter(|record| record.pipe == Pipe::Output).count()
     }
+}
+
+/// A session that an agent started for its own work.
+pub struct Helper {
+    pub session: Knock,
+    pub title: Option<String>,
+    /// Nothing if the helper was started outside of a chat, or if its owner is gone.
+    pub owner: Option<Knock>,
 }
 
 /// An agent behind its keeper. It works on when this value drops.
@@ -127,6 +135,23 @@ impl Keepers {
     pub fn session_in(&self, terminal: &str) -> Option<Knock> {
         let (session, start) = session_in(&self.folder, terminal)?;
         Some(Knock::new(&session, &start))
+    }
+
+    /// Remembers who started the session. `owner` is a terminal, because the session in it can change.
+    pub fn set_owner(&self, session: &str, owner: Option<&str>) -> Result<()> {
+        self.files(session).write_owner(owner.unwrap_or_default()).context("write the owner of the helper")
+    }
+
+    /// The helpers that work, wait or sleep.
+    pub fn helpers(&self) -> Result<Vec<Helper>> {
+        let sessions = helpers(&self.folder).context("read the helpers")?;
+        let known = sessions.into_iter().filter_map(|session| {
+            let files = self.files(&session);
+            let start = files.start().ok()?;
+            let owner = files.owner().and_then(|terminal| self.session_in(&terminal));
+            Some(Helper { session: Knock::new(&session, &start), title: start.title, owner })
+        });
+        Ok(known.collect())
     }
 
     /// The terminal of an open session. The keeper can still be on the way to it or to the name of the session.

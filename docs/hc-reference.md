@@ -434,3 +434,6 @@ cannot observe them.
   3 not_found, 7 needs_target, 9 blocked, 10 status_mismatch, 11 finished, 12 no_server.
 - Codex must run as `codex --no-daemon` (including templates), or its commands
   execute outside hc.
+- The sandbox of an agent can block the socket of the core. In Codex, the line
+  `prefix_rule(pattern=["hc"], decision="allow")` in `~/.codex/rules/default.rules`
+  runs `hc` outside of it. Codex reads the rules when it starts.

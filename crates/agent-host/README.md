@@ -182,6 +182,8 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /agents/{id}/messages` | Sends one JSON-RPC message. Starts the agent if it does not run. The ID of a request must be unique, such as a UUID |
 | `POST /agents/{id}/stop` | Ends all processes of the agent |
 | `GET /folders?within=dev` | `{home, folders}`: the home of the user, and the names of the folders in this folder of it |
+| `GET /helpers` | The chats that agents started with `hc agents start`: `[{agent, session, folder, title, owner}]`. `owner` is `{agent, session}` or `null`. After each start the journal has the note `_circus/helper_started` |
+| `POST /helpers` | Starts a helper: `{owner, agent, folder, fork, model, options}` |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
 | `PUT /settings` | Replaces the settings |
