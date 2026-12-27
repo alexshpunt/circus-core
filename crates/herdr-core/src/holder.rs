@@ -624,7 +624,7 @@ impl Holder {
             };
             let exit = Exit { code, signal };
             let mut st = self.drain_output(id, serial, exited);
-            if !st.terms.get(&id).is_some_and(|t| t.serial == serial) {
+            if st.terms.get(&id).is_none_or(|t| t.serial != serial) {
                 return;
             }
             match self.start_fallback(&mut st, id, exit) {
