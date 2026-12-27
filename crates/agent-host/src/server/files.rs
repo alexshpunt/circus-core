@@ -1,7 +1,9 @@
 //! The files of this machine, for an interface that shows them. It can run on another machine.
 
 use std::{
-    env, fs, io,
+    env,
+    ffi::OsStr,
+    fs, io,
     path::{Component, Path, PathBuf},
     time::UNIX_EPOCH,
 };
@@ -13,11 +15,15 @@ use axum::{
     http::StatusCode,
     response::Response,
 };
+use ignore::WalkBuilder;
 use serde::{Deserialize, Serialize};
 use tokio::task::spawn_blocking;
 use tower_http::services::ServeFile;
 
 use super::Failure;
+
+/// A home folder can have millions of files. The list is for a search by name, and more names would only slow it down.
+const MAX_NAMES: usize = 100_000;
 
 #[derive(Deserialize)]
 pub struct Wanted {
@@ -53,6 +59,24 @@ pub struct Entry {
 /// can have a million files.
 pub async fn describe(Query(wanted): Query<Wanted>) -> Result<Json<Found>, Failure> {
     Ok(Json(find(wanted).await?))
+}
+
+#[derive(Serialize)]
+pub struct Names {
+    /// From the folder on.
+    names: Vec<String>,
+    /// Some files are missing, because there are too many.
+    cut: bool,
+}
+
+/// Names all files in a folder and in its folders, for a search. What Git ignores is left out.
+pub async fn names(Query(wanted): Query<Wanted>) -> Result<Json<Names>, Failure> {
+    let folder = match find(wanted).await? {
+        Found::Folder { path, .. } => path,
+        Found::File { path, .. } => return Err(Failure::of_file(&path, &io::ErrorKind::NotADirectory.into())),
+    };
+    let names = spawn_blocking(move || Names::within(&folder, MAX_NAMES));
+    Ok(Json(names.await.expect("no code panics while it walks through a folder")))
 }
 
 /// Sends the bytes of a file. A player asks for a part of a film with the header `range`.
@@ -108,6 +132,20 @@ impl Found {
     }
 }
 
+impl Names {
+    fn within(folder: &Path, most: usize) -> Self {
+        let is_git = |name: &OsStr| name == ".git";
+        let walk = WalkBuilder::new(folder).hidden(false).filter_entry(move |entry| !is_git(entry.file_name())).build();
+        // A folder that nobody may read has no names. The others still count.
+        let files = walk.flatten().filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()));
+        let mut names = files.filter_map(|file| Some(file.path().strip_prefix(folder).ok()?.to_str()?.to_owned()));
+
+        let mut first: Vec<_> = names.by_ref().take(most).collect();
+        first.sort();
+        Self { names: first, cut: names.next().is_some() }
+    }
+}
+
 fn entries_of(folder: &Path) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(folder)? {
@@ -139,6 +177,20 @@ impl Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_list_of_names_is_cut() {
+        let folder = env::temp_dir().join(format!("circus-names-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        for name in ["one", "two", "three"] {
+            fs::write(folder.join(name), "").unwrap();
+        }
+
+        let (some, all) = (Names::within(&folder, 2), Names::within(&folder, 3));
+        fs::remove_dir_all(&folder).unwrap();
+        assert_eq!((some.names.len(), some.cut), (2, true));
+        assert_eq!((all.names, all.cut), (["one", "three", "two"].map(str::to_owned).to_vec(), false));
+    }
 
     #[test]
     fn a_path_starts_where_its_writer_means() {

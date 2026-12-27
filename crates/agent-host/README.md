@@ -183,6 +183,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /agents/{id}/stop` | Ends all processes of the agent |
 | `GET /files?path=src&within=~/dev/shop` | What is at the path: `{kind: "folder", path, entries: [{name, folder}]}` or `{kind: "file", path, size, modified}`. `path` is absolute, starts with `~`, or starts in `within`. Status 404 if nothing is there |
 | `GET /files/content?path=…&within=…` | The bytes of a file. The header `range` asks for a part |
+| `GET /files/names?path=~/dev/shop` | `{names, cut}`: the files in a folder and in all its folders, for a search. What Git ignores is left out. `cut` tells that there are more than 100,000 |
 | `GET /folders?within=dev` | `{home, folders}`: the home of the user, and the names of the folders in this folder of it |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |

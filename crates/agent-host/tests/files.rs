@@ -36,6 +36,23 @@ async fn a_folder_tells_what_is_in_it() {
 }
 
 #[tokio::test]
+async fn a_search_knows_the_names_of_the_whole_project() {
+    let (address, folder) = start("files-names").await;
+    let root = folder.0.join("shop");
+    for inner in [".git", ".github", "src/deep", "node_modules/left-pad"] {
+        fs::create_dir_all(root.join(inner)).unwrap();
+    }
+    for file in [".git/config", ".github/ci.yml", "src/deep/far.js", "node_modules/left-pad/index.js", "notes.md"] {
+        fs::write(root.join(file), "").unwrap();
+    }
+    fs::write(root.join(".gitignore"), "node_modules\n").unwrap();
+
+    let answer = ask(address, "GET", &format!("/files/names?path={}", root.display()), "").await;
+    let expected = json!({ "names": [".github/ci.yml", ".gitignore", "notes.md", "src/deep/far.js"], "cut": false });
+    assert_eq!(serde_json::from_str::<Value>(&answer).unwrap(), expected);
+}
+
+#[tokio::test]
 async fn a_file_comes_whole_or_in_parts_and_shows_a_change() {
     let (address, folder) = start("files-content").await;
     let path = folder.0.join("two words.md");

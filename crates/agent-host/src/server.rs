@@ -156,6 +156,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/stop", post(stop_agent))
         .route("/files", get(files::describe))
         .route("/files/content", get(files::read))
+        .route("/files/names", get(files::names))
         .route("/folders", get(list_folders))
         .route("/journal", get(stream_journal))
         .route("/settings", get(tell_settings).put(change_settings))
