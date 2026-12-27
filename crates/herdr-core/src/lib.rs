@@ -10,6 +10,7 @@ pub mod exec;
 pub mod exec_stream;
 mod exit_fallback;
 pub mod files;
+pub mod followed;
 pub mod foreground;
 pub mod holder;
 pub mod holder_proto;

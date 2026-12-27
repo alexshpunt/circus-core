@@ -23,6 +23,9 @@ pub(super) struct TerminalFacts {
     seen: u64,
     noted: u64,
     told_parent: bool,
+    /// Absent in the facts of older cores.
+    #[serde(default)]
+    following: Option<crate::followed::Following>,
     seen_ms: Option<u64>,
     activity_ms: u64,
     title: String,
@@ -48,6 +51,7 @@ impl TerminalFacts {
             seen: t.seen,
             noted: t.noted,
             told_parent: t.told_parent,
+            following: t.following.clone(),
             seen_ms: t.seen_ms,
             activity_ms: t.activity_ms,
             title: t.title.clone(),
@@ -72,6 +76,7 @@ impl TerminalFacts {
         t.seen = self.seen;
         t.noted = self.noted;
         t.told_parent = self.told_parent;
+        t.following = self.following;
         t.seen_ms = self.seen_ms;
         t.activity_ms = self.activity_ms;
         t.title = self.title;

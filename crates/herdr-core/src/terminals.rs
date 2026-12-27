@@ -181,6 +181,9 @@ pub struct Terminal {
     /// It messaged its parent during this turn: the turn's end tells nothing new.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub told_parent: bool,
+    /// It works for its parent, which hears of each of its stops; null for an ordinary child.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub following: Option<crate::followed::Following>,
     /// Lines it printed, at least: more than its history holds means some
     /// were dropped, so a read reaching back that far is not complete.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -437,6 +440,7 @@ impl Registry {
                 seen: 0,
                 noted: 0,
                 told_parent: false,
+                following: None,
                 scope: None,
                 resume: None,
                 printed: 0,

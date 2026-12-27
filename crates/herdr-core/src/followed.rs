@@ -1,0 +1,256 @@
+//! A followed child: an agent that works for its parent, the owner. The owner hears of every stop, but a stop starts
+//! a turn of the owner only when it needs the owner. The other children keep the rules of [`crate::notes`].
+
+use crate::terminals::Terminal;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// How long an owner can leave a stopped child alone before it gets its one reminder.
+pub const REMIND_AFTER_MS: u64 = 5 * 60 * 1000;
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+pub struct Following {
+    /// What the program told about its last stop; null for one that tells nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<Stop>,
+    /// A person talks with it, so its stops are for that person until they give it back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub with_user: bool,
+    /// The owner got the reminder about the last stop.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reminded: bool,
+}
+
+/// What only the program itself knows about a stop.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, Default, PartialEq)]
+pub struct Stop {
+    /// The last answer of the agent.
+    #[serde(default)]
+    pub answer: String,
+    #[serde(default)]
+    pub waits_for: WaitsFor,
+}
+
+/// What starts the next turn of the agent.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitsFor {
+    /// Only a new message.
+    Nothing,
+    /// The end of its background work.
+    OwnWork,
+    /// The answer of a person to a form.
+    User,
+    #[default]
+    Unknown,
+}
+
+/// Why a child stopped, in the order in which the reasons count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    Exited,
+    WakeFailed,
+    WithUser,
+    WaitsForUser,
+    Failed,
+    ReportedDone,
+    AsksOwner,
+    WaitsForOwnWork,
+    Finished,
+}
+
+impl Reason {
+    /// Whether the owner has to act now. It hears of the other reasons with its next message.
+    pub fn wakes_owner(self) -> bool {
+        !matches!(self, Self::WithUser | Self::WaitsForUser | Self::WaitsForOwnWork)
+    }
+
+    /// What the note says after the name of the child.
+    pub fn text(self) -> &'static str {
+        match self {
+            Self::Exited => "exited",
+            Self::WakeFailed => "did not wake up",
+            Self::WithUser => "stopped, a person talks with it",
+            Self::WaitsForUser => "waits for the answer of a person",
+            Self::Failed => "failed",
+            Self::ReportedDone => "is done",
+            Self::AsksOwner => "asks you",
+            Self::WaitsForOwnWork => "waits for its own work",
+            Self::Finished => "finished its turn",
+        }
+    }
+}
+
+/// Why the followed child does not work now. Nothing for a child that works, sleeps or is not followed.
+pub fn reason(child: &Terminal) -> Option<Reason> {
+    let following = child.following.as_ref()?;
+    if child.state == "finished" {
+        return Some(Reason::Exited);
+    }
+    if child.wake_error.is_some() {
+        return Some(Reason::WakeFailed);
+    }
+    if !child.is_live() {
+        return None;
+    }
+    let state = crate::status::state(child)?;
+    if state == "working" {
+        return None;
+    }
+    if following.with_user {
+        return Some(Reason::WithUser);
+    }
+    if state == "blocked" {
+        return Some(Reason::WaitsForUser);
+    }
+    if state == "error" {
+        return Some(Reason::Failed);
+    }
+    let Some(stop) = &following.stop else {
+        return Some(Reason::Finished);
+    };
+    // A child that is done can still have something pending, such as a forgotten watcher.
+    if reports_done(&stop.answer) {
+        return Some(Reason::ReportedDone);
+    }
+    if asks(&stop.answer) {
+        return Some(Reason::AsksOwner);
+    }
+    Some(match stop.waits_for {
+        WaitsFor::User => Reason::WaitsForUser,
+        WaitsFor::OwnWork => Reason::WaitsForOwnWork,
+        WaitsFor::Nothing | WaitsFor::Unknown => Reason::Finished,
+    })
+}
+
+/// Whether a line opens with `Status: done`, as a final report does, also in a list, a quote or a heading.
+fn reports_done(answer: &str) -> bool {
+    answer.lines().any(|line| {
+        let plain: String = line.chars().filter(|c| !matches!(c, '*' | '_' | '`')).collect();
+        let line = plain.trim_start_matches(|c: char| c.is_whitespace() || "-#>".contains(c)).to_lowercase();
+        let Some((name, value)) = line.split_once(':') else { return false };
+        let value = value.trim_start();
+        name.trim_end() == "status"
+            && value.strip_prefix("done").is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric()))
+    })
+}
+
+/// Whether a sentence outside code and links ends with a question mark.
+fn asks(answer: &str) -> bool {
+    let mut in_block = false;
+    answer.lines().any(|line| {
+        if line.trim_start().starts_with("```") {
+            in_block = !in_block;
+            return false;
+        }
+        !in_block && without_code(line).split_whitespace().any(ends_question)
+    })
+}
+
+/// The line without its `code`. A single backtick opens no code.
+fn without_code(line: &str) -> String {
+    let mut prose = String::new();
+    let mut rest = line;
+    while let Some((before, after)) = rest.split_once('`') {
+        prose.push_str(before);
+        match after.split_once('`') {
+            Some((_, next)) => rest = next,
+            None => rest = after,
+        }
+    }
+    prose + rest
+}
+
+fn ends_question(word: &str) -> bool {
+    let bare = word.trim_end_matches([')', ']', '"', '\'', '»', '*', '_', '”']);
+    !bare.contains("://") && bare.ends_with(['?', '？'])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terminals::{NewTerminal, Registry};
+
+    fn child(state: &str, answer: &str, waits_for: WaitsFor) -> Terminal {
+        let mut registry = Registry::default();
+        let id = registry.create(NewTerminal { argv: vec!["x".into()], ..Default::default() }, 0).unwrap();
+        let mut child = registry.terminals.remove(&id).unwrap();
+        child.status = Some(crate::status::Status {
+            state: state.into(),
+            kind: None,
+            progress: None,
+            app: String::new(),
+            title: String::new(),
+            msg: String::new(),
+        });
+        let stop = Some(Stop { answer: answer.into(), waits_for });
+        child.following = Some(Following { stop, ..Default::default() });
+        child
+    }
+
+    #[test]
+    fn a_stop_wakes_the_owner_only_when_it_needs_the_owner() {
+        let cases = [
+            ("idle", "All tests pass.", WaitsFor::Nothing, Reason::Finished, true),
+            ("idle", "All tests pass.", WaitsFor::Unknown, Reason::Finished, true),
+            ("idle", "The build runs.", WaitsFor::OwnWork, Reason::WaitsForOwnWork, false),
+            ("idle", "Which branch?", WaitsFor::OwnWork, Reason::AsksOwner, true),
+            ("idle", "Status: done", WaitsFor::OwnWork, Reason::ReportedDone, true),
+            ("idle", "I sent the form.", WaitsFor::User, Reason::WaitsForUser, false),
+            ("blocked", "", WaitsFor::Unknown, Reason::WaitsForUser, false),
+            ("error", "", WaitsFor::Unknown, Reason::Failed, true),
+        ];
+        for (state, answer, waits_for, expected, wakes) in cases {
+            let found = reason(&child(state, answer, waits_for));
+            assert_eq!(found, Some(expected), "{state}, {answer}, {waits_for:?}");
+            assert_eq!(expected.wakes_owner(), wakes, "{expected:?}");
+        }
+    }
+
+    #[test]
+    fn a_child_that_works_or_that_nobody_follows_has_no_reason() {
+        assert_eq!(reason(&child("working", "Which branch?", WaitsFor::Nothing)), None);
+        let mut free = child("idle", "Which branch?", WaitsFor::Nothing);
+        free.following = None;
+        assert_eq!(reason(&free), None);
+    }
+
+    #[test]
+    fn a_talk_with_a_person_hides_everything_but_the_end() {
+        let mut busy = child("error", "Which branch?", WaitsFor::Nothing);
+        busy.following.as_mut().unwrap().with_user = true;
+        assert_eq!(reason(&busy), Some(Reason::WithUser));
+        busy.wake_error = Some("no program".into());
+        assert_eq!(reason(&busy), Some(Reason::WakeFailed));
+        busy.state = "finished".into();
+        assert_eq!(reason(&busy), Some(Reason::Exited));
+    }
+
+    #[test]
+    fn an_agent_that_tells_nothing_wakes_the_owner() {
+        let mut silent = child("done", "", WaitsFor::Unknown);
+        silent.following = Some(Following::default());
+        assert_eq!(reason(&silent), Some(Reason::Finished));
+    }
+
+    #[test]
+    fn a_question_is_a_sentence_and_not_code_or_a_link() {
+        for text in ["Which one?", "**Really?** I wait.", "(is it so?)", "Какую ветку?", "どれ？", "a `b` c?"]
+        {
+            assert!(asks(text), "{text}");
+        }
+        for text in ["Done.", "See https://example.com/?", "Run `a ?` now", "```\nwhat?\n```", "a?b"] {
+            assert!(!asks(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_final_report_has_its_status_at_the_start_of_a_line() {
+        for text in ["Status: done", "All good.\n- **Status:** done.", "## status : Done, 3 files", "> Status: done"] {
+            assert!(reports_done(text), "{text}");
+        }
+        for text in ["The status: done", "Status: donee", "Status: waiting", "done"] {
+            assert!(!reports_done(text), "{text}");
+        }
+    }
+}
