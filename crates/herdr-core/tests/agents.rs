@@ -247,6 +247,10 @@ async fn a_window_reaches_the_host_of_another_machine() {
     let (_, mut done) = far.ask("PUT", "/settings", Some(settings)).await;
     assert!(next(&mut done).await.is_none());
     assert_eq!(far.get("/settings").await["settings"]["summaries"]["prompt"], prompt);
+
+    std::fs::write(rohan.root.join("notes.md"), "There").unwrap();
+    let notes = far.get("/files?path=~/notes.md").await;
+    assert_eq!((&notes["path"], &notes["size"]), (&json!(rohan.root.join("notes.md")), &json!(5)));
 }
 
 #[tokio::test]
