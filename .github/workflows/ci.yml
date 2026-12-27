@@ -1,4 +1,4 @@
-# Every master or develop push and PR: Windows clippy and tests, Linux m0 tests.
+# Every master or develop push and PR: clippy on Windows, and all tests on Windows and Linux.
 #
 # Rust caches use one pinned toolchain and only master and develop runs save, so PR
 # caches can't evict the ones everybody restores. libghostty-vt stays with
@@ -106,10 +106,10 @@ jobs:
         shell: bash
         run: cargo test --locked --no-fail-fast --target ${{ matrix.target }} -- --test-threads ${{ matrix.threads }}
 
-  # The m0 integration tests also cover the agent manual, which Windows skips.
-  linux-m0:
+  # The agent host and the agent manual exist only here: Windows skips their tests.
+  linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,14 +127,14 @@ jobs:
           cache-workspace-crates: true
           cache-bin: false
           save-if: ${{ env.SAVE_CACHES }}
-      - name: Linux m0 tests
-        run: cargo test --locked -p herdr-core --test m0 -- --test-threads 2
+      - name: Tests
+        run: cargo test --locked --no-fail-fast -- --test-threads 2
 
   # Keep the required check name stable.
   ci-ok:
-    needs: [lint, test, linux-m0]
+    needs: [lint, test, linux]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: '[ "${{ needs.lint.result }}" = success ] && [ "${{ needs.test.result }}" = success ] && [ "${{ needs.linux-m0.result }}" = success ]'
+      - run: '[ "${{ needs.lint.result }}" = success ] && [ "${{ needs.test.result }}" = success ] && [ "${{ needs.linux.result }}" = success ]'

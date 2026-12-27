@@ -122,8 +122,10 @@ function update() {
   console.log(`    ${former} -> ${next}`);
   // A branch can be older than the last release.
   const force = buildNumber(next) > buildNumber(former) ? [] : ["--force"];
+  const core = stand.corePid();
   stand.hc("update", "--from", candidate, ...force);
   assert.equal(stand.version(), next);
+  assert.notEqual(stand.corePid(), core);
 }
 
 const buildNumber = (version) => Number(version.match(/-fork\.(\d+)/)[1]);
