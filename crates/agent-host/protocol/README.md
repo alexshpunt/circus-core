@@ -125,6 +125,7 @@ The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/
 | Extension `set_editor_text` | ACP does not touch the draft of the user | Notification `_app.circus/draft` |
 | Extension `editor` | A form field has one line by default | `_meta` key `app.circus/multiline` of the field |
 | Messages of an extension (`customType`) | ACP has no kind for them | `_meta` key `app.circus/customType` of the message |
+| Message that an extension wrote in the name of the user | ACP does not tell who wrote it | `_meta` key `app.circus/fromExtension` of the message: `true` |
 | Arguments of a call while the model writes them | ACP has only the complete `rawInput` | `_meta` key `app.circus/inputChunk` of the tool call: the next part of the JSON text. The complete `rawInput` replaces all parts |
 | Tool duration | ACP does not report it | `_meta` key `app.circus/durationMs` of the tool call |
 | Time of an old message | A replay comes at once, without the original times | `_meta` key `app.circus/time` of each update in a replay |

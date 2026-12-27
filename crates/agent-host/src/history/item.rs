@@ -4,7 +4,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use crate::convert::meta::{CUSTOM_TYPE, DURATION, INPUT_CHUNK, TIME, WORK_LINE, WORK_PART, add_meta};
+use crate::convert::meta::{CUSTOM_TYPE, DURATION, FROM_EXTENSION, INPUT_CHUNK, TIME, WORK_LINE, WORK_PART, add_meta};
 
 const ENDED: [&str; 3] = ["completed", "failed", "cancelled"];
 
@@ -203,6 +203,11 @@ impl Item {
 
     pub fn is_user_message(&self) -> bool {
         self.update["sessionUpdate"] == "user_message"
+    }
+
+    /// Whether an extension wrote this message in the name of the user.
+    pub fn is_from_extension(&self) -> bool {
+        self.update["_meta"][FROM_EXTENSION] == true
     }
 
     pub fn time(&self) -> Option<Timestamp> {

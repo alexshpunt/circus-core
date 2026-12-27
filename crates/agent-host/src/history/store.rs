@@ -249,7 +249,8 @@ impl Store {
     }
 
     /// The messages of the agent that have a code block of this language, and each message of the user after the
-    /// first of them, in their order. The search is by text, so a language that only begins with this name counts too.
+    /// first of them, in their order. A message that an extension wrote in the name of the user is none.
+    /// The search is by text, so a language that only begins with this name counts too.
     pub fn blocks(&self, of: Conversation, language: &Name) -> Result<Vec<Message>> {
         let database = self.database();
         let answers = items_with(&database, of, &format!("blocks_{language}"), &format!("```{language}"), 0)?;
@@ -258,6 +259,7 @@ impl Store {
             return Ok(Vec::new());
         };
         let replies = items_with(&database, of, "user_messages", r#""sessionUpdate":"user_message""#, *first)?;
+        let replies = replies.into_iter().filter(|(_, item)| !item.is_from_extension());
         let mut found: Vec<_> = answers.into_iter().chain(replies).collect();
         found.sort_by_key(|(position, _)| *position);
         Ok(found.into_iter().map(|(_, item)| Message::from(item)).collect())

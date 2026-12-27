@@ -1,6 +1,7 @@
 // Speaks the RPC mode of Pi with fixed answers. One run has thoughts, a tool call, a question and an answer.
 // A prompt with "long" gets two more calls, and one with "block" gets an answer with a code block. One with
-// "jump <folder>" first moves the session to that folder.
+// "jump <folder>" first moves the session to that folder. After one with "more", an extension and then the user in
+// the terminal write a message each, in the same millisecond.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -32,6 +33,7 @@ let entries = [];
 let aborts = 0;
 let queued = false;
 let moreCalls = [];
+let writesMore = false;
 
 const stream = (assistantMessageEvent) => print({ type: "message_update", assistantMessageEvent });
 const keep = (entry) => entries.push({ id: `e${entries.length}`, parentId: entries.at(-1)?.id ?? null, timestamp: new Date().toISOString(), ...entry });
@@ -85,6 +87,12 @@ function endRun() {
   stream({ type: "text_delta", contentIndex: 0, delta: says });
   stream({ type: "text_end", contentIndex: 0, content: says });
   print({ type: "message_end", message });
+  if (writesMore) {
+    keep({ type: "custom", customType: "circus:extension-message", data: { timestamp: 500 } });
+    print({ type: "entry_appended", entry: entries.at(-1) });
+    show({ role: "user", content: "Approved", timestamp: 500 });
+    show({ role: "user", content: "Fine", timestamp: 500 });
+  }
   print({ type: "made_up_event" });
   print({ type: "agent_settled", aborted: false });
 }
@@ -120,6 +128,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     moreCalls = rest.message.includes("long") ? ["t2", "t3"] : [];
     const [, folder] = /^jump (.+)$/.exec(rest.message) ?? [];
     if (folder) jumpTo(folder);
+    writesMore = rest.message.includes("more");
     says = rest.message.includes("block") ? "Look:\n\n```notes\nA\n```" : "Done";
     return startRun(rest.message.includes("compact"));
   }

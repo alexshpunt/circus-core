@@ -10,11 +10,15 @@ use common::{Run, update};
 
 /// Opens a session and lets the agent work until it asks its question. Returns the session and the question.
 async fn until_question(name: &str) -> (Run, String, Value) {
+    until_question_after(name, "Go").await
+}
+
+async fn until_question_after(name: &str, prompt: &str) -> (Run, String, Value) {
     let run = Run::start(name, Protocol::PiRpc, "fake-pi.mjs").await;
     let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
     let session = opened["sessionId"].as_str().unwrap().to_owned();
 
-    let prompt = json!([{ "type": "text", "text": "Go" }]);
+    let prompt = json!([{ "type": "text", "text": prompt }]);
     let params = json!({ "sessionId": session, "prompt": prompt });
     let answer = run.request(2, "session/prompt", params).await;
     assert_eq!(answer["messageId"], "u100");
@@ -70,6 +74,31 @@ async fn replay_has_the_ids_of_the_live_messages() {
         records.iter().filter_map(id).collect()
     };
     assert_eq!(ids(&run.records()[live.len()..]), ids(&live));
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn message_of_an_extension_is_marked_live_and_in_a_replay() {
+    let (run, session, question) = until_question_after("pi-extension-message", "Go, then more").await;
+    answer(&run, &question, true);
+    run.wait_until_idle().await;
+    let live = run.records();
+
+    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    run.request(3, "session/resume", params).await;
+
+    let marks = |records: &[Value]| -> Vec<(String, bool)> {
+        let messages = records.iter().map(update).filter(|update| update["sessionUpdate"] == "user_message");
+        messages
+            .map(|update| {
+                let is_marked = update["_meta"]["app.circus/fromExtension"] == true;
+                (update["messageId"].as_str().unwrap().to_owned(), is_marked)
+            })
+            .collect()
+    };
+    let expected = [("u100", false), ("u500", true), ("u500.2", false)].map(|(id, mark)| (id.to_owned(), mark));
+    assert_eq!(marks(&live), expected);
+    assert_eq!(marks(&run.records()[live.len()..]), expected);
     run.agent.stop().await;
 }
 
