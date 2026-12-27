@@ -25,7 +25,7 @@ export class Window {
   }
 
   close() {
-    this.#http.destroy();
+    // This ends the connection too. Node.js fails if the connection ends first after its pipes are gone.
     this.#process.kill();
   }
 
