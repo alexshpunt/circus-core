@@ -1,0 +1,30 @@
+{
+  "description": "The Agent's authentication state.\n\nIt says whether the user needs to sign in before the Agent can start a session.\n\nSee protocol docs: [States](https://agentclientprotocol.com/protocol/v2/draft/authentication#states)",
+  "anyOf": [
+    {
+      "description": "Credentials are configured. This does not guarantee that they are valid.",
+      "type": "string",
+      "const": "authenticated"
+    },
+    {
+      "description": "The user needs to sign in. This includes credentials that are missing,\nexpired, or known to be invalid.",
+      "type": "string",
+      "const": "unauthenticated"
+    },
+    {
+      "description": "No authentication is needed, for example because the Agent uses a local model.",
+      "type": "string",
+      "const": "not_required"
+    },
+    {
+      "description": "The Agent cannot currently determine the state.",
+      "type": "string",
+      "const": "unknown"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future authentication state.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+      "type": "string"
+    }
+  ]
+}

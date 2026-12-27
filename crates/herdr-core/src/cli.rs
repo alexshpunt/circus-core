@@ -12,6 +12,7 @@ use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::io::{IsTerminal, Read};
 
+mod agents;
 mod file;
 mod machine;
 mod output;
@@ -123,12 +124,27 @@ enum Cmd {
         #[arg(long)]
         session: Option<String>,
     },
+    /// The agent host: chats with agents, for windows that show them.
+    Agents {
+        #[command(subcommand)]
+        action: AgentsCmd,
+    },
     #[command(hide = true)]
     Serve,
     #[command(hide = true)]
     Hold {
         #[arg(long)]
         socket: std::path::PathBuf,
+    },
+}
+
+#[derive(Subcommand)]
+enum AgentsCmd {
+    /// Speak HTTP/2 with the agent host over stdin/stdout, starting it if needed.
+    Connect {
+        /// On another machine (see `hc machine ls`).
+        #[arg(long, value_name = "MACHINE")]
+        on: Option<String>,
     },
 }
 
@@ -146,6 +162,17 @@ pub fn command_names() -> Vec<String> {
 }
 
 pub fn main() -> i32 {
+    // First, while this process has one thread and nothing of hc runs yet.
+    #[cfg(unix)]
+    if let Some(args) = crate::agents::arguments(std::env::args_os().map(|arg| arg.to_string_lossy().into_owned())) {
+        return match agent_host::main(args) {
+            Ok(()) => 0,
+            Err(error) => {
+                eprintln!("{error:#}");
+                1
+            }
+        };
+    }
     if let Some(code) = crate::platform::restart_waiter_startup() {
         return code;
     }
@@ -361,7 +388,7 @@ fn bare(paths: &Paths, json: bool) -> Result<Option<Out>, RpcError> {
 /// program's argument that happens to read `--json`.
 fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcError> {
     let paths = Paths::from_env()?;
-    if !matches!(&cmd, Some(Cmd::Serve | Cmd::Hold { .. } | Cmd::Connect { .. })) {
+    if !matches!(&cmd, Some(Cmd::Serve | Cmd::Hold { .. } | Cmd::Connect { .. } | Cmd::Agents { .. })) {
         crate::platform::legacy_bundle_notice(&paths.state);
     }
     let Some(cmd) = cmd else {
@@ -576,6 +603,10 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
                 exec_out(&r);
             }
             Out { json: r, human: String::new() }
+        }
+        Cmd::Agents { action: AgentsCmd::Connect { on } } => {
+            agents::connect_agents(&paths, on.as_deref())?;
+            return Ok(None);
         }
         Cmd::Connect { session } => {
             let paths = match session {
@@ -950,6 +981,7 @@ pub const API_ONLY: &[&str] = &[
     "terminal.recovery_ready",
     "terminal.sleep_options",
     "machine.exec_stream",
+    "agents.start",
     "terminal.put_begin",
     "terminal.put_chunk",
     "terminal.put_finish",

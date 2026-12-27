@@ -1,0 +1,50 @@
+{
+  "description": "Request parameters for listing existing sessions.\n\n`session/list` is read-only. It does not resume or modify any session.",
+  "type": "object",
+  "properties": {
+    "cwd": {
+      "description": "The absolute path of the working directory to match. The Agent MUST\nreject a relative path with `-32602` (Invalid params).\n\nOnly sessions with the same `cwd` match. The filter excludes subdirectories\nand paths listed only in `additionalDirectories`. The Agent MAY normalize\npaths before comparing them.\n\nOptional. Omitted and `null` both disable this filter. Clients keep the\nsame value when following `nextCursor`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "cursor": {
+      "description": "Opaque cursor token from a previous response's nextCursor field for cursor-based pagination\n\nOmitted and `null` are equivalent and mean the first page is requested.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionListCursor"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "archived": {
+      "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nFilter sessions by archive state.\n\nOptional. Omitted and `null` are equivalent and mean `exclude`. Only send this when\nthe Agent advertises the `session.archive` capability. The filter combines with `cwd` and\napplies before pagination. Clients keep the same value when following `nextCursor`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionArchiveFilter"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "x-side": "agent",
+  "x-method": "session/list"
+}

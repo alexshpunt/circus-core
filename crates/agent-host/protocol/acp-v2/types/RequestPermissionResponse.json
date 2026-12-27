@@ -1,0 +1,28 @@
+{
+  "description": "Response to a permission request.",
+  "type": "object",
+  "properties": {
+    "outcome": {
+      "description": "The user's decision on the permission request.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/RequestPermissionOutcome"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "outcome"
+  ],
+  "x-side": "client",
+  "x-method": "session/request_permission"
+}

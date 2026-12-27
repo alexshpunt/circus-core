@@ -1,0 +1,26 @@
+{
+  "description": "Session metadata has been updated (title, timestamps, custom metadata)",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "session_info_update"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "upsert",
+        "target": "sessionInfo"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/SessionInfoUpdate"
+    }
+  ]
+}

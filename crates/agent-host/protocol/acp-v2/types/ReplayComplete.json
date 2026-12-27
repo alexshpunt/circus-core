@@ -1,0 +1,15 @@
+{
+  "description": "Marks the end of the history replay requested by `session/resume`.\n\nThe Agent MUST send this exactly once on a session for each `session/resume` request\nwith a `replayFrom` cursor, after the last replayed update for that session\nand before the response, even for an empty replay. After receiving the\nrequest, the Agent MUST hold live updates for the session during replay.\nIf the session is already active on the connection, a live update the Agent\nsent earlier can still arrive after the Client sends the request. The marker\nsignals the end of the requested replay, not its start. A full replay covers\nall the history the Agent retained for that session.\n\nThe Agent MUST NOT send it when `replayFrom` is omitted or `null`, or when\nit cannot finish the replay. A replay that ends without it and without a\nsuccessful response is truncated.\n\nSee protocol docs: [Replay Complete](https://agentclientprotocol.com/protocol/v2/draft/session-setup#replay-complete)",
+  "type": "object",
+  "properties": {
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  }
+}

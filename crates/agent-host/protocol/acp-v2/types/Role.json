@@ -1,0 +1,20 @@
+{
+  "description": "The sender or recipient of messages and data in a conversation.",
+  "anyOf": [
+    {
+      "description": "The assistant side of a conversation.",
+      "type": "string",
+      "const": "assistant"
+    },
+    {
+      "description": "The user side of a conversation.",
+      "type": "string",
+      "const": "user"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future role.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+      "type": "string"
+    }
+  ]
+}

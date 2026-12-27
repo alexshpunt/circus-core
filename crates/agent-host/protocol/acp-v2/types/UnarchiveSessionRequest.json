@@ -1,0 +1,28 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nRequest parameters for unarchiving a session.\n\nOnly available if the Agent supports the `session.archive` capability.\n\nUnarchiving returns the session to default `session/list` results with the same ID and\nsaved history. It never resumes the session. Clients that want to continue an\narchived session SHOULD unarchive it before calling `session/resume`.\nUnarchiving a session that is not archived succeeds. A session that does not exist\ngets `-32002`.",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The ID of the session to unarchive.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "x-side": "agent",
+  "x-method": "session/unarchive"
+}

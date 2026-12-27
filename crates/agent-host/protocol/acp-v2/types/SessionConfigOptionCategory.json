@@ -1,0 +1,35 @@
+{
+  "description": "Semantic category for a session configuration option.\n\nThis is intended to help Clients distinguish broadly common selectors (e.g. model selector vs\nsession mode selector vs thought/reasoning level) for UX purposes (keyboard shortcuts, icons,\nplacement). It MUST NOT be required for correctness. Clients MUST handle missing or unknown\ncategories gracefully.\n\nCategory names beginning with `_` are free for custom use, like other ACP extension methods.\nCategory names that do not begin with `_` are reserved for the ACP spec.",
+  "anyOf": [
+    {
+      "description": "Session mode selector.",
+      "type": "string",
+      "const": "mode"
+    },
+    {
+      "description": "Model selector.",
+      "type": "string",
+      "const": "model"
+    },
+    {
+      "description": "Model-related configuration parameter.",
+      "type": "string",
+      "const": "model_config"
+    },
+    {
+      "description": "Response speed selector, such as a fast mode toggle.",
+      "type": "string",
+      "const": "speed"
+    },
+    {
+      "description": "Thought/reasoning level selector.",
+      "type": "string",
+      "const": "thought_level"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future category.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+      "type": "string"
+    }
+  ]
+}

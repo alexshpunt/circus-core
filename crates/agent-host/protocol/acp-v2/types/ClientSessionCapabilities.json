@@ -1,0 +1,51 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nSession-related capabilities supported by the Client.\n\nThis object only groups capabilities. Unlike the Agent's `session`\ncapability, it is not a support marker, and supplying `{}` advertises\nnothing.",
+  "type": "object",
+  "properties": {
+    "promptSuggestions": {
+      "description": "Support for `prompt_suggestions_update` session updates.\n\nOptional. Omitted and `null` are equivalent and mean the Client does not advertise support.\nSupplying `{}` means the Client can offer prompt suggestions made of\n`text` and `resource_link` content blocks.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PromptSuggestionsCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "commands": {
+      "description": "Command types the Client understands in addition to `command`.\n\nOptional. Omitted and `null` are equivalent and mean the Client does not advertise support\nfor any of them. This object only groups capabilities. Supplying `{}` advertises nothing.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CommandsCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "rewind": {
+      "description": "The Client handles `session_rewound` updates, including rewinds the\nAgent initiates.\n\nOptional. An object, including `{}`, advertises support. Omitting\n`rewind` or setting it to `null` means unsupported.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionRewindCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  }
+}

@@ -1,0 +1,110 @@
+//! The commands of Herdr Core that the host and the keepers need.
+
+use std::{path::Path, process::Stdio};
+
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use tokio::{io::AsyncWriteExt, process::Command};
+
+const LABEL: &str = "circus";
+
+/// The command line of Herdr Core.
+#[derive(Clone, Debug)]
+pub struct Core(String);
+
+impl Core {
+    pub fn new(command: String) -> Self {
+        Self(command)
+    }
+
+    pub fn command(&self) -> &str {
+        &self.0
+    }
+
+    /// Starts the command in a terminal of its own. The terminal goes away when the command ends by itself. After
+    /// [`Self::recover_with`], it can sleep and restart.
+    pub async fn run(&self, label: &str, folder: &Path, command: &[String]) -> Result<()> {
+        let mut run = self.start(&["run", "--bg", "--no-parent", "--no-notify", "--rm"]);
+        run.args(["--label", &format!("{LABEL}={label}"), "--cwd"]).arg(folder).arg("--").args(command);
+        answer(run).await?;
+        Ok(())
+    }
+
+    /// Runs the recovery command of a terminal that sleeps. One that is awake stays as it is.
+    pub async fn wake(&self, terminal: &str, label: &str) -> Result<()> {
+        self.check(terminal, label).await?;
+        answer(self.start(&["wake", terminal])).await?;
+        Ok(())
+    }
+
+    /// Ends the program, also one that sleeps, and removes its terminal.
+    pub async fn kill(&self, terminal: &str, label: &str) -> Result<()> {
+        self.check(terminal, label).await?;
+        answer(self.start(&["kill", terminal])).await?;
+        Ok(())
+    }
+
+    /// The core runs this command to wake or restart the terminal.
+    pub async fn recover_with(&self, terminal: &str, command: &[String]) -> Result<()> {
+        let mut keep = self.start(&["keep", terminal, "--"]);
+        keep.args(command);
+        answer(keep).await?;
+        Ok(())
+    }
+
+    /// The end of the program in the terminal is final from now on.
+    pub async fn never_recover(&self, terminal: &str) -> Result<()> {
+        answer(self.start(&["keep", terminal, "--off"])).await?;
+        Ok(())
+    }
+
+    /// By default, the core puts an idle agent to sleep. In Circus only the user does this, because an agent
+    /// without a turn can still wait for its background work.
+    pub async fn sleep_only_on_command(&self, terminal: &str) -> Result<()> {
+        let request = json!({
+            "id": 1,
+            "method": "terminal.sleep_options",
+            "params": { "terminal": terminal, "sleep_after": 0 },
+        });
+        let mut child = self
+            .start(&["connect"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .with_context(|| format!("run {}", self.0))?;
+        let mut stdin = child.stdin.take().expect("the input is a pipe");
+        stdin.write_all(format!("{request}\n").as_bytes()).await?;
+        drop(stdin);
+        let output = child.wait_with_output().await?;
+        let answer: Value = serde_json::from_slice(&output.stdout).context("read the answer")?;
+        if let Some(error) = answer.get("error") {
+            bail!("Herdr Core refused terminal.sleep_options: {error}");
+        }
+        Ok(())
+    }
+
+    /// The core can give an old address to another program.
+    async fn check(&self, terminal: &str, label: &str) -> Result<()> {
+        let found = answer(self.start(&["get", terminal, "--json"])).await?;
+        let found: Value = serde_json::from_slice(&found).context("read the terminal")?;
+        if found["labels"][LABEL] != label {
+            bail!("{terminal} belongs to another program now");
+        }
+        Ok(())
+    }
+
+    fn start(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(&self.0);
+        // What the user types in the terminal of a keeper is not for this command.
+        command.args(arguments).stdin(Stdio::null());
+        command
+    }
+}
+
+async fn answer(mut command: Command) -> Result<Vec<u8>> {
+    let output = command.output().await.with_context(|| format!("run {}", command.as_std().get_program().display()))?;
+    if !output.status.success() {
+        bail!("Herdr Core refused: {}", String::from_utf8_lossy(&output.stderr).trim());
+    }
+    Ok(output.stdout)
+}

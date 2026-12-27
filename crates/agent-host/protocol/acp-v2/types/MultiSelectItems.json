@@ -1,0 +1,63 @@
+{
+  "description": "Items for a multi-select (array) property schema.",
+  "anyOf": [
+    {
+      "description": "Multi-select string items with plain string values.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/StringMultiSelectItems"
+        }
+      ]
+    },
+    {
+      "title": "other",
+      "description": "Custom or future typed multi-select items.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "Custom or future multi-select item type.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "string"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        ]
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "titled",
+      "description": "Titled multi-select items with human-readable labels.\n\nAs in MCP, titled items omit `type` and are identified by `anyOf`.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/TitledMultiSelectItems"
+        }
+      ]
+    }
+  ]
+}

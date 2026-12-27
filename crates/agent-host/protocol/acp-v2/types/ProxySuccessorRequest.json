@@ -1,0 +1,27 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nParameters of a `proxy/successor` request.\n\nA proxy sends it to forward a message to its successor, and the conductor sends it to\ndeliver a message from the successor to the proxy. The envelope wraps one request: `method`\nand `params` are the wrapped request's method and params.\n\nThe result or error of the wrapped request is returned unchanged, as the same JSON value,\nas the result or error of the `proxy/successor` request. Errors the conductor returns\nitself, for example because the successor has exited, are not wrapped results.\n\nTo cancel it, the sender sends `$/cancel_request` with the ID of this `proxy/successor`\nrequest on the same connection. Cancellation is never forwarded to another hop.\n\nSee the [Proxy Chains RFD](https://agentclientprotocol.com/rfds/proxy-chains).",
+  "type": "object",
+  "properties": {
+    "method": {
+      "description": "Method name of the wrapped request.",
+      "type": "string"
+    },
+    "params": {
+      "description": "Params of the wrapped request, forwarded unchanged.\n\nOptional. Omitted and `null` are equivalent and mean the wrapped request has no params.\nWhen present, it MUST be a JSON object or array, as JSON-RPC requires.\nThe wrapped request's own `_meta` stays inside these params."
+    },
+    "_meta": {
+      "description": "Metadata for the `proxy/successor` envelope itself, separate from the wrapped\nmessage's `_meta`. It is hop-local: the conductor does not copy it into the message\nit unwraps.\n\nThe _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "method"
+  ],
+  "x-side": "proxy",
+  "x-method": "proxy/successor"
+}

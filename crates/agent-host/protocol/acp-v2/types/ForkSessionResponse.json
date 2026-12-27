@@ -1,0 +1,60 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nResult of `session/fork`. The new session is active on this connection.\n\nThe response does not include the copied history. To replay it, the Client\ncalls `session/resume` with the new session's ID and `replayFrom` set to\n`{ \"type\": \"start\" }`.",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The ID of the new session.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "configOptions": {
+      "description": "Initial session configuration options.\n\nOptional. Omitted or empty means no config options are advertised.\nSenders MUST use an array, not `null`.\nLater `config_option_update` notifications replace this list.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SessionConfigOption"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "availableCommands": {
+      "description": "Initial commands the Agent can execute in this session.\n\nOptional. Omitted or empty means no initial commands are advertised.\nSenders MUST use an array, not `null`.\nLater `available_commands_update` notifications replace this list.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AvailableCommand"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "x-side": "agent",
+  "x-method": "session/fork",
+  "x-state": {
+    "session": [
+      {
+        "action": "replace",
+        "target": "configOptions",
+        "value": "configOptions"
+      },
+      {
+        "action": "replace",
+        "target": "availableCommands",
+        "value": "availableCommands"
+      }
+    ]
+  }
+}

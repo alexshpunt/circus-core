@@ -1,0 +1,48 @@
+{
+  "description": "Request parameters for sending a user prompt to the Agent.\n\nContains the user's message and any additional context.\n\nSee protocol docs: [User Message](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#1-user-message)",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The ID of the session to send this user message to",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "prompt": {
+      "description": "The blocks of content that compose the user's message.\n\nAs a baseline, the Agent MUST support `text` and `resource_link` content blocks,\nwhile other variants are optionally enabled via `PromptCapabilities`.\n\nThe Client MUST adapt its interface according to `PromptCapabilities`.\n\nThe Client MAY include referenced pieces of context as either\n`resource` or `resource_link` content blocks.\n\nWhen available, `resource` is preferred\nas it avoids extra round-trips and allows the message to include\npieces of context from sources the Agent might not have access to.\n\nClients MUST NOT send an empty array. Agents MAY reject one with `-32602` without\ninserting it.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ContentBlock"
+      },
+      "minItems": 1
+    },
+    "idempotencyKey": {
+      "description": "Identifies one prompt submission within this session.\n\nOptional. Omitted and `null` are equivalent and mean no key. The Agent then handles\nthe prompt without duplicate detection.\n\nThe Client generates the key and sends the same key on every attempt for the same\nsubmission. Agents that advertise `capabilities.session` MUST support the key.\nA retry of a recorded insertion returns the original `messageId` without inserting\nanother message.\n\nThe Agent MUST recognize the key for as long as it retains the message, including\nacross connections and Agent restarts. For a live-only message, it MUST recognize\nthe key while the session stays active on a connection. A retry with a forgotten\nkey is a new submission, even immediately after reconnecting. If a duplicate\nwould matter and the Client cannot rule it out, it SHOULD NOT retry automatically.\n\nWhen present, the value is an opaque, case-sensitive string of 1 to 255 characters.\nAgents MUST reject any other value with `-32602` (Invalid params) and MUST NOT treat\nit as omitted.\n\nSee protocol docs: [Retrying a prompt](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#retrying-a-prompt)",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IdempotencyKey"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId",
+    "prompt"
+  ],
+  "x-side": "agent",
+  "x-method": "session/prompt"
+}

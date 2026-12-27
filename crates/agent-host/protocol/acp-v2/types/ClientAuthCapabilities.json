@@ -1,0 +1,27 @@
+{
+  "description": "Authentication capabilities supported by the Client.\n\nAdvertised during initialization to inform the Agent which authentication\nmethod types the Client can handle. This governs opt-in types that require\nadditional Client-side support.",
+  "type": "object",
+  "properties": {
+    "terminal": {
+      "description": "Whether the Client supports `terminal` authentication methods.\n\nOptional. Omitted and `null` are equivalent and mean the Client does not advertise support.\nSupplying `{}` means the Client can reproduce the configured Agent\ninvocation in an interactive terminal, and the Agent MAY include\n`terminal` entries in its authentication methods.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TerminalAuthCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "description": "URL-based elicitation mode where the Client directs the user to a URL.",
+  "type": "object",
+  "properties": {
+    "elicitationId": {
+      "description": "The unique identifier for this elicitation.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ElicitationId"
+        }
+      ]
+    },
+    "url": {
+      "description": "The URL to direct the user to.",
+      "type": "string",
+      "format": "uri"
+    }
+  },
+  "oneOf": [
+    {
+      "title": "Session",
+      "description": "Tied to a session, optionally to a specific tool call within that session.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ElicitationSessionScope"
+        }
+      ]
+    },
+    {
+      "title": "Request",
+      "description": "Tied to a specific JSON-RPC request outside of a session\n(e.g., during auth/configuration phases before any session is started).",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ElicitationRequestScope"
+        }
+      ]
+    }
+  ],
+  "required": [
+    "elicitationId",
+    "url"
+  ]
+}

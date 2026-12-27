@@ -1,0 +1,27 @@
+{
+  "description": "A user message has been created or updated.\n\nAgents can send this when they accept or replay a user message. When a\nClient receives another `user_message` update with the same `messageId`,\nfields in the new update patch the previous fields for that message.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "user_message"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "upsert",
+        "target": "userMessage",
+        "id": "messageId"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/UserMessage"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "description": "A string or integer that identifies a JSON-RPC request.\n\nThe receiver MUST return the same ID in its response. Each side chooses\nIDs independently, so the same ID can be in use in both directions. A\nsender MUST NOT reuse an ID while a request with that ID is awaiting a response.\n\nA sender MUST NOT use `null` as a request ID. Notifications omit `id`.\nIf a message includes both `method` and `id: null`, the receiver MUST\nrespond with `-32600` (Invalid request) and `id: null`.",
+  "anyOf": [
+    {
+      "title": "Number",
+      "description": "A numeric request ID.",
+      "type": "integer",
+      "format": "int64"
+    },
+    {
+      "title": "Str",
+      "description": "A string request ID.",
+      "type": "string"
+    }
+  ]
+}

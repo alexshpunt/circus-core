@@ -1,0 +1,20 @@
+{
+  "description": "Theme an icon is designed for.",
+  "anyOf": [
+    {
+      "description": "Icon designed for light backgrounds.",
+      "type": "string",
+      "const": "light"
+    },
+    {
+      "description": "Icon designed for dark backgrounds.",
+      "type": "string",
+      "const": "dark"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future icon theme.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+      "type": "string"
+    }
+  ]
+}

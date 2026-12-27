@@ -1,0 +1,40 @@
+{
+  "description": "An option presented to the user when requesting permission.",
+  "type": "object",
+  "properties": {
+    "optionId": {
+      "description": "Identifier for this permission option. MUST be unique within the request.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/PermissionOptionId"
+        }
+      ]
+    },
+    "name": {
+      "description": "Human-readable label for this choice, shown to the user as plain text.",
+      "type": "string"
+    },
+    "kind": {
+      "description": "What selecting this option means. Clients can also use it to choose how to display the option.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/PermissionOptionKind"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "optionId",
+    "name",
+    "kind"
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "description": "Response from `session/options`.\n\nThe response is a snapshot. The options a session actually starts with are the ones\nin the session setup response.\n\nSee protocol docs: [Querying options](https://agentclientprotocol.com/protocol/v2/draft/session-config-options#querying-options)",
+  "type": "object",
+  "properties": {
+    "configOptions": {
+      "description": "The config options the session would start with. They follow the same rules as\n`configOptions` in the `session/new` response.\n\nOptional. Omitted or empty means no config options are advertised.\nSenders MUST use an array, not `null`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SessionConfigOption"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "availableCommands": {
+      "description": "Commands the Agent knows the session would have.\n\nOptional. Omitted or empty means no commands are advertised.\nSenders MUST use an array, not `null`.\n\nThe list is advisory. Agents MAY return a partial list. Clients MUST use the\ncommands from the `session/new` or `session/resume` response and later\n`available_commands_update` notifications for the session itself.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AvailableCommand"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "x-side": "agent",
+  "x-method": "session/options"
+}

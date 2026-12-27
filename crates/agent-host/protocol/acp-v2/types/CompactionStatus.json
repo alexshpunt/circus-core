@@ -1,0 +1,30 @@
+{
+  "description": "Lifecycle state of a context compaction.",
+  "anyOf": [
+    {
+      "description": "Compaction has started and has not finished.",
+      "type": "string",
+      "const": "in_progress"
+    },
+    {
+      "description": "Compaction finished successfully.",
+      "type": "string",
+      "const": "completed"
+    },
+    {
+      "description": "Compaction finished unsuccessfully.",
+      "type": "string",
+      "const": "failed"
+    },
+    {
+      "description": "Compaction was cancelled before it finished.",
+      "type": "string",
+      "const": "cancelled"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future compaction status.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Other unknown values are reserved for future ACP statuses.",
+      "type": "string"
+    }
+  ]
+}

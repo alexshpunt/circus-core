@@ -1,0 +1,88 @@
+{
+  "description": "Predefined error codes for common JSON-RPC and ACP-specific errors.\n\nStandard errors use the JSON-RPC 2.0 codes. ACP-specific errors use the JSON-RPC\nserver-error range (-32000 to -32099), and request cancellation uses -32800 from the\nrange LSP reserves (-32899 to -32800).",
+  "anyOf": [
+    {
+      "title": "Parse error",
+      "description": "**Parse error**: Invalid JSON was received by the server.\nAn error occurred on the server while parsing the JSON text.",
+      "type": "integer",
+      "format": "int32",
+      "const": -32700
+    },
+    {
+      "title": "Invalid request",
+      "description": "**Invalid request**: The JSON sent is not a valid Request object.",
+      "type": "integer",
+      "format": "int32",
+      "const": -32600
+    },
+    {
+      "title": "Method not found",
+      "description": "**Method not found**: The method does not exist or is not available.",
+      "type": "integer",
+      "format": "int32",
+      "const": -32601
+    },
+    {
+      "title": "Invalid params",
+      "description": "**Invalid params**: The parameters are malformed or contain a value the receiver does not support.\n\nSee protocol docs: [Invalid parameters](https://agentclientprotocol.com/protocol/v2/draft/error#invalid-parameters)",
+      "type": "integer",
+      "format": "int32",
+      "const": -32602
+    },
+    {
+      "title": "Internal error",
+      "description": "**Internal error**: Internal JSON-RPC error.",
+      "type": "integer",
+      "format": "int32",
+      "const": -32603
+    },
+    {
+      "title": "Request cancelled",
+      "description": "**Request cancelled**: Execution of the method was aborted either due to a cancellation request from the caller or\nbecause of resource constraints or shutdown.",
+      "type": "integer",
+      "format": "int32",
+      "const": -32800
+    },
+    {
+      "title": "Authentication required",
+      "description": "**Authentication required**: Authentication is required before this operation can be performed.",
+      "type": "integer",
+      "format": "int32",
+      "const": -32000
+    },
+    {
+      "title": "Resource not found",
+      "description": "**Resource not found**: A given resource, such as a session, was not found.",
+      "type": "integer",
+      "format": "int32",
+      "const": -32002
+    },
+    {
+      "title": "Unsupported protocol version",
+      "description": "**Unsupported protocol version**: No protocol version supported by the Agent is at or below the requested version.\nThe error data is an [`UnsupportedProtocolVersionErrorData`].",
+      "type": "integer",
+      "format": "int32",
+      "const": -32022
+    },
+    {
+      "title": "Quota exceeded",
+      "description": "**Quota exceeded**: A quota limit was reached. The error data is a [`QuotaExceededErrorData`].\n\n**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.",
+      "type": "integer",
+      "format": "int32",
+      "const": -32003
+    },
+    {
+      "title": "Overloaded",
+      "description": "**Overloaded**: The receiver cannot handle the request now because it, or a service it depends on,\nis at capacity. A later attempt can succeed.\n\n**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.",
+      "type": "integer",
+      "format": "int32",
+      "const": -32004
+    },
+    {
+      "title": "Other",
+      "description": "Other undefined error code.",
+      "type": "integer",
+      "format": "int32"
+    }
+  ]
+}

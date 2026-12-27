@@ -1,0 +1,36 @@
+{
+  "description": "A file location being accessed or modified by a tool.\n\nEnables Clients to implement \"follow-along\" features that track\nwhich files the Agent is working with in real-time.\n\nSee protocol docs: [Following the Agent](https://agentclientprotocol.com/protocol/v2/draft/tool-calls#following-the-agent)",
+  "type": "object",
+  "properties": {
+    "path": {
+      "description": "The absolute file path being accessed or modified.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    },
+    "line": {
+      "description": "Optional 1-based line number within the file. Omitted and `null` are equivalent and\nmean no specific line. `0` is invalid.",
+      "type": [
+        "integer",
+        "null"
+      ],
+      "format": "uint32",
+      "minimum": 1,
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "path"
+  ]
+}

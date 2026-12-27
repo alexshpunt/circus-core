@@ -1,0 +1,39 @@
+{
+  "description": "Elicitation capabilities supported by the Client.",
+  "type": "object",
+  "properties": {
+    "form": {
+      "description": "Whether the Client supports form-based elicitation.\n\nOptional. Omitted and `null` are equivalent and mean form support is not advertised.\nSupplying `{}` explicitly advertises form support.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ElicitationFormCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "url": {
+      "description": "Whether the Client supports URL-based elicitation.\n\nOptional. Omitted and `null` are equivalent and mean the Client does not advertise support.\nSupplying `{}` means the Client supports URL-based elicitation.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ElicitationUrlCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "description": "Capabilities supported by the Client.\n\nAdvertised during initialization to inform the Agent about\navailable features and methods.\n\nSee protocol docs: [Client Capabilities](https://agentclientprotocol.com/protocol/v2/draft/initialization#client-capabilities)",
+  "type": "object",
+  "properties": {
+    "auth": {
+      "description": "Authentication capabilities supported by the Client.\nDetermines which authentication method types the Agent can include\nin its `InitializeResponse`.\n\nOptional. Omitted and `null` are equivalent and mean the Client does not advertise any\nauthentication-method extensions.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ClientAuthCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "elicitation": {
+      "description": "Elicitation capabilities supported by the Client.\nDetermines which elicitation modes the Agent can use.\n\nOptional. Omitted and `null` are equivalent and mean the Client does not advertise\nelicitation support.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ElicitationCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "session": {
+      "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nSession-related capabilities supported by the Client.\n\nOptional. Omitted and `null` are equivalent and mean the Client does not advertise any\nsession-related capabilities. This object only groups capabilities. Supplying `{}`\nadvertises nothing.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ClientSessionCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "description": "One content block appended to a sent or received session message.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "session_message_chunk"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "append",
+        "target": "sessionMessage",
+        "id": "messageId",
+        "field": "content",
+        "value": "content"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/SessionMessageChunk"
+    }
+  ]
+}

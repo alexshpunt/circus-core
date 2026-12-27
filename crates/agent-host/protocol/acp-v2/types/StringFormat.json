@@ -1,0 +1,30 @@
+{
+  "description": "String format types for string properties in elicitation schemas.",
+  "anyOf": [
+    {
+      "description": "Email address format.",
+      "type": "string",
+      "const": "email"
+    },
+    {
+      "description": "URI format.",
+      "type": "string",
+      "const": "uri"
+    },
+    {
+      "description": "Date format (YYYY-MM-DD).",
+      "type": "string",
+      "const": "date"
+    },
+    {
+      "description": "Date-time format (RFC 3339).",
+      "type": "string",
+      "const": "date-time"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future string format.\n\nUnknown formats are preserved. Implementations that do not understand a\nformat SHOULD treat it as an annotation rather than rejecting the schema.",
+      "type": "string"
+    }
+  ]
+}

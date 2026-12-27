@@ -25,6 +25,7 @@ toml = { version = "1", default-features = false, features = ["parse", "serde"] 
 tokio = { version = "1", features = ["rt", "net", "io-util", "process", "sync", "time", "macros", "signal"] }
 
 [target.'cfg(unix)'.dependencies]
+agent-host = { path = "../agent-host" }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
@@ -51,6 +52,8 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+h2 = "0.4"
+http = "1"
 tokio = { version = "1", features = ["test-util"] }
 
 [lints]

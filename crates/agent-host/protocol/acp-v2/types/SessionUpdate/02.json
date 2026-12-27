@@ -1,0 +1,29 @@
+{
+  "description": "A chunk of the Agent's response being streamed.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "agent_message_chunk"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "append",
+        "target": "agentMessage",
+        "id": "messageId",
+        "field": "content",
+        "value": "content"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/ContentChunk"
+    }
+  ]
+}

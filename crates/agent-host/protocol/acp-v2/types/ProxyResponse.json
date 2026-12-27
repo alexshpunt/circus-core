@@ -1,0 +1,86 @@
+{
+  "description": "A JSON-RPC response object.",
+  "anyOf": [
+    {
+      "title": "Result",
+      "description": "A successful JSON-RPC response.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The id of the request this response answers.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/RequestId"
+            }
+          ]
+        },
+        "result": {
+          "description": "Method-specific response data.",
+          "anyOf": [
+            {
+              "title": "InitializeProxyResponse",
+              "description": "Successful result returned for a `proxy/initialize` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/InitializeProxyResponse"
+                }
+              ]
+            },
+            {
+              "title": "ProxySuccessorResponse",
+              "description": "Successful result returned for a `proxy/successor` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ProxySuccessorResponse"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "result"
+      ]
+    },
+    {
+      "title": "Error",
+      "description": "A failed JSON-RPC response.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The id of the request this response answers.\n\nRequired. `null` only when the request's id could not be determined, such as\nfor a parse error or an invalid request.",
+          "anyOf": [
+            {
+              "title": "Number",
+              "description": "A numeric request ID.",
+              "type": "integer",
+              "format": "int64"
+            },
+            {
+              "title": "Str",
+              "description": "A string request ID.",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Method-specific error data.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/Error"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "error"
+      ]
+    }
+  ],
+  "x-docs-ignore": true
+}

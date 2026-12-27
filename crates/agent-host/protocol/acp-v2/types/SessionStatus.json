@@ -1,0 +1,20 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nWhether the Agent has a session in memory, as reported by `session/status`.",
+  "anyOf": [
+    {
+      "description": "The Agent has the session in memory, for any connection.\n\nThis does not mean the requesting connection is attached to it. A Client that did\nnot create or resume the session on its own connection MUST still call\n`session/resume` before sending `session/prompt` or expecting\n`session/update` notifications.",
+      "type": "string",
+      "const": "open"
+    },
+    {
+      "description": "The Agent knows the session and can resume it, but does not have it in memory.\n\nThe Client can call `session/resume` to start it.",
+      "type": "string",
+      "const": "saved"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future session status.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants. Clients MUST treat a value they do not recognize as\n`saved`.",
+      "type": "string"
+    }
+  ]
+}

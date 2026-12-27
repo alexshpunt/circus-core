@@ -1,0 +1,220 @@
+{
+  "description": "No foreground work is active. Background activity may continue.\n\nAgents SHOULD include a `stopReason` when the idle transition ends foreground\nwork. An idle update that does not end foreground work need not include one.\nReceivers treat an omitted or `null` `stopReason` as the Agent not reporting one.\nRepeated or resume snapshots may carry the last stop reason for context.\nThey MUST NOT be counted as new completions or cancellations.",
+  "type": "object",
+  "properties": {
+    "background": {
+      "description": "Work running independently of foreground work, as a complete snapshot.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting\nbackground work, not that nothing is running. `[]` means no background work is\nrunning. An Agent that reports background work MUST include it on every state\nupdate for the session.\n\nSee protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "$ref": "#/$defs/BackgroundWork"
+      },
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    },
+    "stopReason": {
+      "description": "Why foreground work stopped. The value selects one of this type's variants, which may add fields of their own.\n\nOptional. Omitted and `null` are equivalent and mean the Agent is not reporting a stop reason.\n\nSee protocol docs: [Stop Reasons](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#stop-reasons)",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    }
+  },
+  "anyOf": [
+    {
+      "description": "The active work ended successfully.\nIncludes locally handled commands that required no model call.",
+      "type": "object",
+      "properties": {
+        "stopReason": {
+          "type": "string",
+          "const": "end_turn"
+        }
+      },
+      "required": [
+        "stopReason"
+      ]
+    },
+    {
+      "description": "The active work ended because the Agent reached the maximum number of tokens.",
+      "type": "object",
+      "properties": {
+        "stopReason": {
+          "type": "string",
+          "const": "max_tokens"
+        }
+      },
+      "required": [
+        "stopReason"
+      ]
+    },
+    {
+      "description": "The active work ended because the Agent reached the maximum number of\nmodel requests for the foreground work.",
+      "type": "object",
+      "properties": {
+        "stopReason": {
+          "type": "string",
+          "const": "max_turn_requests"
+        }
+      },
+      "required": [
+        "stopReason"
+      ]
+    },
+    {
+      "description": "The active work ended because the Agent refused to continue.",
+      "type": "object",
+      "properties": {
+        "stopReason": {
+          "type": "string",
+          "const": "refusal"
+        }
+      },
+      "required": [
+        "stopReason"
+      ]
+    },
+    {
+      "description": "The user or Client chose to stop the work: via `session/cancel`, by\nclosing the session, or through an interaction the Agent offers, such\nas a permission option that tells the Agent to stop. A child session\nalso reports this reason when its parent cancels its work. Other work\nthe Agent stops for its own reasons uses another reason, such as\n`error` for an internal timeout.\n\nAgents MUST report this stop reason on an idle `state_update` when\ncancellation ends active foreground work, even if aborting causes\nexceptions. Agents MUST catch these errors and report `cancelled`, not\n`error`.",
+      "type": "object",
+      "properties": {
+        "stopReason": {
+          "type": "string",
+          "const": "cancelled"
+        }
+      },
+      "required": [
+        "stopReason"
+      ]
+    },
+    {
+      "description": "The active work ended because something failed.\n\nThis includes pre-insertion foreground work. A prompt failure before\ninsertion also requires an error response to `session/prompt`. After\ninsertion, the prompt's response remains successful.",
+      "type": "object",
+      "properties": {
+        "stopReason": {
+          "type": "string",
+          "const": "error"
+        }
+      },
+      "required": [
+        "stopReason"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/ErrorStopReason"
+        }
+      ]
+    },
+    {
+      "title": "other",
+      "description": "Custom or future stop reason.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+      "type": "object",
+      "properties": {
+        "stopReason": {
+          "description": "Custom or future stop reason.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "stopReason"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "stopReason": {
+                "type": "string",
+                "const": "end_turn"
+              }
+            },
+            "required": [
+              "stopReason"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "stopReason": {
+                "type": "string",
+                "const": "max_tokens"
+              }
+            },
+            "required": [
+              "stopReason"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "stopReason": {
+                "type": "string",
+                "const": "max_turn_requests"
+              }
+            },
+            "required": [
+              "stopReason"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "stopReason": {
+                "type": "string",
+                "const": "refusal"
+              }
+            },
+            "required": [
+              "stopReason"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "stopReason": {
+                "type": "string",
+                "const": "cancelled"
+              }
+            },
+            "required": [
+              "stopReason"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "stopReason": {
+                "type": "string",
+                "const": "error"
+              }
+            },
+            "required": [
+              "stopReason"
+            ]
+          }
+        ]
+      },
+      "additionalProperties": true
+    },
+    {
+      "title": "none",
+      "description": "No stop reason: `stopReason` is omitted or `null`.",
+      "type": "object",
+      "properties": {
+        "stopReason": {
+          "type": "null"
+        }
+      }
+    }
+  ]
+}

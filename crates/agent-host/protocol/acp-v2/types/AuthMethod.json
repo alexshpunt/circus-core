@@ -1,0 +1,98 @@
+{
+  "description": "Describes an available authentication method.\n\nThe `type` field acts as the discriminator in the serialized JSON form.",
+  "anyOf": [
+    {
+      "description": "Client runs the configured Agent program as a separate interactive\nprocess, without passing this method to `auth/login`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "terminal"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/AuthMethodTerminal"
+        }
+      ]
+    },
+    {
+      "description": "Agent handles authentication itself through `auth/login`.\n\nThe `type` discriminator value is `agent`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "agent"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/AuthMethodAgent"
+        }
+      ]
+    },
+    {
+      "title": "other",
+      "description": "Custom or future authentication method.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.\n\nClients that do not understand this method type SHOULD preserve the raw\npayload when storing, replaying, proxying, or forwarding initialization\ndata, and otherwise ignore the method or display it generically.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "Custom or future authentication method type.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+          "type": "string"
+        },
+        "methodId": {
+          "description": "Unique identifier for this authentication method.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/AuthMethodId"
+            }
+          ]
+        },
+        "name": {
+          "description": "Human-readable name of the authentication method, shown to users as plain text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "methodId",
+        "name"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "agent"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "terminal"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        ]
+      },
+      "additionalProperties": true
+    }
+  ]
+}

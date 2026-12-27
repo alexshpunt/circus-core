@@ -1,0 +1,60 @@
+{
+  "description": "Type-safe elicitation schema for requesting structured user input.\n\nThis represents a JSON Schema object with primitive-typed properties,\nas required by the elicitation specification.",
+  "type": "object",
+  "properties": {
+    "type": {
+      "description": "Type discriminator. Always `\"object\"`. Any other value is rejected.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ElicitationSchemaType"
+        }
+      ]
+    },
+    "title": {
+      "description": "Optional plain-text title for the form as a whole.\n\nOptional. Omitted and `null` are equivalent and mean no title is provided.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "properties": {
+      "description": "Property definitions (MUST be primitive types).",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ElicitationPropertySchema"
+      }
+    },
+    "required": {
+      "description": "List of required property names.\n\nOptional. Omitted and `null` are equivalent and mean no property names are required.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "description": {
+      "description": "Optional plain-text description of what the form asks the user to provide.\n\nOptional. Omitted and `null` are equivalent and mean no schema description is provided.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "type",
+    "properties"
+  ]
+}

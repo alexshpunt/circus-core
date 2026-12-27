@@ -1,0 +1,4 @@
+{
+  "description": "Unique identifier for a session configuration option value group.",
+  "type": "string"
+}

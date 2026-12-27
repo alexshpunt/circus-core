@@ -1,0 +1,94 @@
+{
+  "description": "An upsert for the stored state of an Agent-owned terminal.\n\nOnly `terminalId` is required. Other fields have patch\nsemantics: omitted fields leave the stored value unchanged, `null` clears\nit, and concrete values replace it. A concrete `_meta` object instead\npatches the stored metadata by top-level key. When the terminal ID is new,\nomitted fields start unknown.",
+  "type": "object",
+  "properties": {
+    "terminalId": {
+      "description": "Unique identifier for this terminal within the session.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/TerminalId"
+        }
+      ]
+    },
+    "command": {
+      "description": "The command being run.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "cwd": {
+      "description": "The absolute working directory of the command.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "output": {
+      "description": "An authoritative replacement snapshot of terminal output bytes.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TerminalOutput"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "exitStatus": {
+      "description": "Exit information. A concrete object marks the terminal as exited.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TerminalExitStatus"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "size": {
+      "description": "The terminal size the command runs with, when known.\n\nClients can render output at this size so that column layouts, progress bars,\nand cursor-positioned output display as the program wrote them.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TerminalSize"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "capabilities": {
+      "description": "Client-initiated controls this terminal currently supports, such as cancellation.\n\nOmission leaves the capabilities unchanged, `null` clears them, and an object replaces\nthe whole previous value. A new terminal starts with none.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TerminalCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted leaves the stored metadata unchanged. `null`\nclears it. An object patches the stored metadata by top-level key: keys it omits are\nunchanged, a key set to `null` is removed, and any other value replaces that key's\nstored value without merging nested objects. Beyond this patch rule, implementations\nMUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Metadata Patches](https://agentclientprotocol.com/protocol/v2/draft/extensibility#metadata-patches)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "terminalId"
+  ]
+}

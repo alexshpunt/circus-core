@@ -1,0 +1,49 @@
+{
+  "description": "Response from resuming an existing session.\n\nThe Agent MUST send a current `state_update` after any requested history\nreplay and before this response, even without replay. The update reports\nforeground state after resuming. The response alone does not imply `idle`.\n\nSee protocol docs: [Current-State Synchronization](https://agentclientprotocol.com/protocol/v2/draft/session-setup#current-state-synchronization)",
+  "type": "object",
+  "properties": {
+    "configOptions": {
+      "description": "Current session configuration options.\n\nOptional. Omitted or empty means no config options are advertised.\nSenders MUST use an array, not `null`.\nLater `config_option_update` notifications replace this list.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SessionConfigOption"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "availableCommands": {
+      "description": "Current commands the Agent can execute in this session.\n\nOptional. Omitted or empty means no initial commands are advertised.\nSenders MUST use an array, not `null`.\nLater `available_commands_update` notifications replace this list.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AvailableCommand"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "x-side": "agent",
+  "x-method": "session/resume",
+  "x-state": {
+    "session": [
+      {
+        "action": "replace",
+        "target": "configOptions",
+        "value": "configOptions"
+      },
+      {
+        "action": "replace",
+        "target": "availableCommands",
+        "value": "availableCommands"
+      }
+    ]
+  }
+}

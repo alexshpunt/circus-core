@@ -1,0 +1,293 @@
+{
+  "description": "A JSON-RPC response object.",
+  "anyOf": [
+    {
+      "title": "Result",
+      "description": "A successful JSON-RPC response.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The id of the request this response answers.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/RequestId"
+            }
+          ]
+        },
+        "result": {
+          "description": "Method-specific response data.",
+          "anyOf": [
+            {
+              "title": "InitializeResponse",
+              "description": "Successful result returned for a `initialize` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/InitializeResponse"
+                }
+              ]
+            },
+            {
+              "title": "LoginAuthResponse",
+              "description": "Successful result returned for an `auth/login` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/LoginAuthResponse"
+                }
+              ]
+            },
+            {
+              "title": "ListProvidersResponse",
+              "description": "Successful result returned for a `providers/list` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ListProvidersResponse"
+                }
+              ]
+            },
+            {
+              "title": "SetProviderResponse",
+              "description": "Successful result returned for a `providers/set` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/SetProviderResponse"
+                }
+              ]
+            },
+            {
+              "title": "DisableProviderResponse",
+              "description": "Successful result returned for a `providers/disable` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/DisableProviderResponse"
+                }
+              ]
+            },
+            {
+              "title": "LogoutAuthResponse",
+              "description": "Successful result returned for an `auth/logout` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/LogoutAuthResponse"
+                }
+              ]
+            },
+            {
+              "title": "AuthStatusResponse",
+              "description": "Successful result returned for an `auth/status` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/AuthStatusResponse"
+                }
+              ]
+            },
+            {
+              "title": "QuotaStatusResponse",
+              "description": "Successful result returned for a `quota/status` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/QuotaStatusResponse"
+                }
+              ]
+            },
+            {
+              "title": "NewSessionResponse",
+              "description": "Successful result returned for a `session/new` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/NewSessionResponse"
+                }
+              ]
+            },
+            {
+              "title": "ListSessionsResponse",
+              "description": "Successful result returned for a `session/list` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ListSessionsResponse"
+                }
+              ]
+            },
+            {
+              "title": "DeleteSessionResponse",
+              "description": "Successful result returned for a `session/delete` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/DeleteSessionResponse"
+                }
+              ]
+            },
+            {
+              "title": "ForkSessionResponse",
+              "description": "Successful result returned for a `session/fork` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ForkSessionResponse"
+                }
+              ]
+            },
+            {
+              "title": "RewindSessionResponse",
+              "description": "Successful result returned for a `session/rewind` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/RewindSessionResponse"
+                }
+              ]
+            },
+            {
+              "title": "ArchiveSessionResponse",
+              "description": "Successful result returned for a `session/archive` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ArchiveSessionResponse"
+                }
+              ]
+            },
+            {
+              "title": "UnarchiveSessionResponse",
+              "description": "Successful result returned for a `session/unarchive` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/UnarchiveSessionResponse"
+                }
+              ]
+            },
+            {
+              "title": "SessionStatusResponse",
+              "description": "Successful result returned for a `session/status` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/SessionStatusResponse"
+                }
+              ]
+            },
+            {
+              "title": "SessionOptionsResponse",
+              "description": "Successful result returned for a `session/options` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/SessionOptionsResponse"
+                }
+              ]
+            },
+            {
+              "title": "SetSessionTitleResponse",
+              "description": "Successful result returned for a `session/set_title` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/SetSessionTitleResponse"
+                }
+              ]
+            },
+            {
+              "title": "ResumeSessionResponse",
+              "description": "Successful result returned for a `session/resume` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ResumeSessionResponse"
+                }
+              ]
+            },
+            {
+              "title": "CloseSessionResponse",
+              "description": "Successful result returned for a `session/close` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/CloseSessionResponse"
+                }
+              ]
+            },
+            {
+              "title": "CancelToolCallResponse",
+              "description": "Successful result returned for a `tool_call/cancel` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/CancelToolCallResponse"
+                }
+              ]
+            },
+            {
+              "title": "CancelTerminalResponse",
+              "description": "Successful result returned for a `terminal/cancel` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/CancelTerminalResponse"
+                }
+              ]
+            },
+            {
+              "title": "SetSessionConfigOptionResponse",
+              "description": "Successful result returned for a `session/set_config_option` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/SetSessionConfigOptionResponse"
+                }
+              ]
+            },
+            {
+              "title": "PromptResponse",
+              "description": "Successful result returned for a `session/prompt` request.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/PromptResponse"
+                }
+              ]
+            },
+            {
+              "title": "ExtMethodResponse",
+              "description": "Successful result returned by an extension method outside the core ACP method set.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ExtResponse"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "result"
+      ]
+    },
+    {
+      "title": "Error",
+      "description": "A failed JSON-RPC response.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The id of the request this response answers.\n\nRequired. `null` only when the request's id could not be determined, such as\nfor a parse error or an invalid request.",
+          "anyOf": [
+            {
+              "title": "Number",
+              "description": "A numeric request ID.",
+              "type": "integer",
+              "format": "int64"
+            },
+            {
+              "title": "Str",
+              "description": "A string request ID.",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Method-specific error data.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/Error"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "error"
+      ]
+    }
+  ],
+  "x-docs-ignore": true
+}

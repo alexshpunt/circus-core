@@ -1,6 +1,23 @@
 {
   "components": {
     "schemas": {
+      "AgentsStartResult": {
+        "properties": {
+          "program": {
+            "description": "The hc program of that machine's core.",
+            "type": "string"
+          },
+          "socket": {
+            "description": "Where it listens, on its own machine.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "socket",
+          "program"
+        ],
+        "type": "object"
+      },
       "AttachResult": {
         "properties": {
           "automatic_input": {
@@ -5605,6 +5622,68 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/ExecStreamResult"
+        }
+      }
+    },
+    {
+      "description": "Start the agent host here or on a machine (`on`), if it does not run, and answer when it listens. It talks with agents such as Codex, Claude Code, Pi and OpenCode in their own protocols and serves HTTP/2 without TLS on a Unix socket. `hc agents connect` leads there, also on another machine. From then on the core starts it with itself, and again after a crash. Its agents run in terminals and outlive it.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unsupported"
+          },
+          "message": "unsupported"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32603,
+          "data": {
+            "kind": "internal"
+          },
+          "message": "internal"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "machine_unknown"
+          },
+          "message": "machine_unknown"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "needs_update"
+          },
+          "message": "needs_update"
+        }
+      ],
+      "name": "agents.start",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "Start it on another machine (see `hc machine ls`).",
+          "name": "on",
+          "required": false,
+          "schema": {
+            "description": "Start it on another machine (see `hc machine ls`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/AgentsStartResult"
         }
       }
     },

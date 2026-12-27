@@ -1,0 +1,72 @@
+{
+  "description": "A JSON-RPC notification object.",
+  "type": "object",
+  "properties": {
+    "method": {
+      "description": "The notification method name.",
+      "type": "string"
+    },
+    "params": {
+      "description": "Method-specific notification parameters.",
+      "anyOf": [
+        {
+          "description": "All possible notifications that an Agent can send to a Client.\n\nThis enum is used internally for routing RPC notifications. You typically won't need\nto use this directly.\n\nNotifications do not expect a response.",
+          "anyOf": [
+            {
+              "title": "UpdateSessionNotification",
+              "description": "Handles session update notifications from the Agent.\n\nThis is a notification endpoint (no response expected) that receives\nupdates about session activity, including message updates, message chunks,\ntool calls, and execution plans.\n\nClients SHOULD continue accepting tool call updates after `session/cancel`.\nFinal updates for the cancelled foreground work precede the idle `state_update`\nwith `stopReason: \"cancelled\"`. Updates for surviving background work can follow it.\n\nSee protocol docs: [Agent Reports Output](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#3-agent-reports-output)",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/UpdateSessionNotification"
+                }
+              ]
+            },
+            {
+              "title": "CompleteElicitationNotification",
+              "description": "Notification that a URL-based elicitation has completed.\n\nSee protocol docs: [Elicitation](https://agentclientprotocol.com/protocol/v2/draft/elicitation#url-completion)",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/CompleteElicitationNotification"
+                }
+              ]
+            },
+            {
+              "title": "AuthStatusUpdateNotification",
+              "description": "Notification that the Agent's authentication status changed.\n\nAn Agent that does not advertise `auth.status` MUST NOT send `auth/status_update`.\n\nSee protocol docs: [Status updates](https://agentclientprotocol.com/protocol/v2/draft/authentication#status-updates)",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/AuthStatusUpdateNotification"
+                }
+              ]
+            },
+            {
+              "title": "QuotaStatusUpdateNotification",
+              "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nNotification that the quota of the accounts the Agent uses changed.\n\nOnly sent by Agents that advertise the `quota` capability.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/QuotaStatusUpdateNotification"
+                }
+              ]
+            },
+            {
+              "title": "ExtNotification",
+              "description": "Handles extension notifications from the Agent.\n\nAllows the Agent to send an arbitrary notification that is not part of the ACP spec.\nExtension notifications are custom one-way messages that are not part of the ACP spec.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ExtNotification"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "method"
+  ],
+  "x-docs-ignore": true
+}

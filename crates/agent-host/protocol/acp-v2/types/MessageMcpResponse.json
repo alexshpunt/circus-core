@@ -1,0 +1,56 @@
+{
+  "description": "**UNSTABLE**\n\nThe successful outer ACP `mcp/message` response carries exactly one\ninner MCP outcome: an opaque result (including JSON null), or an MCP error.\nOuter ACP errors are reserved for binding and runtime failures.\n\nBoth branches require their carrier key. An error MUST be a non-null object.\nUnknown outer fields are ignored. Inner result and error fields are preserved.\nCarrier `_meta` is optional. Omitted and `null` are equivalent.\nSenders MUST include exactly one outcome.",
+  "anyOf": [
+    {
+      "title": "Result",
+      "description": "An opaque inner MCP result.",
+      "type": "object",
+      "properties": {
+        "result": {
+          "description": "Required, even if JSON null."
+        },
+        "_meta": {
+          "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\nThis is ACP metadata, not the inner MCP message's `_meta`.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-deserialize-default-on-error": true,
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "result"
+      ]
+    },
+    {
+      "title": "Error",
+      "description": "A structured inner MCP error.",
+      "type": "object",
+      "properties": {
+        "error": {
+          "description": "Required, non-null MCP error object.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/McpError"
+            }
+          ]
+        },
+        "_meta": {
+          "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\nThis is ACP metadata, not the inner MCP message's `_meta`.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+          "type": [
+            "object",
+            "null"
+          ],
+          "x-deserialize-default-on-error": true,
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "error"
+      ]
+    }
+  ],
+  "x-side": "client",
+  "x-method": "mcp/message"
+}

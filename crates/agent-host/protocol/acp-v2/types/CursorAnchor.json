@@ -1,0 +1,204 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nWhere a session cursor is, relative to an entity the Client holds.\n\nThe anchor names the entity by its type and ID, and `position` says on which\nside of that entity the cursor is. A known `type` with a malformed payload is\nan error. It does not fall back to the unknown-type variant.\n\nSee the [Session Cursors RFD](https://agentclientprotocol.com/rfds/session-cursors).",
+  "anyOf": [
+    {
+      "description": "The cursor is next to a user message.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "user_message"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/CursorMessageAnchor"
+        }
+      ]
+    },
+    {
+      "description": "The cursor is next to an Agent message.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "agent_message"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/CursorMessageAnchor"
+        }
+      ]
+    },
+    {
+      "description": "The cursor is next to an Agent thought.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "agent_thought"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/CursorMessageAnchor"
+        }
+      ]
+    },
+    {
+      "description": "The cursor is next to a session-directed message.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "session_message"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/CursorMessageAnchor"
+        }
+      ]
+    },
+    {
+      "description": "The cursor is next to a tool call.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "tool_call"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/CursorToolCallAnchor"
+        }
+      ]
+    },
+    {
+      "description": "The cursor is next to a compaction.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "compaction"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/CursorCompactionAnchor"
+        }
+      ]
+    },
+    {
+      "title": "other",
+      "description": "Custom or future anchor type.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.\n\nA Client that does not recognize the type cannot place the cursor and\nMUST NOT guess a place for it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "Custom or future anchor type.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "user_message"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "agent_message"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "agent_thought"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "session_message"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "tool_call"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "compaction"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        ]
+      },
+      "additionalProperties": true
+    }
+  ]
+}

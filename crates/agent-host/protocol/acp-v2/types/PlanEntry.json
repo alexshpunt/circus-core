@@ -1,0 +1,40 @@
+{
+  "description": "A single entry in the execution plan.\n\nRepresents a task or goal that the assistant intends to accomplish\nas part of fulfilling the user's request.\nSee protocol docs: [Plan Entries](https://agentclientprotocol.com/protocol/v2/draft/agent-plan#plan-entries)",
+  "type": "object",
+  "properties": {
+    "content": {
+      "description": "Human-readable description of what this task aims to accomplish.\nMay contain Markdown.",
+      "type": "string"
+    },
+    "priority": {
+      "description": "The relative importance of this task.\nUsed to indicate which tasks are most critical to the overall goal.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/PlanEntryPriority"
+        }
+      ]
+    },
+    "status": {
+      "description": "Current execution status of this task.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/PlanEntryStatus"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "content",
+    "priority",
+    "status"
+  ]
+}

@@ -1,0 +1,299 @@
+//! The HTTP side of the host: the journal as a live stream, and messages to agents.
+
+use std::{env, fs, io, path::PathBuf, sync::Arc};
+
+use anyhow::Result;
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{
+        IntoResponse, Response, Sse,
+        sse::{Event, KeepAlive},
+    },
+    routing::{get, post},
+};
+use futures_util::{future, stream};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::{sync::Mutex, task::spawn_blocking};
+use uuid::Uuid;
+
+use crate::{
+    agents::AgentSpec,
+    connection::Connection,
+    extensions::Extensions,
+    history::{Conversation, Page, Store},
+    journal::{Journal, Line},
+    keeper::{Door, Knock},
+    schema::Schema,
+    summaries::{DEFAULT_PROMPT, Settings, SettingsFile},
+};
+
+const LAST_EVENT_HEADER: &str = "last-event-id";
+/// Names the journal. A reader learns from it that the host restarted, and that its last line is of another journal.
+const JOURNAL_HEADER: &str = "circus-journal";
+/// The comment after the last line that was there before the reader.
+const CAUGHT_UP: &str = "caught up";
+
+pub struct Host {
+    agents: Vec<Slot>,
+    /// The agents have copies of it.
+    extensions: Extensions,
+    journal: Arc<Journal>,
+    schema: Arc<Schema>,
+    store: Arc<Store>,
+    settings: Arc<SettingsFile>,
+}
+
+/// One agent that the host can run. The lock also stops two starts of the same agent at once.
+struct Slot {
+    spec: AgentSpec,
+    connection: Mutex<Option<Arc<Connection>>>,
+}
+
+#[derive(Serialize)]
+struct AgentState<'a> {
+    #[serde(flatten)]
+    spec: &'a AgentSpec,
+    running: bool,
+    /// Whether its sessions work on after the end of the host.
+    kept: bool,
+}
+
+impl Host {
+    pub fn new(
+        specs: Vec<AgentSpec>,
+        extensions: Extensions,
+        journal: Arc<Journal>,
+        schema: Arc<Schema>,
+        store: Arc<Store>,
+        settings: Arc<SettingsFile>,
+    ) -> Self {
+        let agents = specs.into_iter().map(|spec| Slot { spec, connection: Mutex::default() }).collect();
+        Self { agents, extensions, journal, schema, store, settings }
+    }
+
+    /// For the end of the host. What has a keeper works on.
+    pub async fn leave_all(&self) {
+        future::join_all(self.agents.iter().map(Slot::leave)).await;
+    }
+
+    /// Opens each session with a message from its terminal, until the host ends. The session then asks for it.
+    pub async fn answer_door(&self, mut door: Door) {
+        loop {
+            let knock = door.next().await;
+            if let Err(failure) = self.open_session(&knock).await {
+                println!("{} waits: {}", knock.session, failure.message);
+            }
+        }
+    }
+
+    async fn open_session(&self, knock: &Knock) -> Result<(), Failure> {
+        let connection = self.running(self.slot(&knock.agent)?).await?;
+        connection.send(json!({
+            "jsonrpc": "2.0",
+            "id": format!("circus-host/open/{}", Uuid::now_v7()),
+            "method": "session/resume",
+            "params": { "sessionId": knock.session, "cwd": knock.folder, "mcpServers": [] },
+        }))?;
+        Ok(())
+    }
+
+    fn slot(&self, id: &str) -> Result<&Slot, Failure> {
+        self.agents.iter().find(|slot| slot.spec.id == id).ok_or_else(|| Failure::unknown_agent(id))
+    }
+
+    /// The running agent. Starts it if it does not run.
+    async fn running(&self, slot: &Slot) -> Result<Arc<Connection>> {
+        let mut current = slot.connection.lock().await;
+        if let Some(connection) = current.as_ref().filter(|connection| connection.is_alive()) {
+            return Ok(connection.clone());
+        }
+
+        let started = Connection::start(
+            slot.spec.clone(),
+            self.journal.clone(),
+            self.schema.clone(),
+            self.store.clone(),
+            self.settings.clone(),
+        )
+        .await?;
+        *current = Some(started.clone());
+        Ok(started)
+    }
+}
+
+impl Slot {
+    async fn leave(&self) {
+        if let Some(connection) = self.connection.lock().await.take() {
+            connection.leave().await;
+        }
+    }
+
+    async fn stop(&self) {
+        if let Some(connection) = self.connection.lock().await.take() {
+            connection.stop().await;
+        }
+    }
+
+    async fn state(&self) -> AgentState<'_> {
+        let running = self.connection.lock().await.as_ref().is_some_and(|connection| connection.is_alive());
+        AgentState { spec: &self.spec, running, kept: self.spec.keepers.is_some() }
+    }
+}
+
+/// A message can carry several pictures. The default limit of 2 MB is less than two screenshots.
+const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
+
+pub fn router(host: Arc<Host>) -> Router {
+    Router::new()
+        .route("/agents", get(list_agents))
+        .route("/agents/{id}/messages", post(send_message))
+        .route("/agents/{id}/history", post(tell_history))
+        .route("/agents/{id}/stop", post(stop_agent))
+        .route("/folders", get(list_folders))
+        .route("/journal", get(stream_journal))
+        .route("/settings", get(tell_settings).put(change_settings))
+        .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
+        .with_state(host)
+}
+
+/// Each window asks for this at its start, when it loads its halves of the extensions.
+async fn list_agents(State(host): State<Arc<Host>>) -> Response {
+    host.extensions.read_again();
+    let states = future::join_all(host.agents.iter().map(Slot::state)).await;
+    Json(states).into_response()
+}
+
+async fn send_message(
+    State(host): State<Arc<Host>>,
+    Path(id): Path<String>,
+    Json(message): Json<Value>,
+) -> Result<StatusCode, Failure> {
+    let connection = host.running(host.slot(&id)?).await?;
+    connection.send(message)?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[derive(Deserialize)]
+struct PageRequest {
+    session: String,
+    /// The start of the part that the interface has. Without it, the answer is the last part.
+    before: Option<String>,
+}
+
+/// Answers from our own history, so it does not start the agent and does not wait for one that starts.
+async fn tell_history(
+    State(host): State<Arc<Host>>,
+    Path(id): Path<String>,
+    Json(PageRequest { session, before }): Json<PageRequest>,
+) -> Result<Json<Page>, Failure> {
+    let connection = host.slot(&id)?.connection.try_lock();
+    let connection = connection.ok().and_then(|current| current.clone());
+
+    let store = host.store.clone();
+    let page = spawn_blocking(move || match connection {
+        Some(connection) => connection.page(&session, before.as_deref()),
+        None => {
+            let of = Conversation { agent: &id, session: &session };
+            store.page(of, before.as_deref())
+        }
+    });
+    let page = page.await.expect("no code panics while it reads a page")?;
+    Ok(Json(page))
+}
+
+async fn stop_agent(State(host): State<Arc<Host>>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    host.slot(&id)?.stop().await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn tell_settings(State(host): State<Arc<Host>>) -> Json<Value> {
+    Json(json!({ "settings": host.settings.get(), "defaultPrompt": DEFAULT_PROMPT }))
+}
+
+async fn change_settings(State(host): State<Arc<Host>>, Json(settings): Json<Settings>) -> Result<StatusCode, Failure> {
+    host.settings.set(settings)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct FoldersRequest {
+    /// A folder in the home of the user.
+    within: PathBuf,
+}
+
+/// Where a chat can start. An interface on another machine does not know the home of the user here.
+async fn list_folders(Query(FoldersRequest { within }): Query<FoldersRequest>) -> Json<Value> {
+    let home = env::home_dir().unwrap_or_default();
+    // Without this folder there is nothing to offer.
+    let entries = fs::read_dir(home.join(within)).into_iter().flatten().flatten();
+    let folders = entries.filter(|entry| entry.path().is_dir());
+    let mut names: Vec<_> = folders.filter_map(|folder| folder.file_name().into_string().ok()).collect();
+    names.retain(|name| !name.starts_with('.'));
+    names.sort();
+    Json(json!({ "home": home, "folders": names }))
+}
+
+#[derive(Deserialize)]
+struct JournalRequest {
+    #[serde(default = "with_native")]
+    native: bool,
+}
+
+fn with_native() -> bool {
+    true
+}
+
+/// Sends the whole journal and then each new line, with a comment between them. A reader that connects again continues
+/// after its last line.
+async fn stream_journal(
+    State(host): State<Arc<Host>>,
+    Query(JournalRequest { native }): Query<JournalRequest>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let last_seen = headers.get(LAST_EVENT_HEADER).and_then(|value| value.to_str().ok()?.parse().ok()).unwrap_or(0);
+
+    let reader = host.journal.read_after(last_seen);
+    let reader = if native { reader } else { reader.without_native() };
+    // An error ends the stream, and its reader connects again.
+    let events = stream::try_unfold((reader, true), async |(mut reader, is_past)| {
+        if is_past {
+            let line = reader.next_past().await?;
+            let event = line.as_ref().map_or_else(|| Event::default().comment(CAUGHT_UP), to_event);
+            return io::Result::Ok(Some((event, (reader, line.is_some()))));
+        }
+        let line = reader.next().await?;
+        Ok(line.map(|line| (to_event(&line), (reader, false))))
+    });
+    let events = Sse::new(events).keep_alive(KeepAlive::default());
+    ([(JOURNAL_HEADER, host.journal.name())], events)
+}
+
+fn to_event(line: &Line) -> Event {
+    Event::default().id(line.seq.to_string()).data(&line.json)
+}
+
+struct Failure {
+    status: StatusCode,
+    message: String,
+}
+
+impl Failure {
+    fn unknown_agent(id: &str) -> Self {
+        Self { status: StatusCode::NOT_FOUND, message: format!("There is no agent {id}") }
+    }
+}
+
+impl From<anyhow::Error> for Failure {
+    fn from(error: anyhow::Error) -> Self {
+        Self { status: StatusCode::BAD_GATEWAY, message: format!("{error:#}") }
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        (self.status, self.message).into_response()
+    }
+}

@@ -1,0 +1,34 @@
+{
+  "description": "Response from setting the title of a session.\n\nSee protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v2/draft/session-titles#setting-a-title)",
+  "type": "object",
+  "properties": {
+    "title": {
+      "description": "The title the Agent stored, in plain text.\n\nIt differs from the requested title if the Agent normalized it. Clients SHOULD\ndisplay this value rather than the one they sent.",
+      "type": "string"
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "x-side": "agent",
+  "x-method": "session/set_title",
+  "x-state": {
+    "session": [
+      {
+        "action": "replace",
+        "target": "sessionInfo",
+        "field": "title",
+        "value": "title"
+      }
+    ]
+  }
+}

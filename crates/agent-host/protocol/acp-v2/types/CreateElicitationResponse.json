@@ -1,0 +1,118 @@
+{
+  "description": "Response from the Client to an elicitation request.",
+  "type": "object",
+  "properties": {
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "anyOf": [
+    {
+      "description": "The user accepted and provided content.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "accept"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/ElicitationAcceptAction"
+        }
+      ]
+    },
+    {
+      "description": "The user declined the elicitation.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "decline"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    {
+      "description": "The elicitation was cancelled.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "const": "cancel"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    {
+      "title": "other",
+      "description": "Custom or future elicitation action.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.\n\nAgents that do not understand this action SHOULD preserve the raw\npayload when storing, replaying, proxying, or forwarding elicitation\nresponses, and otherwise MUST handle it as `cancel`.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "description": "Custom or future elicitation action.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "accept"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "decline"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
+                "const": "cancel"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          }
+        ]
+      },
+      "additionalProperties": true
+    }
+  ],
+  "x-side": "client",
+  "x-method": "elicitation/create"
+}

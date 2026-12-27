@@ -1,0 +1,355 @@
+{
+  "title": "other",
+  "description": "Custom or future session update.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.\n\nReceivers that do not understand this update type SHOULD preserve the\nraw payload when storing, replaying, proxying, or forwarding session\nhistory, and otherwise ignore it or display it generically.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "description": "Custom or future session update type.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "not": {
+    "anyOf": [
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "user_message_chunk"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "user_message"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "agent_message_chunk"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "agent_message"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "agent_thought_chunk"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "agent_thought"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "state_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "tool_call_content_chunk"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "tool_call_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "terminal_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "terminal_output_chunk"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "plan_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "plan_removed"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "available_commands_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "config_option_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "session_info_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "usage_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "notice"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "compaction_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "compaction_summary_chunk"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "replay_complete"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "prompt_suggestions_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "cursor_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "session_rewound"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "token_usage"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "subagent_update"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "session_message"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "sessionUpdate": {
+            "type": "string",
+            "const": "session_message_chunk"
+          }
+        },
+        "required": [
+          "sessionUpdate"
+        ]
+      }
+    ]
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,30 @@
+{
+  "description": "Kind of file content represented by a diff change.",
+  "anyOf": [
+    {
+      "description": "Text content.",
+      "type": "string",
+      "const": "text"
+    },
+    {
+      "description": "Binary or otherwise non-text content.",
+      "type": "string",
+      "const": "binary"
+    },
+    {
+      "description": "Directory entry.",
+      "type": "string",
+      "const": "directory"
+    },
+    {
+      "description": "Symbolic link.",
+      "type": "string",
+      "const": "symlink"
+    },
+    {
+      "title": "other",
+      "description": "Custom or future file type.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+      "type": "string"
+    }
+  ]
+}

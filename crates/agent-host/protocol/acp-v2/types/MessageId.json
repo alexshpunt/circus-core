@@ -1,0 +1,4 @@
+{
+  "description": "Identifier for a message, unique among messages of the same type within a session.\n\nEach message type, such as user messages, Agent messages, and Agent thoughts,\nhas its own ID space: messages of different types may share an ID and remain\ndistinct messages.",
+  "type": "string"
+}

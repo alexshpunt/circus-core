@@ -1,0 +1,27 @@
+{
+  "description": "An Agent thought or reasoning message has been created or updated.\n\nAgents can send this in addition to streamed chunks. When a Client\nreceives another `agent_thought` update with the same `messageId`,\nfields in the new update patch the previous fields for that message.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "agent_thought"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "upsert",
+        "target": "agentThought",
+        "id": "messageId"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/AgentThought"
+    }
+  ]
+}

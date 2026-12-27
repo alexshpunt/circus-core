@@ -1,0 +1,34 @@
+{
+  "description": "Text provided to or from an LLM.",
+  "type": "object",
+  "properties": {
+    "text": {
+      "description": "Text payload carried by this content block. It may be plain text or Markdown.",
+      "type": "string"
+    },
+    "annotations": {
+      "description": "Optional annotations that help Clients decide how to display or route this content.\n\nOmitted and `null` are equivalent and mean no annotations are provided.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Annotations"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "text"
+  ]
+}

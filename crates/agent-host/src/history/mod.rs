@@ -1,0 +1,387 @@
+//! Our own history of the conversations, for the screen. It keeps what an agent told us and later forgot,
+//! such as the messages before a compaction. It never reads the files of an agent.
+
+mod item;
+mod merge;
+mod store;
+mod work;
+
+use std::{
+    collections::{HashMap, HashSet},
+    mem,
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
+
+use anyhow::Result;
+use jiff::Timestamp;
+use serde_json::{Value, json};
+use tokio::{sync::Notify, time::sleep};
+
+pub use item::Item;
+pub use store::{Conversation, Page, Store};
+pub use work::Work;
+
+use crate::{convert::meta::TIME, extensions::ENTRIES, journal::AgentLog};
+use item::key_of;
+use merge::Replay;
+
+/// `_meta` of `replay_complete`: where the older part of the conversation ends.
+const HISTORY: &str = "app.circus/history";
+/// A message comes in many small parts. The file gets them together.
+const SAVE_DELAY: Duration = Duration::from_millis(500);
+
+fn tell(session: &str, update: &Value) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "method": "session/update",
+        "params": { "sessionId": session, "update": update },
+    })
+}
+
+/// Writes down what one agent tells, and tells the stored conversation in place of its replay.
+pub struct Recorder {
+    agent: String,
+    store: Arc<Store>,
+    log: AgentLog,
+    /// Each update of a replay has a time. So an update without one is live, also while a replay is on its way.
+    has_dated_replays: bool,
+    state: Mutex<State>,
+    /// A block of work can be finished now, or the interface got older ones.
+    work_changed: Notify,
+}
+
+#[derive(Default)]
+struct State {
+    sessions: HashMap<String, Session>,
+    /// Requests for a replay without an answer, with their sessions.
+    requests: HashMap<String, String>,
+    saves_soon: bool,
+    /// Blocks of work whose line failed, by the key of their first step.
+    failed_work: HashSet<String>,
+}
+
+#[derive(Default)]
+struct Session {
+    /// The items that this host saw. Another one starts from its beginning, also if the file has it:
+    /// a host can hear the last work of an agent again.
+    seen: HashSet<String>,
+    /// Items that the file does not have yet.
+    changed: Vec<Item>,
+    /// What the agent told since the request for a replay.
+    replay: Option<Retold>,
+    /// Where the part begins that the interface has. Without it, the interface has everything.
+    start: Option<String>,
+    /// The last turn reached its end. A stopped one did not.
+    is_over: bool,
+}
+
+#[derive(Default)]
+struct Retold {
+    replay: Replay,
+    /// The live updates of items that this host did not see before. They happened while no host was there.
+    events: Replay,
+}
+
+impl Retold {
+    /// An agent tells an item that is not over by its live updates only, and its replay leaves the item out.
+    fn is_only_in_events(&self, key: &str) -> bool {
+        self.events.has(key) && !self.replay.has(key)
+    }
+
+    /// The events know what is not over yet, and a dated replay knows the times.
+    fn into_items(self, is_dated: bool) -> Vec<Item> {
+        let (mut told, events) = (self.replay.into_items(), self.events.into_items());
+        if is_dated {
+            let merged = merge::merge(told, events);
+            return merged.into_iter().map(|merged| merged.item).collect();
+        }
+        // Here both use the same IDs and no item is in both. The same text in two items is no reason to join them.
+        told.extend(events);
+        told
+    }
+}
+
+impl Recorder {
+    pub fn new(agent: &str, store: Arc<Store>, log: AgentLog, has_dated_replays: bool) -> Self {
+        Self {
+            agent: agent.to_owned(),
+            store,
+            log,
+            has_dated_replays,
+            state: Mutex::default(),
+            work_changed: Notify::new(),
+        }
+    }
+
+    /// Notices a message to the agent that asks for a replay.
+    pub fn sent(&self, message: &Value) {
+        let params = &message["params"];
+        let (Some(session), false) = (params["sessionId"].as_str(), params["replayFrom"].is_null()) else {
+            return;
+        };
+        let mut state = self.state();
+        state.requests.insert(message["id"].to_string(), session.to_owned());
+        let session = state.sessions.entry(session.to_owned()).or_default();
+        // Two windows can ask one after the other. The past comes only once.
+        session.replay.get_or_insert_default();
+    }
+
+    /// Takes a message of the agent. Returns the messages that the interface gets in its place, if it does not
+    /// get the message itself.
+    pub fn take(self: &Arc<Self>, message: &Value) -> Option<Vec<Value>> {
+        if message["method"].is_null() {
+            let session = self.state().requests.remove(&message["id"].to_string())?;
+            let mut messages = self.end_replay(&session)?;
+            messages.push(message.clone());
+            return Some(messages);
+        }
+        if message["method"] == ENTRIES {
+            self.keep_entries(&message["params"]);
+            return None;
+        }
+        if message["method"] != "session/update" {
+            return None;
+        }
+        let update = &message["params"]["update"];
+        let session = message["params"]["sessionId"].as_str()?;
+        if update["sessionUpdate"] == "replay_complete" {
+            return self.end_replay(session);
+        }
+
+        if update["sessionUpdate"] == "state_update" {
+            self.take_state(session, update);
+            return None;
+        }
+
+        let key = key_of(update)?;
+        let mut state = self.state();
+        let State { sessions, saves_soon, .. } = &mut *state;
+        let known = sessions.entry(session.to_owned()).or_default();
+        let is_live = self.has_dated_replays && update["_meta"][TIME].is_null();
+        if let Some(retold) = &mut known.replay {
+            let continues = !self.has_dated_replays && retold.is_only_in_events(&key);
+            if !is_live && !continues {
+                retold.replay.take(key, update);
+                return Some(Vec::new());
+            }
+            if !known.seen.contains(&key) {
+                // It continues what happened while no host was there.
+                retold.events.take(key, update);
+                return Some(Vec::new());
+            }
+        }
+        // The end of the replay tells the interface everything at once.
+        let is_told_later = known.replay.is_some();
+        let is_new = !known.seen.contains(&key);
+        self.record(session, known, key, update);
+        if is_new {
+            self.work_changed.notify_one();
+        }
+        if !mem::replace(saves_soon, true) {
+            tokio::spawn(self.clone().save_soon());
+        }
+        is_told_later.then(Vec::new)
+    }
+
+    /// Takes an update that the agent made before this host found it. The interface gets it only as a part of the
+    /// replay that it asked for.
+    pub fn take_past(&self, message: &Value) {
+        let params = &message["params"];
+        let update = &params["update"];
+        let (Some(session), Some(key)) = (params["sessionId"].as_str(), key_of(update)) else {
+            return;
+        };
+        let mut state = self.state();
+        let known = state.sessions.entry(session.to_owned()).or_default();
+        match &mut known.replay {
+            Some(retold) => retold.events.take(key, update),
+            None => self.record(session, known, key, update),
+        }
+    }
+
+    /// The part of the conversation before the item with this key, or the last part.
+    pub fn page(&self, session: &str, before: Option<&str>) -> Result<Page> {
+        self.save();
+        let page = self.store.page(self.of(session), before)?;
+        if let Some(known) = self.state().sessions.get_mut(session) {
+            known.start.clone_from(&page.before);
+            self.work_changed.notify_one();
+        }
+        Ok(page)
+    }
+
+    /// The next process of the session tells its last work again from the beginning, also if this host heard a
+    /// part of it.
+    pub fn session_ended(&self, id: &str) {
+        // The request for a replay can get its error after this, and what it heard must not count as seen then.
+        self.end_replay(id);
+        if let Some(session) = self.state().sessions.get_mut(id) {
+            self.save_session(id, session);
+            session.seen.clear();
+        }
+    }
+
+    /// Writes everything that waits.
+    pub fn save(&self) {
+        let mut state = self.state();
+        state.saves_soon = false;
+        for (id, session) in &mut state.sessions {
+            self.save_session(id, session);
+        }
+    }
+
+    /// Returns when there can be work for [`Self::next_work`].
+    pub async fn work_changed(&self) {
+        self.work_changed.notified().await;
+    }
+
+    pub fn wake(&self) {
+        self.work_changed.notify_one();
+    }
+
+    /// The newest finished block of work that the interface has and that has no line yet.
+    pub fn next_work(&self) -> Option<Work> {
+        self.save();
+        let (open, failed) = {
+            let state = self.state();
+            let open: Vec<_> = state
+                .sessions
+                .iter()
+                .filter(|(_, session)| session.replay.is_none())
+                .map(|(id, session)| (id.clone(), session.start.clone(), session.is_over))
+                .collect();
+            (open, state.failed_work.clone())
+        };
+        open.into_iter().find_map(|(id, start, is_over)| {
+            let items =
+                self.store.since(self.of(&id), start.as_deref()).map_err(|error| self.failed::<()>(&error)).ok()?;
+            work::newest_without_line(&id, items, is_over, &failed)
+        })
+    }
+
+    /// Keeps the line of a block. Returns the message that tells it to the interface.
+    pub fn keep_line(&self, work: &Work, line: &str) -> Result<Option<Value>> {
+        let of = self.of(&work.session);
+        // Nobody else may change the step meanwhile.
+        let mut state = self.state();
+        if let Some(session) = state.sessions.get_mut(&work.session) {
+            self.save_session(&work.session, session);
+        }
+        let Some(mut step) = self.store.find(of, work.key())? else {
+            return Ok(None);
+        };
+        let update = step.set_line(line);
+        self.store.save(of, &[step])?;
+        Ok(Some(tell(&work.session, &update)))
+    }
+
+    /// The block keeps its duration as the heading until the settings change.
+    pub fn skip_work(&self, work: &Work) {
+        self.state().failed_work.insert(work.key().to_owned());
+    }
+
+    pub fn try_failed_work_again(&self) {
+        self.state().failed_work.clear();
+    }
+
+    fn keep_entries(&self, params: &Value) {
+        let session = params["sessionId"].as_str().unwrap_or_default();
+        let entries = params["entries"].as_array().map_or(&[][..], Vec::as_slice);
+        if let Err(error) = self.store.keep_entries(self.of(session), entries) {
+            self.failed::<()>(&error);
+        }
+    }
+
+    fn take_state(&self, id: &str, update: &Value) {
+        let is_over = update["state"] == "idle" && update["stopReason"] != "cancelled";
+        let mut state = self.state();
+        state.sessions.entry(id.to_owned()).or_default().is_over = is_over;
+        if is_over {
+            self.work_changed.notify_one();
+        }
+    }
+
+    fn record(&self, id: &str, session: &mut Session, key: String, update: &Value) {
+        let now = format!("{:.3}", Timestamp::now());
+        if let Some(item) = session.changed.iter_mut().rfind(|item| item.key == key) {
+            return item.apply(update, Some(&now));
+        }
+
+        let is_seen = session.seen.contains(&key);
+        let stored = self.store.find(self.of(id), &key).unwrap_or_else(|error| self.failed(&error));
+        let item = match stored {
+            Some(mut item) if is_seen => {
+                item.apply(update, Some(&now));
+                item
+            }
+            stored => {
+                let mut item = Item::new(key.clone(), update, Some(&now));
+                if let Some(stored) = stored {
+                    item.keep_known(&stored);
+                }
+                item
+            }
+        };
+        session.seen.insert(key);
+        session.changed.push(item);
+    }
+
+    /// Returns the last part of the stored conversation, as the agent would tell it.
+    fn end_replay(&self, id: &str) -> Option<Vec<Value>> {
+        let mut state = self.state();
+        let session = state.sessions.get_mut(id)?;
+        let retold = session.replay.take()?;
+        self.save_session(id, session);
+        let of = self.of(id);
+        let told = retold.into_items(self.has_dated_replays);
+        session.seen.extend(told.iter().map(|item| item.key.clone()));
+        let now = self.has_dated_replays.then(|| format!("{:.3}", Timestamp::now()));
+        let page = self.store.merge(of, told.clone(), now.as_deref()).and_then(|()| self.store.page(of, None));
+        let Page { updates, before, .. } = page.unwrap_or_else(|error| {
+            self.failed::<()>(&error);
+            Page { updates: told.into_iter().map(|item| item.update).collect(), before: None, entries: Vec::new() }
+        });
+        session.start.clone_from(&before);
+        self.work_changed.notify_one();
+
+        let complete = json!({
+            "sessionUpdate": "replay_complete",
+            "_meta": { HISTORY: { "before": before } },
+        });
+        let updates = updates.iter().chain([&complete]);
+        Some(updates.map(|update| tell(id, update)).collect())
+    }
+
+    async fn save_soon(self: Arc<Self>) {
+        sleep(SAVE_DELAY).await;
+        self.save();
+    }
+
+    fn save_session(&self, id: &str, session: &mut Session) {
+        if session.changed.is_empty() {
+            return;
+        }
+        match self.store.save(self.of(id), &session.changed) {
+            Ok(()) => session.changed.clear(),
+            // They wait for the next time.
+            Err(error) => {
+                self.failed::<()>(&error);
+            }
+        }
+    }
+
+    /// The conversation goes on without its history.
+    fn failed<T>(&self, error: &anyhow::Error) -> Option<T> {
+        self.log.note(format!("The history failed: {error:#}"));
+        None
+    }
+
+    fn of<'a>(&'a self, session: &'a str) -> Conversation<'a> {
+        Conversation { agent: &self.agent, session }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().expect("no code panics while it holds the history")
+    }
+}

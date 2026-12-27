@@ -1,0 +1,135 @@
+{
+  "description": "Session capabilities supported by the Agent.\n\nSupplying `{}` means the Agent supports the baseline session methods:\n`session/new`, `session/list`, `session/resume`, `session/close`,\n`session/prompt`, `session/cancel`, and `session/update`.\n\nAgents that support sessions MAY support additional session methods,\nprompt content types, and MCP transports by specifying additional\ncapabilities.\n\nSee protocol docs: [Session Capabilities](https://agentclientprotocol.com/protocol/v2/draft/initialization#session-capabilities)",
+  "type": "object",
+  "properties": {
+    "prompt": {
+      "description": "Prompt capabilities supported by the Agent in `session/prompt` requests.\n\nOptional. Omitted and `null` are equivalent and mean the Agent does not advertise any\nprompt extensions beyond the baseline text and resource-link content\nrequired by `session/prompt`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PromptCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "mcp": {
+      "description": "MCP capabilities supported by the Agent for session lifecycle requests.\n\nOptional. Omitted and `null` are equivalent and mean the Agent does not advertise MCP\nserver transport support for sessions.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/McpCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "delete": {
+      "description": "Whether the Agent supports `session/delete`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent does not advertise support.\nSupplying `{}` means the Agent supports deleting sessions from `session/list`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionDeleteCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "additionalDirectories": {
+      "description": "Whether the Agent supports `additionalDirectories` on supported session lifecycle requests.\n\nOptional. Omitted and `null` are equivalent and mean the Agent does not advertise support.\nSupplying `{}` means the Agent supports `additionalDirectories` on\nsupported session lifecycle requests.\n\nAgents MAY return `SessionInfo.additionalDirectories` to report the\ncomplete ordered additional-root list associated with a listed session.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionAdditionalDirectoriesCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "systemPrompt": {
+      "description": "Whether the Agent supports `systemPrompt` on session lifecycle requests.\n\nOptional. Omitted and `null` are equivalent and mean the Agent does not advertise support.\nSupplying `{}` means the Agent supports `systemPrompt` in `append` mode.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionSystemPromptCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "fork": {
+      "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nWhether the Agent supports `session/fork`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent does not advertise support.\nSupplying `{}` means the Agent supports forking sessions.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionForkCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "archive": {
+      "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nWhether the Agent supports `session/archive` and `session/unarchive`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent does not advertise support.\nSupplying `{}` means the Agent supports both methods, the `archived` filter on\n`session/list`, and `SessionInfo.archived`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionArchiveCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "status": {
+      "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nWhether the Agent supports `session/status`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent does not advertise support.\nSupplying `{}` means the Agent supports checking session status.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionStatusCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "options": {
+      "description": "Whether the Agent supports `session/options`.\n\nOptional. Omitted or `null` both mean the Agent does not advertise support.\nSupplying `{}` means the Agent supports `session/options` and accepts initial\nconfig option values on session setup requests.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionOptionsCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "title": {
+      "description": "Whether the Agent supports `session/set_title`.\n\nOptional. Omitted and `null` are equivalent and mean the Agent does not advertise support.\nSupplying `{}` means Clients can set session titles.\n\nAgents report titles through `session/list` and `session_info_update` whether or not\nthey advertise this capability.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SessionTitleCapabilities"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  }
+}

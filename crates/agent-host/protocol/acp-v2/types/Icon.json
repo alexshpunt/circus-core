@@ -1,0 +1,59 @@
+{
+  "description": "An optionally-sized icon that can be displayed in a user interface.",
+  "type": "object",
+  "properties": {
+    "src": {
+      "description": "A standard URI pointing to an icon resource. May be an HTTP/HTTPS URL or a\n`data:` URI with Base64-encoded image data.\n\nClients MUST accept only `https:` and `data:` URIs, MUST fetch without\ncredentials, and MUST NOT follow redirects that change the scheme or origin.",
+      "type": "string",
+      "format": "uri"
+    },
+    "mimeType": {
+      "description": "Optional MIME type override if the source MIME type is missing or generic.\n\nOmitted and `null` are equivalent and mean the source MIME type is used.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MediaType"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "sizes": {
+      "description": "Optional array of strings that specify sizes at which the icon can be used.\nEach string SHOULD be in `WxH` format (e.g., `\"48x48\"`, `\"96x96\"`) or\n`\"any\"` for scalable formats like SVG.\n\nIf not provided, the Client SHOULD assume that the icon can be used at any size.\n\nOmitted and `null` are equivalent and mean no sizes are specified.",
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "x-deserialize-default-on-error": true,
+      "x-deserialize-skip-invalid-items": true
+    },
+    "theme": {
+      "description": "Optional theme this icon is designed for.\n\nOmitted and `null` are equivalent and mean the icon is not theme-specific.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IconTheme"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "src"
+  ]
+}

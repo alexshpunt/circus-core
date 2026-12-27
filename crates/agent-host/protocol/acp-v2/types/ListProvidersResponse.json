@@ -1,0 +1,27 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nResponse to `providers/list`.",
+  "type": "object",
+  "properties": {
+    "providers": {
+      "description": "Configurable providers with current routing info suitable for UI display.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProviderInfo"
+      }
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "providers"
+  ],
+  "x-side": "agent",
+  "x-method": "providers/list"
+}

@@ -1,0 +1,10 @@
+{
+  "description": "Type discriminator for elicitation schemas.",
+  "oneOf": [
+    {
+      "description": "Object schema type.",
+      "type": "string",
+      "const": "object"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nOne model's part of the running total in `cumulativeUsage`.\n\nSee the [Token Usage RFD](https://agentclientprotocol.com/rfds/token-usage).",
+  "type": "object",
+  "properties": {
+    "model": {
+      "description": "The model that processed these tokens.\n\nAgents SHOULD send the identifier used for the calls, such as the provider's model\nID. A display name or an alias is not that identifier.",
+      "type": "string"
+    },
+    "usage": {
+      "description": "This model's part of the total.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/Usage"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "model",
+    "usage"
+  ]
+}

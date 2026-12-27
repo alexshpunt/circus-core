@@ -310,7 +310,7 @@ replace the whole file and create parent folders. Edits require the old text exa
 `edit_failed` means add enough context to make it unique. Repeat `--old` and `--new` pairs for
 multiple changes; all succeed or none do. No remote shell text rewriting needed: only the edit travels.
 Remote paths start at that machine's home unless you set `--cwd`; local
-paths start at your current folder. Prefer explicit paths for remote work.
+paths start at your current folder. Prefer explicit paths for remote work. (`hc agents connect` serves windows that show chats, not you.)
 
 ## Observe a process instance
 

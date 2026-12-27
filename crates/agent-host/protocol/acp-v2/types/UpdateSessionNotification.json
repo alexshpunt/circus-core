@@ -1,0 +1,42 @@
+{
+  "description": "Notification containing a session update from the Agent.\n\nAgents can send session updates at any point while the session exists.\n\nSee protocol docs: [Agent Reports Output](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#3-agent-reports-output)",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The ID of the session this update pertains to.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "update": {
+      "description": "The actual update content.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionUpdate"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId",
+    "update"
+  ],
+  "x-side": "client",
+  "x-method": "session/update",
+  "x-scope": {
+    "session": [
+      "sessionId"
+    ]
+  }
+}

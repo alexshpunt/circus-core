@@ -1,0 +1,288 @@
+//! An agent that speaks ACP. Each session has its own process, so the end of one leaves the others alone. For the
+//! interface, all of them are one ACP v2 agent.
+//!
+//! One more process has no session. It answers everything that belongs to no session, such as the list of the stored
+//! ones, and ends with the host.
+
+mod dialect;
+mod facts;
+mod member;
+mod members;
+pub mod observer;
+
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use anyhow::Result;
+use futures_util::future;
+use serde_json::{Value, json};
+use tokio::sync::{OwnedMutexGuard, mpsc};
+use uuid::Uuid;
+
+use self::{
+    member::{Member, Purpose},
+    members::Members,
+};
+use crate::{
+    agent_process::{self, Started},
+    agents::AgentSpec,
+    convert::{
+        LETTER, folder_of,
+        sink::{Failure, Outcome, Sink, Told},
+    },
+    extensions::Switches,
+    journal::AgentLog,
+    summaries::SettingsFile,
+};
+
+/// Takes ACP v2 messages of the interface and sends the ones of the agent to the sink.
+pub struct AcpAgent {
+    shared: Arc<Shared>,
+    alive: AtomicBool,
+}
+
+struct Shared {
+    agent: AgentSpec,
+    log: AgentLog,
+    sink: Sink,
+    switches: Switches,
+    members: Arc<Members>,
+    /// The process without a session.
+    lobby: tokio::sync::Mutex<Arc<Member>>,
+    /// The parameters of `initialize`. Each process gets the same ones.
+    hello: Mutex<Value>,
+    /// Two requests at once must not open the same session twice.
+    opening: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl AcpAgent {
+    /// Starts the process without a session.
+    pub fn start(
+        agent: &AgentSpec,
+        log: AgentLog,
+        sender: mpsc::UnboundedSender<Told>,
+        settings: Arc<SettingsFile>,
+    ) -> Result<Self> {
+        let (sink, members) = (Sink::new(sender), Arc::new(Members::default()));
+        let started = agent_process::start_child(&agent.command, None, &log)?;
+        let lobby = Member::new(agent.protocol, None, started, log.clone(), sink.clone(), members.clone());
+        Ok(Self {
+            shared: Arc::new(Shared {
+                agent: agent.clone(),
+                log,
+                sink,
+                switches: Switches::new(agent.extensions.clone(), settings),
+                members,
+                lobby: tokio::sync::Mutex::new(lobby),
+                hello: Mutex::default(),
+                opening: Mutex::default(),
+            }),
+            alive: AtomicBool::new(true),
+        })
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::Acquire)
+    }
+
+    /// `cause` is the journal line of the message.
+    pub fn receive(&self, message: Value, cause: Option<usize>) {
+        self.shared.receive(message, cause);
+    }
+
+    pub async fn stop(&self) {
+        self.alive.store(false, Ordering::Release);
+        let members = self.shared.members.all();
+        future::join_all(members.iter().map(|member| member.stop())).await;
+    }
+
+    /// Stops only the processes that the next host cannot find.
+    pub async fn leave(&self) {
+        self.alive.store(false, Ordering::Release);
+        let members = self.shared.members.all().into_iter();
+        let (left, ended): (Vec<_>, Vec<_>) = members.partition(|member| member.outlives_host());
+        for member in left {
+            member.leave();
+        }
+        future::join_all(ended.iter().map(|member| member.stop())).await;
+    }
+}
+
+impl Shared {
+    fn receive(self: &Arc<Self>, message: Value, cause: Option<usize>) {
+        let Some(method) = message["method"].as_str() else {
+            let mut members = self.members.all().into_iter();
+            if !members.any(|member| member.answer(&message, cause)) {
+                self.log.note(format!("Nobody waits for the answer {}", message["id"]));
+            }
+            return;
+        };
+        match method {
+            "$/cancel_request" => {
+                // A request with an answer needs no cancellation any more.
+                let mut members = self.members.all().into_iter();
+                members.any(|member| member.cancel_request(&message, cause));
+            }
+            "initialize" => {
+                *self.hello() = message["params"].clone();
+                self.handle(message, cause);
+            }
+            "session/new" | "session/fork" | "session/resume" => self.handle(message, cause),
+            "session/close" | "session/delete" if !self.is_of_subagent(session_of(&message)) => {
+                self.handle(message, cause);
+            }
+            _ if message["params"]["sessionId"].is_string() => self.pass_on(&message, cause),
+            _ => self.handle(message, cause),
+        }
+    }
+
+    fn is_of_subagent(&self, session: &str) -> bool {
+        let member = self.members.of_session(session);
+        member.is_some_and(|member| !member.is_of(session))
+    }
+
+    /// Passes a message to its session at once, so that the messages keep their order.
+    fn pass_on(&self, message: &Value, cause: Option<usize>) {
+        let session = session_of(message);
+        if let Some(member) = self.members.of_session(session) {
+            let id = message["id"].as_str().unwrap_or_default();
+            let purpose = match id.strip_prefix(LETTER) {
+                Some(letter) => Purpose::Letter(letter.to_owned()),
+                None => Purpose::Interface,
+            };
+            member.forward(message, cause, purpose);
+        } else if let Some(id) = message.get("id") {
+            self.sink.answer(id, Err(Failure::no_session(session)));
+        }
+    }
+
+    /// Handles a message that can start a process.
+    fn handle(self: &Arc<Self>, message: Value, cause: Option<usize>) {
+        let agent = self.clone();
+        tokio::spawn(async move {
+            let handled = match message["method"].as_str().unwrap_or_default() {
+                "session/new" | "session/fork" => agent.open_new(&message, cause).await,
+                "session/resume" => agent.resume(&message, cause).await,
+                "session/close" | "session/delete" => agent.close(&message, cause).await,
+                _ => agent.ask_lobby(&message, cause).await,
+            };
+            if let Err(failure) = handled
+                && let Some(id) = message.get("id")
+            {
+                agent.sink.answer(id, Err(failure));
+            }
+        });
+    }
+
+    /// The agent names the session only in its answer. Until then, the process has a key of its own.
+    async fn open_new(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
+        let key = Uuid::now_v7().to_string();
+        let member = self.start_process(&key, &message["params"]).await?;
+        member.forward(&self.instruct(&member, message), cause, Purpose::Open);
+        Ok(())
+    }
+
+    async fn resume(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
+        let session = session_of(message);
+        let _opening = self.lock(session).await;
+        if let Some(member) = self.members.of_session(session) {
+            member.forward(message, cause, Purpose::Open);
+            return Ok(());
+        }
+        let member = self.start_process(session, &message["params"]).await?;
+        self.members.learn_session(session, &member);
+        member.forward(&self.instruct(&member, message), cause, Purpose::Open);
+        Ok(())
+    }
+
+    /// Adds the instructions of the extensions to a request that opens a session. A process that already works keeps
+    /// the ones from its start, because Codex refuses others during a turn.
+    fn instruct(&self, member: &Member, message: &Value) -> Value {
+        let mut message = message.clone();
+        if member.takes_instructions()
+            && let Some(text) = self.switches.instructions()
+        {
+            let content = json!([{ "type": "text", "text": text }]);
+            message["params"]["systemPrompt"] = json!({ "mode": "append", "content": content });
+        }
+        message
+    }
+
+    /// Ends the process of the session, also one that a former host left.
+    async fn close(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
+        let session = session_of(message);
+        let _opening = self.lock(session).await;
+        if let Some(member) = self.members.of_session(session) {
+            member.close(session, cause).await;
+        } else if let Some(keepers) = &self.agent.keepers {
+            keepers.close(session).await?;
+        }
+
+        if message["method"] == "session/delete" {
+            return self.ask_lobby(message, cause).await;
+        }
+        // A session without a process is closed already.
+        let result = json!({});
+        self.sink.answer(&message["id"], Ok(Outcome { result, cause }));
+        Ok(())
+    }
+
+    async fn ask_lobby(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
+        let mut lobby = self.lobby.lock().await;
+        if !lobby.is_alive() {
+            let started = agent_process::start_child(&self.agent.command, None, &self.log)?;
+            *lobby = self.add(None, started);
+        }
+        if message["method"] != "initialize" {
+            let hello = self.hello().clone();
+            lobby.initialize(&hello).await?;
+        }
+        lobby.forward(message, cause, Purpose::Interface);
+        Ok(())
+    }
+
+    /// Finds the process with this name or starts one, ready for its first request.
+    async fn start_process(&self, name: &str, params: &Value) -> Result<Arc<Member>, Failure> {
+        let folder = folder_of(params)?;
+        let member = self.open_process(name, &folder).await?;
+        let hello = self.hello().clone();
+        if let Err(failure) = member.initialize(&hello).await {
+            member.stop().await;
+            return Err(failure);
+        }
+        Ok(member)
+    }
+
+    async fn open_process(&self, name: &str, folder: &Path) -> Result<Arc<Member>> {
+        let program = self.agent.program(&[], folder);
+        let keepers = self.agent.keepers.as_ref();
+        let started = agent_process::open(keepers, name, &program, &self.log).await?;
+        Ok(self.add(Some(name), started))
+    }
+
+    fn add(&self, name: Option<&str>, started: Started) -> Arc<Member> {
+        Member::new(self.agent.protocol, name, started, self.log.clone(), self.sink.clone(), self.members.clone())
+    }
+
+    async fn lock(&self, session: &str) -> OwnedMutexGuard<()> {
+        let lock = {
+            let mut opening = self.opening.lock().expect("no code panics while it holds the locks");
+            opening.entry(session.to_owned()).or_default().clone()
+        };
+        lock.lock_owned().await
+    }
+
+    fn hello(&self) -> MutexGuard<'_, Value> {
+        self.hello.lock().expect("no code panics while it holds the parameters")
+    }
+}
+
+fn session_of(message: &Value) -> &str {
+    message["params"]["sessionId"].as_str().unwrap_or_default()
+}

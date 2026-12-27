@@ -1,0 +1,26 @@
+{
+  "description": "A snapshot of the session's aggregate foreground activity.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "state_update"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "replace",
+        "target": "state"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/StateUpdate"
+    }
+  ]
+}

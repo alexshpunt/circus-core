@@ -1,0 +1,289 @@
+//! One item of a conversation, such as a message or a call: all its updates as one.
+
+use base64::{Engine, engine::general_purpose::STANDARD};
+use jiff::{SignedDuration, Timestamp};
+use serde_json::{Value, json};
+
+use crate::convert::meta::{CUSTOM_TYPE, DURATION, INPUT_CHUNK, TIME, WORK_LINE, add_meta};
+
+const ENDED: [&str; 3] = ["completed", "failed", "cancelled"];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub key: String,
+    /// One ACP v2 update that tells the whole item.
+    pub update: Value,
+}
+
+/// What stays the same if an agent gives an item another ID in a replay.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub struct Likeness(String);
+
+/// What an item is for the blocks of work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Request,
+    Reply,
+    Step,
+    /// Shows nothing of its own between the messages, such as a terminal of a call.
+    Detail,
+}
+
+/// Where the updates of one item keep their ID, and what each of them does.
+struct Shape {
+    id_field: &'static str,
+    /// The update that tells an item of this sort as a whole.
+    whole: &'static str,
+    change: Change,
+}
+
+enum Change {
+    /// Sets the fields that it has.
+    Fields,
+    /// Adds a block to this field.
+    Block(&'static str),
+    /// Adds bytes to the output of a terminal.
+    Output,
+}
+
+fn shape_of(update: &Value) -> Option<Shape> {
+    use Change::{Block, Fields, Output};
+
+    let (id_field, whole, change) = match update["sessionUpdate"].as_str()? {
+        "user_message" => ("messageId", "user_message", Fields),
+        "user_message_chunk" => ("messageId", "user_message", Block("content")),
+        "agent_message" => ("messageId", "agent_message", Fields),
+        "agent_message_chunk" => ("messageId", "agent_message", Block("content")),
+        "agent_thought" => ("messageId", "agent_thought", Fields),
+        "agent_thought_chunk" => ("messageId", "agent_thought", Block("content")),
+        "tool_call_update" => ("toolCallId", "tool_call_update", Fields),
+        "tool_call_content_chunk" => ("toolCallId", "tool_call_update", Block("content")),
+        "terminal_update" => ("terminalId", "terminal_update", Fields),
+        "terminal_output_chunk" => ("terminalId", "terminal_update", Output),
+        "compaction_update" => ("compactionId", "compaction_update", Fields),
+        "compaction_summary_chunk" => ("compactionId", "compaction_update", Block("summary")),
+        // The state, the usage and the settings are not a part of the conversation.
+        _ => return None,
+    };
+    Some(Shape { id_field, whole, change })
+}
+
+/// The key of the item that the update belongs to. Only an update of the conversation has one.
+pub fn key_of(update: &Value) -> Option<String> {
+    let id_field = shape_of(update)?.id_field;
+    Some(format!("{id_field}/{}", update[id_field].as_str()?))
+}
+
+impl Item {
+    /// Begins with the first update of the item. `now` is the time of an update that does not tell its own.
+    pub fn new(key: String, update: &Value, now: Option<&str>) -> Self {
+        let shape = shape_of(update).expect("only an update of the conversation has a key");
+        let mut item = Self {
+            key,
+            update: json!({
+                "sessionUpdate": shape.whole,
+                shape.id_field: update[shape.id_field],
+            }),
+        };
+        item.apply(update, now);
+        item
+    }
+
+    pub fn apply(&mut self, update: &Value, now: Option<&str>) {
+        let shape = shape_of(update).expect("only an update of the conversation has a key");
+        match shape.change {
+            Change::Fields => self.set_fields(update),
+            Change::Block(field) => self.add_block(field, &update["content"]),
+            Change::Output => self.add_output(&update["data"]),
+        }
+        self.take_meta(&update["_meta"]);
+        self.take_time(update["_meta"][TIME].as_str().or(now));
+    }
+
+    /// Takes the fields of ours that the agent does not tell again.
+    pub fn keep_meta(&mut self, old: &Self) {
+        for (name, value) in old.update["_meta"].as_object().into_iter().flatten() {
+            // A replay has only the times of the messages around a call.
+            let is_better = name == DURATION;
+            if is_better || name != INPUT_CHUNK && self.update["_meta"][name].is_null() {
+                add_meta(&mut self.update, name, value);
+            }
+        }
+    }
+
+    /// Takes what only we know about the same item, which the agent tells again later than it happened.
+    pub fn keep_known(&mut self, old: &Self) {
+        for name in [TIME, WORK_LINE] {
+            add_meta(&mut self.update, name, &old.update["_meta"][name]);
+        }
+    }
+
+    pub fn line(&self) -> Option<&str> {
+        self.update["_meta"][WORK_LINE].as_str()
+    }
+
+    /// Returns the update that tells the interface only the line.
+    pub fn set_line(&mut self, line: &str) -> Value {
+        add_meta(&mut self.update, WORK_LINE, &line.into());
+        let id_field = shape_of(&self.update).expect("an item has a shape").id_field;
+        json!({
+            "sessionUpdate": self.update["sessionUpdate"],
+            id_field: self.update[id_field],
+            "_meta": { WORK_LINE: line },
+        })
+    }
+
+    pub fn role(&self) -> Role {
+        let update = &self.update;
+        match update["sessionUpdate"].as_str() {
+            Some("tool_call_update") => Role::Step,
+            Some("user_message") => Role::Request,
+            _ if self.text().trim().is_empty() => Role::Detail,
+            Some("agent_thought") => Role::Step,
+            // The screen shows a message of an extension between the steps.
+            Some("agent_message") if update["_meta"][CUSTOM_TYPE].is_null() => Role::Reply,
+            _ => Role::Detail,
+        }
+    }
+
+    /// The text of a message, or the output of a call.
+    pub fn text(&self) -> String {
+        let blocks = self.update["content"].as_array().into_iter().flatten();
+        blocks.filter_map(|block| block["text"].as_str().or(block["content"]["text"].as_str())).collect()
+    }
+
+    pub fn begin_at(&mut self, time: &Value) {
+        add_meta(&mut self.update, TIME, time);
+    }
+
+    /// The screen names a picture of a tool and does not show it, and one chat can have tens of megabytes of them.
+    pub fn empty_tool_pictures(&mut self) {
+        if self.update["sessionUpdate"] != "tool_call_update" {
+            return;
+        }
+        let blocks = self.update["content"].as_array_mut().into_iter().flatten();
+        for picture in blocks.filter_map(|block| block.get_mut("content")) {
+            if picture["type"] == "image" {
+                picture["data"] = "".into();
+            }
+        }
+    }
+
+    pub fn is_user_message(&self) -> bool {
+        self.update["sessionUpdate"] == "user_message"
+    }
+
+    pub fn time(&self) -> Option<Timestamp> {
+        self.update["_meta"][TIME].as_str()?.parse().ok()
+    }
+
+    pub fn end(&self) -> Option<Timestamp> {
+        let duration = self.update["_meta"][DURATION].as_i64().unwrap_or(0);
+        self.time()?.checked_add(SignedDuration::from_millis(duration)).ok()
+    }
+
+    /// Calls have the ID of the model, so they need no likeness.
+    pub fn likeness(&self) -> Option<Likeness> {
+        let update = &self.update;
+        let text = match update["sessionUpdate"].as_str()? {
+            "user_message" | "agent_message" | "agent_thought" => text_of(&update["content"]),
+            "compaction_update" => text_of(&update["summary"]),
+            "terminal_update" => format!("{}\n{}", update["command"], update["output"]["data"]),
+            _ => return None,
+        };
+        let text = text.trim();
+        (!text.is_empty()).then(|| Likeness(format!("{}\n{text}", update["sessionUpdate"])))
+    }
+
+    fn set_fields(&mut self, update: &Value) {
+        for (name, value) in update.as_object().into_iter().flatten() {
+            if !value.is_null() && !["sessionUpdate", "_meta"].contains(&name.as_str()) {
+                self.update[name] = value.clone();
+            }
+        }
+        // The whole arguments stand for the parts that came before them.
+        if !update["rawInput"].is_null()
+            && let Some(meta) = self.update["_meta"].as_object_mut()
+        {
+            meta.remove(INPUT_CHUNK);
+        }
+    }
+
+    fn add_block(&mut self, field: &str, block: &Value) {
+        if !self.update[field].is_array() {
+            self.update[field] = json!([]);
+        }
+        let blocks = self.update[field].as_array_mut().expect("it is a list now");
+        let is_text = |block: &Value| block["type"] == "text";
+        match (blocks.last_mut(), block["text"].as_str()) {
+            (Some(last), Some(text)) if is_text(last) && is_text(block) => {
+                append(&mut last["text"], text);
+            }
+            _ => blocks.push(block.clone()),
+        }
+    }
+
+    fn add_output(&mut self, data: &Value) {
+        // Each part is complete Base64, so the parts cannot be joined as text.
+        let mut bytes = bytes_of(&self.update["output"]["data"]);
+        bytes.extend(bytes_of(data));
+        self.update["output"] = json!({ "data": STANDARD.encode(bytes) });
+    }
+
+    fn take_meta(&mut self, meta: &Value) {
+        for (name, value) in meta.as_object().into_iter().flatten() {
+            match (name.as_str(), value.as_str()) {
+                (TIME, _) => {}
+                (INPUT_CHUNK, Some(part)) => {
+                    let mut input = self.update["_meta"][INPUT_CHUNK].take();
+                    append(&mut input, part);
+                    add_meta(&mut self.update, INPUT_CHUNK, &input);
+                }
+                _ => add_meta(&mut self.update, name, value),
+            }
+        }
+    }
+
+    /// The time of the item is its start. The time of a compaction is its end, where the summary stands.
+    fn take_time(&mut self, time: Option<&str>) {
+        let Some(time) = time else { return };
+        let ended = self.update["status"].as_str().is_some_and(|status| ENDED.contains(&status));
+        let is_compaction = self.update["sessionUpdate"] == "compaction_update";
+        let Some(start) = self.time() else {
+            return add_meta(&mut self.update, TIME, &time.into());
+        };
+        if !ended {
+            return;
+        }
+        if is_compaction {
+            add_meta(&mut self.update, TIME, &time.into());
+        } else if self.update["_meta"][DURATION].is_null()
+            && let Ok(end) = time.parse::<Timestamp>()
+        {
+            let duration = end.duration_since(start).as_millis().max(0) as u64;
+            add_meta(&mut self.update, DURATION, &duration.into());
+        }
+    }
+}
+
+fn append(text: &mut Value, part: &str) {
+    match text {
+        Value::String(text) => text.push_str(part),
+        _ => *text = part.into(),
+    }
+}
+
+fn bytes_of(data: &Value) -> Vec<u8> {
+    let data = data.as_str().unwrap_or_default();
+    STANDARD.decode(data).unwrap_or_default()
+}
+
+fn text_of(blocks: &Value) -> String {
+    let blocks = blocks.as_array().into_iter().flatten();
+    blocks
+        .map(|block| match block["text"].as_str() {
+            Some(text) => text.to_owned(),
+            None => block.to_string(),
+        })
+        .collect()
+}

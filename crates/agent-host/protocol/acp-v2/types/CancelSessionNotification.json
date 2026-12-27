@@ -1,0 +1,28 @@
+{
+  "description": "Cancels the named session's active foreground work and earlier prompts not yet inserted.\nIt does not cancel later submissions or work in the session's latest `background` list.\n\nSee protocol docs: [Cancellation](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#cancellation)",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The ID of the session whose foreground work to cancel.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "x-side": "agent",
+  "x-method": "session/cancel"
+}

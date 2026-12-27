@@ -1,0 +1,114 @@
+{
+  "description": "An item in the `background` list of a `state_update` snapshot.\nEach item identifies work that continues independently of foreground work.\n\nThe Agent MUST announce each item before the first snapshot that lists it.\nThe Agent MUST keep a listed terminal or tool call in each new `background`\nlist until the work ends or moves to the foreground.\n\nWhile foreground work waits for an item, the Agent leaves that item out of\n`background`. If the work continues independently after the wait, the Agent\nlists it again.\n\nWhen a listed terminal exits or a listed tool call ends, the Agent MUST\nreport the terminal's `exitStatus` or the tool call's final status before\nthe snapshot that removes the item.\n\nThe Agent lists a background process as a terminal. If that process is the\nonly remaining work for a tool call, the Agent MUST NOT also list the call.\n\nSee protocol docs: [Background Work](https://agentclientprotocol.com/protocol/v2/draft/prompt-lifecycle#background-work)",
+  "anyOf": [
+    {
+      "description": "A process that keeps running after its tool call returned control to the model.\nLive until its `terminal_update` reports `exitStatus`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "terminal"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/BackgroundTerminal"
+        }
+      ]
+    },
+    {
+      "description": "Work without a process of its own, such as a watcher, a workflow, or\na scheduled wakeup. A background tool call stays listed even when its\nstatus is `pending` or `paused`.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "tool_call"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/BackgroundToolCall"
+        }
+      ]
+    },
+    {
+      "description": "A detached subagent session that has anything running: its state is not `idle`, or\nits own `background` list is non-empty or not reported.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "subagent"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/$defs/BackgroundSubagent"
+        }
+      ]
+    },
+    {
+      "title": "other",
+      "description": "Custom or future background work.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.\n\nAn unknown item still means background work is running, even when the Client\ncannot show what it is.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "description": "Custom or future background work type.\n\nValues beginning with `_` are reserved for implementation-specific\nextensions. Unknown values that do not begin with `_` are reserved for\nfuture ACP variants.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "not": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "terminal"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "tool_call"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "subagent"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        ]
+      },
+      "additionalProperties": true
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "description": "Request parameters for setting the title of a session.\n\nOnly available if the Agent supports the `session.title` capability.\n\nThe Agent MUST NOT reject the request solely because the session isn't\nactive on this connection. If the session does not exist, the Agent MUST\nrespond with `-32002` (Resource not found) and copy `params.sessionId` to\n`data.sessionId`.\n\nThe Agent MUST store the title before returning success. If it cannot store\nthe title, it returns an error. The Agent SHOULD NOT replace the stored\ntitle with one it generates.\n\nSee protocol docs: [Setting a title](https://agentclientprotocol.com/protocol/v2/draft/session-titles#setting-a-title)",
+  "type": "object",
+  "properties": {
+    "sessionId": {
+      "description": "The ID of the session to rename.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/SessionId"
+        }
+      ]
+    },
+    "title": {
+      "description": "The new title for the session, in plain text.\n\nRequired and non-null. The Agent MAY normalize the title before storing it,\nfor example by trimming whitespace or truncating it.\n\nIf the title is empty after normalization or fails the Agent's other\nvalidation rules, the Agent MUST respond with `-32602` (Invalid params).\nThe error message explains why the title is invalid.",
+      "type": "string"
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "sessionId",
+    "title"
+  ],
+  "x-side": "agent",
+  "x-method": "session/set_title"
+}

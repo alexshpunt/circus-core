@@ -1,0 +1,35 @@
+{
+  "description": "A content block appended to a compaction's summary. A first-seen ID creates\nan in-progress compaction. Chunks append in receive order.",
+  "type": "object",
+  "properties": {
+    "compactionId": {
+      "description": "ID of the compaction whose summary receives this content.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/CompactionId"
+        }
+      ]
+    },
+    "content": {
+      "description": "One content block to append.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ContentBlock"
+        }
+      ]
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\nThis metadata is scoped to the chunk and does not patch stored metadata.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "compactionId",
+    "content"
+  ]
+}

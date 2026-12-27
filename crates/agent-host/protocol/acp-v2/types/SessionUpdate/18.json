@@ -1,0 +1,27 @@
+{
+  "description": "A context compaction has been created or updated.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "compaction_update"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "upsert",
+        "target": "compaction",
+        "id": "compactionId"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/CompactionUpdate"
+    }
+  ]
+}

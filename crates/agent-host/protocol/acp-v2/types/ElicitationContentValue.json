@@ -1,0 +1,39 @@
+{
+  "description": "Allowed wire representations for `ElicitationContentValue`.",
+  "anyOf": [
+    {
+      "title": "String",
+      "description": "String value accepted in elicitation response content.",
+      "type": "string"
+    },
+    {
+      "title": "Integer",
+      "description": "Integer value accepted in elicitation response content.",
+      "type": "integer",
+      "format": "int64"
+    },
+    {
+      "title": "Number",
+      "description": "Number value accepted in elicitation response content.",
+      "type": "number",
+      "format": "double"
+    },
+    {
+      "title": "Boolean",
+      "description": "Boolean value accepted in elicitation response content.",
+      "type": "boolean"
+    },
+    {
+      "title": "StringArray",
+      "description": "String array value accepted in elicitation response content.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    {
+      "title": "Other",
+      "description": "Any other JSON value, such as the value of a custom or future property type.\n\nPreserved as sent. Agents validate it against the requested schema like any\nother value."
+    }
+  ]
+}

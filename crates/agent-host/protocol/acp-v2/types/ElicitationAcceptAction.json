@@ -1,0 +1,16 @@
+{
+  "description": "The user accepted the elicitation and provided content.",
+  "type": "object",
+  "properties": {
+    "content": {
+      "description": "The user-provided content, if any, as an object matching the requested schema.\n\nOmitted and `null` are equivalent and mean no content is provided.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": {
+        "$ref": "#/$defs/ElicitationContentValue"
+      }
+    }
+  }
+}

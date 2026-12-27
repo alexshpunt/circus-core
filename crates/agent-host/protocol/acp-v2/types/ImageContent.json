@@ -1,0 +1,53 @@
+{
+  "description": "An image provided to or from an LLM.",
+  "type": "object",
+  "properties": {
+    "data": {
+      "description": "Base64-encoded media payload.",
+      "type": "string",
+      "contentEncoding": "base64"
+    },
+    "mimeType": {
+      "description": "MIME type describing the encoded media payload.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/MediaType"
+        }
+      ]
+    },
+    "uri": {
+      "description": "URI associated with this resource or media payload.\n\nOmitted and `null` are equivalent and mean no URI is associated with the image.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uri",
+      "x-deserialize-default-on-error": true
+    },
+    "annotations": {
+      "description": "Optional annotations that help Clients decide how to display or route this content.\n\nOmitted and `null` are equivalent and mean no annotations are provided.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Annotations"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "x-deserialize-default-on-error": true
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "data",
+    "mimeType"
+  ]
+}

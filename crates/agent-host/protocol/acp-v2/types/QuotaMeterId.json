@@ -1,0 +1,4 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nTyped identifier of a quota meter. It is unique within its pool.",
+  "type": "string"
+}

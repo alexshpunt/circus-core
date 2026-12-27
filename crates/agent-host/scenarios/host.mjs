@@ -1,0 +1,128 @@
+// Runs an agent host of its own and follows its journal.
+import { spawn } from "node:child_process";
+import { connect as connectHttp } from "node:http2";
+import { connect } from "node:net";
+import { join } from "node:path";
+import { text } from "node:stream/consumers";
+import { fileURLToPath } from "node:url";
+
+const program = fileURLToPath(new URL("../../../target/debug/agent-host", import.meta.url));
+
+/** An agent that starts from here must not think that it runs inside another agent. */
+const FOREIGN = /^(HERDR|HC_|PI_|CLAUDE|CODEX_THREAD)/;
+
+export class Host {
+  lines = [];
+  #waiting = new Set();
+  #process;
+  #http;
+  #folder;
+  #env;
+
+  /** `folder` is what the host remembers. Its path must be short, because the path of a socket has a limit. */
+  async start(folder = this.#folder, env = this.#env) {
+    [this.#folder, this.#env] = [folder, env];
+    const socket = join(folder, "host.sock");
+    const own = Object.entries(process.env).filter(([name]) => !FOREIGN.test(name));
+    // The host ends when its input ends.
+    this.#process = spawn(program, ["host", socket, join(folder, "agents"), "hc"], {
+      stdio: ["pipe", "ignore", "inherit"],
+      env: { ...Object.fromEntries(own), ...env },
+    });
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        this.#http = connectHttp("http://agents", { createConnection: () => connect(socket) });
+        // Each request reports the failure too.
+        this.#http.on("error", () => {});
+        this.#follow(await this.#ask("GET", "/journal"), this.last);
+        return;
+      } catch (error) {
+        if (attempt === 50) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+  }
+
+  /** Answers with the stream of the body. */
+  #ask(method, path, body) {
+    return new Promise((resolve, reject) => {
+      const request = this.#http.request({ ":method": method, ":path": path, "content-type": "application/json" });
+      request.once("error", reject);
+      request.once("response", async (headers) => {
+        if (headers[":status"] < 300) return resolve(request);
+        reject(new Error(await text(request)));
+      });
+      request.end(body && JSON.stringify(body));
+    });
+  }
+
+  get last() {
+    return this.lines.at(-1)?.seq ?? 0;
+  }
+
+  async send(agent, message) {
+    const answer = await this.#ask("POST", `/agents/${agent}/messages`, { jsonrpc: "2.0", ...message });
+    answer.resume();
+  }
+
+  async stopAgent(agent) {
+    const answer = await this.#ask("POST", `/agents/${agent}/stop`);
+    answer.resume();
+  }
+
+  /** The first line that passes the test, now or later. */
+  until(what, test, seconds = 180) {
+    const known = this.lines.find(test);
+    if (known) return Promise.resolve(known);
+    return new Promise((resolve, reject) => {
+      const waiter = { test, resolve };
+      this.#waiting.add(waiter);
+      setTimeout(() => {
+        if (this.#waiting.delete(waiter)) reject(new Error(`No ${what} after ${seconds} s`));
+      }, seconds * 1000).unref();
+    });
+  }
+
+  /** The agents work on meanwhile. The lines of the next host continue the numbers of this one. */
+  async restart(pause = 0) {
+    await this.close();
+    await new Promise((resolve) => setTimeout(resolve, pause * 1000));
+    await this.start();
+  }
+
+  close() {
+    return new Promise((resolve) => {
+      this.#process.once("exit", resolve);
+      this.#process.stdin.end();
+    });
+  }
+
+  /** `before` is the number of the last line of the host before. */
+  async #follow(body, before) {
+    let rest = "";
+    try {
+      for await (const piece of body.setEncoding("utf8")) {
+        const events = (rest + piece).split("\n");
+        rest = events.pop();
+        for (const event of events) if (event.startsWith("data:")) this.#take(numbered(JSON.parse(event.slice(5)), before));
+      }
+    } catch {
+      // The host ended.
+    }
+  }
+
+  #take(line) {
+    this.lines.push(line);
+    for (const waiter of [...this.#waiting]) {
+      if (!waiter.test(line)) continue;
+      this.#waiting.delete(waiter);
+      waiter.resolve(line);
+    }
+  }
+}
+
+const numbered = (line, before) => ({
+  ...line,
+  seq: line.seq + before,
+  ...(line.cause != null && { cause: line.cause + before }),
+});

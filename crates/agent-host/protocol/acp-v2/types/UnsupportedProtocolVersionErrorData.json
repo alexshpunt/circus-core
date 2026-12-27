@@ -1,0 +1,34 @@
+{
+  "description": "Data for the `-32022` (Unsupported protocol version) error.\n\nSee protocol docs: [Version Negotiation](https://agentclientprotocol.com/protocol/v2/draft/initialization#version-negotiation)",
+  "type": "object",
+  "properties": {
+    "requested": {
+      "description": "The protocol version the Client requested.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ProtocolVersion"
+        }
+      ]
+    },
+    "supported": {
+      "description": "The protocol versions the Agent supports.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProtocolVersion"
+      }
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "requested",
+    "supported"
+  ]
+}

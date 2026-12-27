@@ -1,0 +1,17 @@
+{
+  "description": "Operation metadata for add, delete, and modify changes.",
+  "type": "object",
+  "properties": {
+    "path": {
+      "description": "Absolute path for the operation.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/AbsolutePath"
+        }
+      ]
+    }
+  },
+  "required": [
+    "path"
+  ]
+}

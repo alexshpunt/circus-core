@@ -1,0 +1,31 @@
+{
+  "description": "Titled multi-select items use `anyOf` and omit `type`.",
+  "type": "object",
+  "properties": {
+    "anyOf": {
+      "description": "Titled enum options. Must contain at least one option.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EnumOption"
+      },
+      "minItems": 1
+    },
+    "_meta": {
+      "description": "The _meta property is reserved by ACP to allow Clients and Agents to attach additional\nmetadata to their interactions. Omitted and `null` are equivalent and mean no metadata.\nImplementations MUST NOT assign meaning to keys they do not recognize.\n\nSee protocol docs: [Extensibility](https://agentclientprotocol.com/protocol/v2/draft/extensibility)",
+      "type": [
+        "object",
+        "null"
+      ],
+      "x-deserialize-default-on-error": true,
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "anyOf"
+  ],
+  "propertyNames": {
+    "not": {
+      "const": "type"
+    }
+  }
+}

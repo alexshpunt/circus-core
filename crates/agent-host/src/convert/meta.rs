@@ -1,0 +1,24 @@
+//! Our own fields in `_meta` of an update.
+
+use serde_json::{Map, Value};
+
+pub const PARENT_CALL: &str = "app.circus/parentToolCallId";
+pub const DURATION: &str = "app.circus/durationMs";
+/// A new part of the arguments that the model writes now, as JSON text.
+pub const INPUT_CHUNK: &str = "app.circus/inputChunk";
+/// The time of an update that comes later than it happened, such as in a replay.
+pub const TIME: &str = "app.circus/time";
+/// The kind of a message that an extension wrote. Its presence tells it from a reply of the agent.
+pub const CUSTOM_TYPE: &str = "app.circus/customType";
+/// The line about a block of work, on the first step of the block.
+pub const WORK_LINE: &str = "app.circus/workLine";
+
+/// Adds one of our own fields to an update.
+pub fn add_meta(update: &mut Value, key: &str, value: &Value) {
+    if value.is_null() {
+        return;
+    }
+    let meta =
+        update.as_object_mut().expect("an update is an object").entry("_meta").or_insert_with(|| Map::new().into());
+    meta[key] = value.clone();
+}

@@ -1,0 +1,335 @@
+//! The side of the host: starts keepers in terminals of Herdr Core and talks to them.
+
+use std::{
+    fs::{self, DirBuilder},
+    io, mem,
+    os::unix::fs::{DirBuilderExt, symlink},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use anyhow::{Context, Result, bail};
+use serde_json::Value;
+use tokio::{
+    io::AsyncWriteExt,
+    net::{UnixStream, unix::OwnedWriteHalf},
+    sync::{mpsc, watch},
+    time::{Instant, sleep},
+};
+
+use super::{
+    Frame, Order, PROGRAM, Pipe, Record, Report, SocketLines, control_line,
+    core::Core,
+    files::{SessionFiles, Start},
+    keep_command, record_line, split,
+};
+use crate::{
+    agents::Program,
+    process::{Output, agent_environment},
+};
+
+const START_LIMIT: Duration = Duration::from_secs(20);
+const LOOK_AGAIN: Duration = Duration::from_millis(20);
+const PRIVATE: u32 = 0o700;
+
+/// Starts and finds the keepers of the sessions.
+#[derive(Clone, Debug)]
+pub struct Keepers {
+    core: Core,
+    /// Has the files of the sessions.
+    folder: PathBuf,
+}
+
+/// The agent of a session with everything that it prints from now on.
+pub struct Opened {
+    pub process: KeptProcess,
+    pub output: mpsc::UnboundedReceiver<Output>,
+    /// Empty for an agent that just started.
+    pub past: Option<Past>,
+}
+
+/// What the agent did while the former host was there or no host at all.
+pub struct Past {
+    /// What the former host said at its last checkpoint.
+    pub state: Option<Value>,
+    /// Everything after the checkpoint.
+    pub records: Vec<Record>,
+}
+
+impl Past {
+    /// The JSON messages in both directions.
+    pub fn messages(&self) -> impl Iterator<Item = (Pipe, Value)> {
+        let printed = self.records.iter().filter(|record| record.pipe != Pipe::Error);
+        printed.filter_map(|record| Some((record.pipe, serde_json::from_str(&record.line).ok()?)))
+    }
+
+    pub fn output_lines(&self) -> usize {
+        let records = self.records.iter();
+        records.filter(|record| record.pipe == Pipe::Output).count()
+    }
+}
+
+/// An agent behind its keeper. It works on when this value drops.
+pub struct KeptProcess {
+    lines: mpsc::UnboundedSender<String>,
+    alive: watch::Receiver<bool>,
+}
+
+impl Keepers {
+    /// The keepers run `program`, also the ones that start later without this host. `folder` has their files. Only one
+    /// host at a time may use a folder: the next one takes the messages of its sessions.
+    pub fn new(core: String, program: &Path, folder: PathBuf) -> Result<Self> {
+        DirBuilder::new()
+            .recursive(true)
+            .mode(PRIVATE)
+            .create(&folder)
+            .with_context(|| format!("create {}", folder.display()))?;
+        point_to(program, &folder.join(PROGRAM)).context("point to the program of the keepers")?;
+        Ok(Self { core: Core::new(core), folder })
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Connects to the agent of the session, wakes it, or starts the program if the session has none.
+    pub async fn open(&self, session: &str, program: &Program) -> Result<Opened> {
+        if let Some(connection) = self.connect(session).await {
+            return connection.attach().await;
+        }
+        if !self.wake(session, program).await? {
+            self.launch(session, program).await?;
+        }
+        self.wait_for(session).await?.attach_to_new().await
+    }
+
+    /// Ends the agent of the session, also one that sleeps.
+    pub async fn close(&self, session: &str) -> Result<()> {
+        if let Some(connection) = self.connect(session).await {
+            // An agent that ends by itself in this moment is closed too.
+            if let Ok(left) = connection.attach().await {
+                left.process.stop().await;
+            }
+            return Ok(());
+        }
+        let files = self.files(session);
+        let Ok(start) = files.start() else {
+            return Ok(());
+        };
+        if let Some(terminal) = &start.terminal {
+            // The terminal can be gone already.
+            let _ = self.core.kill(terminal, &start.label).await;
+        }
+        files.remove().context("remove the files of the session")
+    }
+
+    async fn connect(&self, session: &str) -> Option<Connection> {
+        let connection = UnixStream::connect(self.files(session).socket()).await;
+        let (lines, writer) = split(connection.ok()?);
+        Some(Connection { lines, writer })
+    }
+
+    async fn wait_for(&self, session: &str) -> Result<Connection> {
+        let end = Instant::now() + START_LIMIT;
+        while Instant::now() < end {
+            if let Some(connection) = self.connect(session).await {
+                return Ok(connection);
+            }
+            sleep(LOOK_AGAIN).await;
+        }
+        bail!("The keeper of {session} did not start in {} s", START_LIMIT.as_secs())
+    }
+
+    /// Returns `false` if no terminal waits for the session.
+    async fn wake(&self, session: &str, program: &Program) -> Result<bool> {
+        let files = self.files(session);
+        let Ok(Start { terminal: Some(terminal), label, title, .. }) = files.start() else {
+            return Ok(false);
+        };
+        // The environment can be days old.
+        let start = Start { title, ..self.start(label, program, Some(terminal.clone())) };
+        files.write_start(&start)?;
+        // An error means that the terminal is gone, and the session gets a new one.
+        Ok(self.core.wake(&terminal, &start.label).await.is_ok())
+    }
+
+    async fn launch(&self, session: &str, program: &Program) -> Result<()> {
+        let start = self.start(session.to_owned(), program, None);
+        self.files(session).write_start(&start)?;
+        let command = keep_command(&self.folder, session);
+        self.core.run(session, &program.folder, &command).await
+    }
+
+    fn start(&self, label: String, program: &Program, terminal: Option<String>) -> Start {
+        Start {
+            program: program.clone(),
+            core: self.core.command().to_owned(),
+            environment: agent_environment(),
+            label,
+            terminal,
+            title: None,
+        }
+    }
+
+    fn files(&self, session: &str) -> SessionFiles {
+        SessionFiles::new(&self.folder, session)
+    }
+}
+
+/// Makes the link, or changes it at once.
+fn point_to(program: &Path, link: &Path) -> io::Result<()> {
+    let new = link.with_extension("new");
+    // A host that was killed here left it.
+    let _ = fs::remove_file(&new);
+    symlink(program, &new)?;
+    fs::rename(new, link)
+}
+
+/// A connection from which nothing is read yet.
+struct Connection {
+    lines: SocketLines,
+    writer: OwnedWriteHalf,
+}
+
+impl Connection {
+    /// Finds the agent at work.
+    async fn attach(mut self) -> Result<Opened> {
+        let past = self.read_past().await?;
+        Ok(self.follow(Some(past)))
+    }
+
+    /// What an agent said since this host started it is no past.
+    async fn attach_to_new(mut self) -> Result<Opened> {
+        let past = self.read_past().await?;
+        let mut opened = self.follow(None);
+        let (sender, output) = mpsc::unbounded_channel();
+        for record in past.records {
+            send_printed(record, &sender);
+        }
+        let mut live = mem::replace(&mut opened.output, output);
+        tokio::spawn(async move {
+            while let Some(printed) = live.recv().await {
+                let _ = sender.send(printed);
+            }
+        });
+        Ok(opened)
+    }
+
+    async fn read_past(&mut self) -> Result<Past> {
+        let mut past = Past { state: None, records: Vec::new() };
+        while let Some(line) = self.lines.next_line().await? {
+            match Frame::parse(&line) {
+                Some(Frame::Control(Report::Attached { state })) => past.state = state,
+                Some(Frame::Control(Report::Live)) => return Ok(past),
+                Some(Frame::Control(Report::Exited { note })) => bail!(note),
+                Some(Frame::Record(record)) => past.records.push(record),
+                // Nothing is typed before the end of the past.
+                Some(Frame::Control(Report::Typed { .. })) | None => {}
+            }
+        }
+        bail!("the keeper ended the connection")
+    }
+
+    /// Starts to read and write.
+    fn follow(self, past: Option<Past>) -> Opened {
+        let (sender, output) = mpsc::unbounded_channel();
+        let (queue, queued) = mpsc::unbounded_channel();
+        let (alive_sender, alive) = watch::channel(true);
+
+        tokio::spawn(write(self.writer, queued, alive.clone()));
+        tokio::spawn(async move {
+            let note = read_live(self.lines, &sender).await;
+            let _ = sender.send(Output::Exited(note));
+            let _ = alive_sender.send(false);
+        });
+        let process = KeptProcess { lines: queue, alive };
+        Opened { process, output, past }
+    }
+}
+
+impl KeptProcess {
+    pub fn is_alive(&self) -> bool {
+        *self.alive.borrow()
+    }
+
+    /// Puts one line in the queue to the agent. Lines keep their order.
+    pub fn write_line(&self, line: &str) -> Result<()> {
+        self.queue(record_line(Pipe::Input, line))
+    }
+
+    /// The first `lines` output lines since the connection, with the past, are not needed any more: `state` stands
+    /// for them.
+    pub fn checkpoint(&self, lines: usize, state: Value) {
+        // Without a keeper there is nothing to forget.
+        let _ = self.queue(control_line(&Order::Checkpoint { lines, state }));
+    }
+
+    /// Lets the next host find the agent by the session that the agent named.
+    pub fn rename(&self, session: &str) {
+        let session = session.to_owned();
+        // Without a keeper there is nothing to find.
+        let _ = self.queue(control_line(&Order::Rename { session }));
+    }
+
+    /// The agent got the message from the terminal.
+    pub fn taken(&self, id: &str) {
+        let id = id.to_owned();
+        // Without a keeper the message waits in its file.
+        let _ = self.queue(control_line(&Order::Taken { id }));
+    }
+
+    /// Ends the agent and returns when it is gone.
+    pub async fn stop(&self) {
+        let _ = self.queue(control_line(&Order::Close));
+        // An error means that the connection is gone already.
+        let _ = self.alive.clone().wait_for(|alive| !alive).await;
+    }
+
+    fn queue(&self, line: String) -> Result<()> {
+        self.lines.send(line).ok().context("the process is gone")
+    }
+}
+
+fn send_printed(Record { pipe, line }: Record, output: &mpsc::UnboundedSender<Output>) {
+    let _ = match pipe {
+        Pipe::Output => output.send(Output::Line(line)),
+        Pipe::Error => output.send(Output::ErrorLine(line)),
+        Pipe::Input => return,
+    };
+}
+
+/// Returns the note about the end.
+async fn read_live(mut lines: SocketLines, output: &mpsc::UnboundedSender<Output>) -> String {
+    while let Ok(Some(line)) = lines.next_line().await {
+        match Frame::parse(&line) {
+            Some(Frame::Control(Report::Exited { note })) => return note,
+            Some(Frame::Record(record)) => send_printed(record, output),
+            Some(Frame::Control(Report::Typed { typed })) => {
+                let _ = output.send(Output::Typed(typed));
+            }
+            _ => {}
+        }
+    }
+    "Lost the connection to the keeper".to_owned()
+}
+
+/// Ends when the host drops the process or the connection is gone.
+async fn write(
+    mut writer: OwnedWriteHalf,
+    mut lines: mpsc::UnboundedReceiver<String>,
+    mut alive: watch::Receiver<bool>,
+) {
+    loop {
+        let gone = async {
+            let _ = alive.wait_for(|alive| !alive).await;
+        };
+        let line = tokio::select! {
+            line = lines.recv() => line,
+            () = gone => return,
+        };
+        let Some(line) = line else { return };
+        if writer.write_all(line.as_bytes()).await.is_err() {
+            return;
+        }
+    }
+}

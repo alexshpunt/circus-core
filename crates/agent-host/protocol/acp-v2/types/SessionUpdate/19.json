@@ -1,0 +1,29 @@
+{
+  "description": "A content block appended to a context compaction's retained summary.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "compaction_summary_chunk"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "append",
+        "target": "compaction",
+        "id": "compactionId",
+        "field": "summary",
+        "value": "content"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/CompactionSummaryChunk"
+    }
+  ]
+}

@@ -964,6 +964,21 @@ pub struct ExecStreamResult {
     pub channel: u32,
 }
 
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AgentsStartParams {
+    /// Start it on another machine (see `hc machine ls`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AgentsStartResult {
+    /// Where it listens, on its own machine.
+    pub socket: String,
+    /// The hc program of that machine's core.
+    pub program: String,
+}
+
 /// A file here or on a machine.
 #[derive(clap::Args, Serialize, Deserialize, JsonSchema)]
 pub struct FileAt {

@@ -1,0 +1,4 @@
+{
+  "description": "Typed identifier used for auth method values on the wire.",
+  "type": "string"
+}

@@ -1,0 +1,84 @@
+//! What passes between the extensions of Circus and the ones in this Pi. The bridge in Pi takes the commands.
+
+use serde_json::{Value, json};
+
+use super::{Session, State};
+use crate::{
+    convert::sink::{Failure, Outcome},
+    extensions::{ENTRIES, Switch},
+};
+
+const SWITCH_COMMAND: &str = "circus-switch";
+const SEND_COMMAND: &str = "circus-send";
+
+/// What this Pi knows of the switches.
+#[derive(Default)]
+pub struct Bridge {
+    /// Pi gives an unknown command to the model as text, so the host uses the commands only if they are there.
+    is_there: bool,
+    told: Vec<Switch>,
+}
+
+impl Bridge {
+    pub fn find_in(&mut self, commands: &[Value]) {
+        self.is_there = commands.iter().any(|command| command["name"] == SWITCH_COMMAND);
+    }
+}
+
+impl Session {
+    /// Tells Pi each switch that it does not know yet.
+    pub fn tell_switches(&self) {
+        self.tell_switches_with(&mut self.state());
+    }
+
+    pub(super) fn tell_switches_with(&self, state: &mut State) {
+        let current = self.switches.current();
+        if !state.bridge.is_there || state.bridge.told == current {
+            return;
+        }
+        for switch in &current {
+            if !state.bridge.told.contains(switch) {
+                self.tell_pi(command(SWITCH_COMMAND, &json!(switch)), None);
+            }
+        }
+        state.bridge.told = current;
+    }
+
+    /// Hands data from the window half of an extension to its half in Pi.
+    pub async fn send_to_extension(&self, params: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
+        if !self.state().bridge.is_there {
+            return Err(Failure::internal(
+                "This Pi started before Circus had extensions. Close the chat and open it again",
+            ));
+        }
+        let data = json!({
+            "name": params["name"],
+            "type": params["type"],
+            "data": params["data"],
+        });
+        let answer = self.call(command(SEND_COMMAND, &data), cause).await?;
+        Ok(Outcome { result: json!({}), cause: answer.cause })
+    }
+
+    /// Gives the interface the entries that an extension of Circus reads.
+    pub(super) fn tell_entries<'a>(&self, entries: impl Iterator<Item = &'a Value>, cause: Option<usize>) {
+        let wanted: Vec<_> = entries.filter(|entry| self.switches.want(entry)).collect();
+        if wanted.is_empty() {
+            return;
+        }
+        let params = json!({ "sessionId": self.id, "entries": wanted });
+        let message = json!({ "jsonrpc": "2.0", "method": ENTRIES, "params": params });
+        self.sink.send(message, cause);
+    }
+}
+
+/// Whether this prompt is for the bridge. It is no message, and Pi starts no work for it.
+pub fn is_for_bridge(prompt: &Value) -> bool {
+    let message = prompt["message"].as_str().unwrap_or_default();
+    let name = message.split(' ').next().unwrap_or_default();
+    matches!(name.strip_prefix('/'), Some(SWITCH_COMMAND | SEND_COMMAND))
+}
+
+fn command(name: &str, data: &Value) -> Value {
+    json!({ "type": "prompt", "message": format!("/{name} {data}") })
+}

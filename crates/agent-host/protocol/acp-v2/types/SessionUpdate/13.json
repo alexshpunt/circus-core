@@ -1,0 +1,27 @@
+{
+  "description": "Available commands are ready or have changed",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "available_commands_update"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "replace",
+        "target": "availableCommands",
+        "value": "availableCommands"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/AvailableCommandsUpdate"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nThe Agent rewound the session. The Client removes the history after\nthe named cursor, even when the Agent initiated the rewind.\n\nAgents MUST NOT send this update unless the Client advertised\n`capabilities.session.rewind`.",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "session_rewound"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "rewind",
+        "target": "cursor",
+        "id": "cursorId"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/SessionRewound"
+    }
+  ]
+}

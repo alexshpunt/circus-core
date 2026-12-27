@@ -1,0 +1,28 @@
+{
+  "description": "A content update for a plan identified by ID.\nSee protocol docs: [Agent Plan](https://agentclientprotocol.com/protocol/v2/draft/agent-plan)",
+  "type": "object",
+  "properties": {
+    "sessionUpdate": {
+      "type": "string",
+      "const": "plan_update"
+    }
+  },
+  "x-state": {
+    "session": [
+      {
+        "action": "replace",
+        "target": "plan",
+        "id": "plan.planId",
+        "value": "plan"
+      }
+    ]
+  },
+  "required": [
+    "sessionUpdate"
+  ],
+  "allOf": [
+    {
+      "$ref": "#/$defs/PlanUpdate"
+    }
+  ]
+}

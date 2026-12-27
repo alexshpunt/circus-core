@@ -1,0 +1,54 @@
+{
+  "description": "A JSON-RPC request object.",
+  "type": "object",
+  "properties": {
+    "id": {
+      "description": "The request id used to correlate the matching response.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/RequestId"
+        }
+      ]
+    },
+    "method": {
+      "description": "The method name to invoke.",
+      "type": "string"
+    },
+    "params": {
+      "description": "Method-specific request parameters.",
+      "anyOf": [
+        {
+          "description": "**UNSTABLE**\n\nThis capability is not part of the spec yet, and may be removed or changed at any point.\n\nRequests exchanged between a conductor and its proxies.\n\nA conductor sends `proxy/initialize` and `proxy/successor` to a proxy. A proxy sends\n`proxy/successor` to its conductor.",
+          "anyOf": [
+            {
+              "title": "InitializeProxyRequest",
+              "description": "Initializes a component as a proxy.\n\nSent by a conductor to each component that has a successor, instead of `initialize`.\nThe params and response are the same as for `initialize`.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/InitializeProxyRequest"
+                }
+              ]
+            },
+            {
+              "title": "ProxySuccessorRequest",
+              "description": "Forwards a request to or from a proxy's successor.\n\nA proxy sends it to its conductor to forward a request downstream. The conductor sends\nit to the proxy to deliver a request from the successor. The wrapped request's result\nor error is returned unchanged.",
+              "allOf": [
+                {
+                  "$ref": "#/$defs/ProxySuccessorRequest"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "id",
+    "method"
+  ],
+  "x-docs-ignore": true
+}
