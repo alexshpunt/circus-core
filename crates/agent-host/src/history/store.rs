@@ -325,12 +325,14 @@ fn entries_of(database: &Connection, of: Conversation) -> Result<Vec<Value>> {
     texts.map(|text| Ok(serde_json::from_str(&text.map(|text: String| text)?)?)).collect()
 }
 
-/// How many of the first items the agent does not change any more. A call can still get its result, but not after the
-/// next message of the user.
+/// How many of the first items the agent does not change any more. It did not store an item without a time yet. A call
+/// can still get its result, but not after the next message of the user.
 fn settled_part(told: &[Item]) -> usize {
     let last_request = told.iter().rposition(Item::is_user_message).unwrap_or(0);
-    let is_open = |item: &Item| item.time().is_none() || item.is_call() && !item.has_ended();
-    told[last_request..].iter().position(is_open).map_or(told.len(), |open| last_request + open)
+    let can_change = |(place, item): (usize, &Item)| {
+        item.time().is_none() || place >= last_request && item.is_call() && !item.has_ended()
+    };
+    told.iter().enumerate().position(can_change).unwrap_or(told.len())
 }
 
 /// The key and the position of the marked item.
@@ -511,6 +513,21 @@ mod tests {
         let page = store.page(CHAT, None).unwrap();
         let ids: Vec<_> = page.updates.iter().map(|update| update["messageId"].as_str().unwrap()).collect();
         assert_eq!(ids, ["1", "2", "3", "4"]);
+    }
+
+    #[test]
+    fn item_that_the_agent_stores_later_gets_its_time_then() {
+        const NOW: &str = "2026-01-02T04:00:00.000Z";
+        let live = [("user_message", 1), ("agent_message", 2), ("agent_message", 3), ("user_message", 4)]
+            .map(|(kind, number)| message(kind, number));
+        let mut stored = live.clone();
+        for (second, item) in stored.iter_mut().enumerate() {
+            item.begin_at(&format!("2026-01-02T03:00:{second:02}.000Z").into());
+        }
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.merge(CHAT, [&stored[..1], &live[1..]].concat(), Some(NOW)).unwrap();
+        store.merge(CHAT, stored.to_vec(), Some(NOW)).unwrap();
+        assert_eq!(store.since(CHAT, None).unwrap(), stored);
     }
 
     #[test]

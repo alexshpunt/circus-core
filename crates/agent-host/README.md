@@ -72,6 +72,7 @@ When the interface asks for a replay, the agent tells its conversation to the ho
 - Where both know an item, the agent wins. An item that the agent forgot stays.
 - An item with another ID is the same one if its content and its time fit.
 - What Pi did without a host is a part of the replay too. The stored entries tell when it happened, and the events tell what is not over yet. An item that only the events have gets the time of the item before it.
+- Pi does not change what it stored. So the host marks the last item that is complete, and the next replay compares only the part from there.
 
 The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
 
