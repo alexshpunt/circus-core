@@ -47,7 +47,8 @@ hc agents start --fork "Write the documents for what we just built."   # knows y
   your next turn. So go on with your own work, or end your turn.
 - Answer with `hc send <t> "..."`. An answer that was cut is whole in `hc agents last <t>`, the conversation in
   `hc read <t>`.
-- When you need nothing more, `hc kill <t>`. `hc agents claim <t>` follows an agent that you did not start.
+- When you need nothing more, `hc kill <t>`. Helpers that you started end with you.
+  `hc agents claim <t>` follows an agent that you did not start.
 - If a person talks with your helper, leave it alone: its stops come back to you after `hc agents give-back <t>`.
 - In Codex run `hc` as a command of its own, not in a pipe or after `cd`: only then it may leave the sandbox.
 

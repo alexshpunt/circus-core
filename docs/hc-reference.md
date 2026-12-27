@@ -14,18 +14,21 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
 - `hc agents start --fork "<task>"` starts the helper with your whole conversation. This works for an agent that is
   itself a chat of the host, and only with the same agent.
 - The core tells you about each stop: the last answer of the helper comes as a message and starts your turn. A stop
-  that needs nothing from you waits for your next message: the helper waits for its own helpers, asks a person, or talks
-  with a person. If you leave a helper that waits for you alone, one reminder comes after five minutes.
-- `hc agents last <t>` prints the last answer whole. `hc read <t>` shows the conversation as text. Write to a helper
-  with `hc send`.
+  that needs nothing from you waits for the next `<hc>` message to you: the helper waits for its own helpers, asks a
+  person, or talks with a person. If you leave a helper that waits for you alone, one reminder comes five minutes
+  after you got the news.
+- A helper that you started ends with you, and `hc kill <t>` ends it with its own helpers. One that you claimed stays.
+- `hc agents last <t>` prints the last answer whole, up to 20,000 characters. The record of `hc get` and `hc ls` has
+  only its beginning. `hc read <t>` shows the conversation as text. Write to a helper with `hc send`.
 - `hc agents claim <t>` follows an agent that runs already, `hc agents release <t>` ends that. One agent has one owner.
 - When a person writes to a helper in a window, its stops are for that person. `hc agents give-back <t>` returns it.
 - A message from an agent has its sender: `<hc from="t7 review">`. A script gives its name with
   `hc send --from <name>`. Without it the message looks like one from the user.
-- The API: `terminal.follow` sets or clears the `owner`. A program tells about its stop with `terminal.stopped` right
-  before it reports the new status: `stop` has the `answer` and `waits_for` (`nothing`, `own_work`, `user` or
-  `unknown`), `with_user` says whether a person talks with it. Both facts are in `following` of `terminal.get`, and
-  changes come as the event `follow`.
+- The API: `terminal.follow` sets or clears the `owner`. With `ends_with_owner`, the terminal ends when the owner
+  ends. A program tells about its stop with `terminal.stopped` right before it reports the new status: `stop` has the
+  `answer` and `waits_for` (`nothing`, `own_work`, `user` or `unknown`), `with_user` says whether a person talks
+  with it. Both facts are in `following` of `terminal.get`, and changes come as the event `follow`. A whole answer
+  needs `"fields": ["following"]`.
 
 ## Read and wait
 

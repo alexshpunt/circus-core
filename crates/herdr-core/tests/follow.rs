@@ -102,6 +102,91 @@ fn an_owner_that_does_nothing_gets_one_reminder() {
 }
 
 #[test]
+fn an_owner_that_reads_the_answer_in_a_terminal_below_its_own_gets_no_reminder() {
+    let s = session(1500);
+    let owner = run(&s, "boss", OWNER);
+    let tool = s.json(&["run", "--bg", "--parent", &owner, "sleep", "100"])["address"].as_str().unwrap().to_string();
+    let child = run(&s, "writer", "r state=working; w a; r state=idle; sleep 100");
+    follow(&s, &child, Some(&owner));
+    let answer = "x".repeat(5000);
+    stopped(&s, &child, &answer, "nothing");
+    touch(&s, "a");
+    wait_until("the note", || text(&s, &owner).contains(&format!("<hc>{child} writer finished its turn")));
+
+    assert_eq!(as_parent(&s, &tool, &["agents", "last", &child])["answer"], answer.as_str());
+    let shown = get(&s, &child)["following"]["stop"]["answer"].as_str().unwrap().chars().count();
+    assert_eq!(shown, 201, "a record has only the beginning");
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(!text(&s, &owner).contains("still waits for you"), "it read the answer");
+}
+
+#[test]
+fn a_quiet_stop_goes_along_with_the_next_message() {
+    let s = session(60_000);
+    let owner = run(&s, "boss", OWNER);
+    let child = run(&s, "builder", "r state=working; w a; r state=idle; sleep 100");
+    follow(&s, &child, Some(&owner));
+    stopped(&s, &child, "The build runs.", "own_work");
+    touch(&s, "a");
+    wait_state(&s, &child, "idle");
+    s.json(&["send", &owner, "--from", "nightly", "Look at the report."]);
+    wait_until("both", || {
+        let got = text(&s, &owner);
+        got.contains("Look at the report.</hc>")
+            && got.contains(&format!("<hc>{child} builder waits for its own work."))
+    });
+}
+
+#[test]
+fn a_message_before_the_end_of_the_turn_does_not_hide_the_stop() {
+    let s = session(60_000);
+    let owner = run(&s, "boss", OWNER);
+    let child = run(&s, "helper", "r state=working; w a; r state=idle; sleep 100");
+    follow(&s, &child, Some(&owner));
+    as_parent(&s, &child, &["send", &owner, "I started."]);
+    stopped(&s, &child, "All tests pass.", "nothing");
+    touch(&s, "a");
+    wait_until("the answer", || text(&s, &owner).contains("got:All tests pass."));
+}
+
+#[test]
+fn an_owner_hears_of_a_child_that_is_closed_or_does_not_wake_up() {
+    let s = session(60_000);
+    let owner = run(&s, "boss", OWNER);
+    let body = script(&s, "r state=idle; sleep 100");
+    let closed = s.json(&["run", "--bg", "--rm", "--name", "chat", "sh", "-c", &body]);
+    let closed = closed["address"].as_str().unwrap();
+    wait_state(&s, closed, "idle");
+    follow(&s, closed, Some(&owner));
+    s.json(&["kill", closed]);
+    wait_until("the end", || text(&s, &owner).contains(&format!("<hc>{closed} chat exited")));
+    wait_until("removed", || {
+        s.json(&["ls", "--all"])["terminals"].as_array().unwrap().iter().all(|t| t["address"] != closed)
+    });
+
+    let parked = run(&s, "parked", "r state=idle; sleep 100");
+    wait_state(&s, &parked, "idle");
+    follow(&s, &parked, Some(&owner));
+    s.json(&["keep", &parked, "--", "/no/such/program"]);
+    s.json(&["sleep", &parked]);
+    s.err(&["wake", &parked]);
+    wait_until("the failure", || text(&s, &owner).contains(&format!("<hc>{parked} parked did not wake up")));
+}
+
+#[test]
+fn only_a_child_that_the_owner_started_ends_with_it() {
+    let s = session(60_000);
+    let owner = run(&s, "boss", OWNER);
+    let started = run(&s, "started", "r state=idle; sleep 100");
+    let claimed = run(&s, "claimed", "r state=idle; sleep 100");
+    call(&s, "terminal.follow", json!({"terminal": started, "owner": owner, "ends_with_owner": true}));
+    follow(&s, &claimed, Some(&owner));
+    s.json(&["kill", &owner]);
+    wait_until("ended with its owner", || get(&s, &started)["state"] == "finished");
+    assert_eq!(get(&s, &claimed)["state"], "live");
+}
+
+#[test]
 fn a_talk_with_a_person_is_quiet_until_they_give_the_child_back() {
     let s = session(60_000);
     let owner = run(&s, "boss", OWNER);

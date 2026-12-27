@@ -574,6 +574,12 @@ impl Drop for KillHold<'_> {
         let mut st = self.core.lock();
         st.waited_removals.remove(&self.id);
         self.core.remove_if_done(&mut st, self.id);
+        // It is still there when its owner has to hear of the end.
+        if let Some(owner) =
+            st.reg.terminals.get(&self.id).and_then(|t| t.parent.as_deref()).and_then(crate::terminals::parse_id)
+        {
+            let _ = self.core.jobs.send(crate::notes::Job::Notes(owner));
+        }
     }
 }
 
@@ -759,9 +765,13 @@ async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcEr
     // A script that gives its name speaks for itself.
     let speaker = if p.sender.is_some() { p.caller.clone() } else { core.speaker(p.caller.as_deref()) };
     let text = core.tagged(speaker.as_deref(), p.sender.as_deref(), id, &p.text, false);
+    // With a tag, it is a message for an agent, which can hold the news that did not call the agent.
+    let (notes, told) = if text == p.text { Default::default() } else { core.quiet_stops(id) };
+    let text = [vec![text], notes].concat().join("\n");
     core.core.wake_for_send(id).await?;
     let only_if = p.only_if.map(|w| word(&w));
     let sent = core.send(id, &text, p.force, only_if.as_deref()).await?;
+    core.mark_told(&told);
     if let Some(child) = speaker.as_deref().and_then(crate::terminals::parse_id) {
         let mut st = core.lock();
         if let Some(c) = st
@@ -775,13 +785,12 @@ async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcEr
     }
     if sent.status.as_deref() == Some("working") {
         let mut st = core.lock();
-        let from = p
-            .caller
+        let from = speaker
             .as_deref()
             .and_then(crate::terminals::parse_id)
             .and_then(|c| st.reg.terminals.get(&c))
             .map(|t| t.address.clone())
-            .or_else(|| p.caller.clone().filter(|c| c.contains('/')));
+            .or_else(|| speaker.clone().filter(|c| c.contains('/')));
         st.messages.insert(id, from);
         drop(st);
         core.changed.notify_waiters();

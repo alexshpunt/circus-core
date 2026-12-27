@@ -19,6 +19,9 @@ pub struct Following {
     /// A person talks with it, so its stops are for that person until they give it back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub with_user: bool,
+    /// When the owner got the last stop; null while it does not know of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told_ms: Option<u64>,
     /// The owner left the last stop alone for too long.
     #[serde(default, skip_serializing_if = "Reminder::is_none")]
     pub reminder: Reminder,
@@ -144,11 +147,13 @@ pub fn reason(child: &Terminal) -> Option<Reason> {
 
 /// Whether the owner knows about this stop, which needs it, and did nothing for too long.
 pub fn is_forgotten(child: &Terminal, now_ms: u64, limit: Duration) -> bool {
-    let not_reminded = child.following.as_ref().is_some_and(|following| following.reminder == Reminder::None);
+    let Some(Following { told_ms: Some(told_ms), reminder: Reminder::None, .. }) = child.following else {
+        return false;
+    };
     let is_told = child.noted >= child.news && child.seen < child.news;
     let needs_owner = reason(child).is_some_and(|reason| reason != Reason::Exited && reason.wakes_owner());
-    let stopped_ms = child.status_ms.unwrap_or(now_ms);
-    not_reminded && is_told && needs_owner && Duration::from_millis(now_ms.saturating_sub(stopped_ms)) >= limit
+    // Not since the stop itself: an owner can get the news late, for example after a person gave the child back.
+    is_told && needs_owner && Duration::from_millis(now_ms.saturating_sub(told_ms)) >= limit
 }
 
 /// The answer as a note can hold it: no control characters, and only the beginning of a long one.
@@ -275,7 +280,8 @@ mod tests {
     #[test]
     fn an_owner_that_does_nothing_is_reminded_once() {
         let mut stopped = child("idle", "Which branch?", WaitsFor::Nothing);
-        (stopped.news, stopped.noted, stopped.status_ms) = (1, 1, Some(1000));
+        (stopped.news, stopped.noted, stopped.status_ms) = (1, 1, Some(1));
+        stopped.following.as_mut().unwrap().told_ms = Some(1000);
         let limit = Duration::from_millis(500);
         let later = 1500;
         assert!(is_forgotten(&stopped, later, limit));
@@ -288,7 +294,8 @@ mod tests {
         assert!(!is_forgotten(&stopped, later, limit), "it was reminded");
 
         let mut waits = child("idle", "The build runs.", WaitsFor::OwnWork);
-        (waits.news, waits.noted, waits.status_ms) = (1, 1, Some(1000));
+        (waits.news, waits.noted) = (1, 1);
+        waits.following.as_mut().unwrap().told_ms = Some(1000);
         assert!(!is_forgotten(&waits, later, limit), "nobody has to act");
     }
 

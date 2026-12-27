@@ -62,6 +62,7 @@ impl Drop for Watching {
 /// A wait the caller is watching; afterwards it has seen the result, and a
 /// `--rm` child it was waiting for can go.
 pub(super) async fn watched(core: &Arc<Core>, caller: Option<String>, id: u32, spec: WaitSpec) -> WaitResult {
+    let caller = core.looker(caller, id);
     let result = watch(core, caller.clone(), id, spec).await;
     has_seen(core, caller.as_deref(), id);
     result

@@ -63,16 +63,18 @@ pub(in crate::cli) fn start(paths: &Paths, args: StartArgs) -> Result<Out, RpcEr
     let mut helper = post(host["socket"].as_str().unwrap_or_default(), "/helpers", &wanted)?;
 
     let terminal = helper["terminal"].as_str().unwrap_or_default().to_owned();
+    let has_no_task = |error: RpcError| RpcError {
+        message: format!("{terminal} runs, but did not get its task: {}", error.message),
+        ..error
+    };
     if let Some(owner) = &owner {
-        call(paths, "terminal.follow", json!({ "terminal": terminal, "owner": owner }))?;
+        let relation = json!({ "terminal": terminal, "owner": owner, "ends_with_owner": true });
+        call(paths, "terminal.follow", relation).map_err(has_no_task)?;
     }
     // Typed in, so that the helper sees who writes. A prompt over the host is a message of the user.
     let task = if args.fork { format!("{COPY}{}", args.message) } else { args.message };
     let letter = json!({ "terminal": terminal, "text": task, "caller": caller() });
-    let sent = call(paths, "terminal.send", letter).map_err(|error| RpcError {
-        message: format!("{terminal} runs, but did not get its task: {}", error.message),
-        ..error
-    })?;
+    let sent = call(paths, "terminal.send", letter).map_err(has_no_task)?;
     helper["followed"] = json!(owner.is_some());
     helper["sent"] = sent;
 
@@ -85,12 +87,14 @@ pub(in crate::cli) fn start(paths: &Paths, args: StartArgs) -> Result<Out, RpcEr
 }
 
 pub(in crate::cli) fn last(paths: &Paths, terminal: &str) -> Result<Out, RpcError> {
-    let found = call(paths, "terminal.get", json!({ "terminal": terminal }))?;
+    // The whole record has only the beginning of the answer.
+    let wanted = json!({ "terminal": terminal, "caller": caller(), "fields": ["address", "following"] });
+    let found = call(paths, "terminal.get", wanted)?;
     let Some(answer) = found["following"]["stop"]["answer"].as_str() else {
         let hint = format!("see what it does with `hc read {terminal}`");
         return Err(RpcError::new("not_found", format!("{terminal} told no answer to its owner yet"), hint));
     };
-    Ok(Out { human: answer.to_owned(), json: json!({ "terminal": found["terminal"], "answer": answer }) })
+    Ok(Out { human: answer.to_owned(), json: json!({ "terminal": found["address"], "answer": answer }) })
 }
 
 pub(in crate::cli) fn claim(paths: &Paths, terminal: &str) -> Result<Out, RpcError> {

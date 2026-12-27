@@ -40,7 +40,11 @@ impl Answer {
     }
 
     pub fn text(&self) -> String {
-        self.text.trim().chars().take(LENGTH).collect()
+        let text = self.text.trim();
+        match text.char_indices().nth(LENGTH) {
+            Some((end, _)) => format!("{}\n[cut]", &text[..end]),
+            None => text.to_owned(),
+        }
     }
 }
 
@@ -72,5 +76,8 @@ mod tests {
         assert_eq!(answer.text(), "Which branch, main?");
         answer.read(&message("user_message", "u", "main"));
         assert_eq!(answer.text(), "", "the next turn has no answer yet");
+
+        answer.read(&message("agent_message", "b", &"я".repeat(LENGTH + 1)));
+        assert!(answer.text().ends_with("я\n[cut]"), "a cut is not silent");
     }
 }

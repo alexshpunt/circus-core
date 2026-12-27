@@ -1,10 +1,9 @@
 // What we try with every agent. The page "Protocol: how we work" of the map lists the same scenarios.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pause } from "./checks.mjs";
 import { redSquare } from "./picture.mjs";
 import { Talk, updateOf } from "./talk.mjs";
-
-const pause = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
 const COUNT = "Count from 1 to 400, one number per line. Do not use tools.";
 

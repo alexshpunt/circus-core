@@ -607,6 +607,16 @@ const PRIVATE: &[&str] = &[
     "sleeping",
 ];
 
+/// The beginning of the last answer of a followed child. A list of all terminals would be too long with the whole ones.
+/// `terminal.get` with the field `following` gives it whole.
+fn short_answer(answer: &str) -> String {
+    const LENGTH: usize = 200;
+    match answer.char_indices().nth(LENGTH) {
+        Some((end, _)) => format!("{}…", &answer[..end]),
+        None => answer.to_owned(),
+    }
+}
+
 /// A terminal as clients see it (API results, events): its facts, without
 /// the core's bookkeeping, which would only make it harder to keep stable.
 #[derive(Clone)]
@@ -617,6 +627,11 @@ impl Serialize for Public {
         let mut value = serde_json::to_value(&self.0).map_err(serde::ser::Error::custom)?;
         if let Some(fields) = value.as_object_mut() {
             PRIVATE.iter().for_each(|k| drop(fields.remove(*k)));
+            if let Some(answer) =
+                fields.get_mut("following").and_then(|following| following.pointer_mut("/stop/answer"))
+            {
+                *answer = short_answer(answer.as_str().unwrap_or_default()).into();
+            }
             fields.insert("restartable".into(), self.0.restartable().into());
             // The older one-shot field, now the record's command; it no longer disappears after a relaunch.
             if let Some(command) = self.0.recover_argv() {

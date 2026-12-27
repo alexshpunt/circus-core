@@ -14,6 +14,9 @@ pub struct FollowParams {
     pub terminal: String,
     /// The agent that it works for from now on. Null ends that.
     pub owner: Option<String>,
+    /// End it when the owner ends, as for a helper that the owner started for its own work.
+    #[serde(default)]
+    pub ends_with_owner: bool,
 }
 
 /// What the program in a terminal tells about its stop. An absent field stays as it is.
@@ -43,7 +46,7 @@ pub async fn follow(core: Ctx<'_>, p: FollowParams) -> Result<Public, RpcError> 
         if is_new {
             t.following = owner.is_some().then(Following::default);
             t.notify = owner.is_some();
-            t.die_with_parent = false;
+            t.die_with_parent = owner.is_some() && p.ends_with_owner;
             // What happened before is not news for the new owner.
             t.seen = t.news;
             t.parent = owner;
@@ -90,6 +93,7 @@ pub async fn stopped(core: Ctx<'_>, p: StoppedParams) -> Result<Public, RpcError
             stop.waits_for = WaitsFor::OwnWork;
         }
         following.stop = Some(stop);
+        following.told_ms = None;
     }
     let is_back = following.with_user && p.with_user == Some(false);
     following.with_user = p.with_user.unwrap_or(following.with_user);
@@ -102,11 +106,11 @@ pub async fn stopped(core: Ctx<'_>, p: StoppedParams) -> Result<Public, RpcError
     Ok(Public(record(core, id)?))
 }
 
-/// Whether an agent works for `id`. Its stop starts the next turn of `id`, which the program in `id` cannot know.
+/// Whether an agent works for `id` and calls it. That starts the next turn of `id`, which its program cannot know.
 fn has_working_child(st: &State, id: u32) -> bool {
     let address = address(id);
     let mut children = st.reg.terminals.values().filter(|t| t.parent.as_deref() == Some(address.as_str()));
-    children.any(|child| child.is_live() && crate::status::state(child) == Some("working"))
+    children.any(|child| child.notify && child.is_live() && crate::status::state(child) == Some("working"))
 }
 
 /// Windows show the owner, and who talks with the child.

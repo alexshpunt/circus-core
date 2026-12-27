@@ -229,6 +229,7 @@ impl Core {
             t.resume = None;
             let data = json!({"reason": error.message, "wake_attempt_id": t.wake_attempt_id});
             self.emit(&mut st, "wake_failed", id, data);
+            self.wake_failed_news(&mut st, id);
             self.save(&st);
             self.changed.notify_waiters();
         }

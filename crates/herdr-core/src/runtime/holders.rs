@@ -425,6 +425,7 @@ impl Core {
                     t.resume = None;
                     let data = serde_json::json!({"reason": reason, "wake_attempt_id": t.wake_attempt_id});
                     self.emit(st, "wake_failed", id, data);
+                    self.wake_failed_news(st, id);
                     Err(crate::rpc::RpcError::new("spawn_failed", reason, "check the recovery command"))
                 }
             };

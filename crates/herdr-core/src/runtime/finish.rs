@@ -76,12 +76,14 @@ impl Core {
         self.prune(st);
     }
 
-    /// `--rm`: gone once it ended, unless a run, a kill or its parent waits for the result.
+    /// `--rm`: gone once it ended, unless a run, a kill or its parent waits for the result, or its owner has to hear
+    /// of it.
     pub(crate) fn remove_if_done(&self, st: &mut State, id: u32) {
         let rm = st.reg.terminals.get(&id).is_some_and(|t| {
             t.state == "finished"
                 && t.rm
                 && !st.waited_removals.contains(&id)
+                && !crate::notes::must_hear_end(st, t)
                 && !t
                     .parent
                     .as_ref()
