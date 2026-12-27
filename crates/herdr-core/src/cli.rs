@@ -15,12 +15,15 @@ use std::io::{IsTerminal, Read};
 mod agents;
 mod file;
 mod machine;
+mod network;
 mod output;
 mod run;
 mod server;
+mod streams;
 mod update;
 use file::*;
 use machine::*;
+use network::*;
 use output::*;
 use run::*;
 use server::*;
@@ -82,6 +85,26 @@ enum Cmd {
     Put(PutParams),
     /// Run one program without a terminal, here or on a machine: exactly what it wrote, and its exit code.
     Exec(ExecParams),
+    /// Stream binary stdin, stdout and stderr through Herdr Network.
+    Stream {
+        /// Herdr Network machine to run on.
+        #[arg(long, value_name = "MACHINE")]
+        on: String,
+        /// Directory on that machine (defaults to its home).
+        #[arg(long)]
+        cwd: Option<String>,
+        /// Program and arguments, or one quoted shell line.
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        argv: Vec<String>,
+    },
+    /// Forward a local loopback port to a Herdr Network machine.
+    Forward {
+        /// Herdr Network machine serving the remote port.
+        machine: String,
+        /// One port for both ends, or separate local and remote ports.
+        #[arg(value_name="PORT|LOCAL:REMOTE",value_parser=streams::ports)]
+        ports: (u16, u16),
+    },
     /// Read, write or edit a file here or on a machine: an agent's hands there.
     File {
         #[command(subcommand)]
@@ -92,10 +115,25 @@ enum Cmd {
         #[command(subcommand)]
         action: ServerCmd,
     },
-    /// Other machines, reached over ssh.
+    /// Other machines.
     Machine {
         #[command(subcommand)]
         action: MachineCmd,
+    },
+    /// Sign in to Herdr Cloud to start or attach your encrypted device network.
+    #[command(hide = true)]
+    Login(LoginArgs),
+    /// Invite another device to join your network (or list/cancel pending invites).
+    #[command(hide = true)]
+    Invite(InviteArgs),
+    /// Join an existing network with an invite code.
+    #[command(hide = true)]
+    Join(JoinArgs),
+    /// Inspect, leave, create, or configure your device network.
+    #[command(hide = true)]
+    Network {
+        #[command(subcommand)]
+        action: NetworkCmd,
     },
     /// Follow fact changes as they happen (one JSON line each when piped).
     Events(SubscribeParams),
@@ -150,7 +188,6 @@ enum AgentsCmd {
 
 const HELP: &str = include_str!("help.txt");
 const SKILL: &str = include_str!("SKILL.md");
-
 /// Every command a person or agent can type (for checking the help names them all).
 pub fn command_names() -> Vec<String> {
     use clap::CommandFactory;
@@ -269,7 +306,7 @@ fn print(out: &Out, json: bool) {
 }
 
 fn fail(err: &RpcError, json: bool) -> i32 {
-    if err.kind == "cancelled" {
+    if err.kind == "cancelled" && err.message.is_empty() {
         // Esc in the picker: nothing to report.
     } else if json {
         let mut error = err.data();
@@ -400,6 +437,13 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
     let pick = |given: String| target((!given.is_empty()).then_some(given));
     let pick_finished = |given: String| crate::cli::target(&paths, (!given.is_empty()).then_some(given), json, true);
     Ok(Some(match cmd {
+        Cmd::Login(args) => login(&paths, args)?,
+        Cmd::Invite(args) => {
+            let tty_size = (!json && std::io::stdout().is_terminal()).then(crate::attach::window_size);
+            invite(args, call, tty_size)?
+        }
+        Cmd::Join(args) => join(&paths, args)?,
+        Cmd::Network { action } => network(&paths, action, call)?,
         Cmd::Serve => {
             // Serving starts single-threaded. Never pass this core's parent pane token on.
             unsafe { std::env::remove_var(crate::resume::TOKEN) };
@@ -588,6 +632,8 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             let human = r["path"].as_str().unwrap_or_default().to_string();
             Out { json: r, human }
         }
+        Cmd::Stream { on, cwd, argv } => streams::run(streams::command(paths, on, cwd, argv)),
+        Cmd::Forward { machine, ports } => streams::run(streams::forward(paths, machine, ports)),
         Cmd::Exec(mut p) => {
             if p.on.is_none() {
                 p.cwd = from_here(p.cwd);
@@ -840,9 +886,9 @@ fn connect(paths: &Paths) -> Result<(), RpcError> {
         forward(&mut std::io::BufReader::new(&mut *crate::platform::console::stdin()), &mut to_core, &input);
         let mut owed = input.lock().unwrap();
         owed.input_done = true;
-        // A pipe can't half-close, so on Windows the core never sees this end:
-        // close once every plain request has its reply.
-        if cfg!(unix) || owed.replies == 0 {
+        // Transports without half-close (Windows pipes, loopback TCP) cannot
+        // distinguish SHUT_WR from disconnect: close once plain replies finish.
+        if to_core.supports_half_close() || owed.replies == 0 {
             let _ = to_core.shutdown(std::net::Shutdown::Write);
         }
     });
@@ -863,7 +909,7 @@ fn connect(paths: &Paths) -> Result<(), RpcError> {
             owed.replies = owed.replies.saturating_sub(1);
             counting = !(owed.plain_ended && owed.replies == 0);
         }
-        if cfg!(windows) && owed.input_done && owed.replies == 0 {
+        if !stream.supports_half_close() && owed.input_done && owed.replies == 0 {
             break;
         }
     }
@@ -950,6 +996,9 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("read", "terminal.read"),
     ("put", "terminal.put"),
     ("exec", "machine.exec"),
+    ("stream", "stream.open"),
+    ("forward", "stream.check"),
+    ("forward", "stream.open"),
     ("file read", "file.read"),
     ("file write", "file.write"),
     ("file edit", "file.edit"),
@@ -960,11 +1009,22 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("server status", "server.status"),
     ("server stop", "server.stop"),
     ("server restart", "server.restart"),
+    ("invite", "network.invite.create"),
+    ("invite", "network.invite.list"),
+    ("invite", "network.invite.cancel"),
+    ("network login start", "network.login.start"),
+    ("network login wait", "network.login.wait"),
+    ("network login cancel", "network.login.cancel"),
+    ("network status", "network.status"),
+    ("network leave", "network.leave"),
+    ("network relays", "network.relays"),
     ("machine add", "machine.add"),
     ("machine ls", "machine.list"),
     ("machine login", "machine.connect"),
     ("machine rename", "machine.rename"),
     ("machine rm", "machine.rm"),
+    ("machine access", "machine.access"),
+    ("machine block", "machine.block"),
 ];
 /// Methods without a command. The input fence is called by a kept process
 /// that replaces itself in place.

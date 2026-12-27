@@ -56,12 +56,50 @@ pub(super) fn up_to_date(paths: &Paths, release: &str, human: String, hold: bool
     Ok(out)
 }
 
+/// Finds a working installed `hc` when `--from` is the running binary itself:
+/// first the binary running this session's core, then the default user install
+/// directory (never grabbing unrelated binaries from PATH).
+fn find_installed_other_than(paths: &Paths, exclude: &std::path::Path) -> Option<(std::path::PathBuf, String)> {
+    let mut candidates = Vec::new();
+    if let Some(stream) = client::connect_existing(paths)
+        && let Ok(status) = client::call(&stream, "server.status", json!({}))
+        && let Some(pid) = status["pid"].as_u64().and_then(|p| u32::try_from(p).ok())
+        && let Some(exe) = crate::platform::process_exe(pid)
+    {
+        candidates.push(exe);
+    }
+    candidates.extend(crate::platform::default_install_candidates());
+    for candidate in candidates {
+        if let Ok(canon) = candidate.canonicalize()
+            && canon.is_file()
+            && canon != exclude
+            && let Some(version) = version_of(&canon)
+        {
+            return Some((canon, version));
+        }
+    }
+    None
+}
+
 /// Swaps the binary this hc runs from for `from`, then restarts the core
 /// the planned way: every terminal keeps running. One swap path, for people
 /// and for apps that bundle hc.
 pub(super) fn update(paths: &Paths, from: &std::path::Path, force: bool) -> Result<Out, RpcError> {
-    let dest = std::env::current_exe().and_then(|e| e.canonicalize()).map_err(|e| RpcError::internal(e.to_string()))?;
-    update_to(paths, from, force, &dest, format!("hc {}", env!("CARGO_PKG_VERSION")))
+    let exe = std::env::current_exe().and_then(|e| e.canonicalize()).map_err(|e| RpcError::internal(e.to_string()))?;
+    let source = crate::platform::update_source(from);
+    if source.canonicalize().ok().as_deref() != Some(exe.as_path()) {
+        return update_to(paths, from, force, &exe, format!("hc {}", env!("CARGO_PKG_VERSION")));
+    }
+    // The new build updates the installed one, never itself.
+    let (dest, was) = find_installed_other_than(paths, &exe).ok_or_else(|| {
+        RpcError::new(
+            "refused",
+            format!("{} is the --from source itself; refusing to replace it in place", exe.display()),
+            format!("run your installed hc instead: hc update --from {}", from.display()),
+        )
+    })?;
+    client::set_update_exe(&dest)?;
+    update_to(paths, from, force, &dest, was)
 }
 
 fn update_to(
@@ -123,8 +161,6 @@ fn update_to(
         status["pid"],
         crate::platform::privacy_upgrade_notice(dest)
     );
-    Ok(Out {
-        json: json!({"path": shown, "was": was, "now": now, "restarted": restarted, "pid": status["pid"]}),
-        human,
-    })
+    let json = json!({"path": shown, "was": was, "now": now, "restarted": restarted, "pid": status["pid"]});
+    Ok(Out { json, human })
 }

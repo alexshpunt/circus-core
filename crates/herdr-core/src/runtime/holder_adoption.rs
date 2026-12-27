@@ -77,6 +77,7 @@ impl Core {
                 if exact { h.saved_offset.saturating_sub(h.raw_offset).min(tail.len() as u64) as usize } else { 0 };
             // Through a relay, like live output, so requests the screen doesn't keep are seen.
             let mut relay = Relay::default();
+            relay.win32_input = st.reg.terminals[&id].win32_input;
             let switch = h.exit_fallback_started.as_ref().map_or(replay_from, |started| {
                 (started.raw_offset.saturating_sub(h.raw_offset).min(tail.len() as u64) as usize).max(replay_from)
             });
@@ -85,7 +86,7 @@ impl Core {
                 relay.flush(&mut screen);
                 screen.take_status_reports();
                 Relay::take_responses(&mut screen);
-                relay = Relay::default();
+                relay = Relay::default(); // the replacement starts without win32 input
             }
             relay.feed(&mut screen, &tail[switch..]);
             relay.flush(&mut screen);
@@ -98,9 +99,7 @@ impl Core {
             let reports = screen.take_status_reports();
             let rec = st.reg.terminals.get_mut(&id).expect("live id");
             rec.title = screen.title();
-            if let Some(on) = relay.win32_input {
-                rec.win32_input = on;
-            }
+            rec.win32_input = relay.win32_input;
             st.screens.insert(id, screen);
             st.relays.remove(&id); // half a sequence from the old link must not prefix the new
             rec.pid = Some(h.pid);

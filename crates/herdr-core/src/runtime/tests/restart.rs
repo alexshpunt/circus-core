@@ -6,7 +6,7 @@ use std::task::Poll;
 const TERMINAL: &str = "t1";
 
 fn calls(core: &Arc<Core>) -> crate::api::Call<'_> {
-    crate::api::Call { core, conn: None, plain: None }
+    crate::api::Call { core, conn: None, peer: None, plain: None, can_wait: true }
 }
 
 fn running(core: &Core) -> (u32, mpsc::Receiver<Vec<u8>>) {

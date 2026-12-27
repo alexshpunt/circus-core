@@ -13,6 +13,17 @@ struct RunGrant<'a> {
     keep: bool,
 }
 
+/// Callback grant key stored in `t.afar`. Network grants are bound to the
+/// authenticated `(network_id, member_key)` so a new key reusing a retired core id
+/// cannot inherit a former member's callback grant.
+pub(crate) fn grant_key(network_id: Option<[u8; 32]>, m: &Machine) -> Option<String> {
+    if let Some(member) = m.target.strip_prefix(crate::network::TARGET) {
+        Some(format!("net:{}:{member}", crate::network::chain::hex_encode(&network_id?)))
+    } else {
+        Some(m.id.clone())
+    }
+}
+
 impl<'a> RunGrant<'a> {
     fn start(core: &'a Core, m: &Machine, method: &str, params: &Value) -> Option<Self> {
         // An explicit parent is resolved on the destination, not on this core.
@@ -21,14 +32,16 @@ impl<'a> RunGrant<'a> {
         }
         let caller = crate::addr::local(params["caller"].as_str()?, &core.info.id, &core.info.name).ok()?;
         let parent = crate::terminals::parse_id(caller)?;
-        let key = (parent, m.id.clone());
+        let network_id = core.network().map(|n| n.id());
+        let grant = grant_key(network_id, m)?;
+        let key = (parent, grant.clone());
         let mut st = core.lock();
         let t = st.reg.terminals.get(&parent)?;
-        if t.afar.contains(&m.id) && !st.afar_runs.contains_key(&key) {
+        if t.afar.contains(&grant) && !st.afar_runs.contains_key(&key) {
             return None; // A previous launch already made this grant permanent.
         }
         st.afar_runs.entry(key.clone()).or_default().0 += 1;
-        st.reg.terminals.get_mut(&parent)?.afar.insert(m.id.clone());
+        st.reg.terminals.get_mut(&parent)?.afar.insert(grant);
         core.save(&st);
         Some(Self { core, key, keep: true })
     }
@@ -91,7 +104,7 @@ pub(super) async fn forward_once(core: &Core, m: &Machine, method: &str, mut par
         "unknown_method" => RpcError::new(
             "needs_update",
             format!("{}'s hc is older and has no {method}", m.name),
-            format!("hc machine update {}", m.name),
+            crate::machines::update_hint(&m.name, m.is_network()),
         ),
         _ => address::localize_error(core, &m.name, e),
     })?;
@@ -104,7 +117,7 @@ fn check_compatibility(line: &Line, m: &Machine, method: &str, params: &Value) -
         return Err(RpcError::new(
             "needs_update",
             format!("{}'s hc does not support replacing the environment", m.name),
-            format!("hc machine update {}", m.name),
+            crate::machines::update_hint(&m.name, m.is_network()),
         ));
     }
     if method == "terminal.run"
@@ -118,7 +131,7 @@ fn check_compatibility(line: &Line, m: &Machine, method: &str, params: &Value) -
         return Err(RpcError::new(
             "needs_update",
             format!("{}'s hc is older and can't pick its own shell", m.name),
-            format!("hc machine update {}", m.name),
+            crate::machines::update_hint(&m.name, m.is_network()),
         ));
     }
     Ok(())
@@ -131,23 +144,21 @@ pub async fn run_attach(core: &Core, conn: &Arc<Conn>, m: &Machine, mut params: 
         return Err(RpcError::new(
             "needs_update",
             format!("{}'s hc does not support starting with a viewer", m.name),
-            format!("hc machine update {}", m.name),
+            crate::machines::update_hint(&m.name, m.is_network()),
         ));
     }
     check_compatibility(&line, m, "terminal.run", &params)?;
     params["die_with_parent"] = json!(params["outlive_parent"] != true);
     if params["attach"].is_object() {
-        viewers::negotiate_resize(&line, &mut params["attach"]);
-        viewers::negotiate_loss(&line, &mut params["attach"]);
-        viewers::negotiate_paint_end(&line, &mut params["attach"]);
-        viewers::negotiate_observer_options(&line, &mut params["attach"]);
+        viewers::negotiate_stream(&line, &mut params["attach"]);
     }
     let deadline = deadline_for(core, "terminal.run", &params);
     let here = conn.new_channel();
     conn.with(|out| out.open_paused(here));
     let grant = RunGrant::start(core, m, "terminal.run", &params);
-    let result =
-        line.call_into(&m.name, "terminal.run", params.clone(), Some(((conn.clone(), here), false)), deadline).await;
+    let result = line
+        .call_into(&m.name, "terminal.run", params.clone(), Some(((conn.clone(), here), Vec::new())), deadline)
+        .await;
     if let Some(grant) = grant {
         grant.answered(&result);
     }
@@ -160,21 +171,8 @@ pub async fn run_attach(core: &Core, conn: &Arc<Conn>, m: &Machine, mut params: 
     };
     let there = reply["channel"].as_u64().unwrap_or_default() as u32;
     let mut attach = params["attach"].clone();
-    let enabled =
-        attach["observe"] == true && attach["resize_notifications"] == true && reply["resize_notifications"] == true;
-    reply["resize_notifications"] = enabled.into();
-    attach["resize_notifications"] = enabled.into();
-    let loss_notifications = attach["loss_notifications"] == true && reply["loss_notifications"] == true;
-    reply["loss_notifications"] = loss_notifications.into();
-    attach["loss_notifications"] = loss_notifications.into();
-    let paint_end = attach["paint_end"] == true && reply["paint_end"] == true;
-    reply["paint_end"] = paint_end.into();
-    attach["paint_end"] = paint_end.into();
-    for feature in ["observer_input", "input_notifications"] {
-        let enabled = attach[feature] == true && reply[feature] == true;
-        reply[feature] = enabled.into();
-        attach[feature] = enabled.into();
-    }
+    viewers::confirm_stream(&mut attach, &mut reply);
+    let loss_notifications = attach["loss_notifications"] == true;
     let automatic_input = viewers::automatic_input(&line, &reply);
     reply["automatic_input"] = automatic_input.into();
     let terminal = reply["address"].as_str().unwrap_or_default().to_owned();
@@ -229,7 +227,7 @@ mod env_replace_tests {
     #[test]
     fn remote_run_refuses_older_core_before_sending_the_request() {
         let (frames, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let line = Line::new(frames, &json!({"features": ["run_attach"]}));
+        let line = Line::new(frames, &json!({"features": ["run_attach"]}), None);
         let machine: Machine = serde_json::from_value(json!({
             "name": "away", "target": "away", "id": "away", "host": "away", "version": "test", "session": null
         }))
@@ -239,7 +237,7 @@ mod env_replace_tests {
         assert!(rx.try_recv().is_err());
         assert!(check_compatibility(&line, &machine, "terminal.run", &json!({"argv": ["program"]})).is_ok());
         let (frames, _rx) = tokio::sync::mpsc::unbounded_channel();
-        let upgraded = Line::new(frames, &json!({"features": ["run_attach", "env_replace"]}));
+        let upgraded = Line::new(frames, &json!({"features": ["run_attach", "env_replace"]}), None);
         assert!(check_compatibility(&upgraded, &machine, "terminal.run", &params).is_ok());
     }
 }

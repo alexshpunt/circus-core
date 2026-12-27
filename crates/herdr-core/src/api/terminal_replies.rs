@@ -1,7 +1,7 @@
 //! Opt-in terminal replies. A projected get serializes only the selected
 //! facts; an acknowledgement does not clone a terminal for the reply.
 
-use super::{Ctx, LabelParams, labels, record_or_removed, resolve};
+use super::{Ctx, LabelParams, from_afar, labels, record_for, record_or_removed, resolve};
 use crate::rpc::RpcError;
 use crate::terminals::{Public, Terminal};
 use schemars::JsonSchema;
@@ -112,13 +112,22 @@ terminal_fields! {
 pub(super) async fn terminal_get(core: Ctx<'_>, p: GetParams) -> Result<GetResult, RpcError> {
     let id = resolve(core, &p.terminal)?;
     core.saw(p.caller.as_deref(), id);
+    let afar = from_afar(core);
     let result = {
         let st = core.lock();
         record_or_removed(&st, id).and_then(|terminal| {
-            let Some(fields) = p.fields else { return Ok(GetResult::Record(Box::new(Public(terminal.clone())))) };
+            let Some(fields) = p.fields else {
+                return Ok(GetResult::Record(Box::new(Public(record_for(&st, afar, terminal)))));
+            };
             let mut selected = BTreeMap::new();
             for field in fields {
                 field.add(terminal, &mut selected).map_err(|e| RpcError::internal(e.to_string()))?;
+            }
+            if afar
+                && let Some(parent) = &terminal.parent
+                && let Some(value) = selected.get_mut("parent")
+            {
+                *value = crate::remote::stable_address(&st, parent).into();
             }
             Ok(GetResult::Selected(selected))
         })
@@ -142,6 +151,7 @@ pub(super) struct LabelConfirmation {
 
 pub(super) async fn terminal_label(core: Ctx<'_>, p: LabelParams) -> Result<LabelResult, RpcError> {
     let local = crate::addr::local(&p.terminal, &core.info.id, &core.info.name)?;
+    let afar = from_afar(core);
     let result = {
         let mut st = core.lock();
         let id = st.reg.resolve(local)?;
@@ -153,7 +163,7 @@ pub(super) async fn terminal_label(core: Ctx<'_>, p: LabelParams) -> Result<Labe
                 changed: previous.is_some(),
             })
         } else {
-            LabelResult::Record(Box::new(Public(terminal.clone())))
+            LabelResult::Record(Box::new(Public(record_for(&st, afar, terminal))))
         };
         if let Some(previous) = previous {
             let data = json!({"labels": terminal.labels});
