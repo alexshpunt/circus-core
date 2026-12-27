@@ -33,10 +33,10 @@ export class Window {
     return JSON.parse(await this.text("GET", path));
   }
 
-  /** The conversation as a window shows it, with all texts in one string. */
+  /** All texts of the conversation that a window shows. */
   async conversation({ agent, session }) {
     const { updates } = JSON.parse(await this.text("POST", `/agents/${agent}/history`, { session }));
-    return JSON.stringify(updates);
+    return updates.flatMap(({ content }) => content ?? []).map(({ text }) => text).join("\n");
   }
 
   async start(agent, folder) {
