@@ -182,7 +182,7 @@ Each line is one JSON object with `seq`, `time`, `agent` and `direction`. The ot
 | `skipped` | Why a raw record has no ACP message |
 | `problems` | What breaks the schema, or that the converter does not know the record |
 
-The host reads the journal for an interface from its file, so the memory of the host does not grow with it. Each start of the host makes a new file. It does not repeat what an agent did before this host: a line tells the number of these events, and the file of the former host has them. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. The current file has no limit: a day with several busy chats can write gigabytes.
+The host reads the journal for an interface from its file, so the memory of the host does not grow with it. Each start of the host makes a new file. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. A new file does not repeat what an agent did before this host: a line tells the number of these events, and the file of the former host has them. The current file has no limit: a day with several busy chats can write gigabytes.
 
 The host also uses [one heap for all threads](./src/program.rs). With the heaps of glibc for each thread, a replay of a recorded run took 1.3 GB instead of 0.3 GB.
 
