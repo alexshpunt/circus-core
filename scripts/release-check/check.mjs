@@ -141,7 +141,12 @@ async function tell(chat, text) {
   await hears(chat, `Read: ${text}`);
 }
 
-const hears = (chat, text) => until(`"${text}" in the chat`, async () => (await window.conversation(chat)).includes(text));
+async function hears(chat, text) {
+  const look = async () => (await window.conversation(chat)).includes(text);
+  await until(`"${text}" in the chat`, look).catch(async (error) => {
+    throw new Error(`${error.message}. It ends with:\n${(await window.conversation(chat)).slice(-1000)}`);
+  });
+}
 
 async function helper(owner) {
   const start = "run: hc agents start --agent pi 'Look around'";
@@ -152,8 +157,9 @@ async function helper(owner) {
   const answer = `Read: <hc from="${owner.terminal}">Look around</hc>`;
   await hears({ agent: "pi", session }, answer);
   await hears(owner, `Read: <hc>${terminal} finished its turn. Its answer:\n${answer}`);
-  await window.prompt(owner, `run: echo "The whole answer: $(hc agents last ${terminal})"`);
-  await hears(owner, `The whole answer: ${answer}`);
+  await window.prompt(owner, `run: hc agents last ${terminal}`);
+  // An agent gets JSON.
+  await hears(owner, JSON.stringify(answer));
 }
 
 async function readFiles() {
