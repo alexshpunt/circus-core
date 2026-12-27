@@ -18,6 +18,7 @@ use common::{
 
 const BACKGROUND: &str = "app.circus/background";
 
+// The fake Core tells every host of this test program about all terminals, so their names differ between the tests.
 struct Chat<'a> {
     hosts: &'a Hosts,
     journal: Arc<Journal>,
@@ -139,10 +140,10 @@ async fn the_next_host_and_the_next_window_get_the_same_list() {
     let hosts = Hosts::new("background-again", Protocol::PiRpc, "fake-pi.mjs");
     let folder = Folder::new("background-again");
     let chat = Chat::open(&hosts, &folder).await;
-    chat.create("t1", "a", true);
-    chat.create("t2", "bb", true);
-    chat.tell("t2", "finished", json!({ "exit_code": 0, "finished_ms": 1_000 }));
-    until("the list", || chat.listed() == ["a"] && chat.terminal("bb")["exitStatus"].is_object()).await;
+    chat.create("t3", "c", true);
+    chat.create("t4", "dd", true);
+    chat.tell("t4", "finished", json!({ "exit_code": 0, "finished_ms": 1_000 }));
+    until("the list", || chat.listed() == ["c"] && chat.terminal("dd")["exitStatus"].is_object()).await;
 
     let before = chat.updates().len();
     let from_start = json!({ "sessionId": chat.session, "cwd": folder.0, "replayFrom": { "type": "start" } });
@@ -150,10 +151,10 @@ async fn the_next_host_and_the_next_window_get_the_same_list() {
     let again = &chat.updates()[before..];
     let place = |is_it: &dyn Fn(&Value) -> bool| again.iter().position(is_it).unwrap();
     let replayed = place(&|update| update["sessionUpdate"] == "replay_complete");
-    let told = [place(&|update| update["terminalId"] == "a"), place(&|update| update["terminalId"] == "bb")];
+    let told = [place(&|update| update["terminalId"] == "c"), place(&|update| update["terminalId"] == "dd")];
     let state = place(&|update| update["sessionUpdate"] == "state_update");
     assert!(replayed < told[0] && told[0] < state && told[1] < state);
-    assert_eq!(again[state]["background"], json!([{ "type": "terminal", "terminalId": "a" }]));
+    assert_eq!(again[state]["background"], json!([{ "type": "terminal", "terminalId": "c" }]));
     // The list is not a part of the conversation.
     let page = ask(chat.address, "POST", "/agents/fake/history", &json!({ "session": chat.session }).to_string()).await;
     assert!(!page.contains("npm run dev"));
@@ -167,20 +168,20 @@ async fn the_user_reads_and_stops_one_terminal() {
     let chat = Chat::open(&hosts, &folder).await;
     let good = hosts.add_terminal("good", &json!({ "output": "Ready" }));
     let bad = hosts.add_terminal("bad", &json!({ "output": "Ready", "refusal": "no line to the machine" }));
-    chat.create(&good, "a", true);
-    chat.create(&bad, "bb", true);
-    until("both", || chat.listed() == ["a", "bb"]).await;
+    chat.create(&good, "e", true);
+    chat.create(&bad, "ff", true);
+    until("both", || chat.listed() == ["e", "ff"]).await;
 
-    assert_eq!(ask(chat.address, "GET", "/terminals/a/output", "").await, "Ready");
+    assert_eq!(ask(chat.address, "GET", "/terminals/e/output", "").await, "Ready");
     let unknown = exchange(chat.address, "GET", "/terminals/none/output", "", "").await;
     assert!(unknown.starts_with("HTTP/1.1 404"));
 
-    let refused = chat.stop(1, "bb").await;
+    let refused = chat.stop(1, "ff").await;
     assert!(refused["error"]["message"].as_str().unwrap().contains("no line to the machine"));
-    assert_eq!(chat.stop(2, "a").await["result"], json!({}));
-    until("the end", || chat.listed() == ["bb"]).await;
-    assert_eq!(chat.terminal("a")["exitStatus"], json!({ "exitCode": null }));
-    for (request, terminal) in [(3, "a"), (4, "none")] {
+    assert_eq!(chat.stop(2, "e").await["result"], json!({}));
+    until("the end", || chat.listed() == ["ff"]).await;
+    assert_eq!(chat.terminal("e")["exitStatus"], json!({ "exitCode": null }));
+    for (request, terminal) in [(3, "e"), (4, "none")] {
         assert_eq!(chat.stop(request, terminal).await["error"]["code"], -32602);
     }
     chat.end().await;
