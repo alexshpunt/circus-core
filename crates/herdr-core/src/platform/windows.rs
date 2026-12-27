@@ -1,7 +1,7 @@
 //! Windows: named pipes, ConPTY, job objects, the console API.
 
 use std::collections::BTreeMap;
-use std::ffi::{OsStr, OsString, c_void};
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::mem::{size_of, zeroed};
@@ -959,9 +959,9 @@ async fn stream_eof_keeps_the_named_pipe_open_for_replies() {
     use crate::{stream, wire};
     use tokio::io::AsyncWriteExt;
     let path = PathBuf::from(format!(r"\\.\pipe\herdr-stream-{}", crate::platform::random_hex()));
-    let mut listener = AsyncListener::serve(path.clone()).unwrap();
+    let mut listener = super::AsyncListener::serve(path.clone()).unwrap();
     let (mut rx, mut tx) = connect(&path).unwrap().into_async().unwrap();
-    let (mut read, mut write) = listener.accept().await.unwrap();
+    let (mut read, mut write, _) = listener.accept().await.unwrap();
     tx.write_all(&wire::encode(1, wire::CLOSE, &[])).await.unwrap();
     assert_eq!(stream::frame(&mut read, false).await.unwrap(), stream::Frame::Eof);
     write.write_all(&wire::encode(1, wire::DATA, &[0, 255])).await.unwrap();

@@ -164,7 +164,8 @@ mod tests {
 
     #[test]
     fn a_real_process_behind_cmd_is_observed_until_it_exits() {
-        use super::super::windows::{ProcessIdentity, spawn_pty, wait};
+        use super::super::windows::ProcessIdentity;
+        use super::super::windows_pty::{spawn_pty, wait};
         use std::time::{Duration, Instant};
         let root = std::env::temp_dir().join(format!("hc-provenance-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();

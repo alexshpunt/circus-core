@@ -826,8 +826,8 @@ mod tests {
             let mut listener = AsyncListener::serve(alias.socket.clone())?;
             let core = Core::start(alias, api::CoreInfo { id: id.clone(), name: suffix.into() })?;
             servers.push(tokio::spawn(async move {
-                let (read, write) = listener.accept().await?;
-                connection(core, read, write).await
+                let (read, write, pid) = listener.accept().await?;
+                connection(core, read, write, pid).await
             }));
         }
         let own = paths("");
