@@ -1,6 +1,7 @@
 //! What the converters to ACP v2 share.
 
 pub mod meta;
+pub mod opening;
 pub mod patch;
 pub mod sink;
 

@@ -36,6 +36,7 @@ use crate::{
     agents::AgentSpec,
     convert::{
         DELIVERY, LETTER, folder_of,
+        opening::OpeningLocks,
         sink::{Failure, METHOD_NOT_FOUND, Outcome, Sink, Told},
     },
     extensions::{SEND, Switches},
@@ -56,8 +57,7 @@ struct Shared {
     sink: Sink,
     switches: Switches,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
-    /// Two requests at once must not open the same session twice. Each session has its own lock.
-    opening: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    opening: OpeningLocks,
 }
 
 impl PiAgent {
@@ -73,7 +73,7 @@ impl PiAgent {
             sink: Sink::new(sender),
             switches: Switches::new(agent.extensions.clone(), settings),
             sessions: Mutex::default(),
-            opening: Mutex::default(),
+            opening: OpeningLocks::default(),
         });
         tokio::spawn(follow_switches(Arc::downgrade(&shared)));
         Self { shared, alive: AtomicBool::new(true) }
@@ -249,8 +249,7 @@ impl Shared {
     async fn resume(&self, params: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         let id = params["sessionId"].as_str().unwrap_or_default();
         let session = {
-            let opening = self.opening(id);
-            let _opening = opening.lock().await;
+            let _opening = self.opening.lock(id).await;
             let open = self.session(params).ok();
             match open {
                 Some(session) => session,
@@ -361,12 +360,6 @@ impl Shared {
     fn session(&self, params: &Value) -> Result<Arc<Session>, Failure> {
         let id = params["sessionId"].as_str().unwrap_or_default();
         self.sessions().get(id).filter(|session| session.is_alive()).cloned().ok_or_else(|| Failure::no_session(id))
-    }
-
-    /// One session can need seconds, and the others do not wait for it.
-    fn opening(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
-        let mut opening = self.opening.lock().expect("no code panics while it holds the locks");
-        opening.entry(id.to_owned()).or_default().clone()
     }
 
     fn sessions(&self) -> MutexGuard<'_, HashMap<String, Arc<Session>>> {

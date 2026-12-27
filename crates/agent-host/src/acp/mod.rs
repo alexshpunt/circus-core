@@ -11,7 +11,6 @@ mod members;
 pub mod observer;
 
 use std::{
-    collections::HashMap,
     path::Path,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -22,7 +21,7 @@ use std::{
 use anyhow::Result;
 use futures_util::future;
 use serde_json::{Value, json};
-use tokio::sync::{OwnedMutexGuard, mpsc};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use self::{
@@ -34,6 +33,7 @@ use crate::{
     agents::AgentSpec,
     convert::{
         LETTER, folder_of,
+        opening::OpeningLocks,
         sink::{Failure, Outcome, Sink, Told},
     },
     extensions::Switches,
@@ -57,8 +57,7 @@ struct Shared {
     lobby: tokio::sync::Mutex<Arc<Member>>,
     /// The parameters of `initialize`. Each process gets the same ones.
     hello: Mutex<Value>,
-    /// Two requests at once must not open the same session twice.
-    opening: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    opening: OpeningLocks,
 }
 
 impl AcpAgent {
@@ -81,7 +80,7 @@ impl AcpAgent {
                 members,
                 lobby: tokio::sync::Mutex::new(lobby),
                 hello: Mutex::default(),
-                opening: Mutex::default(),
+                opening: OpeningLocks::default(),
             }),
             alive: AtomicBool::new(true),
         })
@@ -190,7 +189,7 @@ impl Shared {
 
     async fn resume(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let session = session_of(message);
-        let _opening = self.lock(session).await;
+        let _opening = self.opening.lock(session).await;
         if let Some(member) = self.members.of_session(session) {
             member.forward(message, cause, Purpose::Open);
             return Ok(());
@@ -217,7 +216,7 @@ impl Shared {
     /// Ends the process of the session, also one that a former host left.
     async fn close(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let session = session_of(message);
-        let _opening = self.lock(session).await;
+        let _opening = self.opening.lock(session).await;
         if let Some(member) = self.members.of_session(session) {
             member.close(session, cause).await;
         } else if let Some(keepers) = &self.agent.keepers {
@@ -268,14 +267,6 @@ impl Shared {
 
     fn add(&self, name: Option<&str>, started: Started) -> Arc<Member> {
         Member::new(self.agent.protocol, name, started, self.log.clone(), self.sink.clone(), self.members.clone())
-    }
-
-    async fn lock(&self, session: &str) -> OwnedMutexGuard<()> {
-        let lock = {
-            let mut opening = self.opening.lock().expect("no code panics while it holds the locks");
-            opening.entry(session.to_owned()).or_default().clone()
-        };
-        lock.lock_owned().await
     }
 
     fn hello(&self) -> MutexGuard<'_, Value> {
