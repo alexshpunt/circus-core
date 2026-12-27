@@ -327,6 +327,7 @@ const ON_A_TERMINAL: &[&str] = &[
     "terminal.wake",
     "terminal.restart",
     "terminal.sleep_options",
+    "terminal.stopped",
     "terminal.read",
     "terminal.send",
     "terminal.keys",

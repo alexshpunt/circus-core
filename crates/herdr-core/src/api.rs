@@ -47,6 +47,7 @@ pub const IDENTITY_VARS: &[&str] = &["TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSI
 
 mod doc;
 mod exit_fallback;
+mod follow;
 mod input_fence;
 mod keep;
 mod put;
@@ -186,6 +187,10 @@ methods! { Ctx<'_>;
         "Restart a kept terminal in place using its recovery command, preserving its children. Returns after wake.", errors ["not_found", "machine_unknown", "not_eligible", "unavailable", "spawn_failed", "denied"];
     "terminal.sleep_options" => terminal_sleep_options, SleepOptionsParams => Public,
         "Set the terminal sleep timeout override or hold; null resets and an absent field is unchanged.", errors ["not_found", "machine_unknown", "unavailable", "denied"];
+    "terminal.follow" => follow::follow, follow::FollowParams => Public,
+        "Make an agent the followed child of `owner`: the owner gets a note when the child stops and needs it, hears of its other stops with the next note, and gets one reminder after 5 minutes. A null owner ends that.", errors ["not_found", "invalid_params", "conflict", "unavailable", "denied"];
+    "terminal.stopped" => follow::stopped, follow::StoppedParams => Public,
+        "For the program of a followed child: its last answer and what it waits for, sent before the status that ends the turn, and whether a person talks with it. Changes nothing for other terminals.", errors ["not_found", "unavailable", "denied"];
     "terminal.label" => terminal_label, LabelParams => LabelResult,
         "Set or remove labels (free-form `key=value`, never interpreted). With return_record false, return only the address and whether labels changed.",
         errors ["not_found", "machine_unknown", "invalid_params", "unavailable", "denied"];

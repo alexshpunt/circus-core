@@ -35,6 +35,18 @@ fn stuck(t: &Terminal) -> bool {
     blocked(t) || says(t, "error")
 }
 
+/// Whether the parent has to hear of the child now. A followed child has more to tell than a stuck one.
+fn calls_parent(t: &Terminal) -> bool {
+    match t.following {
+        Some(_) => crate::followed::reason(t).is_some_and(crate::followed::Reason::wakes_owner) || is_reminder(t),
+        None => stuck(t) || t.state == "finished",
+    }
+}
+
+fn is_reminder(t: &Terminal) -> bool {
+    t.following.as_ref().is_some_and(|following| following.reminder == crate::followed::Reminder::Due)
+}
+
 /// The last lines a plain program wrote, for its exit note: blanks dropped,
 /// long lines cut, no control characters (the note is typed in).
 fn last_lines(text: &str) -> Vec<String> {
@@ -114,7 +126,10 @@ fn fit_tail_lines(lines: &[String], budget: usize) -> Vec<&str> {
 /// lines of a plain program that ended, shown before where to read more.
 fn note(t: &Terminal, address: &str, last: &[String], max_bytes: Option<usize>) -> String {
     let status = crate::status::active(t);
-    let (what, look) = if blocked(t) {
+    let stopped = crate::followed::reason(t).filter(|reason| *reason != crate::followed::Reason::Exited && !stuck(t));
+    let (what, look) = if let Some(reason) = stopped {
+        (reason.text().to_string(), "See")
+    } else if blocked(t) {
         let kind = status.and_then(|s| s.kind.as_deref()).unwrap_or("waiting");
         (format!("is blocked ({kind})"), "See")
     } else if stuck(t) {
@@ -131,20 +146,18 @@ fn note(t: &Terminal, address: &str, last: &[String], max_bytes: Option<usize>) 
         (format!("exited ({how})"), "Read")
     };
     let name = t.name.as_ref().or(t.template.as_ref()).map(|n| format!(" {n}")).unwrap_or_default();
-    let head = format!("<hc>{address}{name} {what}");
+    let still = if is_reminder(t) { "still waits for you: it " } else { "" };
+    let head = format!("<hc>{address}{name} {still}{what}");
+    let label = if t.following.is_some() { "Its answer" } else { "Last lines" };
     let tail = format!("{look}: hc read {address}</hc>");
     let kept: Vec<&str> = match max_bytes {
         Some(limit) => {
-            let overhead = head.len() + ". Last lines:\n\n".len() + tail.len();
+            let overhead = head.len() + format!(". {label}:\n\n").len() + tail.len();
             fit_tail_lines(last, limit.saturating_sub(overhead))
         }
         None => last.iter().map(String::as_str).collect(),
     };
-    if kept.is_empty() {
-        format!("{head}. {tail}")
-    } else {
-        format!("{head}. Last lines:\n{}\n{tail}", kept.join("\n"))
-    }
+    if kept.is_empty() { format!("{head}. {tail}") } else { format!("{head}. {label}:\n{}\n{tail}", kept.join("\n")) }
 }
 
 impl Core {
@@ -153,9 +166,13 @@ impl Core {
         let t = &st.reg.terminals[&id];
         // Any end the parent hasn't seen is news, a success too: a background
         // build that worked is what it waits to hear. A plain program's shows its last lines.
-        let last = match t.state == "finished" && !t.reported {
-            true => last_lines(&self.screen_text(st, id).unwrap_or_default()),
-            false => Vec::new(),
+        let answer = t.following.as_ref().and_then(|following| following.stop.as_ref()).map(|stop| &stop.answer);
+        let last = match answer {
+            // The owner has the answer already when it gets the reminder.
+            Some(_) if is_reminder(t) => Vec::new(),
+            Some(answer) => crate::followed::shown_answer(answer),
+            None if t.state == "finished" && !t.reported => last_lines(&self.screen_text(st, id).unwrap_or_default()),
+            None => Vec::new(),
         };
         note(t, address, &last, max_bytes)
     }
@@ -164,6 +181,9 @@ impl Core {
     pub fn news(&self, st: &mut State, id: u32) {
         let Some(t) = st.reg.terminals.get_mut(&id) else { return };
         t.news += 1;
+        if let Some(following) = &mut t.following {
+            following.reminder = Default::default();
+        }
         if std::mem::take(&mut t.told_parent) && !stuck(t) && t.is_live() {
             t.seen = t.news; // a turn that ended after reporting to the parent
         }
@@ -227,10 +247,47 @@ impl Core {
             .terminals
             .values()
             .filter(|t| t.parent.as_deref() == Some(address) && t.notify)
-            .filter(|t| t.news > t.seen.max(t.noted) && (stuck(t) || t.state == "finished"))
+            .filter(|t| (t.news > t.seen.max(t.noted) || is_reminder(t)) && calls_parent(t))
             .filter(|t| !st.waited_removals.contains(&t.id()) && !st.waiting.contains_key(&(key.clone(), t.id())))
             .map(Terminal::id)
             .collect()
+    }
+
+    /// Stops of followed children that need nothing from `parent`. They go along with what it gets anyway.
+    fn quiet(&self, st: &State, address: &str) -> Vec<u32> {
+        st.reg
+            .terminals
+            .values()
+            .filter(|t| t.parent.as_deref() == Some(address) && t.notify && t.following.is_some())
+            .filter(|t| t.news > t.seen.max(t.noted) && !calls_parent(t) && crate::followed::reason(t).is_some())
+            .map(Terminal::id)
+            .collect()
+    }
+
+    /// Reminds each owner once about a child that it left alone.
+    fn remind(&self) {
+        let now = now_ms();
+        let mut st = self.lock();
+        let forgotten = |t: &&mut Terminal| t.notify && crate::followed::is_forgotten(t, now);
+        let mut reminded = Vec::new();
+        for t in st.reg.terminals.values_mut().filter(forgotten) {
+            let Some(owner) = parent_id(t) else { continue };
+            if let Some(following) = &mut t.following {
+                following.reminder = crate::followed::Reminder::Due;
+            }
+            reminded.push(t.id());
+            let _ = self.jobs.send(Job::Notes(owner));
+        }
+        self.save_facts(&st, reminded);
+    }
+
+    /// Reminds owners for as long as the core runs.
+    pub async fn run_reminders(self: Arc<Self>) {
+        let mut look = tokio::time::interval(Duration::from_secs(15));
+        loop {
+            look.tick().await;
+            self.remind();
+        }
     }
 
     /// Runs jobs for as long as the core runs.
@@ -366,7 +423,11 @@ impl Core {
                 if !can_take_note(t) {
                     return Err(RpcError::new("busy", "the parent got busy", ""));
                 }
-                let kids = self.unseen(st, &crate::terminals::address(parent));
+                let address = crate::terminals::address(parent);
+                let mut kids = self.unseen(st, &address);
+                if !kids.is_empty() {
+                    kids.extend(self.quiet(st, &address));
+                }
                 let mut text: Vec<String> =
                     kids.iter().map(|id| self.note_for(st, *id, &st.reg.terminals[id].address, None)).collect();
                 let mut delivered_seqs = Vec::new();
@@ -433,6 +494,11 @@ impl Core {
         for (id, news) in &told {
             if let Some(t) = st.reg.terminals.get_mut(id) {
                 t.noted = t.noted.max(*news);
+                if is_reminder(t)
+                    && let Some(following) = &mut t.following
+                {
+                    following.reminder = crate::followed::Reminder::Sent;
+                }
             }
         }
         self.save_facts(&st, told.iter().map(|(id, _)| *id));

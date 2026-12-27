@@ -16,9 +16,25 @@ pub struct Following {
     /// A person talks with it, so its stops are for that person until they give it back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub with_user: bool,
-    /// The owner got the reminder about the last stop.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub reminded: bool,
+    /// The owner left the last stop alone for too long.
+    #[serde(default, skip_serializing_if = "Reminder::is_none")]
+    pub reminder: Reminder,
+}
+
+/// The one reminder about a stop.
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Reminder {
+    #[default]
+    None,
+    Due,
+    Sent,
+}
+
+impl Reminder {
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 /// What only the program itself knows about a stop.
@@ -121,6 +137,26 @@ pub fn reason(child: &Terminal) -> Option<Reason> {
         WaitsFor::OwnWork => Reason::WaitsForOwnWork,
         WaitsFor::Nothing | WaitsFor::Unknown => Reason::Finished,
     })
+}
+
+/// Whether the owner knows about this stop, which needs it, and did nothing for too long.
+pub fn is_forgotten(child: &Terminal, now_ms: u64) -> bool {
+    let not_reminded = child.following.as_ref().is_some_and(|following| following.reminder == Reminder::None);
+    let is_told = child.noted >= child.news && child.seen < child.news;
+    let needs_owner = reason(child).is_some_and(|reason| reason != Reason::Exited && reason.wakes_owner());
+    let stopped_ms = child.status_ms.unwrap_or(now_ms);
+    not_reminded && is_told && needs_owner && now_ms.saturating_sub(stopped_ms) >= REMIND_AFTER_MS
+}
+
+/// The answer as a note can hold it: no control characters, and only the beginning of a long one.
+pub fn shown_answer(answer: &str) -> Vec<String> {
+    const LIMIT: usize = 4000;
+    let is_text = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
+    let mut shown: String = answer.trim().chars().filter(is_text).take(LIMIT).collect();
+    if answer.trim().chars().filter(is_text).count() > LIMIT {
+        shown.push_str("\n[cut]");
+    }
+    shown.lines().map(String::from).collect()
 }
 
 /// Whether a line opens with `Status: done`, as a final report does, also in a list, a quote or a heading.
@@ -231,6 +267,32 @@ mod tests {
         let mut silent = child("done", "", WaitsFor::Unknown);
         silent.following = Some(Following::default());
         assert_eq!(reason(&silent), Some(Reason::Finished));
+    }
+
+    #[test]
+    fn an_owner_that_does_nothing_is_reminded_once() {
+        let mut stopped = child("idle", "Which branch?", WaitsFor::Nothing);
+        (stopped.news, stopped.noted, stopped.status_ms) = (1, 1, Some(1000));
+        let later = 1000 + REMIND_AFTER_MS;
+        assert!(is_forgotten(&stopped, later));
+        assert!(!is_forgotten(&stopped, later - 1));
+
+        stopped.seen = 1;
+        assert!(!is_forgotten(&stopped, later), "the owner looked at it");
+        stopped.seen = 0;
+        stopped.following.as_mut().unwrap().reminder = Reminder::Sent;
+        assert!(!is_forgotten(&stopped, later), "it was reminded");
+
+        let mut waits = child("idle", "The build runs.", WaitsFor::OwnWork);
+        (waits.news, waits.noted, waits.status_ms) = (1, 1, Some(1000));
+        assert!(!is_forgotten(&waits, later), "nobody has to act");
+    }
+
+    #[test]
+    fn a_long_answer_shows_its_beginning() {
+        assert_eq!(shown_answer(" a\x1b[201~\n\nb\n"), ["a[201~", "", "b"]);
+        let long = shown_answer(&"x".repeat(5000));
+        assert_eq!((long[0].len(), long[1].as_str()), (4000, "[cut]"));
     }
 
     #[test]
