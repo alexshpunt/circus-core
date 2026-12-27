@@ -20,7 +20,8 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
 - A helper that you started ends with you, and `hc kill <t>` ends it with its own helpers. One that you claimed stays.
 - `hc agents last <t>` prints the last answer whole, up to 20,000 characters. The record of `hc get` and `hc ls` has
   only its beginning. `hc read <t>` shows the conversation as text. Write to a helper with `hc send`.
-- `hc agents claim <t>` follows an agent that runs already, `hc agents release <t>` ends that. One agent has one owner.
+- `hc agents claim <t>` follows an agent that runs already, `hc agents release <t>` ends that. One agent has one owner,
+  and both are on the same machine.
 - When a person writes to a helper in a window, its stops are for that person. `hc agents give-back <t>` returns it.
 - A message from an agent has its sender: `<hc from="t7 review">`. A script gives its name with
   `hc send --from <name>`. Without it the message looks like one from the user.

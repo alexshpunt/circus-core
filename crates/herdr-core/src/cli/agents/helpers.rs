@@ -4,6 +4,7 @@ use super::super::{Out, call, caller};
 use super::lost;
 use crate::paths::Paths;
 use crate::rpc::RpcError;
+use crate::terminals::parse_id;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -129,7 +130,8 @@ fn own_agent(paths: &Paths) -> Result<Option<String>, RpcError> {
         if !found["status"].is_null() {
             return Ok(Some(terminal));
         }
-        next = found["parent"].as_str().map(str::to_owned);
+        // An agent on another machine cannot own a helper on this one.
+        next = found["parent"].as_str().filter(|parent| parse_id(parent).is_some()).map(str::to_owned);
     }
     Ok(None)
 }
