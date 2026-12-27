@@ -518,8 +518,8 @@ impl Session {
         }
     }
 
-    /// Writes an event to the journal. The journal of the former host has the ones of the past, and they can be
-    /// hundreds of megabytes.
+    /// Writes an event to the journal, but not one of the past: they can be hundreds of megabytes. The journal of the
+    /// former host has the ones that it heard.
     fn log_event(
         &self,
         record: Value,

@@ -175,9 +175,13 @@ impl Rpc {
     }
 }
 
-/// A copy of the answer with the number of its entries in their place.
+/// A copy of the answer with the number of its entries in their place. The answer of a failed command has none.
 fn without_entries(answer: &mut Value) -> Value {
-    let entries = answer["data"]["entries"].take();
+    let Some(place) = answer.pointer_mut("/data/entries") else {
+        return answer.clone();
+    };
+    // Without them the copy is cheap.
+    let entries = place.take();
     let mut copy = answer.clone();
     copy["data"]["entries"] = entries.as_array().map_or(0, Vec::len).into();
     answer["data"]["entries"] = entries;

@@ -37,6 +37,7 @@ const ENTRIES_TABLE: &str = "
 ";
 /// The items up to the mark are the same as the ones of the agent, and the agent does not change them any more. So a
 /// replay needs only the part after it. A host that does not know the table leaves an older mark, which is true too.
+/// A change of how we translate the stored entries of an agent must delete the marks, or old items stay as they are.
 const MARKS_TABLE: &str = "
     CREATE TABLE IF NOT EXISTS marks (
         agent TEXT NOT NULL,
