@@ -114,11 +114,20 @@ pub(in crate::cli) fn give_back(paths: &Paths, terminal: &str) -> Result<Out, Rp
 
 /// The agent that runs this command. A person at a shell needs no messages about a helper.
 fn own_agent(paths: &Paths) -> Result<Option<String>, RpcError> {
-    let Ok(own) = std::env::var("HC_TERMINAL_ID") else {
-        return Ok(None);
-    };
-    let found = call(paths, "terminal.get", json!({ "terminal": own }))?;
-    Ok((!found["status"].is_null()).then_some(own))
+    let mut next = std::env::var("HC_TERMINAL_ID").ok();
+    // An agent can run its commands in terminals of their own, below its terminal.
+    for _ in 0..crate::notes::MAX_DEPTH {
+        let Some(terminal) = next else { break };
+        let found = match call(paths, "terminal.get", json!({ "terminal": terminal })) {
+            Err(error) if error.kind == "not_found" => break,
+            found => found?,
+        };
+        if !found["status"].is_null() {
+            return Ok(Some(terminal));
+        }
+        next = found["parent"].as_str().map(str::to_owned);
+    }
+    Ok(None)
 }
 
 /// Asks the agent host. It ends the connection after the answer.

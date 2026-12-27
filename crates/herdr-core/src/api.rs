@@ -756,11 +756,13 @@ async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcEr
         crate::notes::sender(name)
             .map_err(|problem| RpcError::new("invalid_params", problem, "use the name of the script"))?;
     }
-    let text = core.tagged(p.caller.as_deref(), p.sender.as_deref(), id, &p.text, false);
+    // A script that gives its name speaks for itself.
+    let speaker = if p.sender.is_some() { p.caller.clone() } else { core.speaker(p.caller.as_deref()) };
+    let text = core.tagged(speaker.as_deref(), p.sender.as_deref(), id, &p.text, false);
     core.core.wake_for_send(id).await?;
     let only_if = p.only_if.map(|w| word(&w));
     let sent = core.send(id, &text, p.force, only_if.as_deref()).await?;
-    if let Some(child) = p.caller.as_deref().and_then(crate::terminals::parse_id) {
+    if let Some(child) = speaker.as_deref().and_then(crate::terminals::parse_id) {
         let mut st = core.lock();
         if let Some(c) = st
             .reg

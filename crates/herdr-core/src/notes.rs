@@ -81,6 +81,9 @@ pub struct AfarNote {
     pub(crate) peer: Option<crate::network::Peer>,
 }
 
+/// How many terminals can be between a command and its agent.
+pub(crate) const MAX_DEPTH: usize = 8;
+
 /// The name of a script as a sender. It must not look like the address of an agent or end the tag.
 pub fn sender(name: &str) -> Result<String, String> {
     if name.trim().is_empty() || name.contains(['"', '<', '>']) || name.contains(char::is_control) {
@@ -222,6 +225,20 @@ impl Core {
             t.seen_ms = Some(now_ms());
             self.save_facts(&st, [id]);
         }
+    }
+
+    /// The agent that calls. It can run its commands in terminals of their own, below its terminal.
+    pub fn speaker(&self, caller: Option<&str>) -> Option<String> {
+        let st = self.lock();
+        let mut next = caller.and_then(parse_id);
+        for _ in 0..MAX_DEPTH {
+            let Some(terminal) = next.and_then(|id| st.reg.terminals.get(&id)) else { break };
+            if terminal.reported {
+                return Some(terminal.address.clone());
+            }
+            next = terminal.parent.as_deref().and_then(parse_id);
+        }
+        caller.map(str::to_owned)
     }
 
     /// Text from the agent `from` (a caller address) to the agent `to`, wrapped in
