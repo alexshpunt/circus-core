@@ -180,7 +180,7 @@ async fn blocks_of_all_chats_come_at_once_with_and_without_the_agent() {
     let session = json!({ "sessionId": SESSION, "cwd": "/tmp" });
     send(json!({ "jsonrpc": "2.0", "id": 1, "method": "session/resume", "params": session })).await;
     told(&|record| record["message"]["id"] == 1 && record["message"]["result"].is_object()).await;
-    let prompt = json!({ "sessionId": SESSION, "prompt": [{ "type": "text", "text": "Give a block" }] });
+    let prompt = json!({ "sessionId": SESSION, "prompt": [{ "type": "text", "text": "Give a block, then more" }] });
     send(json!({ "jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": prompt })).await;
     let question = told(&|record| record["message"]["method"] == "elicitation/create").await;
     let answer = json!({ "action": "accept", "content": { "answer": true } });
@@ -190,9 +190,11 @@ async fn blocks_of_all_chats_come_at_once_with_and_without_the_agent() {
     // The history can still wait with the last words.
     let awake = blocks(address).await;
     let messages = awake[0]["messages"].as_array().unwrap();
-    assert_eq!(messages.len(), 1, "{awake:#}");
+    // A message of an extension is no answer of the user.
+    assert_eq!(messages.len(), 2, "{awake:#}");
     assert_eq!(messages[0]["text"], "Look:\n\n```notes\nA\n```");
     assert_eq!(messages[0]["from_user"], false);
+    assert_eq!((&messages[1]["text"], &messages[1]["from_user"]), (&json!("Fine"), &json!(true)));
     assert_eq!(awake[1], json!({ "agent": "fake", "session": "0197-quiet", "messages": [] }));
     ask(address, "POST", "/agents/fake/stop", "").await;
 
