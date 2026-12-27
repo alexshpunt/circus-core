@@ -137,6 +137,10 @@ fn convert(translator: &mut Translator, entry: &Value) -> Vec<Value> {
             let id = format!("branch-{}", entry["id"].as_str().unwrap_or_default());
             vec![extension_message(&id, &entry["summary"], &BRANCH_SUMMARY.into())]
         }
+        "custom" => {
+            translator.custom_entry(entry);
+            Vec::new()
+        }
         // Settings, labels and the data of extensions are not a part of the conversation.
         _ => Vec::new(),
     }

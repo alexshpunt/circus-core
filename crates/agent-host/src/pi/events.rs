@@ -12,13 +12,15 @@ use super::{
     tools,
 };
 use crate::convert::{
-    meta::{CUSTOM_TYPE, DURATION, PARENT_CALL, add_meta},
+    meta::{CUSTOM_TYPE, DURATION, FROM_EXTENSION, PARENT_CALL, add_meta},
     notice,
     sink::INTERNAL_ERROR,
     text_block,
 };
 
 const HIDDEN_MESSAGE: &str = "The extension hides this message";
+/// The bridge stores an entry of this type before each message that an extension writes in the name of the user.
+const EXTENSION_MESSAGE: &str = "circus:extension-message";
 
 /// What one record of Pi means for the interface.
 #[derive(Debug, PartialEq)]
@@ -54,6 +56,8 @@ pub struct Translator {
     call_paths: HashMap<String, String>,
     /// User messages without a cursor, in their order. Pi stores a message only after its events.
     without_cursor: VecDeque<String>,
+    /// The times of the next user messages that extensions wrote.
+    from_extensions: HashSet<u64>,
     /// The compaction that runs now, or the last one.
     compaction: String,
 }
@@ -72,6 +76,7 @@ impl Translator {
             open_calls: HashSet::new(),
             call_paths: HashMap::new(),
             without_cursor: VecDeque::new(),
+            from_extensions: HashSet::new(),
             compaction: String::new(),
         }
     }
@@ -151,11 +156,23 @@ impl Translator {
     pub fn user_message(&mut self, message: &Value) -> Value {
         let id = self.ids.next(MessageKind::User, message);
         self.without_cursor.push_back(id.clone());
-        json!({
+        let mut update = json!({
             "sessionUpdate": "user_message",
             "messageId": id,
             "content": to_blocks(&message["content"]),
-        })
+        });
+        // The next message can have the same time.
+        if message["timestamp"].as_u64().is_some_and(|time| self.from_extensions.remove(&time)) {
+            add_meta(&mut update, FROM_EXTENSION, &true.into());
+        }
+        update
+    }
+
+    /// Takes data that an extension stored in the session.
+    pub fn custom_entry(&mut self, entry: &Value) {
+        if entry["customType"] == EXTENSION_MESSAGE {
+            self.from_extensions.extend(entry["data"]["timestamp"].as_u64());
+        }
     }
 
     /// Marks the place before the oldest user message without a cursor. A fork from there names the stored entry.
@@ -219,7 +236,10 @@ impl Translator {
     fn append_entry(&mut self, entry: &Value) -> Translation {
         match text(&entry["type"]) {
             "custom_message" => self.custom_message(entry).map_or(Translation::Skipped(HIDDEN_MESSAGE), Into::into),
-            "custom" => Translation::Skipped("An extension stored data of its own"),
+            "custom" => {
+                self.custom_entry(entry);
+                Translation::Skipped("An extension stored data of its own")
+            }
             _ => Translation::Skipped("The events already gave the content of this entry"),
         }
     }

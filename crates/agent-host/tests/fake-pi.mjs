@@ -1,7 +1,7 @@
 // Speaks the RPC mode of Pi with fixed answers. One run has thoughts, a tool call, a question and an answer.
 // A prompt with "long" gets two more calls, and one with "block" gets an answer with a code block. One with
 // "jump <folder>" first moves the session to that folder. After one with "more", an extension and then the user in
-// the terminal write a message each.
+// the terminal write a message each, in the same millisecond.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -91,7 +91,7 @@ function endRun() {
     keep({ type: "custom", customType: "circus:extension-message", data: { timestamp: 500 } });
     print({ type: "entry_appended", entry: entries.at(-1) });
     show({ role: "user", content: "Approved", timestamp: 500 });
-    show({ role: "user", content: "Fine", timestamp: 600 });
+    show({ role: "user", content: "Fine", timestamp: 500 });
   }
   print({ type: "made_up_event" });
   print({ type: "agent_settled", aborted: false });

@@ -96,7 +96,7 @@ async fn message_of_an_extension_is_marked_live_and_in_a_replay() {
             })
             .collect()
     };
-    let expected = [("u100", false), ("u500", true), ("u600", false)].map(|(id, mark)| (id.to_owned(), mark));
+    let expected = [("u100", false), ("u500", true), ("u500.2", false)].map(|(id, mark)| (id.to_owned(), mark));
     assert_eq!(marks(&live), expected);
     assert_eq!(marks(&run.records()[live.len()..]), expected);
     run.agent.stop().await;

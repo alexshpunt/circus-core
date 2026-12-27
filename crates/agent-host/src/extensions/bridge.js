@@ -2,6 +2,8 @@
 // The host writes `/circus-switch` and `/circus-send` with JSON to the input of Pi.
 const SWITCHES = Symbol.for('circus:switches');
 const INSTRUCTIONS = Symbol.for('circus:instructions');
+// The type of the stored entry that comes before a message of an extension.
+const EXTENSION_MESSAGE = 'circus:extension-message';
 
 export default function (pi) {
   // A reload of the extensions makes them forget their switch, and the host does not know of the reload.
@@ -35,4 +37,19 @@ export default function (pi) {
       else delete options.sections[section];
     }
   });
+  // An extension can write in the name of the user. Pi tells this only when the text comes in, and the message can wait
+  // in a queue after that. The session keeps the entry, so a replay knows it too.
+  const fromExtensions = [];
+  pi.on('input', ({ source, text }) => {
+    if (source === 'extension') fromExtensions.push(text);
+  });
+  pi.on('message_start', ({ message }) => {
+    if (message.role !== 'user') return;
+    const index = fromExtensions.indexOf(textOf(message));
+    if (index === -1) return;
+    fromExtensions.splice(index, 1);
+    pi.appendEntry(EXTENSION_MESSAGE, { timestamp: message.timestamp });
+  });
 }
+
+const textOf = ({ content }) => typeof content === 'string' ? content : content.map(({ text = '' }) => text).join('');
