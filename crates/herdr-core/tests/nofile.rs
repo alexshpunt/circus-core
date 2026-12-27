@@ -9,7 +9,7 @@ use std::os::unix::process::CommandExt;
 fn low_nofile_startup_can_hold_one_hundred_terminals() {
     let s = Session::new();
     let mut cmd = s.cmd();
-    cmd.args(["server", "status"]);
+    cmd.args(["server", "start"]);
     unsafe {
         cmd.pre_exec(|| {
             let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };

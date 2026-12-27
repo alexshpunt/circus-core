@@ -566,7 +566,7 @@ mod tests {
             out.set_terminal(channel, "t7");
         }
         out.data(1, b"superseded");
-        out.size_marker(1, RESIZE, &[80, 0, 24, 0]);
+        out.repaint(1, RESIZE, &[80, 0, 24, 0]);
         out.data(1, &vec![b'a'; CHUNK + 1]);
         out.data(2, b"other viewer");
         out.open(3);
@@ -613,7 +613,7 @@ mod tests {
         out.paint(1, b"first");
         out.data(1, b"superseded");
         assert_eq!(&out.next_frame().unwrap()[HEADER..], b"first");
-        out.size_marker(1, RESIZE, &[80, 0, 24, 0]);
+        out.repaint(1, RESIZE, &[80, 0, 24, 0]);
         out.paint(1, b"repaint");
         out.data(1, b"live");
         assert_eq!(out.next_frame().unwrap()[4], PAINT_END);
@@ -637,7 +637,7 @@ mod tests {
             out.ordered_input_elsewhere(1);
             out.ordered_loss(1);
         }
-        out.size_marker(1, RESIZE, &[80, 0, 24, 0]);
+        out.repaint(1, RESIZE, &[80, 0, 24, 0]);
         out.data(1, b"paint");
         out.ordered_input_elsewhere(1);
         let event = out.next_frame().unwrap();
@@ -688,14 +688,14 @@ mod tests {
         out.open(1);
         out.set_loss_notifications(1, true);
 
-        out.size_marker(1, RESIZE, &[80, 0, 24, 0]);
+        out.repaint(1, RESIZE, &[80, 0, 24, 0]);
         out.data(1, b"paint");
         assert_eq!(out.next_frame().unwrap()[4], RESIZE);
         assert_eq!(out.next_frame().unwrap()[4], DATA);
         assert!(out.next_frame().is_none());
 
         out.data(1, b"unread output");
-        out.size_marker(1, RESIZE, &[90, 0, 30, 0]);
+        out.repaint(1, RESIZE, &[90, 0, 30, 0]);
         out.data(1, b"new paint");
         assert_eq!(out.next_frame().unwrap()[4], OUTPUT_LOST);
         assert_eq!(out.next_frame().unwrap()[4], RESIZE);

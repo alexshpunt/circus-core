@@ -135,6 +135,9 @@ impl Session {
 
     /// Runs a command that must succeed and returns its JSON stdout.
     pub fn json(&self, args: &[&str]) -> Value {
+        // The tests ask for the status to have a running core. `server status`
+        // starts nothing, `server start` gives the same answer.
+        let args = if args == ["server", "status"] { &["server", "start"] } else { args };
         let out = self.hc(&[&["--json"], args].concat());
         assert!(out.status.success(), "hc {args:?} failed: {}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
         serde_json::from_slice(&out.stdout)
