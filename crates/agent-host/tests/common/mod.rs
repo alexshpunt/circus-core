@@ -89,7 +89,11 @@ impl Run {
 
     /// One turn of the fake Pi: a thought, a call and a reply. Pi asks a question meanwhile.
     pub async fn work(&self, session: &str) {
-        let prompt = json!([{ "type": "text", "text": "Go" }]);
+        self.work_on(session, "Go").await;
+    }
+
+    pub async fn work_on(&self, session: &str, request: &str) {
+        let prompt = json!([{ "type": "text", "text": request }]);
         let params = json!({ "sessionId": session, "prompt": prompt });
         self.request(2, "session/prompt", params).await;
         let question = self.wait_for(|record| record["message"]["method"] == "elicitation/create").await;

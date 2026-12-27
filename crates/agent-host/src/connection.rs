@@ -287,7 +287,7 @@ impl Connection {
         }
     }
 
-    /// Gives a line to each finished block of work, the newest first. The user can switch this off meanwhile.
+    /// Gives a line to each finished work, the newest first. The user can switch this off meanwhile.
     async fn write_missing_lines(&self) {
         let mut failed_lines = 0;
         while failed_lines < MAX_FAILED_LINES && self.is_alive() {
@@ -295,7 +295,7 @@ impl Connection {
             let Some(choice) = settings.choice(&self.agent.id) else {
                 return;
             };
-            let Some(work) = self.recorder.next_work() else {
+            let Some(work) = self.recorder.next_work(settings.part_size) else {
                 return;
             };
             let line = summaries::write_line(&self.agent.ask_once, &settings, choice, &work)

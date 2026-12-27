@@ -9,6 +9,7 @@ mod work;
 use std::{
     collections::{HashMap, HashSet},
     mem,
+    num::NonZeroUsize,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
@@ -20,11 +21,12 @@ use tokio::{sync::Notify, time::sleep};
 
 pub use item::Item;
 pub use store::{Conversation, Page, Store};
-pub use work::Work;
+pub use work::{Work, told_part_length};
 
 use crate::{convert::meta::TIME, extensions::ENTRIES, journal::AgentLog};
 use item::key_of;
 use merge::Replay;
+use work::{Extent, WorkId};
 
 /// `_meta` of `replay_complete`: where the older part of the conversation ends.
 const HISTORY: &str = "app.circus/history";
@@ -57,8 +59,8 @@ struct State {
     /// Requests for a replay without an answer, with their sessions.
     requests: HashMap<String, String>,
     saves_soon: bool,
-    /// Blocks of work whose line failed, by the key of their first step.
-    failed_work: HashSet<String>,
+    /// Work whose line failed.
+    failed_work: HashSet<WorkId>,
 }
 
 #[derive(Default)]
@@ -240,8 +242,9 @@ impl Recorder {
         self.work_changed.notify_one();
     }
 
-    /// The newest finished block of work that the interface has and that has no line yet.
-    pub fn next_work(&self) -> Option<Work> {
+    /// The newest finished work that the interface has and that has no line yet. A block with more calls than
+    /// `part_size` has parts.
+    pub fn next_work(&self, part_size: NonZeroUsize) -> Option<Work> {
         self.save();
         let (open, failed) = {
             let state = self.state();
@@ -256,11 +259,11 @@ impl Recorder {
         open.into_iter().find_map(|(id, start, is_over)| {
             let items =
                 self.store.since(self.of(&id), start.as_deref()).map_err(|error| self.failed::<()>(&error)).ok()?;
-            work::newest_without_line(&id, items, is_over, &failed)
+            work::next_without_line(&id, items, is_over, part_size, &failed)
         })
     }
 
-    /// Keeps the line of a block. Returns the message that tells it to the interface.
+    /// Keeps the line of a block or a part. Returns the message that tells it to the interface.
     pub fn keep_line(&self, work: &Work, line: &str) -> Result<Option<Value>> {
         let of = self.of(&work.session);
         // Nobody else may change the step meanwhile.
@@ -271,14 +274,17 @@ impl Recorder {
         let Some(mut step) = self.store.find(of, work.key())? else {
             return Ok(None);
         };
-        let update = step.set_line(line);
+        let update = match work.extent {
+            Extent::Block => step.set_line(line),
+            Extent::Part => step.set_part_line(line, work.steps[work.steps.len() - 1].id()),
+        };
         self.store.save(of, &[step])?;
         Ok(Some(tell(&work.session, &update)))
     }
 
-    /// The block keeps its duration as the heading until the settings change.
+    /// The work stays without a line until the settings change.
     pub fn skip_work(&self, work: &Work) {
-        self.state().failed_work.insert(work.key().to_owned());
+        self.state().failed_work.insert(work.id());
     }
 
     pub fn try_failed_work_again(&self) {

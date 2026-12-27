@@ -4,7 +4,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 
-use crate::convert::meta::{CUSTOM_TYPE, DURATION, INPUT_CHUNK, TIME, WORK_LINE, add_meta};
+use crate::convert::meta::{CUSTOM_TYPE, DURATION, INPUT_CHUNK, TIME, WORK_LINE, WORK_PART, add_meta};
 
 const ENDED: [&str; 3] = ["completed", "failed", "cancelled"];
 
@@ -113,7 +113,7 @@ impl Item {
 
     /// Takes what only we know about the same item, which the agent tells again later than it happened.
     pub fn keep_known(&mut self, old: &Self) {
-        for name in [TIME, WORK_LINE] {
+        for name in [TIME, WORK_LINE, WORK_PART] {
             add_meta(&mut self.update, name, &old.update["_meta"][name]);
         }
     }
@@ -124,13 +124,45 @@ impl Item {
 
     /// Returns the update that tells the interface only the line.
     pub fn set_line(&mut self, line: &str) -> Value {
-        add_meta(&mut self.update, WORK_LINE, &line.into());
-        let id_field = shape_of(&self.update).expect("an item has a shape").id_field;
+        self.tell_meta(WORK_LINE, &line.into())
+    }
+
+    /// The line of the part of a long block that begins here, and the ID of the last step in it.
+    pub fn part_line(&self) -> Option<(&str, &str)> {
+        let part = &self.update["_meta"][WORK_PART];
+        Some((part["line"].as_str()?, part["last"].as_str()?))
+    }
+
+    /// Returns the update that tells the interface only the line.
+    pub fn set_part_line(&mut self, line: &str, last: &str) -> Value {
+        self.tell_meta(WORK_PART, &json!({ "line": line, "last": last }))
+    }
+
+    fn tell_meta(&mut self, name: &str, value: &Value) -> Value {
+        add_meta(&mut self.update, name, value);
+        let id_field = self.id_field();
         json!({
             "sessionUpdate": self.update["sessionUpdate"],
             id_field: self.update[id_field],
-            "_meta": { WORK_LINE: line },
+            "_meta": { name: value },
         })
+    }
+
+    /// The ID that the agent gave.
+    pub fn id(&self) -> &str {
+        self.update[self.id_field()].as_str().expect("an item has an ID")
+    }
+
+    fn id_field(&self) -> &'static str {
+        shape_of(&self.update).expect("an item has a shape").id_field
+    }
+
+    pub fn is_call(&self) -> bool {
+        self.update["sessionUpdate"] == "tool_call_update"
+    }
+
+    pub fn has_ended(&self) -> bool {
+        self.update["status"].as_str().is_some_and(|status| ENDED.contains(&status))
     }
 
     pub fn role(&self) -> Role {
@@ -158,7 +190,7 @@ impl Item {
 
     /// The screen names a picture of a tool and does not show it, and one chat can have tens of megabytes of them.
     pub fn empty_tool_pictures(&mut self) {
-        if self.update["sessionUpdate"] != "tool_call_update" {
+        if !self.is_call() {
             return;
         }
         let blocks = self.update["content"].as_array_mut().into_iter().flatten();
@@ -247,7 +279,7 @@ impl Item {
     /// The time of the item is its start. The time of a compaction is its end, where the summary stands.
     fn take_time(&mut self, time: Option<&str>) {
         let Some(time) = time else { return };
-        let ended = self.update["status"].as_str().is_some_and(|status| ENDED.contains(&status));
+        let ended = self.has_ended();
         let is_compaction = self.update["sessionUpdate"] == "compaction_update";
         let Some(start) = self.time() else {
             return add_meta(&mut self.update, TIME, &time.into());

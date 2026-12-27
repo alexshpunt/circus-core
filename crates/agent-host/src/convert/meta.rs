@@ -12,6 +12,8 @@ pub const TIME: &str = "app.circus/time";
 pub const CUSTOM_TYPE: &str = "app.circus/customType";
 /// The line about a block of work, on the first step of the block.
 pub const WORK_LINE: &str = "app.circus/workLine";
+/// The line about a part of a long block, on the first step of the part, and the ID of its last step.
+pub const WORK_PART: &str = "app.circus/workPart";
 
 /// Adds one of our own fields to an update.
 pub fn add_meta(update: &mut Value, key: &str, value: &Value) {

@@ -72,7 +72,11 @@ The interface gets the end of the conversation at once, without the agent: `POST
 
 During a replay the host tells nothing of the conversation. Then it tells the last part with everything in it, and `replay_complete` has the same `before` in `_meta["app.circus/history"]`.
 
-A small model of the agent writes one line about each finished work in the loaded part of a conversation ([summaries](./src/summaries)). The history keeps the line in the first step of the work, as `_meta["app.circus/workLine"]`. For a step that the interface knows already, the line comes as an update without `content` and `status`.
+A small model of the agent writes one line about each finished work in the loaded part of a conversation ([summaries](./src/summaries)). The history keeps the line in the first step of the work, as `_meta["app.circus/workLine"]`.
+
+Work with more calls than `summaries.part_size` in the settings, 10 at first, also gets a line for each part with that number of calls. A part gets its line as soon as its calls end and the agent makes another one, so also while the agent works. The first step of the part keeps it as `_meta["app.circus/workPart"]`: `line` is the text and `last` is the ID of the last step in the part. If no step has this ID, the part ends before the next one or at the end of the work. The model writes the line of the whole work from the lines of its parts. Another part size changes only work without lines.
+
+For a step that the interface knows already, a line comes as an update without `content` and `status`.
 
 `session/delete` does not delete the history yet.
 
