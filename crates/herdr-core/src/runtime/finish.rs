@@ -72,9 +72,15 @@ impl Core {
         {
             let _ = writeln!(io::stderr(), "core: cannot save screen of {}: {e}", crate::terminals::address(id));
         }
-        // `--rm`: gone now, unless its parent is waiting for the exit code.
+        // `--rm`: gone now, unless a run or its parent is waiting for the result.
         let rm = st.reg.terminals.get(&id).is_some_and(|t| {
-            !t.is_live() && t.rm && !t.parent.as_ref().is_some_and(|p| st.waiting.contains_key(&(p.clone(), id)))
+            t.state == "finished"
+                && t.rm
+                && !st.waited_removals.contains(&id)
+                && !t
+                    .parent
+                    .as_ref()
+                    .is_some_and(|p| st.waiting.contains_key(&(crate::remote::stable_address(st, p), id)))
         });
         if rm {
             self.remove(st, id);
@@ -86,7 +92,9 @@ impl Core {
     /// at startup and on every list, so a quiet core keeps nothing too long.
     pub fn prune(&self, st: &mut State) {
         for gone in st.reg.expired(now_ms()) {
-            self.remove(st, gone);
+            if !st.waited_removals.contains(&gone) {
+                self.remove(st, gone);
+            }
         }
     }
 }

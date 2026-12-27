@@ -211,7 +211,7 @@ impl Holder {
                 Err(error) => (None, Some(error.to_string())),
             };
             let reply = FallbackReply { request, error, ready_ms };
-            self.to_core(st, &proto::json_frame(proto::FALLBACK_CONTROL_IS, id, &reply));
+            self.respond(st, id, proto::json_frame(proto::FALLBACK_CONTROL_IS, id, &reply));
         }
     }
 
@@ -225,12 +225,16 @@ impl Holder {
         let Some(child) = term.start_fallback(exit)? else { return Ok(None) };
         let started = term.fallback.started.as_ref().expect("new root recorded");
         let frame = proto::json_frame(proto::FALLBACK_STARTED, id, started);
-        self.to_core(st, &frame);
         // Unlike RIS, the mode reset leaves main-screen content and scrollback
         // intact. Cancel a partial escape first, then clear the title and
         // hyperlink and disable Win32 input. The pump queues prompt bytes after it.
         let reset = [b"\x18\x1b]0;\x1b\\\x1b]8;;\x1b\\\x1b[?9001l".as_slice(), crate::attach::RESET].concat();
-        self.pty_output(st, id, &reset);
+        term.keep(&reset);
+        if let Some(core) = &st.core {
+            // The old root's end, so it takes the place reserved for an exit marker.
+            core.output.exited(id, frame);
+            core.output.push_output(id, &reset);
+        }
         Ok(Some(child))
     }
 }

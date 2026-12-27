@@ -3,6 +3,8 @@
 
 use crate::runtime::Core;
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Of the rows two screens could share, how many must match to be "the same screen".
@@ -248,18 +250,81 @@ impl Capture {
     }
 }
 
+/// Guarantees `st.stitching`, `gate.busy`, held viewer bytes, and viewer repaint
+/// are cleaned up even if the local stitch task panics.
+struct StitchGuard {
+    core: Arc<Core>,
+    id: u32,
+    disarmed: bool,
+}
+
+impl StitchGuard {
+    /// `None` when the read lost its terminal meanwhile; else whether typing was held, and the output count.
+    fn finish(mut self) -> Option<(bool, u64)> {
+        self.disarmed = true;
+        self.cleanup()
+    }
+
+    fn cleanup(&self) -> Option<(bool, u64)> {
+        let mut st = self.core.lock();
+        if !st.stitching.remove(&self.id) {
+            return None;
+        }
+        let no_held_input = self.core.release_held_input(&mut st, self.id, &[]);
+        if st.screens.contains_key(&self.id) {
+            let paints = crate::viewers::recovery_paints(&st, self.id, st.viewers.get(&self.id).into_iter().flatten());
+            let recovering = st.screens[&self.id].continuation().is_none();
+            let t = &st.reg.terminals[&self.id];
+            let (cols, rows) = (t.cols, t.rows);
+            for v in st.viewers.get_mut(&self.id).into_iter().flatten() {
+                v.recovering = recovering;
+                let paint = paints[v.paint_slot()].as_deref().unwrap();
+                v.conn.with(|out| {
+                    if !out.paint(v.channel, paint) {
+                        v.recover_paint(out, cols, rows, paint);
+                    }
+                });
+            }
+        }
+        let seq = st.output_seq.get(&self.id).copied().unwrap_or(0);
+        Some((!no_held_input, seq))
+    }
+}
+
+impl Drop for StitchGuard {
+    fn drop(&mut self) {
+        if !self.disarmed {
+            let _ = self.cleanup();
+        }
+    }
+}
+
+struct CancelOnDrop(Arc<AtomicBool>);
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+fn cache_capture(st: &mut crate::runtime::State, id: u32, seq: u64, capture: Capture) {
+    if st.output_seq.get(&id).copied().unwrap_or(0) == seq {
+        st.stitched.insert(id, (seq, capture));
+    }
+}
+
 impl Core {
     /// Reads a full-screen app's history by scrolling it with the mouse wheel,
     /// then scrolls it back. Only for an app on the alternate screen that takes
     /// the wheel and isn't working, blocked or in error. `None`: read the plain
     /// screen instead, marked incomplete (any doubt ends up here).
-    pub async fn stitch(&self, id: u32, lines: usize) -> Option<Answer> {
+    pub async fn stitch(self: &Arc<Self>, id: u32, lines: usize) -> Option<Answer> {
         // Nothing printed since a read that covers this one: answer from memory.
         let ready = |st: &crate::runtime::State| -> Result<Option<Answer>, ()> {
             let t = st.reg.terminals.get(&id).filter(|t| t.is_live() && !t.sleeping).ok_or(())?;
             st.check_input_fence(id).map_err(|_| ())?;
             let screen = st.screens.get(&id).ok_or(())?;
-            let busy = t.status.as_ref().is_some_and(|s| matches!(s.state.as_str(), "working" | "blocked" | "error"));
+            let busy = crate::status::state(t).is_some_and(|w| matches!(w, "working" | "blocked" | "error"));
             if !screen.alt_screen() || busy || screen.wheel(true).is_empty() {
                 return Err(());
             }
@@ -274,8 +339,8 @@ impl Core {
         }
         // The input queue: no send, keys or note in between. A person's keys wait.
         let queue = self.lock().queues.entry(id).or_default().clone();
-        let _turn = queue.lock().await;
-        {
+        let turn = queue.lock_owned().await;
+        let guard = {
             // Whatever went in while we queued (a send) may have changed that.
             let mut st = self.lock();
             if let Some(answer) = ready(&st).ok()? {
@@ -283,62 +348,59 @@ impl Core {
             }
             st.gates.entry(id).or_default().set_busy(true);
             st.stitching.insert(id);
-        }
-        let result = self.scroll_and_read(id, lines).await;
-        let mut st = self.lock();
-        if !st.stitching.remove(&id) {
-            return None;
-        }
-        let no_held_input = self.release_held_input(&mut st, id, &[]);
-        if st.screens.contains_key(&id) {
-            let paint = crate::viewers::first_paint(&st, id, 0);
-            let recovering = st.screens[&id].continuation().is_none();
-            for v in st.viewers.get_mut(&id).into_iter().flatten() {
-                v.recovering = recovering;
-                v.conn.with(|out| {
-                    out.paint(v.channel, &paint);
-                });
+            StitchGuard { core: Arc::clone(self), id, disarmed: false }
+        };
+        // Once scrolling starts, run it under local ownership so cancelling the caller
+        // still restores the viewport before releasing queued typing and repainting.
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancel_guard = CancelOnDrop(Arc::clone(&cancelled));
+        let core = Arc::clone(self);
+        let handle = tokio::spawn(async move {
+            let _turn = turn;
+            let result = core.scroll_and_read(id, lines, &cancelled).await;
+            let (held, seq) = guard.finish()?;
+            let capture = result?;
+            let answer = capture.answer(lines);
+            if !held {
+                cache_capture(&mut core.lock(), id, seq, capture);
             }
-        }
-        let capture = result?;
-        let answer = capture.answer(lines);
-        if no_held_input {
-            let seq = st.output_seq.get(&id).copied().unwrap_or(0);
-            st.stitched.insert(id, (seq, capture));
-        }
-        Some(answer)
+            Some(answer)
+        });
+        let answer = handle.await.ok().flatten();
+        drop(cancel_guard);
+        answer
     }
 
-    async fn scroll_and_read(&self, id: u32, lines: usize) -> Option<Capture> {
+    async fn scroll_and_read(&self, id: u32, lines: usize, cancelled: &AtomicBool) -> Option<Capture> {
         let deadline = Instant::now() + limit();
         let mut pace = STEP;
-        let initial = self.settled(id, deadline).await?;
+        let initial = self.settled(id, deadline, cancelled).await?;
         // Already scrolled up by someone? Then we can't know where "back" is.
         // One notch: a view that close to the bottom still moves all of it,
         // so one notch up puts it back exactly. Judge the last frame of the
         // step: a notch may redraw via in-between frames ("loading...").
         self.wheel(id, false, 1);
         let started = Instant::now();
+        let mut stoppable = Some(cancelled);
+        let mut probe_deadline = deadline;
         let probe = loop {
-            match self.next_page(id, started, &mut pace, deadline, true).await {
+            match self.next_page(id, started, &mut pace, probe_deadline, stoppable).await {
                 Some((page, true)) => break page,
                 Some(_) => {}
-                None => {
-                    // A key (or the time limit) mid-probe. At the bottom the probe
-                    // did nothing; above it, it moved the view down: undo only that.
-                    // A screen that never settles can't be judged: leave it.
-                    let short = Instant::now() + MAX_PACE * 2;
-                    if self.quiet_page(id, short).await.is_some_and(|now| !similar(&now, &initial)) {
-                        self.undo_probe(id).await;
-                    }
-                    return None;
+                None if stoppable.is_some() => {
+                    // A key or timeout can beat the redraw. Finish this same step so we
+                    // can undo a moving probe without waiting a full quiet second.
+                    stoppable = None;
+                    probe_deadline = Instant::now() + MAX_PACE * 2;
                 }
+                None => return None,
             }
         };
         if !similar(&probe, &initial) {
             self.undo_probe(id).await;
             return None;
         }
+        stoppable?; // An interrupted probe only restores the view.
         let want = lines + initial.len();
         let (mut history, mut previous) = (initial.clone(), initial.clone());
         let (mut ups, mut top, mut valid, mut still) = (0, false, true, false);
@@ -352,7 +414,8 @@ impl Core {
             ups += NOTCHES;
             let started = Instant::now();
             loop {
-                let Some((next, step_over)) = self.next_page(id, started, &mut pace, deadline, true).await else {
+                let Some((next, step_over)) = self.next_page(id, started, &mut pace, deadline, Some(cancelled)).await
+                else {
                     valid = false;
                     break 'scroll;
                 };
@@ -452,13 +515,14 @@ impl Core {
         st.screens.get(&id).map(|s| s.screen_rows())
     }
 
-    /// A person pressed a key: stop scrolling (the key goes in after we put the view back).
-    fn interrupted(&self, id: u32) -> bool {
-        self.lock().gates.get(&id).is_some_and(|g| g.has_held())
+    /// A person pressed a key (or the caller cancelled): stop scrolling (any held key
+    /// goes in after we put the view back).
+    fn interrupted(&self, id: u32, cancelled: &AtomicBool) -> bool {
+        cancelled.load(Ordering::Relaxed) || self.lock().gates.get(&id).is_some_and(|g| g.has_held())
     }
 
     /// The screen once output has gone quiet.
-    async fn settled(&self, id: u32, deadline: Instant) -> Option<Vec<String>> {
+    async fn settled(&self, id: u32, deadline: Instant, cancelled: &AtomicBool) -> Option<Vec<String>> {
         loop {
             let quiet = {
                 let st = self.lock();
@@ -471,7 +535,7 @@ impl Core {
             if quiet {
                 return self.rows(id);
             }
-            if Instant::now() >= deadline || self.interrupted(id) {
+            if Instant::now() >= deadline || self.interrupted(id, cancelled) {
                 return None;
             }
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -488,13 +552,13 @@ impl Core {
         started: Instant,
         pace: &mut Duration,
         deadline: Instant,
-        stoppable: bool,
+        stoppable: Option<&AtomicBool>,
     ) -> Option<(Vec<String>, bool)> {
         let seen = self.lock().output_seq.get(&id).copied();
         let mut measured = false;
         loop {
             tokio::time::sleep(Duration::from_millis(5)).await;
-            if Instant::now() >= deadline || (stoppable && self.interrupted(id)) {
+            if Instant::now() >= deadline || stoppable.is_some_and(|c| self.interrupted(id, c)) {
                 return None;
             }
             let (printed, quiet) = {
@@ -522,7 +586,7 @@ impl Core {
     async fn quiet_page(&self, id: u32, deadline: Instant) -> Option<Vec<String>> {
         loop {
             let mut quiet = MAX_PACE;
-            if let (rows, true) = self.next_page(id, Instant::now(), &mut quiet, deadline, false).await? {
+            if let (rows, true) = self.next_page(id, Instant::now(), &mut quiet, deadline, None).await? {
                 return Some(rows);
             }
         }
@@ -533,7 +597,7 @@ impl Core {
     async fn put_back(&self, id: u32, initial: &[String], pace: &mut Duration, steps: usize) -> bool {
         let deadline = Instant::now() + RESTORE_MAX.max(*pace * steps as u32 + MAX_PACE);
         loop {
-            let Some((rows, over)) = self.next_page(id, Instant::now(), pace, deadline, false).await else {
+            let Some((rows, over)) = self.next_page(id, Instant::now(), pace, deadline, None).await else {
                 return false;
             };
             if similar(&rows, initial) {
@@ -836,5 +900,64 @@ mod tests {
         let mut history = previous.clone();
         assert_eq!(merge_up(&mut history, &previous, &page(&["b", "a", "b", "a", "b", "a"])), Merge::Unaligned);
         assert_eq!(history, previous);
+    }
+
+    #[test]
+    fn stitch_guard_clears_stitching_and_busy_gate_on_drop() {
+        let dir = crate::test_tmp().join(format!("hc-stitch-guard-{}", crate::platform::random_hex()));
+        let paths = crate::paths::Paths {
+            socket: dir.join("core.sock"),
+            holder_socket: dir.join("holder.sock"),
+            state: dir.join("state"),
+            config: dir.join("config.toml"),
+        };
+        paths.create_dirs().unwrap();
+        let core = Core::start(paths, crate::api::CoreInfo { id: "0".repeat(32), name: "test".into() }).unwrap();
+        {
+            let mut st = core.lock();
+            st.gates.entry(1).or_default().set_busy(true);
+            st.stitching.insert(1);
+            assert!(st.gates.get_mut(&1).unwrap().viewer(b"held", true).is_empty());
+        }
+        {
+            let _guard = StitchGuard { core: Arc::clone(&core), id: 1, disarmed: false };
+        }
+        let mut st = core.lock();
+        assert!(!st.stitching.contains(&1), "cancelled stitch must clear st.stitching");
+        assert_eq!(st.gates.entry(1).or_default().viewer(b"ok", true), b"ok");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cache_capture_skips_stale_sequence() {
+        let dir = crate::test_tmp().join(format!("hc-stitch-cache-{}", crate::platform::random_hex()));
+        let paths = crate::paths::Paths {
+            socket: dir.join("core.sock"),
+            holder_socket: dir.join("holder.sock"),
+            state: dir.join("state"),
+            config: dir.join("config.toml"),
+        };
+        paths.create_dirs().unwrap();
+        let core = Core::start(paths, crate::api::CoreInfo { id: "0".repeat(32), name: "test".into() }).unwrap();
+        let mut st = core.lock();
+        st.output_seq.insert(1, 5);
+        // Output advanced to 5 after capture took seq 4: must not cache stale text.
+        cache_capture(
+            &mut st,
+            1,
+            4,
+            Capture { rows: vec!["old".into()], screen: 1, top: true, exact: 1, stopped: None },
+        );
+        assert!(!st.stitched.contains_key(&1));
+        // Matching seq 5 caches cleanly.
+        cache_capture(
+            &mut st,
+            1,
+            5,
+            Capture { rows: vec!["cur".into()], screen: 1, top: true, exact: 1, stopped: None },
+        );
+        assert_eq!(st.stitched.get(&1).map(|(seq, _)| *seq), Some(5));
+        drop(st);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

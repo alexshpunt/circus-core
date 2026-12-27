@@ -84,10 +84,10 @@ pub fn timeout(secs: Option<f64>) -> Result<Duration, RpcError> {
 }
 
 /// What runs: `argv` as given, or `line` in this machine's shell.
-fn program(p: &ExecParams) -> Result<Vec<String>, RpcError> {
-    match (&p.line, p.argv.is_empty()) {
+fn program(argv: Vec<String>, line: Option<&str>) -> Result<Vec<String>, RpcError> {
+    match (line, argv.is_empty()) {
         (Some(line), true) => Ok(crate::platform::shell_line(line)),
-        (None, false) => Ok(p.argv.clone()),
+        (None, false) => Ok(argv),
         _ => Err(RpcError::invalid_params("give either argv or line")),
     }
 }
@@ -151,7 +151,7 @@ pub fn folder(cwd: Option<&str>, from_afar: bool) -> String {
 
 /// Runs it to the end (exit, timeout, or the core stopping) and returns what it wrote.
 pub async fn run(core: &Arc<Core>, p: ExecParams, from_afar: bool) -> Result<ExecResult, RpcError> {
-    let argv = program(&p)?;
+    let argv = program(p.argv, p.line.as_deref())?;
     let limit = timeout(p.timeout)?;
     let input = match &p.input {
         Some(data) => Some(
@@ -221,50 +221,10 @@ pub(crate) async fn spawn(
     slot: Slot,
 ) -> Result<Spawned, RpcError> {
     let cwd = folder(cwd, from_afar);
-    let token = crate::sweep::token();
-    let dir = tokens_dir(&core.paths.state);
-    let file = dir.join(&token);
-    std::fs::create_dir_all(&dir)
-        .and_then(|()| std::fs::write(&file, b""))
-        .map_err(|e| RpcError::internal(format!("cannot note the exec: {e}")))?;
-    let mut cmd = tokio::process::Command::new(&argv[0]);
-    #[cfg(windows)]
-    if crate::platform::is_shell_line(argv) {
-        cmd.args(&argv[1..4]).raw_arg(format!("\"{}\"", argv[4]));
-    } else {
-        cmd.args(&argv[1..]);
-    }
-    #[cfg(unix)]
-    cmd.args(&argv[1..]);
-    cmd.current_dir(&cwd)
-        .env_clear()
-        .envs(env(crate::platform::program_env().await, crate::api::labels(extra), &token, &cwd))
-        .stdin(if stdin { std::process::Stdio::piped() } else { std::process::Stdio::null() })
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true);
-    crate::platform::exec_group(&mut cmd);
-    let mut child = match cmd.spawn() {
-        Ok(child) => child,
-        Err(e) => {
-            let _ = std::fs::remove_file(&file);
-            let what = if std::path::Path::new(&cwd).is_dir() { argv[0].clone() } else { format!("folder {cwd}") };
-            return Err(RpcError::new("spawn_failed", format!("cannot start {what}: {e}"), ""));
-        }
-    };
-    // Never run uncontained.
-    let group = match crate::platform::ExecGroup::new(&child) {
-        Ok(group) => group,
-        Err(e) => {
-            let _ = child.start_kill();
-            let _ = child.wait().await;
-            let _ = std::fs::remove_file(&file);
-            return Err(RpcError::new("spawn_failed", format!("cannot contain {}: {e}", argv[0]), ""));
-        }
-    };
+    let mut tree = spawn_tree(core, argv, cwd, crate::api::labels(extra), stdin, slot, || true).await?;
+    let child = tree.child();
     let (out, err) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
     let stdin = child.stdin.take();
-    let tree = Tree { child: Some(child), group, token, file, slot: Some(slot) };
     Ok(Spawned { tree, out, err, stdin })
 }
 
@@ -374,4 +334,78 @@ impl Drop for Tree {
             std::thread::spawn(ender);
         }
     }
+}
+
+pub(crate) async fn streaming(
+    core: &Arc<Core>,
+    argv: Vec<String>,
+    line: Option<&str>,
+    cwd: Option<&str>,
+    allowed: impl FnOnce() -> bool,
+) -> Result<Tree, RpcError> {
+    let argv = program(argv, line)?;
+    crate::api::not_stopping(&core.lock())?;
+    let slot = Slot::take()?;
+    spawn_tree(core, &argv, folder(cwd, true), BTreeMap::new(), true, slot, allowed).await
+}
+
+/// Starts `argv`, contained, if `allowed` still agrees once the environment is known.
+/// The child keeps its pipes.
+async fn spawn_tree(
+    core: &Arc<Core>,
+    argv: &[String],
+    cwd: String,
+    extra: BTreeMap<String, String>,
+    pipe: bool,
+    slot: Slot,
+    allowed: impl FnOnce() -> bool,
+) -> Result<Tree, RpcError> {
+    let base = crate::platform::program_env().await;
+    if !allowed() {
+        return Err(RpcError::new("denied", "stream access lost", ""));
+    }
+    let token = crate::sweep::token();
+    let dir = tokens_dir(&core.paths.state);
+    let file = dir.join(&token);
+    std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&file, b""))
+        .map_err(|e| RpcError::internal(format!("cannot note the exec: {e}")))?;
+    let mut cmd = tokio::process::Command::new(&argv[0]);
+    #[cfg(windows)]
+    if crate::platform::is_shell_line(argv) {
+        cmd.args(&argv[1..4]).raw_arg(format!("\"{}\"", argv[4]));
+    } else {
+        cmd.args(&argv[1..]);
+    }
+    #[cfg(unix)]
+    cmd.args(&argv[1..]);
+    cmd.current_dir(&cwd)
+        .env_clear()
+        .envs(env(base, extra, &token, &cwd))
+        .stdin(if pipe { std::process::Stdio::piped() } else { std::process::Stdio::null() })
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    crate::platform::exec_group(&mut cmd);
+
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
+            let _ = std::fs::remove_file(&file);
+            let what = if std::path::Path::new(&cwd).is_dir() { argv[0].clone() } else { format!("folder {cwd}") };
+            return Err(RpcError::new("spawn_failed", format!("cannot start {what}: {e}"), ""));
+        }
+    };
+    // Never run uncontained.
+    let group = match crate::platform::ExecGroup::new(&child) {
+        Ok(group) => group,
+        Err(e) => {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+            let _ = std::fs::remove_file(&file);
+            return Err(RpcError::new("spawn_failed", format!("cannot contain {}: {e}", argv[0]), ""));
+        }
+    };
+
+    Ok(Tree { child: Some(child), group, token, file, slot: Some(slot) })
 }
