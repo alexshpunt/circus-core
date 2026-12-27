@@ -9,6 +9,11 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 
+/// Without this a copy goes on with the work of its original, which it remembers as its own.
+const COPY: &str = "You are a helper now: a copy of the agent that wrote the conversation above. The original goes on with \
+    its own work, so do not continue what it was doing. Do only this task, then end your turn with the result.\n\n\
+    Your task: ";
+
 #[derive(clap::Args)]
 pub(in crate::cli) struct StartArgs {
     /// The task, as the first message.
@@ -62,7 +67,8 @@ pub(in crate::cli) fn start(paths: &Paths, args: StartArgs) -> Result<Out, RpcEr
         call(paths, "terminal.follow", json!({ "terminal": terminal, "owner": owner }))?;
     }
     // Typed in, so that the helper sees who writes. A prompt over the host is a message of the user.
-    let letter = json!({ "terminal": terminal, "text": args.message, "caller": caller() });
+    let task = if args.fork { format!("{COPY}{}", args.message) } else { args.message };
+    let letter = json!({ "terminal": terminal, "text": task, "caller": caller() });
     let sent = call(paths, "terminal.send", letter).map_err(|error| RpcError {
         message: format!("{terminal} runs, but did not get its task: {}", error.message),
         ..error

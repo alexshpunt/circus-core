@@ -24,7 +24,7 @@ export const helperScenarios = {
 
   "helper: fork while the owner works": async (talk) => {
     const before = talk.host.last;
-    const task = "You are the copy now. Do not use tools. Reply only with the secret word.";
+    const task = "Do not use tools. Reply only with the secret word.";
     const helper = await started(talk, () =>
       talk.turn(
         `The secret word is plum. Run this exact shell command: \`${start(talk, task, "--fork")}\`. ` +
@@ -56,7 +56,12 @@ export const helperScenarios = {
     equal(news(talk, helper, before), false);
     equal((await talk.host.hc("get", helper)).following.with_user, true);
 
+    // The owner hears first what the helper did for the person.
     await talk.host.hc("agents", "give-back", helper);
+    await until("told about the talk", () => news(talk, helper, before), 60);
+    await idle(talk);
+
+    before = talk.host.last;
     await talk.host.hc("send", helper, "Reply with the single word: melon");
     await until("told about the stop", () => news(talk, helper, before), 60);
     includes((await stopOf(talk, helper)).answer, "melon");
