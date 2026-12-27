@@ -35,6 +35,7 @@ jobs:
         run: |
           python3 scripts/test_fork_sync.py
           python3 scripts/test_fork_release.py
+          python3 scripts/test_fork_install.py
       - name: Require successful core CI for this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -170,7 +171,7 @@ jobs:
           release=$((sum * (sum + 1) / 2 + GITHUB_RUN_ATTEMPT + 1))
           tag="fork-${count}-${release}"
           python3 scripts/fork_release.py manifest . "$count" "$release"
-          gh release create "$tag" dist/manifest.json dist/herdr-core-* distribution/fork-install.ps1 \
+          gh release create "$tag" dist/manifest.json dist/herdr-core-* distribution/fork-install.ps1 distribution/fork-install.sh \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "herdr-core fork build ${count}.${release}" \
             --notes "Build from ${GITHUB_SHA}. Windows is unsigned." --draft

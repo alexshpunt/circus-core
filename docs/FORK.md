@@ -1,6 +1,6 @@
-# Personal herdr-core fork
+# The fork
 
-This fork follows `herdrdev/herdr-core` and adds process-instance and foreground membership observations for Herdr App. Those observations let the App validate a folder report through shell wrappers without accepting a reused PID. They require a new core and holder; recreate terminals opened before the update.
+Circus Core is a fork of `herdrdev/herdr-core` and follows it. It is the core of Circus. It adds process-instance and foreground membership observations for Herdr App. Those observations let the App validate a folder report through shell wrappers without accepting a reused PID. They require a new core and holder; recreate terminals opened before the update.
 
 A program that turns on focus reports (DEC mode 1004) gets the current focus at once, also when they are on already, not only at the next change. It counts as focused while any typing viewer is focused: it hears it is unfocused only when the last focused viewer loses focus or leaves. The core takes a new viewer for unfocused, so a viewer whose window has focus must send FOCUS 1 after attaching: the fork's Herdr App and `hc attach` do. With upstream Herdr App, a program in a pane that opened focused is told it is unfocused until the pane loses and regains focus.
 
@@ -28,19 +28,25 @@ On Windows, set `HC_NO_REGISTRY_ENV=1` in the Core's environment to make new pro
 
 The fork builds Windows and Linux x86_64 on GitHub. Linux builds target glibc 2.35 or later. The workflow waits for successful core CI on the exact release commit before creating a GitHub Release. Windows binaries are unsigned. Each archive has a SHA-256 checksum asset. GitHub and HTTPS are trusted for both the archive and checksum; the checksum is not an independent signature. The personal fork does not publish macOS builds.
 
-On Linux (including WSL), run `hc update` to update an existing fork install without stopping its terminals.
+Install on Linux, including WSL:
+
+```sh
+curl -fsSL https://github.com/alexshpunt/circus-core/releases/latest/download/fork-install.sh | sh
+```
+
+Later, `hc update` updates it without stopping its terminals.
 
 Install or update on Windows:
 
 ```powershell
-powershell -c "irm https://github.com/alexshpunt/circus-herdr-core/releases/latest/download/fork-install.ps1 | iex"
+powershell -c "irm https://github.com/alexshpunt/circus-core/releases/latest/download/fork-install.ps1 | iex"
 ```
 
 The installer pins the checksum and archive to the same release. It stages and checks the binary before updating; an unchanged binary is not replaced. An update uses the installed core's `update --from`, preserving running terminals. `HC_INSTALL_DIR` sets a custom install directory; with that override the installer does not modify the user PATH. `HC_FORK_RELEASE_BASE` selects a pinned release mirror for testing.
 
 `hc update` uses the fork's releases, not upstream. Each build has a version such as `0.1.21-fork.18.2`; its run and attempt number distinguish builds made from the same upstream version. The latest manifest names the archive at one immutable release tag. `HERDR_RELEASES_URL` remains available for test mirrors using the upstream manifest layout.
 
-The repository had the name `herdr-core` before. The manifest and the core keep the old address, because older cores accept no other and GitHub redirects it. Never create another repository `alexshpunt/herdr-core`: the redirect would end, and the installed cores would lose their updates.
+The repository had the names `herdr-core` and `circus-herdr-core` before. The manifest and the core keep the first address, because older cores accept no other and GitHub redirects it. Never create another repository with one of these names: the redirect would end, and the installed cores would lose their updates.
 
 ## Roll back persistent state
 
@@ -60,6 +66,6 @@ If upstream modifies the root `AGENTS.md` that the fork deleted, `scripts/fork-r
 
 Candidate pushes and PR merges use the `FORK_SYNC_TOKEN` repository secret: a fine-grained personal access token of the owner, limited to this repository and `alexshpunt/herdr-app`, with Contents, Workflows, Actions and Pull requests write access and no expiration. The default `GITHUB_TOKEN` cannot push upstream commits that change `.github/workflows`. The candidate preparation job never holds the token: it hands the candidate to a fresh job as a git bundle.
 
-When the merge, CI or a push fails, the run fails and `master` stays unchanged. A candidate PR can remain open for inspection if `develop` moved. The webhook receiver of agent-infrastructure on pi-vps alerts the owner: an email, the Linear issue "Upstream sync of alexshpunt/circus-herdr-core is failing" (opened, or commented while it is open) and a row in the GitHub Inbox of herdr-app-plugins. It matches the workflow by the word "upstream" in its name, so keep that word when renaming it, and it reads the cause from the failed steps' `::error::` annotations, which `scripts/fork-sync.py` prints. The repository needs no secret for alerts. Close the issue once a hand merge lands. Enable GitHub Actions for the fork. Disable the inherited upstream `release.yml` in this fork; it uses upstream signing and storage infrastructure, not the fork release path.
+When the merge, CI or a push fails, the run fails and `master` stays unchanged. A candidate PR can remain open for inspection if `develop` moved. A webhook receiver outside this repository alerts the owner: an email, the Linear issue "Upstream sync of alexshpunt/circus-core is failing" (opened, or commented while it is open) and a row in the GitHub Inbox of herdr-app-plugins. It matches the workflow by the word "upstream" in its name, so keep that word when renaming it, and it reads the cause from the failed steps' `::error::` annotations, which `scripts/fork-sync.py` prints. The repository needs no secret for alerts. Close the issue once a hand merge lands. Enable GitHub Actions for the fork. Disable the inherited upstream `release.yml` in this fork; it uses upstream signing and storage infrastructure, not the fork release path.
 
 Windows CI and the fork release run on `windows-2022`: on the `windows-2025` image with Visual Studio 2026, MSVC 14.52's STL rejects the clang in zig 0.16 (STL1000) when ghostty builds simdutf.

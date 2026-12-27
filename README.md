@@ -1,4 +1,9 @@
-# herdr-core (`hc`)
+# Circus Core (`hc`)
+
+Circus Core is the core of Circus, a desktop app for coding agents.
+It is a fork of [Herdr Core](https://github.com/herdrdev/herdr-core) and follows it.
+Most of the code comes from there. The fork keeps the licence, the notices and the names `herdr-core` and `hc` of the program.
+[The fork](docs/FORK.md) lists what it adds.
 
 `hc` runs programs and coding agents in terminals that stay alive after you leave.
 Agents can start other agents, send them work, and hear back; you can attach to any terminal and take over.
@@ -7,20 +12,20 @@ Core draws nothing. Use it from your shell, an agent, or your own app.
 
 ## Install
 
-Linux and macOS:
+Linux:
 
 ```sh
-curl -fsSL https://releases.herdr.dev/core/install.sh | sh
+curl -fsSL https://github.com/alexshpunt/circus-core/releases/latest/download/fork-install.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
+powershell -c "irm https://github.com/alexshpunt/circus-core/releases/latest/download/fork-install.ps1 | iex"
 ```
 
-Builds are available for Linux and macOS on x86_64 and aarch64, and Windows on x86_64.
-Linux builds are static. On Windows, templates and quoted shell commands need `sh` on PATH, such as Git for Windows provides.
+Builds are available for Linux and Windows on x86_64. Linux builds need glibc 2.35 or later.
+On macOS and other processors, build it from source. On Windows, templates and quoted shell commands need `sh` on PATH, such as Git for Windows provides.
 
 Run `hc update` to update. Running terminals keep running.
 When a command or app starts a stopped core, Linux and macOS load exports from
