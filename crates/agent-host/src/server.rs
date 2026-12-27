@@ -1,5 +1,7 @@
 //! The HTTP side of the host: the journal as a live stream, and messages to agents.
 
+mod files;
+
 use std::{env, fs, io, path::PathBuf, sync::Arc};
 
 use anyhow::Result;
@@ -152,6 +154,8 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/messages", post(send_message))
         .route("/agents/{id}/history", post(tell_history))
         .route("/agents/{id}/stop", post(stop_agent))
+        .route("/files", get(files::describe))
+        .route("/files/content", get(files::read))
         .route("/folders", get(list_folders))
         .route("/journal", get(stream_journal))
         .route("/settings", get(tell_settings).put(change_settings))

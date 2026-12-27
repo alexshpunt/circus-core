@@ -153,17 +153,23 @@ pub async fn serve(host: Host) -> SocketAddr {
 
 /// Returns the body of the answer.
 pub async fn ask(address: SocketAddr, method: &str, path: &str, body: &str) -> String {
+    let answer = exchange(address, method, path, "", body).await;
+    let (_, body) = answer.split_once("\r\n\r\n").unwrap();
+    body.to_owned()
+}
+
+/// Returns the answer with its status and headers. `headers` has a line end after each header.
+pub async fn exchange(address: SocketAddr, method: &str, path: &str, headers: &str, body: &str) -> String {
     let mut connection = TcpStream::connect(address).await.unwrap();
     let request = format!(
         "{method} {path} HTTP/1.1\r\nhost: circus\r\nconnection: close\r\n\
-        content-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+        content-type: application/json\r\n{headers}content-length: {}\r\n\r\n{body}",
         body.len()
     );
     connection.write_all(request.as_bytes()).await.unwrap();
     let mut answer = String::new();
     connection.read_to_string(&mut answer).await.unwrap();
-    let (_, body) = answer.split_once("\r\n\r\n").unwrap();
-    body.to_owned()
+    answer
 }
 
 /// A history without a file.
