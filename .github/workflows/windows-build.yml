@@ -9,8 +9,9 @@ on:
 permissions:
   contents: read
 
+# A new commit stops the run of the former one. In develop each commit keeps its run, because it can become a release.
 concurrency:
-  group: windows-build-${{ github.ref }}
+  group: windows-build-${{ github.ref_name == 'develop' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
