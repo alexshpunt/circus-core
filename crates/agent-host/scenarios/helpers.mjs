@@ -175,10 +175,15 @@ async function allowed(talk, work) {
   if (startsTerminals) await talk.set(...works);
 }
 
+/** An agent like Pi also runs its commands in terminals below its own, but the core follows only helpers. */
 async function helpersOf(talk) {
   const owner = await terminalOf(talk);
   const { terminals } = await talk.host.hc("ls");
-  return terminals.filter(({ parent }) => parent === owner).map(({ address }) => address);
+  const children = terminals.filter(({ parent }) => parent === owner).map(({ address }) => address);
+  // The terminal of a command can be gone by now.
+  const get = (child) => talk.host.hc("get", child).catch(() => ({}));
+  const isHelper = await Promise.all(children.map(async (child) => Boolean((await get(child)).following)));
+  return children.filter((_, index) => isHelper[index]);
 }
 
 /** Whether a message about the helper came to its owner. */
