@@ -7,8 +7,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { refusal } from "../../json-files.mjs";
 import { clean } from "./services.ts";
-import { refusal } from "./settings.ts";
 
 const FOLDER = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "circus", "voice");
 const ENGINE = "transcribe-cpp@0.6.0";

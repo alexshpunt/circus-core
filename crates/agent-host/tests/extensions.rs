@@ -183,6 +183,47 @@ async fn extensions_of_the_interface_reach_the_agents_and_stay_without_a_window(
     machine.stop().await;
 }
 
+/// Not only Pi: the host itself keeps the data.
+#[tokio::test]
+async fn data_that_an_extension_stores_in_a_chat_reaches_all_windows_and_stays() {
+    let machine = Machine::start("extensions-entries").await;
+    let opened = |record: &Value| record["message"]["result"]["sessionId"].as_str().map(str::to_owned);
+    let session = records(&machine.journal).iter().find_map(opened).unwrap();
+    let add = async |kind: &str, data: Value| {
+        let new = json!({ "agent": "fake", "session": session, "type": kind, "data": data });
+        let entry = ask(machine.address, "POST", "/entries", &new.to_string()).await;
+        serde_json::from_str::<Value>(&entry).unwrap_or_else(|_| panic!("{entry}"))
+    };
+    let list = async |query: &str| -> Value {
+        let path = format!("/entries?agent=fake&session={session}&{query}");
+        serde_json::from_str(&ask(machine.address, "GET", &path, "").await).unwrap()
+    };
+    let first = add("vote", json!({ "for": 1 })).await;
+    let second = add("vote", json!({ "for": 2 })).await;
+    let other = add("mark", json!("red")).await;
+    assert_eq!(
+        [&first["type"], &first["customType"], &first["data"]],
+        [&json!("custom"), "vote", &json!({ "for": 1 })]
+    );
+    assert!(first["timestamp"].is_string() && first["id"] != second["id"]);
+    assert_eq!(list("type=vote").await, json!([first, second]));
+
+    let is_told = |record: &Value| {
+        let message = &record["message"];
+        message["method"] == "_app.circus/entries"
+            && message["params"] == json!({ "sessionId": session, "entries": [other] })
+            && record["agent"] == "fake"
+    };
+    assert!(records(&machine.journal).iter().any(is_told));
+
+    let ask_page = json!({ "session": session }).to_string();
+    let page = ask(machine.address, "POST", "/agents/fake/history", &ask_page).await;
+    assert_eq!(serde_json::from_str::<Value>(&page).unwrap()["entries"], json!([first, second, other]));
+    let unknown = exchange(machine.address, "GET", "/entries?agent=nobody&session=a&type=b", "", "").await;
+    assert!(unknown.starts_with("HTTP/1.1 404"), "{unknown}");
+    machine.stop().await;
+}
+
 /// The instructions that came with the last request that opened a session.
 fn instructions(folder: &Folder) -> Value {
     serde_json::from_str(&fs::read_to_string(folder.0.join("instructions")).unwrap()).unwrap()

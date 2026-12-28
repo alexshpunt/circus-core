@@ -23,6 +23,7 @@ const NOT_WATCHED: [&str; 2] = ["node_modules", ".git"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub name: Name,
+    pub folder: PathBuf,
     pub main: PathBuf,
     pub is_built_in: bool,
     files: Vec<(PathBuf, u64, Option<SystemTime>)>,
@@ -72,7 +73,7 @@ fn read(folder: &Path, is_built_in: bool) -> Result<Option<Source>> {
         Some(name) => name,
         None => folder.file_name().unwrap_or_default().to_string_lossy().into_owned().try_into()?,
     };
-    Ok(Some(Source { name, main, is_built_in, files: files(folder) }))
+    Ok(Some(Source { name, folder: folder.to_owned(), main, is_built_in, files: files(folder) }))
 }
 
 fn read_part(package: &Path) -> Result<Part> {

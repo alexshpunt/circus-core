@@ -2,11 +2,12 @@
 // agents. The choice is in ~/.circus/voice.json. The keys are not in it, so an agent can read and change the file.
 import { basename, resolve } from "node:path";
 
-import { keep } from "./keys.ts";
+import { refusal } from "../../json-files.mjs";
+import { saved } from "./keys.ts";
 import { MODELS, cancel, download, list, remove, transcribe as transcribeHere } from "./models.ts";
 import { check, SERVICES, transcribe as transcribeThere } from "./services.ts";
 import type { Service } from "./services.ts";
-import { FILE, NOBODY, change, read, refusal } from "./settings.ts";
+import { FILE, NOBODY, change, read } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { readWav } from "./wav.ts";
 
@@ -75,14 +76,14 @@ async function connect({ service: id, key, "key-from": from, model, address }: C
   if (id === "server" && !next.address) throw refusal("usage", "the server needs an --address");
   if (id !== "server" && !next.key) throw refusal("usage", `${wanted.name} needs a --key or --key-from`);
   await check(wanted, next, key);
-  if (key) await keep(id, key);
+  if (key) await saved.set(id, key);
   await change((settings) => ({ ...settings, [id]: next }));
   return show();
 }
 
 async function forget({ source }: { source: string }) {
   known(source);
-  if (service(source)) await keep(source, undefined);
+  if (service(source)) await saved.set(source, undefined);
   else await remove(source);
   await change(({ [source]: _, ...settings }) => ({
     ...settings,

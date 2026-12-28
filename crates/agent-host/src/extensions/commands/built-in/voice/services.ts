@@ -1,6 +1,6 @@
 // The services that take a recording over the network. OpenAI and an own server have the same interface.
+import { refusal } from "../../json-files.mjs";
 import { find } from "./keys.ts";
-import { refusal } from "./settings.ts";
 import type { Choice, Settings } from "./settings.ts";
 import type { Wav } from "./wav.ts";
 

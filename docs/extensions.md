@@ -54,10 +54,30 @@ The name of the folder is the name of the extension. It has only small letters, 
 
 `core.ownAgent(context)` gives the terminal of the agent that runs the command, or `null` for a person at a shell. Do not take `context.terminal` for it: some agents run each command in a terminal of its own, below the terminal of the agent.
 
+`core.ownChat(context)` gives the chat of that agent in Circus, `{ agent, session }`, or `null` if the caller has none.
+
+`core.keys` keeps the keys of services, so that they are not in your settings. `await core.keys.set("weather", key)` saves one, `await core.keys.get("weather")` gives it back or `undefined`, and `await core.keys.set("weather", undefined)` forgets it. They are in `~/.circus/<extension>-keys.json`. In WSL they are encrypted for the Windows account of the user, and elsewhere only the user can read the file.
+
+## Data in a chat
+
+An extension can store data in the history of a chat, such as a vote on a message. It works for all agents, and all windows of Circus get it at once:
+
+```ts
+const chat = await core.ownChat(context);
+await core.host("POST", "/entries", { ...chat, type: "vote", data: { message: id, vote: "yes" } });
+const votes = await core.host("GET", `/entries?${new URLSearchParams({ ...chat, type: "vote" })}`);
+```
+
+- Each entry is `{ type: "custom", customType: "vote", id, timestamp, data }`, and the list has the order in which they came.
+- Nobody can change or delete an entry. To take one back, add another one that says so, and let the last one count.
+- They stay until the chat is closed.
+- The half of the extension in the window gets the entries of the types in `circus.entries` of its `package.json`.
+- `POST /agents/<agent>/history` with `{ session: chat.session }` gives the last part of the conversation, with the IDs of the messages.
+
 ## Rules
 
 - A command of `hc` itself always wins. An extension cannot replace `hc send`.
-- An extension of yours replaces a built-in one with the same name. [Helpers](../crates/agent-host/src/extensions/commands/built-in/helpers/core.ts), which has `hc agents start`, and [Voice](../crates/agent-host/src/extensions/commands/built-in/voice/core.ts), which has `hc voice`, are built in.
+- An extension of yours replaces one of Circus or a built-in one with the same name. [Helpers](../crates/agent-host/src/extensions/commands/built-in/helpers/core.ts), which has `hc agents start`, and [Voice](../crates/agent-host/src/extensions/commands/built-in/voice/core.ts), which has `hc voice`, are built in.
 - All extensions run in one Node.js and can do everything that you can. Install only code that you trust.
 - One that ends Node.js or blocks it for 5 seconds stays off until one of its files changes. Commands of other extensions that ran at that moment fail, and work again in the next call. Terminals and chats do not notice it.
 - What an extension prints goes to the log of the host, `agents.log` in the state folder of the core.

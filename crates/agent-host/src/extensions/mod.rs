@@ -1,6 +1,7 @@
 //! The extensions of Circus as the host sees them: whose data it passes on, and which of them the user turned off.
 //! The host does not understand the data.
 
+pub mod brought;
 pub mod commands;
 mod installed;
 
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::watch;
 
+use self::brought::{Brought, write_files};
 use crate::{
     name::Name,
     stored::write_json,
@@ -118,8 +120,10 @@ impl Extensions {
     }
 
     /// Takes the extensions that the interface brings, in place of the ones that it brought before.
-    pub fn bring(&self, extensions: &[Extension]) -> Result<()> {
+    pub fn bring(&self, brought: &[Brought]) -> Result<()> {
         let sources = self.sources.as_ref().context("the extensions of this host do not change")?;
+        write_files(&sources.brought.with_file_name(brought::FOLDER), brought)?;
+        let extensions: Vec<_> = brought.iter().map(|brought| &brought.extension).collect();
         write_json(&sources.brought, &extensions)?;
         self.read_again();
         Ok(())

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import { refusal } from "./settings.ts";
+import { refusal } from "../../json-files.mjs";
 
 export type Wav = { bytes: Buffer; seconds: number };
 
