@@ -487,7 +487,8 @@ async fn a_helper_starts_by_a_profile_of_the_user() {
 
     let coder = json!({
         "name": "Coder", "description": "Writes code", "agent": "pi", "model": "fake/large", "effort": "low",
-        "instructions": "Write tests first.",
+        // The fake Pi repeats a message that begins with "just".
+        "instructions": "just write tests first.",
     });
     let scout = json!({
         "name": "Scout", "description": "", "agent": "missing", "model": "tiny",
@@ -504,10 +505,11 @@ async fn a_helper_starts_by_a_profile_of_the_user() {
         let sets = |message: &Value| message["method"] == "session/set_config_option";
         journal.until(sets).await["params"]["value"].as_str().unwrap().to_owned()
     };
-    let helper = start(&["coder"]);
+    start(&["coder"]);
     assert_eq!([chosen().await, chosen().await], ["fake/large", "low"]);
-    let terminal = helper["terminal"].as_str().unwrap();
-    wait_until("the task", || text(&s, terminal).contains("Write tests first."));
+    let is_task = |message: &Value| message["params"]["update"]["sessionUpdate"] == "user_message";
+    let task = window.journal().await.until(is_task).await["params"]["update"].to_string();
+    assert!(task.contains(r"just write tests first.\n\nGo"), "{task}");
     start(&["Coder", "--model", "small", "--effort", "off"]);
     assert_eq!([chosen().await, chosen().await], ["fake/small", "off"], "what the agent names wins");
 

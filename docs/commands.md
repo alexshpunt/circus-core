@@ -72,7 +72,7 @@ Options:
       --json  JSON output even in a terminal
   -h, --help  Print help
 
-`hc agents start` gives an agent a task: see `hc agents start --help`.
+`hc agents start` gives an agent a task, and `hc agents profiles` lists the kinds of helpers for it: see `hc agents start --help`.
 ```
 
 ## hc agents claim
@@ -148,6 +148,18 @@ Options:
   -h, --help  Print help
 ```
 
+## hc agents profiles
+
+```text
+The kinds of helpers that your user described, for `hc agents start --profile`
+
+Usage: hc agents profiles [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
 ## hc agents release
 
 ```text
@@ -186,6 +198,7 @@ Start an agent in a chat of its own and give it a task. When an agent runs this,
 Usage: hc agents start [OPTIONS] <message>
 
 Options:
+  --profile <NAME>      One of `hc agents profiles`: it sets the agent, the model and the effort. Your own options win
   --agent <AGENT>       claude, codex, opencode or pi (default: the same as yours)
   --fork                Let the helper start with your whole conversation
   --cwd <CWD>           Its folder (default: this one)
