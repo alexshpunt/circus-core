@@ -264,5 +264,5 @@ async fn an_extension_of_the_user_stands_in_place_of_a_built_in_one() {
     };
     assert_eq!(owner().await, ["agents done", "agents start <message>", "agents profiles"]);
     home.add("helpers", "return 'mine';");
-    assert_eq!(owner().await, ["agents done", "helpers"]);
+    assert_eq!(owner().await, ["helpers", "agents done"]);
 }
