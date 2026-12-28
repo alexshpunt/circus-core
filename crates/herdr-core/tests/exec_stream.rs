@@ -456,6 +456,11 @@ fn harness_selects_tests_with_libtest_options() {
     let exact = run(&["--list", "--test-threads=2", "--nocapture", "--exact", "a_plain_connection_is_refused"]);
     assert_eq!(exact.lines().collect::<Vec<_>>(), ["a_plain_connection_is_refused: test"]);
     assert!(run(&["--list", "--exact", "a_plain_connection"]).is_empty());
+    // What cargo-nextest asks for: every line is a test, and the ignored ones apart.
+    let terse = run(&["--list", "--format", "terse"]);
+    assert_eq!(terse, all);
+    assert!(terse.lines().all(|line| line.ends_with(": test")), "{terse}");
+    assert!(run(&["--list", "--format", "terse", "--ignored"]).is_empty());
 }
 
 fn stdout_arrives_while_the_program_still_runs() {
