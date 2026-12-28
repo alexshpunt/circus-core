@@ -644,7 +644,10 @@ mod tests {
         store.keep_transcript(CHAT, "/b.wav", &json!({ "state": "done", "text": "B" })).unwrap();
         store.keep_transcript(CHAT, "/a.wav", &json!({ "state": "done", "text": "A" })).unwrap();
         let transcripts = |of| store.page(of, None).unwrap().transcripts;
-        assert_eq!(transcripts(CHAT), [json!({ "state": "done", "text": "A" }), json!({ "state": "done", "text": "B" })]);
+        assert_eq!(
+            transcripts(CHAT),
+            [json!({ "state": "done", "text": "A" }), json!({ "state": "done", "text": "B" })]
+        );
         assert!(transcripts(Conversation { session: "s2", ..CHAT }).is_empty());
 
         store.close(CHAT).unwrap();
