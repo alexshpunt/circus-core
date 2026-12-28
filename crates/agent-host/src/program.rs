@@ -74,7 +74,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
 
     let extensions = Extensions::open(folder.join("extensions.json"));
     let bridge = write_bridge(folder)?;
-    let extend = |agent: AgentSpec| agent.extended_by(extensions.clone(), &bridge);
+    let extend =
+        |agent: AgentSpec| agent.extended_by(extensions.clone(), &bridge).recording_to(folder.join("recordings"));
 
     let host = Arc::new(Host::new(
         known_agents(Some(keepers)).into_iter().map(extend).collect(),

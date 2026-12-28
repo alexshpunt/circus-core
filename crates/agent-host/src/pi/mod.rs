@@ -13,6 +13,7 @@ mod rpc;
 mod session;
 mod stored;
 mod tools;
+mod voice;
 
 use std::{
     collections::HashMap,
@@ -27,6 +28,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+pub use self::voice::Recordings;
 use self::{
     process::{StartedPi, open_pi},
     queue::{Delivery, Prompt, prompt_command},
@@ -221,7 +223,8 @@ impl Shared {
         let params = &message["params"];
         let session = self.session(params)?;
         let blocks = params["prompt"].as_array().map_or(&[][..], Vec::as_slice);
-        let (text, images) = content::from_prompt(blocks).map_err(Failure::invalid)?;
+        let recordings = self.agent.recordings.as_ref().filter(|_| session.takes_audio());
+        let (text, images) = content::from_prompt(blocks, recordings).map_err(Failure::invalid)?;
         let delivery = match params["_meta"][DELIVERY].as_str() {
             Some("steer") => Delivery::Steer,
             Some("follow_up") | None => Delivery::FollowUp,
