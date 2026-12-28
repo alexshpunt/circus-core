@@ -203,7 +203,7 @@ async fn data_that_an_extension_stores_in_a_chat_reaches_all_windows_and_stays()
     let other = add("mark", json!("red")).await;
     assert_eq!(
         [&first["type"], &first["customType"], &first["data"]],
-        [&json!("custom"), "vote", &json!({ "for": 1 })]
+        [&json!("custom"), &json!("vote"), &json!({ "for": 1 })]
     );
     assert!(first["timestamp"].is_string() && first["id"] != second["id"]);
     assert_eq!(list("type=vote").await, json!([first, second]));
