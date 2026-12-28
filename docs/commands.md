@@ -118,6 +118,21 @@ Options:
   -h, --help  Print help
 ```
 
+## hc agents close
+
+```text
+Close your helper and all helpers under it for good. Their chats go away from Circus, also after `hc kill`. Only the agents keep their sessions
+
+Usage: hc agents close [OPTIONS] <TERMINAL>
+
+Arguments:
+  <TERMINAL>  
+
+Options:
+      --json  JSON output even in a terminal
+  -h, --help  Print help
+```
+
 ## hc agents connect
 
 ```text

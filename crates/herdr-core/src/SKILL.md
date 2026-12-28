@@ -50,7 +50,7 @@ hc agents start --fork "Write the documents for what we just built."   # knows y
 - As soon as you checked the result of a helper and need nothing more from it, `hc agents close <t>`. It also takes the
   chat away from your user's list, which `hc kill` does not. Before you finish your own work, look for helpers that
   you left. Helpers that you started end with you, but their chats stay in the list.
-  `hc agents claim <t>` follows an agent that you did not start.
+- `hc agents claim <t>` follows an agent that you did not start.
 - If a person talks with your helper, leave it alone: its stops come back to you after `hc agents give-back <t>`.
 - In Codex run `hc` as a command of its own, not in a pipe or after `cd`: only then it may leave the sandbox.
 
