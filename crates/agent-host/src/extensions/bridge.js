@@ -4,11 +4,15 @@ const SWITCHES = Symbol.for('circus:switches');
 const INSTRUCTIONS = Symbol.for('circus:instructions');
 // The type of the stored entry that comes before a message of an extension.
 const EXTENSION_MESSAGE = 'circus:extension-message';
+// The status line that tells the host which voice this Pi takes. The host does not show it.
+const VOICE = 'circus:voice';
 
 export default function (pi) {
   // A reload of the extensions makes them forget their switch, and the host does not know of the reload.
   const switches = globalThis[SWITCHES] ??= new Map();
   const instructions = globalThis[INSTRUCTIONS] ??= new Map();
+  let voice, ui;
+  const tellVoice = () => ui?.setStatus(VOICE, voice?.message === true ? JSON.stringify({ message: true }) : undefined);
   pi.registerCommand('circus-switch', {
     description: 'Circus turned one of its extensions on or off',
     handler: async args => {
@@ -16,6 +20,8 @@ export default function (pi) {
       switches.set(name, on);
       instructions.set(name, text);
       pi.events.emit('circus:switch', { name, on });
+      // A new host turns on all extensions again, and it does not know what this Pi said before.
+      tellVoice();
     },
   });
   pi.registerCommand('circus-send', {
@@ -25,7 +31,16 @@ export default function (pi) {
       pi.events.emit('circus:data', { name, type, data });
     },
   });
-  pi.on('session_start', () => {
+  // An extension that gives recordings to the model says so with circus:voice, and says it again when that changes.
+  pi.events.on('circus:voice', declared => {
+    voice = declared;
+    tellVoice();
+  });
+  pi.on('session_start', (event, ctx) => {
+    // In a terminal the user would see the line.
+    if (ctx.mode === 'rpc') ui = ctx.ui;
+    // Also without a voice: before a reload an extension could have one.
+    tellVoice();
     for (const [name, on] of switches) pi.events.emit('circus:switch', { name, on });
   });
   // A section of its own keeps the rest of the prompt in the cache of the provider.
