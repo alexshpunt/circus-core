@@ -286,8 +286,14 @@ fn extend(s: &Session, name: &str, code: &str) {
 /// The error of a command, as an agent reads it.
 fn refusal(s: &Session, args: &[&str]) -> Value {
     let output = s.cmd().args(args).output().unwrap();
-    assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stdout));
-    serde_json::from_slice::<Value>(&output.stderr).unwrap()["error"].take()
+    let error = serde_json::from_slice::<Value>(&output.stderr).unwrap()["error"].take();
+    let expected = match error["kind"].as_str().unwrap() {
+        "usage" => 2,
+        "invalid_params" => 6,
+        _ => 1,
+    };
+    assert_eq!(output.status.code(), Some(expected), "{error}");
+    error
 }
 
 fn shown(s: &Session, option: &str) -> String {
@@ -311,8 +317,8 @@ fn an_extension_adds_a_command_to_hc_and_to_its_manual() {
     assert_eq!(refusal(&s, &["gret"])["kind"], "usage");
 }
 
-#[test]
-fn helpers_and_terminals_work_on_while_an_extension_ends_node() {
+#[tokio::test]
+async fn helpers_and_terminals_work_on_while_an_extension_ends_node() {
     let mut s = Session::new();
     s.env.push(("HC_QUIET_MS".into(), "100".into()));
     install_fake_pi(&s);
@@ -324,8 +330,13 @@ fn helpers_and_terminals_work_on_while_an_extension_ends_node() {
     let helper = as_parent(&s, &owner, &["agents", "start", "--agent", "pi", "Go"]);
     assert_eq!((&helper["agent"], &helper["followed"]), (&json!("pi"), &json!(true)), "{helper}");
     let host = hosts(&s);
+    let mut window = Window::open(&s).await;
+    let asks = |message: &Value| message["method"] == "elicitation/create";
+    let asked = window.journal().await.until(asks).await["id"].clone();
     assert_eq!(refusal(&s, &["bad"])["kind"], "extension_failed");
 
+    let answer = json!({"action": "accept", "content": {"answer": true}});
+    window.send(json!({"id": asked, "result": answer})).await;
     wait_until("the owner hears about its helper", || text(&s, &owner).contains("<hc>"));
     assert_eq!(hosts(&s), host);
     assert_eq!(get(&s, helper["terminal"].as_str().unwrap())["state"], "running");
