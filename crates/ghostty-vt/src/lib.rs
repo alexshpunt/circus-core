@@ -682,6 +682,12 @@ impl Terminal {
         }
     }
 
+    fn blank_history_row(&self, y: u32) -> bool {
+        let last = self.size().0.saturating_sub(1);
+        self.select(ffi::POINT_HISTORY, (0, y), (last, y))
+            .is_some_and(|row| self.format_with(ffi::FORMAT_VT, Some(&row), false, false).is_empty())
+    }
+
     fn history_rows(&self) -> u32 {
         let mut bar = ffi::Scrollbar::default();
         unsafe { ffi::ghostty_terminal_get(self.raw, ffi::DATA_SCROLLBAR, (&raw mut bar).cast()) };
@@ -796,7 +802,9 @@ impl Terminal {
                 };
                 if let Some((start, end)) = self.grid_ref(ffi::POINT_HISTORY, 0, from).zip(end) {
                     let sel = ffi::Selection { size: size_of::<ffi::Selection>(), start, end, rectangle: false };
-                    out.extend(self.format_with(ffi::FORMAT_VT, Some(&sel), false, reflow));
+                    let text = self.format_with(ffi::FORMAT_VT, Some(&sel), false, reflow);
+                    let has_text = !text.is_empty();
+                    out.extend(text);
                     out.extend(b"\x1b[0m\r");
                     if wraps_into_screen {
                         // The first active cell created the soft wrap across the
@@ -804,7 +812,11 @@ impl Terminal {
                         out.extend_from_slice(&b"\n".repeat(rows.saturating_sub(1) as usize));
                         out.extend(b"\x1b[H");
                     } else {
-                        out.extend_from_slice(&b"\n".repeat(rows as usize + 1));
+                        // The formatter drops the blank rows at the end. Step over them, then
+                        // move the last history row off the screen.
+                        let blank = (from..available).rev().take_while(|&y| self.blank_history_row(y)).count();
+                        let below = if has_text { blank } else { blank.saturating_sub(1) };
+                        out.extend_from_slice(&b"\n".repeat(below + rows as usize));
                         out.extend(b"\x1b[H\x1b[2J");
                     }
                 }
