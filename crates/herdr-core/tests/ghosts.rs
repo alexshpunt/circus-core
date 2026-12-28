@@ -181,8 +181,10 @@ else:
 #[test]
 fn detached_programs_survive_a_normal_exit() {
     let s = Session::new();
-    let script = format!("{} {} sleep 0.3", stubborn(&s, "same", false), stubborn(&s, "detached", true));
-    let t = run(&s, &script);
+    // The end of the terminal hangs up a helper that does not ignore that yet, so the script waits for both.
+    let ready = ["same", "detached"].map(|f| format!("[ -s '{}' ]", s.root.join(f).display())).join(" && ");
+    let helpers = format!("{} {}", stubborn(&s, "same", false), stubborn(&s, "detached", true));
+    let t = run(&s, &format!("{helpers} until {ready}; do sleep 0.05; done"));
     let pids = started(&s, &["same", "detached"]);
     let survivors = Survivors(pids);
     wait_until("finished", || s.json(&["get", &t])["state"] == "finished");
