@@ -197,14 +197,20 @@ Circus keeps its settings in `~/.local/state/herdr-core/default/agents/settings.
 the extensions that are off, and the kinds of helpers. An edit counts from the next use. A file with a mistake changes
 nothing, and `agents.log` in the folder above tells why.
 
-## Voice messages
+## Voice messages and speech
 
-In Circus the user can speak a message. `hc voice show` tells who makes the text of the recordings: `nobody`, a model on
-this computer or a service. With `nobody`, no sound leaves the computer. A service costs money and gets each new
-recording, so choose one only if the user asks for it. Never ask the user for a key in a chat: Settings > Voice messages
-takes it, and `hc voice connect <service> --key-from pi` uses the one that Pi has.
+Circus brings the commands of the group `voice`. They work after it started once, and `--help` after one explains it.
 
-You can edit `~/.circus/voice.json`. A change applies to the next recording:
+The user can speak a message. `used` in the settings tells who makes the text of the recordings. With `nobody`, no sound
+leaves the computer. A service costs money and gets each new recording, so choose one only if the user asks for it. Never
+ask the user for a key in a chat: Settings > Voice messages takes it.
+
+An agent can also say a short message aloud, if the user turned this on in Settings > Spoken messages. Then your
+instructions tell the command. Say what the user must know now and would miss without a look at the chat: the work is
+done, something failed, or you need an answer. Use one or two short sentences. The command tells you what became of them.
+Do not repeat what was not spoken.
+
+You can edit `~/.circus/voice.json`. A change applies to the next recording or message:
 
 ```json
 {
@@ -212,7 +218,8 @@ You can edit `~/.circus/voice.json`. A change applies to the next recording:
   "languages": ["ru", "en"],
   "words": ["Circus", "pull request"],
   "hint": "Informal speech about programming. Keep slang.",
-  "openai": { "model": "gpt-transcribe", "key": "pi" }
+  "openai": { "model": "gpt-transcribe", "key": "pi" },
+  "speech": { "isOn": true, "model": "gpt-realtime-2.1-mini", "voice": "marin", "speed": 1.5, "chats": "open" }
 }
 ```
 
@@ -221,6 +228,7 @@ You can edit `~/.circus/voice.json`. A change applies to the next recording:
   one language.
 - `key` is the place of the key and never the key itself: `saved`, `env:NAME` or `pi`.
 - `server` also has an `address` with the interface of OpenAI, such as `http://localhost:4000/v1`.
+- `speech`: how agents speak. `speed` is from 0.5 to 3. `chats` is `open` for the chat that the user looks at, or `all`.
 
 ## All commands
 
@@ -244,9 +252,6 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents rename <title>` | Names your own chat |
 | `hc agents done` | Tells your user that the task is finished |
 | `hc agents connect` | The connection for windows that show chats. Not for you |
-| `hc voice show`, `hc voice use <source>` | Who makes the text of voice messages, choose another one |
-| `hc voice download <model>`, `hc voice cancel <model>`, `hc voice connect <service>`, `hc voice forget <source>` | Set one up, or remove it |
-| `hc voice transcribe <file>` | Prints the text of a WAV recording |
 | `hc exec <command>` | Runs a command without a terminal |
 | `hc file read <path>`, `hc file write <path>`, `hc file edit <path>` | A file here or on a machine |
 | `hc machine add <host>`, `hc machine ls`, `hc machine login <name>`, `hc machine update <name>`, `hc machine rename <name> <new>`, `hc machine rm <name>` | The other machines |

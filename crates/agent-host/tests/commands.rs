@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command, sync::Arc};
+use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc};
 
 use agent_host::{
     extensions::{
@@ -286,6 +286,19 @@ async fn an_extension_of_the_user_stands_in_place_of_a_built_in_one() {
 }
 
 #[tokio::test]
+async fn a_built_in_extension_of_an_older_version_goes_away() {
+    let home = Home::new("older");
+    let host = home.folder.join("host");
+    let old = host.join("built-in/voice");
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join("core.ts"), "export default () => {};").unwrap();
+    let reach = Reach { core: home.folder.join("hc"), host: home.folder.join("host.sock") };
+    Commands::open_in(home.folder.join("extensions"), &host, home.settings.clone(), reach).unwrap();
+    assert!(!old.exists());
+    assert!(host.join("built-in/helpers/core.ts").exists());
+}
+
+#[tokio::test]
 async fn an_extension_of_the_interface_has_its_commands_without_a_window() {
     let home = Home::new("brought");
     let bring = |word: &str| {
@@ -387,21 +400,4 @@ async fn an_extension_keeps_a_key_that_only_the_user_can_read() {
     let kept: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(kept.as_object().unwrap().keys().collect::<Vec<_>>(), ["gifs"]);
     assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
-}
-
-/// The extension itself is TypeScript.
-#[test]
-fn voice_messages_get_their_text_from_the_chosen_source() {
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/voice.test.mjs");
-    let output = Command::new("node").args(["--test", script]).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
-}
-
-/// It has several files, so all of them must reach the folder of the host.
-#[tokio::test]
-async fn a_built_in_extension_with_several_files_runs() {
-    let home = Home::new("built-in");
-    let Outcome::Help(text) = home.run("voice show --help").await else { panic!("no help") };
-    assert!(text.contains("Usage: hc voice show"), "{text}");
-    assert!(home.commands.list().await.unwrap().problems.is_empty());
 }

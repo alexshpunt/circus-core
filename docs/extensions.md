@@ -77,7 +77,7 @@ const votes = await core.host("GET", `/entries?${new URLSearchParams({ ...chat, 
 ## Rules
 
 - A command of `hc` itself always wins. An extension cannot replace `hc send`.
-- An extension of yours replaces one of Circus or a built-in one with the same name. [Helpers](../crates/agent-host/src/extensions/commands/built-in/helpers/core.ts), which has `hc agents start`, and [Voice](../crates/agent-host/src/extensions/commands/built-in/voice/core.ts), which has `hc voice`, are built in.
+- An extension of yours replaces one of Circus or a built-in one with the same name. [Helpers](../crates/agent-host/src/extensions/commands/built-in/helpers/core.ts), which has `hc agents start`, is built in.
 - All extensions run in one Node.js and can do everything that you can. Install only code that you trust.
 - One that ends Node.js or blocks it for 5 seconds stays off until one of its files changes. Commands of other extensions that ran at that moment fail, and work again in the next call. Terminals and chats do not notice it.
 - What an extension prints goes to the log of the host, `agents.log` in the state folder of the core.
