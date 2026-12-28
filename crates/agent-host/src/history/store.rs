@@ -238,12 +238,13 @@ impl Store {
         Ok(change.commit()?)
     }
 
-    /// Keeps the new ones. An agent can forget old entries, and it never changes one.
-    pub fn keep_entries(&self, of: Conversation, entries: &[Value]) -> Result<()> {
+    /// Keeps the new ones. An agent can forget old entries, and it never changes one. Returns whether it kept them: a
+    /// closed conversation takes nothing.
+    pub fn keep_entries(&self, of: Conversation, entries: &[Value]) -> Result<bool> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if is_closed(&change, of)? {
-            return Ok(());
+            return Ok(false);
         }
         for entry in entries {
             change
@@ -253,7 +254,15 @@ impl Store {
                 )?
                 .execute(params![of.agent, of.session, entry["id"].as_str().unwrap_or_default(), entry.to_string()])?;
         }
-        Ok(change.commit()?)
+        change.commit()?;
+        Ok(true)
+    }
+
+    /// The entries of this type, in the order in which they came.
+    pub fn entries(&self, of: Conversation, kind: &str) -> Result<Vec<Value>> {
+        let mut entries = entries_of(&self.database(), of)?;
+        entries.retain(|entry| entry["customType"] == kind);
+        Ok(entries)
     }
 
     /// Deletes the conversation and remembers that it is closed. What its agent still tells is not written any more.
@@ -478,7 +487,7 @@ fn items_with(
     Ok(items)
 }
 
-/// In the order in which the agent stored them.
+/// In the order in which they were stored.
 fn entries_of(database: &Connection, of: Conversation) -> Result<Vec<Value>> {
     let mut query =
         database.prepare_cached("SELECT entry FROM entries WHERE agent = ? AND session = ? ORDER BY rowid")?;

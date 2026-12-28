@@ -1,7 +1,8 @@
 // The file with the choices. People and agents can edit it, and the next recording follows it.
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+
+import { readJson, refusal, writeJson } from "../../json-files.mjs";
 
 export const NOBODY = "nobody";
 export const FILE = join(homedir(), ".circus", "voice.json");
@@ -26,32 +27,6 @@ export type Settings = {
 };
 
 const FIRST: Settings = { used: NOBODY, languages: [], words: [], hint: "" };
-
-/** An error with a kind and a hint for the caller. */
-export const refusal = (kind: string, message: string, hint = "") => Object.assign(new Error(message), { kind, hint });
-
-export async function readJson(path: string, first: object) {
-  let text: string;
-  try {
-    text = await readFile(path, "utf8");
-  } catch (error: any) {
-    if (error.code === "ENOENT") return first;
-    throw error;
-  }
-  try {
-    return { ...first, ...JSON.parse(text) };
-  } catch (error: any) {
-    throw refusal("bad_settings", `${path} is not valid JSON: ${error.message}`, "correct the file");
-  }
-}
-
-/** Nobody reads half a file, also after a crash. */
-export async function writeJson(path: string, value: object) {
-  await mkdir(dirname(path), { recursive: true });
-  const draft = `${path}.${process.pid}`;
-  await writeFile(draft, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  await rename(draft, path);
-}
 
 export async function read(): Promise<Settings> {
   const settings = await readJson(FILE, FIRST);

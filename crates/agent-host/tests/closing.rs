@@ -133,6 +133,8 @@ async fn a_helper_closes_with_all_helpers_under_it() {
     // What the agent still told arrives late.
     assert!(page().entries.is_empty());
     chats.store.keep_entries(of, std::slice::from_ref(&entry)).unwrap();
+    let new = json!({ "agent": "fake", "session": session, "type": "note", "data": 1 });
+    assert_eq!(chats.post("/entries", &new).await, "The chat is closed");
     assert!(page().entries.is_empty(), "nothing of the conversation comes back");
 
     // The user finds the session at its agent and opens it again.
