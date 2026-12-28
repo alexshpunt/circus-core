@@ -16,6 +16,7 @@ pub mod name;
 mod options;
 pub mod pi;
 pub mod process;
+pub mod profiles;
 mod program;
 pub mod schema;
 pub mod server;
