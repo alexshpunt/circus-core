@@ -36,7 +36,7 @@ pub struct Run {
     pub agent: Arc<Connection>,
     pub folder: PathBuf,
     pub settings: Arc<SettingsFile>,
-    journal: Arc<Journal>,
+    pub journal: Arc<Journal>,
 }
 
 impl Run {
