@@ -7,6 +7,7 @@
 mod client;
 mod core;
 mod door;
+mod family;
 mod files;
 mod mail;
 mod recovery;
@@ -31,6 +32,7 @@ use tokio::{
 
 pub use client::{Keepers, KeptProcess, Past};
 pub use door::{Door, Knock};
+pub use family::Member;
 pub use mail::Letter;
 pub use serve::serve;
 pub use terminals::{CommandTerminal, Terminals, background_of};
@@ -40,6 +42,10 @@ pub use terminals::{CommandTerminal, Terminals, background_of};
 const PROGRAM: &str = "circus-host";
 
 const CONTROL: char = '=';
+
+/// The interface knows the end of an agent by its first word.
+const STOPPED: &str = "Exited: Herdr Core stopped the terminal";
+const LOST: &str = "Lost the connection to the keeper";
 
 type SocketLines = Lines<BufReader<OwnedReadHalf>>;
 

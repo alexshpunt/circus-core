@@ -193,6 +193,9 @@ enum AgentsCmd {
     Claim { terminal: String },
     /// Stop following a helper. It works on, for nobody.
     Release { terminal: String },
+    /// Close your helper and all helpers under it for good. Their chats go away
+    /// from Circus, also after `hc kill`. Only the agents keep their sessions.
+    Close { terminal: String },
     /// Give a helper back to its owner after a person talked with it.
     GiveBack { terminal: String },
     /// Give your own chat a title. Only an agent in a chat of Circus can run this.
@@ -672,6 +675,7 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             AgentsCmd::Last { terminal } => agents::last(&paths, &terminal)?,
             AgentsCmd::Claim { terminal } => agents::claim(&paths, &terminal)?,
             AgentsCmd::Release { terminal } => agents::release(&paths, &terminal)?,
+            AgentsCmd::Close { terminal } => agents::close(&paths, &terminal)?,
             AgentsCmd::GiveBack { terminal } => agents::give_back(&paths, &terminal)?,
             AgentsCmd::Rename { title } => agents::rename(&paths, &title)?,
         },

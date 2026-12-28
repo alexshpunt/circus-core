@@ -19,7 +19,7 @@ use tokio::{
 };
 
 use super::{
-    Frame, Order, Pipe, Report, SocketLines, Typed, control_line,
+    Frame, LOST, Order, Pipe, Report, STOPPED, SocketLines, Typed, control_line,
     door::Knock,
     files::{SessionFiles, Start},
     keep_command,
@@ -45,8 +45,6 @@ const STOP_LIMIT: Duration = Duration::from_secs(2);
 const SIGNAL_DELAY: Duration = Duration::from_millis(200);
 /// The core gives these to each terminal. With them, what the agent starts belongs to its chat.
 const OWN_TERMINAL: [&str; 3] = ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"];
-/// The interface knows the end of an agent by its first word.
-const STOPPED: &str = "Exited: Herdr Core stopped the terminal";
 
 /// The file where hosts connect. It goes away with this value.
 struct SocketFile(PathBuf);
@@ -306,7 +304,11 @@ impl Keeper {
             return;
         }
         tokio::spawn(read_host(lines, self.hosts, received.clone()));
-        self.host = Some(host);
+        if let Some(mut former) = self.host.replace(host) {
+            // Without this word, it looks for the end of the terminal. It can hang, and the new host must not wait.
+            let note = LOST.to_owned();
+            tokio::spawn(async move { former.tell(&control_line(&Report::Exited { note })).await });
+        }
 
         let watch = &mut self.watch;
         let mut waiting = Vec::new();

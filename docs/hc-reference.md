@@ -17,7 +17,12 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   that needs nothing from you waits for the next `<hc>` message to you: the helper waits for its own helpers, asks a
   person, or talks with a person. If you leave a helper that waits for you alone, one reminder comes five minutes
   after you got the news.
-- A helper that you started ends with you, and `hc kill <t>` ends it with its own helpers. One that you claimed stays.
+- `hc agents close <t>` ends a helper that you need no more, with its own helpers, and takes their chats away from
+  Circus. It works for a helper that ended already too. The conversation is gone there, and only the agent keeps its
+  session. The command refuses the helper of another agent, a chat that no agent started and a helper with which a
+  person talks. One such chat under the helper stops the whole command, before anything ends.
+- A helper that you started ends with you, and `hc kill <t>` ends it with its own helpers. Their chats stay in the
+  windows, and a message there wakes them. One that you claimed stays.
 - `hc agents last <t>` prints the last answer whole, up to 20,000 characters. The record of `hc get` and `hc ls` has
   only its beginning. `hc read <t>` shows the conversation as text. Write to a helper with `hc send`.
 - `hc agents claim <t>` follows an agent that runs already, `hc agents release <t>` ends that. One agent has one owner,
