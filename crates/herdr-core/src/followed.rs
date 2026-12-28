@@ -25,6 +25,34 @@ pub struct Following {
     /// The owner left the last stop alone for too long.
     #[serde(default, skip_serializing_if = "Reminder::is_none")]
     pub reminder: Reminder,
+    /// The program itself told that its background work starts its next turn. The core cannot see that work.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_work: bool,
+    /// It waits for its own work for so long that the owner has to know.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waits_long: bool,
+    /// Since when nothing can start its next turn, although it waits for its own work.
+    #[serde(skip)]
+    pub(crate) lost_ms: Option<u64>,
+}
+
+/// What can start the next turn of a child that waits for its own work, the surest last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Caller {
+    Nobody,
+    /// Something that can run for ever, such as a server, or wait for ever, such as an agent that asks a person.
+    Program,
+    /// A helper that works, or news that the child gets as soon as it can.
+    Helper,
+}
+
+/// What the owner has to hear of a child that waits for its own work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Overdue {
+    /// Its work ended, and it did not start again.
+    Lost,
+    /// Its work can take for ever.
+    Long,
 }
 
 /// The one reminder about a stop.
@@ -78,6 +106,7 @@ pub enum Reason {
     ReportedDone,
     AsksOwner,
     WaitsForOwnWork,
+    WaitsLong,
     Finished,
 }
 
@@ -98,6 +127,7 @@ impl Reason {
             Self::ReportedDone => "is done",
             Self::AsksOwner => "asks you",
             Self::WaitsForOwnWork => "waits for its own work",
+            Self::WaitsLong => "has waited for its own work for a long time",
             Self::Finished => "finished its turn",
         }
     }
@@ -140,6 +170,9 @@ pub fn reason(child: &Terminal) -> Option<Reason> {
     }
     Some(match stop.waits_for {
         WaitsFor::User => Reason::WaitsForUser,
+        // The form is for a person, and only the owner can take care that somebody answers it.
+        WaitsFor::OwnWork if has_form(&stop.answer) => Reason::Finished,
+        WaitsFor::OwnWork if following.waits_long => Reason::WaitsLong,
         WaitsFor::OwnWork => Reason::WaitsForOwnWork,
         WaitsFor::Nothing | WaitsFor::Unknown => Reason::Finished,
     })
@@ -151,9 +184,32 @@ pub fn is_forgotten(child: &Terminal, now_ms: u64, limit: Duration) -> bool {
         return false;
     };
     let is_told = child.noted >= child.news && child.seen < child.news;
-    let needs_owner = reason(child).is_some_and(|reason| reason != Reason::Exited && reason.wakes_owner());
+    let needs_owner = reason(child)
+        .is_some_and(|reason| !matches!(reason, Reason::Exited | Reason::WaitsLong) && reason.wakes_owner());
     // Not since the stop itself: an owner can get the news late, for example after a person gave the child back.
     is_told && needs_owner && Duration::from_millis(now_ms.saturating_sub(told_ms)) >= limit
+}
+
+/// Whether the owner has to hear now of a child that waits for its own work. It keeps in the child since when nothing
+/// can start its next turn.
+pub(crate) fn overdue(child: &mut Terminal, caller: Caller, now_ms: u64, limit: Duration) -> Option<Overdue> {
+    let is_over = |since: u64, limit: Duration| Duration::from_millis(now_ms.saturating_sub(since)) >= limit;
+    let waits = matches!(reason(child), Some(Reason::WaitsForOwnWork | Reason::WaitsLong));
+    let stopped_ms = child.status_ms;
+    let following = child.following.as_mut()?;
+    if !waits || caller != Caller::Nobody {
+        following.lost_ms = None;
+    }
+    if !waits {
+        return None;
+    }
+    match caller {
+        // The news of the work is a message, and the child needs a moment to start on it.
+        Caller::Nobody => is_over(*following.lost_ms.get_or_insert(now_ms), limit / 10).then_some(Overdue::Lost),
+        Caller::Program if following.waits_long => None,
+        Caller::Program => is_over(stopped_ms.unwrap_or(now_ms), limit * 6).then_some(Overdue::Long),
+        Caller::Helper => None,
+    }
 }
 
 /// The answer as a note can hold it: no control characters, and only the beginning of a long one.
@@ -188,6 +244,14 @@ fn asks(answer: &str) -> bool {
             return false;
         }
         !in_block && without_code(line).split_whitespace().any(ends_question)
+    })
+}
+
+/// Whether the answer has a form for a person, which Circus shows in place of a `question` block.
+fn has_form(answer: &str) -> bool {
+    answer.lines().any(|line| {
+        let name = line.trim_start().strip_prefix("```").map(|rest| rest.trim_start_matches('`'));
+        name.and_then(|name| name.split_whitespace().next()) == Some("question")
     })
 }
 
@@ -238,6 +302,7 @@ mod tests {
             ("idle", "All tests pass.", WaitsFor::Nothing, Reason::Finished, true),
             ("idle", "All tests pass.", WaitsFor::Unknown, Reason::Finished, true),
             ("idle", "The build runs.", WaitsFor::OwnWork, Reason::WaitsForOwnWork, false),
+            ("idle", "```question\nWhich one?\n```", WaitsFor::OwnWork, Reason::Finished, true),
             ("idle", "Which branch?", WaitsFor::OwnWork, Reason::AsksOwner, true),
             ("idle", "Status: done", WaitsFor::OwnWork, Reason::ReportedDone, true),
             ("idle", "I sent the form.", WaitsFor::User, Reason::WaitsForUser, false),
@@ -297,6 +362,29 @@ mod tests {
         (waits.news, waits.noted) = (1, 1);
         waits.following.as_mut().unwrap().told_ms = Some(1000);
         assert!(!is_forgotten(&waits, later, limit), "nobody has to act");
+    }
+
+    #[test]
+    fn an_owner_hears_of_a_child_whose_work_is_over_or_takes_too_long() {
+        let limit = Duration::from_millis(1000);
+        let mut waits = child("idle", "The build runs.", WaitsFor::OwnWork);
+        waits.status_ms = Some(1000);
+
+        assert_eq!(overdue(&mut waits, Caller::Helper, 9000, limit), None, "a helper has its own end");
+        assert_eq!(overdue(&mut waits, Caller::Program, 6999, limit), None);
+        assert_eq!(overdue(&mut waits, Caller::Program, 7000, limit), Some(Overdue::Long));
+        waits.following.as_mut().unwrap().waits_long = true;
+        assert_eq!(reason(&waits), Some(Reason::WaitsLong));
+        assert_eq!(overdue(&mut waits, Caller::Program, 9000, limit), None, "once");
+
+        assert_eq!(overdue(&mut waits, Caller::Nobody, 9000, limit), None, "the news can be on its way");
+        assert_eq!(overdue(&mut waits, Caller::Program, 9050, limit), None);
+        assert_eq!(overdue(&mut waits, Caller::Nobody, 9100, limit), None, "it counts from the last end");
+        assert_eq!(overdue(&mut waits, Caller::Nobody, 9200, limit), Some(Overdue::Lost));
+
+        let mut finished = child("idle", "All tests pass.", WaitsFor::Nothing);
+        finished.status_ms = Some(1000);
+        assert_eq!(overdue(&mut finished, Caller::Nobody, 9000, limit), None);
     }
 
     #[test]

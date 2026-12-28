@@ -20,9 +20,14 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
 - `hc agents start --fork "<task>"` starts the helper with your whole conversation. This works for an agent that is
   itself a chat of the host, and only with the same agent.
 - The core tells you about each stop: the last answer of the helper comes as a message and starts your turn. A stop
-  that needs nothing from you waits for the next `<hc>` message to you: the helper waits for its own helpers, asks a
+  that needs nothing from you waits for the next `<hc>` message to you: the helper waits for its own work, asks a
   person, or talks with a person. If you leave a helper that waits for you alone, one reminder comes five minutes
   after you got the news.
+- Own work is what starts the next turn of the helper: a helper of its own, a program that it started with `hc run` and
+  whose end it hears of, and the background work of Claude Code and Pi. If all of it ends and the helper does not start
+  again within 30 seconds, you hear of its stop. A program can run for ever, so you also hear once of a helper that
+  waits for one for 30 minutes. A helper that is done while a program of it still runs, such as a server, writes
+  `Status: done` on a line of its answer, and you hear of it at once.
 - `hc agents close <t>` ends a helper that you need no more, with its own helpers, and takes their chats away from
   Circus. It works for a helper that ended already too. The conversation is gone there, and only the agent keeps its
   session. The command refuses the helper of another agent, a chat that no agent started and a helper with which a

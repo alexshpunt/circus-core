@@ -24,6 +24,9 @@ use self::{
     text::{Conversation, text_of},
 };
 
+/// The agent that starts to work again when its background work ends. Codex lists such work too, but stays idle at its
+/// end. The core itself sees the background commands of Pi.
+const STARTS_AGAIN: &str = "claude";
 const PASTE_MODE: &str = "\x1b[?2004h";
 const NO_WRAP: &str = "\x1b[?7l";
 const WRAP: &str = "\x1b[?7h";
@@ -59,11 +62,22 @@ pub enum Report {
     /// The agent has another state or title. The core reads the sequence from the terminal.
     State {
         sequence: String,
-        /// The last answer of an agent that stopped just now.
-        answer: Option<String>,
+        /// Nothing if the agent did not stop just now.
+        stop: Option<Stop>,
     },
+    /// The last background work of an agent that stopped before ended.
+    WorkEnded(Stop),
     /// The user wrote to the agent in a window.
     UserWrites,
+}
+
+/// What only the agent knows about its stop.
+#[derive(Debug)]
+pub struct Stop {
+    /// Its last answer.
+    pub answer: String,
+    /// It has background work whose end starts its next turn.
+    pub has_own_work: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +94,8 @@ pub struct Screen {
     draft: String,
     title: Option<String>,
     works: bool,
+    /// Work in the background starts the next turn.
+    has_own_work: bool,
     accepted: bool,
     /// A message waits for the host.
     delivers: bool,
@@ -99,6 +115,7 @@ impl Screen {
             draft: String::new(),
             title,
             works: false,
+            has_own_work: false,
             accepted: false,
             delivers: false,
             questions: HashMap::new(),
@@ -174,6 +191,13 @@ impl Screen {
     fn learn(&mut self, update: &Value) {
         if update["sessionUpdate"] == "state_update" {
             self.works = update["state"] != "idle";
+            let had_own_work = self.has_own_work;
+            self.has_own_work =
+                self.name == STARTS_AGAIN && update["background"].as_array().is_some_and(|work| !work.is_empty());
+            let is_idle = matches!(self.reported, Some((Status::Idle, _)));
+            if !self.works && is_idle && had_own_work && !self.has_own_work {
+                let _ = self.reports.send(Report::WorkEnded(self.stop()));
+            }
             if !self.works {
                 // An agent that stopped waits for no answer.
                 self.questions.clear();
@@ -202,6 +226,10 @@ impl Screen {
         let _ = self.reports.send(Report::UserWrites);
     }
 
+    fn stop(&self) -> Stop {
+        Stop { answer: self.answer.text(), has_own_work: self.has_own_work }
+    }
+
     /// Tells the core the state in OSC 7501, if it changed.
     fn report(&mut self) {
         let status = if !self.questions.is_empty() {
@@ -225,8 +253,8 @@ impl Screen {
         let sequence = format!("\x1b]7501;state={state}:app={}{title}\x1b\\", self.name);
         let last = self.reported.replace(report);
         let has_stopped = status != Status::Working && last.is_some_and(|(last, _)| last != status);
-        let answer = has_stopped.then(|| self.answer.text());
-        let _ = self.reports.send(Report::State { sequence, answer });
+        let stop = has_stopped.then(|| self.stop());
+        let _ = self.reports.send(Report::State { sequence, stop });
     }
 
     /// Puts the lines above the input line.
@@ -287,4 +315,46 @@ pub fn write(text: &str) {
     // The agent works on without its terminal.
     let _ = terminal.write_all(text.as_bytes());
     let _ = terminal.flush();
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// What the core hears of the background work after each state that the agent reports. Nothing for a new state
+    /// without a stop.
+    fn told(agent: &str, states: &[(&str, Value)]) -> Vec<Option<bool>> {
+        let (sender, mut reports) = mpsc::unbounded_channel();
+        let mut screen = Screen::open(agent, None, sender);
+        for (state, background) in states {
+            let update = json!({ "sessionUpdate": "state_update", "state": state, "background": background });
+            screen.show(Sign::Update(update));
+        }
+        let mut told = Vec::new();
+        while let Ok(report) = reports.try_recv() {
+            told.push(match report {
+                Report::State { stop, .. } => stop.map(|stop| stop.has_own_work),
+                Report::WorkEnded(stop) => Some(stop.has_own_work),
+                Report::UserWrites => panic!("nobody wrote"),
+            });
+        }
+        told
+    }
+
+    #[test]
+    fn the_core_hears_of_background_work_that_starts_the_agent_again() {
+        let build = json!([{ "type": "terminal", "terminalId": "t1" }]);
+        let states = [("running", json!([])), ("idle", build), ("idle", json!([])), ("idle", json!([]))];
+        assert_eq!(told("claude", &states), [None, Some(true), Some(false)], "its end is news, but only once");
+        assert_eq!(told("codex", &states), [None, Some(false)], "it stays idle at the end of its work");
+    }
+
+    #[test]
+    fn an_agent_that_starts_again_tells_its_end_of_the_work_with_the_next_stop() {
+        let build = json!([{ "type": "terminal", "terminalId": "t1" }]);
+        let states = [("running", json!([])), ("idle", build), ("running", json!([])), ("idle", json!([]))];
+        assert_eq!(told("claude", &states), [None, Some(true), None, Some(false)]);
+    }
 }

@@ -37,8 +37,10 @@ pub fn pass_on(start: &Start) -> mpsc::UnboundedSender<Report> {
 
 async fn tell(core: &Core, terminal: &str, report: &Report) -> anyhow::Result<()> {
     match report {
-        Report::State { answer: Some(answer), .. } => timeout(CORE_LIMIT, core.stopped(terminal, answer)).await?,
-        Report::State { answer: None, .. } => Ok(()),
+        Report::State { stop: Some(stop), .. } | Report::WorkEnded(stop) => {
+            timeout(CORE_LIMIT, core.stopped(terminal, stop)).await?
+        }
+        Report::State { stop: None, .. } => Ok(()),
         Report::UserWrites => timeout(CORE_LIMIT, core.user_writes(terminal)).await?,
     }
 }
