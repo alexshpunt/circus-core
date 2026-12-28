@@ -132,6 +132,13 @@ async fn an_agent_renames_its_own_chat() {
     let unknown = exchange(address, "GET", &path("none"), "", "").await;
     assert!(unknown.starts_with("HTTP/1.1 404"), "{unknown}");
 
+    // The user copies the address of a chat for another agent.
+    let path = |session: &str| format!("/sessions/{session}/terminal");
+    let answer = ask(address, "GET", &path(chat["session"].as_str().unwrap()), "").await;
+    assert_eq!(serde_json::from_str::<Value>(&answer).unwrap(), json!({ "terminal": chat["terminal"] }));
+    let unknown = exchange(address, "GET", &path("none"), "", "").await;
+    assert!(unknown.starts_with("HTTP/1.1 404"), "{unknown}");
+
     let before = records(&journal).len();
     for refused in
         [json!({ "terminal": "/no/terminal", "title": "A" }), json!({ "terminal": chat["terminal"], "title": " " })]

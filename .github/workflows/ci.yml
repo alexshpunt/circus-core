@@ -1,4 +1,4 @@
-# Every master or develop push and PR: clippy on Windows, and all tests on Windows and Linux.
+# Every master or develop push, every PR and every night: clippy on Windows, and all tests on Windows and Linux.
 #
 # Rust caches use one pinned toolchain and only master and develop runs save, so PR
 # caches can't evict the ones everybody restores. libghostty-vt stays with
@@ -10,6 +10,9 @@ on:
     branches: [master, develop]
   # No paths-ignore here: CI is required to merge, so every PR needs it.
   pull_request:
+  # Every night on develop. The nightly report of circus-app reads the result and opens an issue there.
+  schedule:
+    - cron: '17 1 * * *'
   workflow_dispatch:
 
 permissions:
