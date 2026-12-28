@@ -10,8 +10,8 @@ use std::ffi::OsString;
 
 /// In the home of the user.
 const FOLDER: &str = ".circus/extensions";
-/// The commands of the built-in extensions are in this group.
-const BUILT_IN_GROUP: &str = "agents";
+/// The commands of the built-in extensions are in these groups.
+const BUILT_IN_GROUPS: [&str; 2] = ["agents", "voice"];
 const REPOSITORY: &str = "https://github.com/alexshpunt/circus-core/blob/develop";
 
 pub(super) enum Answer {
@@ -31,7 +31,7 @@ pub(super) fn run(args: &[OsString]) -> Option<Result<Answer, RpcError>> {
         argv.push("--help".into());
     }
     // A wrong word must not start the core for nothing.
-    if argv.first().is_none_or(|word| word != BUILT_IN_GROUP) && !user_has_some() {
+    if argv.first().is_none_or(|word| !BUILT_IN_GROUPS.contains(&&**word)) && !user_has_some() {
         return None;
     }
     argv.extend(rest);
@@ -125,4 +125,24 @@ fn user_has_some() -> bool {
     std::env::home_dir()
         .and_then(|home| std::fs::read_dir(home.join(FOLDER)).ok())
         .is_some_and(|mut entries| entries.next().is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BUILT_IN_GROUPS;
+    use std::{fs, path::Path};
+
+    /// A group that is not in the list works only for a user with extensions of their own.
+    #[test]
+    fn every_built_in_command_is_in_a_known_group() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-host/src/extensions/commands/built-in");
+        for extension in fs::read_dir(folder).unwrap() {
+            let code = fs::read_to_string(extension.unwrap().path().join("core.ts")).unwrap();
+            for command in code.split("core.addCommand(").skip(1) {
+                let name = command.trim_start().trim_start_matches('"');
+                let group = name.split_whitespace().next().unwrap();
+                assert!(BUILT_IN_GROUPS.contains(&group), "{group}");
+            }
+        }
+    }
 }
