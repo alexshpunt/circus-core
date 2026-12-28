@@ -1,30 +1,31 @@
 //! The journal: every message in order, in one file for each run. The interface reads it from there, also when it
 //! connects late, and we can look at a run again.
 
+mod lines;
 mod old_files;
 mod reader;
 
 use std::{
     fs::{self, File},
-    os::unix::fs::FileExt,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
+    thread,
+    time::Duration,
 };
 
 use anyhow::{Context, Result};
 use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::watch;
+use tokio::sync::{OwnedSemaphorePermit, watch};
 
+pub use lines::Line;
+use lines::Lines;
 use old_files::{NAME_FORMAT, remove_old_files};
-use reader::Written;
-pub use reader::{Line, Reader};
+pub use reader::Reader;
 
 /// Former runs keep this much on the disk together.
 const OLD_FILES_LIMIT: u64 = 1024 * 1024 * 1024;
-/// A reader finds its first line from the mark before it. A mark for each line would take memory without a limit.
-const LINES_PER_MARK: usize = 1024;
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -80,24 +81,11 @@ impl Entry {
     }
 }
 
-#[derive(Serialize)]
-struct Record<'a> {
-    seq: usize,
-    time: String,
-    #[serde(flatten)]
-    entry: &'a Entry,
-}
-
 pub struct Journal {
     path: PathBuf,
-    file: Arc<File>,
-    state: Mutex<State>,
-}
-
-struct State {
-    written: watch::Sender<Written>,
-    /// Where the file has the ends of the lines 0, 1024, 2048 and so on.
-    marks: Vec<u64>,
+    lines: Arc<Lines>,
+    /// Wakes the readers for a new line, and at its end because no more lines come.
+    news: watch::Sender<()>,
 }
 
 impl Journal {
@@ -116,8 +104,11 @@ impl Journal {
             .open(&path)
             .with_context(|| format!("create {}", path.display()))?;
 
-        let (written, _) = watch::channel(Written::default());
-        Ok(Self { path, file: Arc::new(file), state: Mutex::new(State { written, marks: vec![0] }) })
+        let lines = Arc::new(Lines::new(file));
+        let writer = lines.clone();
+        // A thread of its own, because one slow write to the disk would stop all agents on a thread of the runtime.
+        thread::Builder::new().name("journal".to_owned()).spawn(move || writer.write_all())?;
+        Ok(Self { path, lines, news: watch::Sender::new(()) })
     }
 
     pub fn path(&self) -> &Path {
@@ -129,38 +120,38 @@ impl Journal {
         name.to_string_lossy().into_owned()
     }
 
-    /// Writes the entry and returns its number.
+    /// Adds the entry and returns its number. The readers get it at once. The file gets it as soon as the disk can.
     pub fn append(&self, entry: &Entry) -> Result<usize> {
-        let mut state = self.state.lock().expect("no code panics while it holds the journal");
-        let written = *state.written.borrow();
-        let seq = written.lines + 1;
-        let time = format!("{:.3}", Timestamp::now());
-        let mut line = serde_json::to_vec(&Record { seq, time, entry })?;
-        line.push(b'\n');
-
-        // The next line overwrites one that a full disk cut off.
-        self.file.write_all_at(&line, written.bytes).with_context(|| format!("write {}", self.path.display()))?;
-
-        let bytes = written.bytes + line.len() as u64;
-        if seq.is_multiple_of(LINES_PER_MARK) {
-            state.marks.push(bytes);
-        }
-        state.written.send_replace(Written { lines: seq, bytes });
+        // Before anything that the other agents wait for: an entry can have megabytes.
+        let entry = serde_json::to_string(entry)?;
+        let seq = self.lines.add(&entry);
+        self.news.send_replace(());
         Ok(seq)
+    }
+
+    /// Gives the room back when the file has all lines until now.
+    pub fn release(&self, room: OwnedSemaphorePermit) {
+        self.lines.release(room);
+    }
+
+    /// Waits until the file has all lines until now. Returns whether it was in time.
+    pub fn flush(&self, limit: Duration) -> bool {
+        self.lines.wait_for_file(limit)
     }
 
     /// Reads the lines after `seq` and then each new one.
     pub fn read_after(&self, seq: usize) -> Reader {
-        let state = self.state.lock().expect("no code panics while it holds the journal");
-        // A number from another journal can be too high. Its reader gets only what is new.
-        let last_seen = seq.min(state.written.borrow().lines);
-        let mark = last_seen / LINES_PER_MARK;
-        let start = Written { lines: mark * LINES_PER_MARK, bytes: state.marks[mark] };
-        Reader::new(self.file.clone(), state.written.subscribe(), start, last_seen)
+        Reader::new(self.lines.clone(), self.news.subscribe(), seq)
     }
 }
 
-/// The journal as one agent sees it. A line that cannot be written goes to the terminal and does not stop the agent.
+impl Drop for Journal {
+    fn drop(&mut self) {
+        self.lines.end();
+    }
+}
+
+/// The journal as one agent sees it.
 #[derive(Clone)]
 pub struct AgentLog {
     agent: String,
@@ -176,9 +167,14 @@ impl AgentLog {
         Entry::new(&self.agent, direction)
     }
 
-    /// Writes the entry and returns its number.
+    /// Adds the entry and returns its number.
     pub fn add(&self, entry: &Entry) -> Option<usize> {
         self.journal.append(entry).inspect_err(|error| eprintln!("{}: {error:#}", self.agent)).ok()
+    }
+
+    /// See `Journal::release`.
+    pub fn release(&self, room: OwnedSemaphorePermit) {
+        self.journal.release(room);
     }
 
     pub fn text(&self, direction: Direction, text: String) {

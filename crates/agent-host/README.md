@@ -112,6 +112,8 @@ A question that nobody answered, such as a permission, comes again after the rep
 
 A keeper drops a host that does not read for 10 seconds, and the agent works on. The host then writes `Lost the connection to the keeper (session <id>)` to the journal. The session is no longer open in the host until the interface resumes it with a replay.
 
+A slow disk alone does not stop the host from reading: up to 32 MB of lines from all agents wait in its memory for the journal and the history. When they are full, the host reads only about 256 KB in 5 seconds from each agent until the disk goes on. An agent that prints more waits.
+
 ### Chats in hc
 
 The terminal of a chat behaves like the terminal of an ordinary agent, with each of the four agents.
@@ -199,7 +201,7 @@ Each line is one JSON object with `seq`, `time`, `agent` and `direction`. The ot
 | `skipped` | Why a raw record has no ACP message |
 | `problems` | What breaks the schema, or that the converter does not know the record |
 
-The host reads the journal for an interface from its file, so the memory of the host does not grow with it. Each start of the host makes a new file. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. A new file does not repeat what an agent did before this host. A line tells the number of these events, and the file of the former host has the ones that it heard. What happened while no host ran is in no file. For the stored entries that the host reads when it opens a session of Pi, the file has only their number. The current file has no limit: a day with several busy chats can write gigabytes.
+A thread of its own writes the journal, so no agent and no interface waits for the disk. An interface gets the newest lines from memory and the older ones from the file, so the memory of the host does not grow with the journal. If a write fails, for example on a full disk, the file misses these lines. The numbers of the others stay, and `agents.log` names the missing ones. Each start of the host makes a new file. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. A new file does not repeat what an agent did before this host. A line tells the number of these events, and the file of the former host has the ones that it heard. What happened while no host ran is in no file. For the stored entries that the host reads when it opens a session of Pi, the file has only their number. The current file has no limit: a day with several busy chats can write gigabytes.
 
 The host also uses [one heap for all threads](./src/program.rs). With the heaps of glibc for each thread, a replay of a recorded run took 1.3 GB instead of 0.3 GB.
 

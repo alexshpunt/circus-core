@@ -26,11 +26,14 @@ use crate::{
     schema::Schema,
     server::{self, Host},
     summaries::SettingsFile,
+    waiting::waiting,
 };
 
 const USAGE: &str = "usage: host <socket> <folder> <Herdr Core> | keep <folder> <session>";
 const PRIVATE: u32 = 0o700;
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
+/// How long the end of the host waits for a slow disk.
+const LAST_LINES_LIMIT: Duration = Duration::from_secs(5);
 
 /// Runs until the program is over. Call it first: it changes how this process uses memory.
 pub fn main(arguments: Vec<String>) -> Result<()> {
@@ -85,7 +88,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let host = Arc::new(Host::new(
         known_agents(Some(keepers)).into_iter().map(extend).collect(),
         extensions,
-        journal,
+        journal.clone(),
         Arc::new(Schema::pinned()),
         Arc::new(Store::open(&folder.join("history.sqlite"))?),
         settings,
@@ -105,6 +108,12 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         _ = core_ends => {}
     }
     host.leave_all().await;
+    waiting(move || {
+        if !journal.flush(LAST_LINES_LIMIT) {
+            eprintln!("The disk is too slow for the last lines of the journal");
+        }
+    })
+    .await;
     Ok(())
 }
 

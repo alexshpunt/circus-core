@@ -288,6 +288,27 @@ fn help_leads_to_the_one_manual() {
 }
 
 #[test]
+fn a_newer_text_replaces_the_built_in_one_only_for_its_version() {
+    let s = Session::new();
+    let manual = || String::from_utf8(s.hc(&["--skill"]).stdout).unwrap();
+    let built_in = manual();
+    let write = |version: &str, path: &str, text: &str| {
+        let file = s.root.join(".local/share/herdr-core/manual").join(version).join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+
+    write("0.0.1", "crates/herdr-core/src/SKILL.md", "# Of another version\n");
+    assert_eq!(manual(), built_in);
+
+    write(env!("CARGO_PKG_VERSION"), "crates/herdr-core/src/SKILL.md", "# Newer\n");
+    write(env!("CARGO_PKG_VERSION"), "skills/hc-extensions/SKILL.md", "---\nname: x\n---\n\n# Newer steps\n");
+    assert_eq!(manual(), "# Newer\n");
+    let extensions = String::from_utf8(s.hc(&["--skill", "extensions"]).stdout).unwrap();
+    assert!(extensions.starts_with("# Newer steps\n\n# Extensions\n"), "the other text stays built in: {extensions}");
+}
+
+#[test]
 fn hc_carries_the_license_of_everything_it_includes() {
     let s = Session::new();
     let notices = String::from_utf8(s.hc(&["--licenses"]).stdout).unwrap();

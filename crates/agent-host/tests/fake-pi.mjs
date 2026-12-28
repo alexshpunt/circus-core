@@ -74,6 +74,22 @@ function startRun(compacts) {
   print({ type: "extension_ui_request", id: "q1", method: "confirm", title: "Read it?", message: "a.txt" });
 }
 
+// Writes a short part each few milliseconds. Each one starts with its number.
+function flood(parts) {
+  print({ type: "agent_start" });
+  show({ ...user, content: "flood", timestamp: 1000 });
+  const message = { ...thinks, content: [{ type: "text", text: "" }], timestamp: 1001, stopReason: "stop" };
+  show(message);
+  let part = 0;
+  const timer = setInterval(() => {
+    stream({ type: "text_delta", contentIndex: 0, delta: `${part++} ${"x".repeat(500)}\n` });
+    if (part < parts) return;
+    clearInterval(timer);
+    print({ type: "message_end", message });
+    print({ type: "agent_settled", aborted: false });
+  }, 10);
+}
+
 function endRun() {
   print({ type: "tool_execution_end", toolCallId: "t1", toolName: "read", result, isError: false, durationMs: 4 });
   show(result);
@@ -123,6 +139,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       keep({ type: "custom", customType, data: rest.message });
       print({ type: "entry_appended", entry: entries.at(-1) });
     }
+    return;
+  }
+  if (type === "prompt" && rest.message.startsWith("flood ")) {
+    respond({ disposition: "started" });
+    return flood(Number(rest.message.slice(6)));
+  }
+  if (type === "prompt" && rest.message.startsWith("noise ")) {
+    respond({ disposition: "started" });
+    for (let line = Number(rest.message.slice(6)); line > 0; line--) process.stdout.write(`${"x".repeat(140_000)}\n`);
     return;
   }
   if (type === "prompt" && rest.message.startsWith("just")) {

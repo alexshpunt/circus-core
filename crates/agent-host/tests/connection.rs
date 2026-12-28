@@ -70,8 +70,8 @@ async fn journal_holds_both_directions_and_the_schema_problems() {
     assert_eq!(broken[0]["message"]["params"]["update"]["content"]["text"], "No message ID");
 
     agent.stop().await;
-    let file = std::fs::read_to_string(journal.path()).unwrap();
-    assert!(file.lines().last().unwrap().contains("Exited"));
+    let last = common::records(&journal).pop().unwrap();
+    assert!(last["text"].as_str().unwrap().contains("Exited"));
 }
 
 #[tokio::test]

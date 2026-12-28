@@ -210,7 +210,7 @@ async fn send_message(
     Json(message): Json<Value>,
 ) -> Result<StatusCode, Failure> {
     let connection = host.running(host.slot(&id)?).await?;
-    host.reopen(&id, &message)?;
+    host.reopen(&id, &message).await?;
     connection.send(message)?;
     Ok(StatusCode::ACCEPTED)
 }

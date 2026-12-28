@@ -29,6 +29,7 @@ use crate::{
     convert::meta::{BACKGROUND, FROM_CORE, TIME},
     extensions::ENTRIES,
     journal::AgentLog,
+    waiting::waiting,
 };
 use item::key_of;
 use merge::Replay;
@@ -47,16 +48,26 @@ fn tell(session: &str, update: &Value) -> Value {
     })
 }
 
-/// Writes down what one agent tells, and tells the stored conversation in place of its replay.
+/// Writes down what one agent tells, and tells the stored conversation in place of its replay. A slow disk stops the
+/// methods that use the store, so call them only where a thread may wait. [`Self::sent`] never waits.
 pub struct Recorder {
     agent: String,
     store: Arc<Store>,
     log: AgentLog,
     /// Each update of a replay has a time. So an update without one is live, also while a replay is on its way.
     has_dated_replays: bool,
+    /// The lock stays taken while the store reads and writes.
     state: Mutex<State>,
+    /// What `state` does not know yet.
+    sent: Mutex<Vec<Sent>>,
     /// A block of work can be finished now, or the interface got older ones.
     work_changed: Notify,
+}
+
+/// A message to the agent that the history needs.
+enum Sent {
+    ReplayRequest { id: String, session: String },
+    FromCore { session: String, text: String },
 }
 
 #[derive(Default)]
@@ -120,6 +131,7 @@ impl Recorder {
             log,
             has_dated_replays,
             state: Mutex::default(),
+            sent: Mutex::default(),
             work_changed: Notify::new(),
         }
     }
@@ -127,21 +139,18 @@ impl Recorder {
     /// Notices a message to the agent that asks for a replay or that Core wrote.
     pub fn sent(&self, message: &Value) {
         let params = &message["params"];
-        if let (Some(session), true) = (params["sessionId"].as_str(), params["_meta"][FROM_CORE] == true) {
-            let blocks = params["prompt"].as_array().into_iter().flatten();
-            let text: String = blocks.filter_map(|block| block["text"].as_str()).collect();
-            if let Err(error) = self.store.keep_core_message(self.of(session), &text) {
-                self.failed::<()>(&error);
-            }
-        }
-        let (Some(session), false) = (params["sessionId"].as_str(), params["replayFrom"].is_null()) else {
+        let Some(session) = params["sessionId"].as_str() else {
             return;
         };
-        let mut state = self.state();
-        state.requests.insert(message["id"].to_string(), session.to_owned());
-        let session = state.sessions.entry(session.to_owned()).or_default();
-        // Two windows can ask one after the other. The past comes only once.
-        session.replay.get_or_insert_default();
+        let mut sent = self.sent.lock().expect("no code panics while it holds the messages");
+        if params["_meta"][FROM_CORE] == true {
+            let blocks = params["prompt"].as_array().into_iter().flatten();
+            let text = blocks.filter_map(|block| block["text"].as_str()).collect();
+            sent.push(Sent::FromCore { session: session.to_owned(), text });
+        }
+        if !params["replayFrom"].is_null() {
+            sent.push(Sent::ReplayRequest { id: message["id"].to_string(), session: session.to_owned() });
+        }
     }
 
     /// Takes a message of the agent. Returns the messages that the interface gets in its place, if it does not
@@ -398,7 +407,7 @@ impl Recorder {
 
     async fn save_soon(self: Arc<Self>) {
         sleep(SAVE_DELAY).await;
-        self.save();
+        waiting(move || self.save()).await;
     }
 
     fn save_session(&self, id: &str, session: &mut Session) {
@@ -424,7 +433,24 @@ impl Recorder {
         Conversation { agent: &self.agent, session }
     }
 
+    /// The state with everything that was sent until now. So it knows each request before the agent answers it.
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().expect("no code panics while it holds the history")
+        let mut state = self.state.lock().expect("no code panics while it holds the history");
+        let sent = mem::take(&mut *self.sent.lock().expect("no code panics while it holds the messages"));
+        for sent in sent {
+            match sent {
+                Sent::ReplayRequest { id, session } => {
+                    state.requests.insert(id, session.clone());
+                    // Two windows can ask one after the other. The past comes only once.
+                    state.sessions.entry(session).or_default().replay.get_or_insert_default();
+                }
+                Sent::FromCore { session, text } => {
+                    if let Err(error) = self.store.keep_core_message(self.of(&session), &text) {
+                        self.failed::<()>(&error);
+                    }
+                }
+            }
+        }
+        state
     }
 }

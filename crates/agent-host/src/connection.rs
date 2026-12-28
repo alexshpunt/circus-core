@@ -3,12 +3,14 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, Weak},
+    thread,
     time::Duration,
 };
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use tokio::{
+    runtime::Handle,
     sync::{mpsc, oneshot},
     time::timeout,
 };
@@ -29,6 +31,7 @@ use crate::{
     pi::PiAgent,
     schema::{Handler, Part, Schema},
     summaries::{self, SettingsFile},
+    waiting::waiting,
 };
 
 const PROTOCOL_VERSION: u64 = 2;
@@ -76,7 +79,10 @@ async fn write_lines(connection: Weak<Connection>, recorder: Arc<Recorder>, sett
     loop {
         tokio::select! {
             () = recorder.work_changed() => {}
-            _ = chosen.changed() => recorder.try_failed_work_again(),
+            _ = chosen.changed() => {
+                let recorder = recorder.clone();
+                waiting(move || recorder.try_failed_work_again()).await;
+            }
         }
         match connection.upgrade() {
             Some(connection) => connection.write_missing_lines().await,
@@ -118,7 +124,12 @@ impl Connection {
             open_requests: Mutex::default(),
             own_requests: Mutex::default(),
         });
-        tokio::spawn(connection.clone().read_told(told));
+        let (reader, runtime) = (connection.clone(), Handle::current());
+        // A thread of its own, because the history waits for the disk after each message.
+        thread::Builder::new().name(format!("told by {}", connection.agent.id)).spawn(move || {
+            let _runtime = runtime.enter();
+            reader.read_told(told);
+        })?;
 
         if let Err(error) = connection.shake_hands().await {
             connection.stop().await;
@@ -174,7 +185,7 @@ impl Connection {
 
     /// Returns when the processes of the agent are gone.
     pub async fn stop(&self) {
-        self.recorder.save();
+        self.save_all().await;
         match &self.peer {
             Peer::Acp(agent) => agent.stop().await,
             Peer::Pi(pi) => pi.stop().await,
@@ -183,11 +194,16 @@ impl Connection {
 
     /// Ends the connection. What has a keeper works on, everything else stops.
     pub async fn leave(&self) {
-        self.recorder.save();
+        self.save_all().await;
         match &self.peer {
             Peer::Acp(agent) => agent.leave().await,
             Peer::Pi(pi) => pi.leave().await,
         }
+    }
+
+    async fn save_all(&self) {
+        let recorder = self.recorder.clone();
+        waiting(move || recorder.save()).await;
     }
 
     /// Makes a request of the host itself and returns its result.
@@ -227,8 +243,8 @@ impl Connection {
         Ok(())
     }
 
-    async fn read_told(self: Arc<Self>, mut told: mpsc::UnboundedReceiver<Told>) {
-        while let Some(told) = told.recv().await {
+    fn read_told(&self, mut told: mpsc::UnboundedReceiver<Told>) {
+        while let Some(told) = told.blocking_recv() {
             match told {
                 Told::Message(Converted { message, cause, is_past }) => {
                     if is_past {
@@ -239,6 +255,7 @@ impl Connection {
                 }
                 Told::Typed { session, typed } => self.pass_typed(&session, typed),
                 Told::SessionEnded(session) => self.recorder.session_ended(&session),
+                Told::Room(room) => self.log.release(room),
             }
         }
         // Wakes everyone who waits for an answer which cannot come any more.
@@ -301,13 +318,20 @@ impl Connection {
             let Some(choice) = settings.choice(&self.agent.id) else {
                 return;
             };
-            let Some(work) = self.recorder.next_work(settings.part_size) else {
+            let (recorder, part_size) = (self.recorder.clone(), settings.part_size);
+            let Some(work) = waiting(move || recorder.next_work(part_size)).await else {
                 return;
             };
-            let line = summaries::write_line(&self.agent.ask_once, &settings, choice, &work)
-                .await
-                .and_then(|line| self.recorder.keep_line(&work, &line));
-            match line {
+            let line = summaries::write_line(&self.agent.ask_once, &settings, choice, &work).await;
+            let recorder = self.recorder.clone();
+            let kept = waiting(move || {
+                let kept = line.and_then(|line| recorder.keep_line(&work, &line));
+                kept.map_err(|error| {
+                    recorder.skip_work(&work);
+                    error.context(format!("No line for {}", work.key()))
+                })
+            });
+            match kept.await {
                 Ok(told) => {
                     failed_lines = 0;
                     if let Some(message) = told {
@@ -316,8 +340,7 @@ impl Connection {
                 }
                 Err(error) => {
                     failed_lines += 1;
-                    self.recorder.skip_work(&work);
-                    self.log.note(format!("No line for {}: {error:#}", work.key()));
+                    self.log.note(format!("{error:#}"));
                 }
             }
         }
