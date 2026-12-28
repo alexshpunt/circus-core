@@ -102,11 +102,12 @@ fn a_child_that_waits_for_its_own_program_does_not_call_until_it_stops_without_o
     let s = session(60_000);
     let owner = run(&s, "boss", OWNER);
     let build = script(&s, "w b; echo built");
-    let child = run(
-        &s,
-        "lead",
-        "stty -echo; r state=working; w a; r state=idle; read -r l; r state=working; w c; r state=idle; sleep 100",
+    // As an agent, it starts to work a moment after the whole message.
+    let hears = "while read -r l; do case $l in Read:*) break;; esac; done; sleep 0.5";
+    let body = format!(
+        "stty -echo; r state=working; w a; r state=idle; {hears}; r state=working; w c; r state=idle; sleep 100"
     );
+    let child = run(&s, "lead", &body);
     follow(&s, &child, Some(&owner));
     wait_state(&s, &child, "working");
     let program = as_parent(&s, &child, &["run", "--bg", "sh", "-c", &build]);
