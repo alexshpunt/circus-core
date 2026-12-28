@@ -251,6 +251,7 @@ impl Member {
             match output {
                 Output::Line(line) => self.receive(line),
                 Output::Typed(typed) => self.take_typed(typed),
+                Output::Room(room) => self.sink.release(room),
                 Output::ErrorLine(line) => self.log.text(Direction::Stderr, line),
                 Output::Exited(note) => {
                     // The interface looks for the end of a session by the start of the note.

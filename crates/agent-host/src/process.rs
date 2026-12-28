@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, Command},
-    sync::{mpsc, watch},
+    sync::{OwnedSemaphorePermit, mpsc, watch},
     time::{sleep, timeout},
 };
 
@@ -27,6 +27,9 @@ pub enum Output {
     ErrorLine(String),
     /// Only for a process with a terminal of its own.
     Typed(Typed),
+    /// What the line before took of the memory for the lines of all agents. Whoever reads the lines gives it back
+    /// after its work on them. Only for a process with a keeper.
+    Room(OwnedSemaphorePermit),
     /// The process is gone. Nothing follows.
     Exited(String),
 }

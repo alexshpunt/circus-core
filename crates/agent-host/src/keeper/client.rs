@@ -16,8 +16,8 @@ use serde_json::Value;
 use tokio::{
     io::AsyncWriteExt,
     net::{UnixStream, unix::OwnedWriteHalf},
-    sync::{mpsc, watch},
-    time::{Instant, sleep},
+    sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch},
+    time::{Instant, sleep, timeout},
 };
 
 use super::{
@@ -39,6 +39,14 @@ const LOOK_AGAIN: Duration = Duration::from_millis(20);
 /// How long the core can take to notice that a program ended.
 const NOTICE_LIMIT: Duration = Duration::from_secs(2);
 const PRIVATE: u32 = 0o700;
+/// The lines of all agents that the host works on or that wait for the disk take this much together. A day of many busy
+/// agents had no minute with so much.
+const ROOM_KILOBYTES: usize = 32 * 1024;
+/// Without room, an agent brings only about [`FREE_KILOBYTES`] in each such time. A keeper drops a host after
+/// 10 seconds without progress, so this is less.
+const NO_ROOM_LIMIT: Duration = Duration::from_secs(5);
+/// More than the buffer of a socket holds: Linux wakes a waiting writer only when most of the buffer is empty.
+const FREE_KILOBYTES: usize = 256;
 
 /// Starts and finds the keepers of the sessions.
 #[derive(Clone, Debug)]
@@ -54,6 +62,8 @@ pub struct Keepers {
     /// The terminals that the user started.
     pub(super) shells: Terminals<Shell>,
     pub(super) shell_starts: Arc<tokio::sync::Mutex<()>>,
+    /// In kilobytes.
+    room: Arc<Semaphore>,
 }
 
 /// The agent of a session with everything that it prints from now on.
@@ -127,6 +137,7 @@ impl Keepers {
             terminals: Terminals::default(),
             shells: Terminals::default(),
             shell_starts: Arc::default(),
+            room: Arc::new(Semaphore::new(ROOM_KILOBYTES)),
         })
     }
 
@@ -266,7 +277,8 @@ impl Keepers {
         let (lines, writer) = split(UnixStream::connect(files.socket()).await.ok()?);
         // The session can get another name later, so the files count now.
         let terminal = files.start().ok().and_then(|start| Some((start.terminal?, start.label)));
-        Some(Connection { lines, writer, end: SilentEnd { core: self.core.clone(), terminal } })
+        let end = SilentEnd { core: self.core.clone(), terminal };
+        Some(Connection { lines, writer, end, room: self.room.clone() })
     }
 
     async fn wait_for(&self, session: &str) -> Result<Connection> {
@@ -330,6 +342,7 @@ struct Connection {
     lines: SocketLines,
     writer: OwnedWriteHalf,
     end: SilentEnd,
+    room: Arc<Semaphore>,
 }
 
 /// Finds out why a connection ended without a last word of the keeper.
@@ -404,9 +417,10 @@ impl Connection {
         let (queue, queued) = mpsc::unbounded_channel();
         let (alive_sender, alive) = watch::channel(true);
 
+        let share = Share { room: self.room, free_kilobytes: 0 };
         tokio::spawn(write(self.writer, queued, alive.clone()));
         tokio::spawn(async move {
-            let note = match read_live(self.lines, &sender).await {
+            let note = match read_live(self.lines, &sender, share).await {
                 Some(note) => note,
                 None => self.end.note().await,
             };
@@ -474,12 +488,45 @@ fn send_printed(Record { pipe, line }: Record, output: &mpsc::UnboundedSender<Ou
     };
 }
 
+/// What one agent may bring into the memory of the host.
+struct Share {
+    room: Arc<Semaphore>,
+    /// So much still comes in without room.
+    free_kilobytes: usize,
+}
+
+impl Share {
+    /// Waits for room for the line. Returns nothing if the line comes in without it.
+    async fn take(&mut self, line: &str) -> Option<OwnedSemaphorePermit> {
+        // A longer line than the whole room comes in alone.
+        let kilobytes = (line.len() / 1024 + 1).min(ROOM_KILOBYTES);
+        let wanted = kilobytes.try_into().expect("the room is small");
+        // The last free line can be longer than the rest. If it waited, the buffer of the socket could stay full.
+        let is_free = self.free_kilobytes > 0;
+        let limit = if is_free { Duration::ZERO } else { NO_ROOM_LIMIT };
+        if let Ok(room) = timeout(limit, self.room.clone().acquire_many_owned(wanted)).await {
+            return Some(room.expect("nobody closes the room"));
+        }
+        if !is_free {
+            self.free_kilobytes = FREE_KILOBYTES;
+        }
+        self.free_kilobytes = self.free_kilobytes.saturating_sub(kilobytes);
+        None
+    }
+}
+
 /// Returns the note about the end, if the keeper told it.
-async fn read_live(mut lines: SocketLines, output: &mpsc::UnboundedSender<Output>) -> Option<String> {
+async fn read_live(mut lines: SocketLines, output: &mpsc::UnboundedSender<Output>, mut share: Share) -> Option<String> {
     while let Ok(Some(line)) = lines.next_line().await {
         match Frame::parse(&line) {
             Some(Frame::Control(Report::Exited { note })) => return Some(note),
-            Some(Frame::Record(record)) => send_printed(record, output),
+            Some(Frame::Record(record)) => {
+                let taken = share.take(&record.line).await;
+                send_printed(record, output);
+                if let Some(room) = taken {
+                    let _ = output.send(Output::Room(room));
+                }
+            }
             Some(Frame::Control(Report::Typed { typed })) => {
                 let _ = output.send(Output::Typed(typed));
             }

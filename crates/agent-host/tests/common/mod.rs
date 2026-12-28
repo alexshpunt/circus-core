@@ -32,11 +32,19 @@ use tokio::{
 const PATIENCE: Duration = Duration::from_secs(15);
 const LOOK_AGAIN: Duration = Duration::from_millis(10);
 
+/// The memory of this process. Linux only.
+pub fn resident_bytes() -> usize {
+    let status = fs::read_to_string("/proc/self/status").unwrap();
+    let line = status.lines().find(|line| line.starts_with("VmRSS:"));
+    let kilobytes = line.unwrap().split_whitespace().nth(1).unwrap();
+    kilobytes.parse::<usize>().unwrap() * 1024
+}
+
 pub struct Run {
     pub agent: Arc<Connection>,
     pub folder: PathBuf,
     pub settings: Arc<SettingsFile>,
-    journal: Arc<Journal>,
+    pub journal: Arc<Journal>,
 }
 
 impl Run {
@@ -142,8 +150,9 @@ impl Run {
 }
 
 pub fn records(journal: &Journal) -> Vec<Value> {
+    assert!(journal.flush(PATIENCE), "the journal waits for the disk");
     let text = std::fs::read_to_string(journal.path()).unwrap();
-    // The host can be in the middle of the last line.
+    // The host can be in the middle of the next lines.
     let whole = text.rfind('\n').map_or("", |end| &text[..end]);
     whole.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
 }

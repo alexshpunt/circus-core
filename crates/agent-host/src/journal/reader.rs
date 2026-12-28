@@ -1,45 +1,33 @@
-//! Reads the journal from its file, so that no line waits in memory for a window that may come.
+//! Reads the journal: the newest lines from memory and the others from the file, so that no line waits in memory for
+//! a window that may come.
 
 use std::{fs::File, io, os::unix::fs::FileExt, sync::Arc, vec};
 
 use tokio::{sync::watch, task};
 
+use super::lines::{Line, Lines, Place, Position};
+
 /// A longer line is read alone.
 const BATCH_BYTES: usize = 256 * 1024;
 
-/// One line of the journal as JSON, ready to send.
-#[derive(Clone, Debug)]
-pub struct Line {
-    pub seq: usize,
-    pub json: String,
-}
-
-/// How far the file is complete.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Written {
-    pub lines: usize,
-    pub bytes: u64,
-}
-
 /// Goes through the lines in order and then waits for new ones.
 pub struct Reader {
-    file: Arc<File>,
-    written: watch::Receiver<Written>,
-    /// Everything up to here is in `batch` or was there.
-    taken: Written,
+    lines: Arc<Lines>,
+    news: watch::Receiver<()>,
+    /// The last line that is in `batch` or was there. In the file it ends here or later.
+    seen: Position,
     batch: vec::IntoIter<Line>,
-    /// The reader returns only the lines after this one.
-    last_seen: usize,
-    /// Where the file ended when the reader came.
-    past_end: u64,
+    /// The last line when the reader came.
+    past_end: usize,
     skips_native: bool,
 }
 
 impl Reader {
-    /// `start` is the end of a line at or before `last_seen`.
-    pub(super) fn new(file: Arc<File>, written: watch::Receiver<Written>, start: Written, last_seen: usize) -> Self {
-        let past_end = written.borrow().bytes;
-        Self { file, written, taken: start, batch: Vec::new().into_iter(), last_seen, past_end, skips_native: false }
+    /// A number from another journal can be too high. Its reader gets only what is new.
+    pub(super) fn new(lines: Arc<Lines>, news: watch::Receiver<()>, last_seen: usize) -> Self {
+        let past_end = lines.last();
+        let seen = Position { seq: last_seen.min(past_end), bytes: 0 };
+        Self { lines, news, seen, batch: Vec::new().into_iter(), past_end, skips_native: false }
     }
 
     /// Leaves out the records in the own protocols of the agents. They are most of a journal, and a chat never needs
@@ -51,45 +39,57 @@ impl Reader {
     /// Returns nothing after the last line that was there when the reader came.
     pub async fn next_past(&mut self) -> io::Result<Option<Line>> {
         loop {
-            if let Some(line) = self.next_in_batch() {
+            if let Some(line) = self.next_in_batch(self.past_end) {
                 return Ok(Some(line));
             }
-            if self.taken.bytes >= self.past_end {
+            let is_past = self.batch.as_slice().is_empty() && self.seen.seq < self.past_end;
+            if !is_past || !self.take_batch().await? {
                 return Ok(None);
             }
-            self.read_batch(self.past_end).await?;
         }
     }
 
     /// Returns nothing after the end of the journal.
     pub async fn next(&mut self) -> io::Result<Option<Line>> {
         loop {
-            if let Some(line) = self.next_in_batch() {
+            if let Some(line) = self.next_in_batch(usize::MAX) {
                 return Ok(Some(line));
             }
-            let end = self.written.borrow_and_update().bytes;
-            if self.taken.bytes < end {
-                self.read_batch(end).await?;
-            } else if self.written.changed().await.is_err() {
+            self.news.borrow_and_update();
+            if !self.take_batch().await? && self.news.changed().await.is_err() {
                 return Ok(None);
             }
         }
     }
 
-    fn next_in_batch(&mut self) -> Option<Line> {
-        self.batch.find(|line| line.seq > self.last_seen && !(self.skips_native && is_native(&line.json)))
+    fn next_in_batch(&mut self, last: usize) -> Option<Line> {
+        while self.batch.as_slice().first().is_some_and(|line| line.seq <= last) {
+            let line = self.batch.next()?;
+            if !(self.skips_native && is_native(&line.json)) {
+                return Some(line);
+            }
+        }
+        None
     }
 
-    async fn read_batch(&mut self, end: u64) -> io::Result<()> {
-        let (file, start) = (self.file.clone(), self.taken.bytes);
-        let text = task::spawn_blocking(move || read_lines(&file, start, end)).await??;
-
-        let lines: Vec<_> =
-            (self.taken.lines + 1..).zip(text.lines()).map(|(seq, json)| Line { seq, json: json.to_owned() }).collect();
-        self.taken.bytes += text.len() as u64;
-        self.taken.lines += lines.len();
+    /// Returns whether the journal has more lines now.
+    async fn take_batch(&mut self) -> io::Result<bool> {
+        let lines = match self.lines.after(self.seen, BATCH_BYTES) {
+            Place::Memory(lines) if lines.is_empty() => return Ok(false),
+            Place::Memory(lines) => lines,
+            Place::File { start, end } => {
+                let lines = self.lines.clone();
+                let text = task::spawn_blocking(move || read_lines(lines.file(), start, end)).await??;
+                self.seen.bytes = start + text.len() as u64;
+                let lines: Option<Vec<_>> = text.lines().map(Line::parse).collect();
+                let mut lines = lines.ok_or(io::ErrorKind::InvalidData)?;
+                lines.retain(|line| line.seq > self.seen.seq);
+                lines
+            }
+        };
+        self.seen.seq = lines.last().map_or(self.seen.seq, |line| line.seq);
         self.batch = lines.into_iter();
-        Ok(())
+        Ok(true)
     }
 }
 
