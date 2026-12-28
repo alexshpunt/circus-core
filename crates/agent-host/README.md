@@ -232,8 +232,11 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |
 | `PUT /settings` | Replaces the settings |
 | `POST /terminals/{id}/attach?cols=100&rows=30` | The terminal itself, for a window that shows it. The answer goes on with the output, and the body of the request goes on with the keys. Both are [frames of the core](../../schema/README.md#framed-mode) without the channel: DATA, CREDIT, CLOSE, RESIZE, FOCUS and AUTOMATIC_INPUT from the window, and SIZE_CONTROL, DATA and CLOSE to it. The core paints the screen and its history first, so a window that lost its connection clears its screen and asks again. An answer that ends without CLOSE is such a loss. Of a program that ended the core keeps only the text, so the window gets it without colors, and CLOSE. The window that types or changes its size decides on the size of the terminal |
+| `GET /shells` | The [terminals that the user started](#terminals-of-the-user), in all chats: `[{id, chat, number, started_at, ended_at, exit_code}]`. The answer is `null` until Herdr Core told them, such as right after the start of the host. After that and after each change the journal has the note `_circus/shells_changed` |
+| `POST /shells` | Starts the shell of the user in a chat: `{id, chat, folder}`. The window chooses the UUID `id`, so that it can show the terminal before the answer. A second request with the same ID starts nothing. The answer is the entry in the list |
+| `DELETE /shells/{id}` | Ends such a terminal, or takes away one that failed. Status 404 if it is gone |
 | `GET /terminals/{id}/chat` | `{agent, session, title}`: the chat of the agent in this terminal. `title` can be `null`. Status 404 if no chat had the terminal |
-| `GET /terminals/{id}/output` | The end of what a terminal of an agent printed, as plain text. The ID is that of its `terminal_update`. Status 404 if the terminal is gone |
+| `GET /terminals/{id}/output` | The end of what a terminal printed, as plain text. The ID is that of its `terminal_update`, or that in `/shells`. Status 404 if the terminal is gone |
 | `POST /titles` | Gives a chat the title that its own agent wants: `{terminal, title}`. The windows hear of it from the agent, as `session_info_update` |
 
 The host does not use the ACP library for Rust. It passes messages as they are, so an unknown field of an agent is not lost.
@@ -243,6 +246,14 @@ The host does not use the ACP library for Rust. It passes messages as they are, 
 Each `state_update` has the list `background` of ACP with the terminals that the agent runs in the background. Codex and Claude Code tell it themselves. Pi starts its commands in terminals of the core with the label `pi.shell`, so the host makes the list from [the terminals of the core](./src/keeper/terminals.rs).
 
 A terminal belongs to the session that its label names, so the list survives a restart of the host and a new terminal of the chat. `terminal/cancel` ends one of them. ACP has no field for its name, machine, program, tool call and times, so they are in `_meta["app.circus/background"]`. The output is not in the updates, because the journal keeps each of them: a window asks for it with `GET /terminals/{id}/output`, or shows the terminal itself with `POST /terminals/{id}/attach`.
+
+## Terminals of the user
+
+The user can start [terminals of their own](./src/keeper/shells.rs) in a chat. The core runs them with the label `circus.shell`, so they go on after a restart of the host, and the core brings them back after a crash or a reboot.
+
+- **No agent hears of them.** They are in no `state_update`, because that is what the agent and its chat know.
+- **The window names the chat.** A new chat has no session yet, and its agent can still change. So the host keeps the name as it is and does not end a terminal when a session ends.
+- **An ended shell leaves the list**, except one that failed: a signal ended it, or it ended with an error in its first seconds. A later error code says nothing, because a shell passes on the code of its last command.
 
 ## Scenarios
 

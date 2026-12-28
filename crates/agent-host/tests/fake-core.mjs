@@ -48,8 +48,30 @@ function start(terminal, [file, ...rest]) {
   child.unref();
 }
 
+function shell() {
+  const cwd = after("--cwd");
+  if (!existsSync(cwd)) {
+    console.error(JSON.stringify({ error: { kind: "usage", message: `no folder ${cwd}` } }));
+    process.exit(2);
+  }
+  const folder = readFileSync(`${cwd}/core`, "utf8");
+  const terminal = `${folder}/${after("--label").match(/"id":"([^"]+)"/)[1]}`;
+  const [name, value] = after("--label").split(/=(.*)/s);
+  const record = { address: terminal, labels: { [name]: value }, state: "live", cwd, output: "$" };
+  writeFileSync(terminal, JSON.stringify(record));
+  tell(terminal, "created", record);
+  console.log(JSON.stringify(record));
+}
+
+function tell(terminal, type, data) {
+  const event = { method: "event", params: { terminal, type, data } };
+  appendFileSync(eventsOf(dirname(terminal)), `${JSON.stringify(event)}\n`);
+}
+
 const commands = {
+  // The shell of the user has no program. Its folder is that of the events, because the test tells them there.
   run() {
+    if (end < 0) return shell();
     const folder = `${program[2]}-terminals`;
     mkdirSync(folder, { recursive: true });
     const terminal = `${folder}/t${readdirSync(folder).length}`;
@@ -90,15 +112,20 @@ const commands = {
       process.exit(1);
     }
     if (output) {
-      const data = { reason: "killed", exit_code: null, finished_ms: 1_000 };
-      const event = { terminal: address, type: "finished", data };
-      appendFileSync(eventsOf(dirname(address)), `${JSON.stringify({ method: "event", params: event })}\n`);
+      tell(address, "finished", { reason: "killed", exit_code: null, finished_ms: 1_000 });
       return;
     }
     const running = pid(address);
     if (running) process.kill(-running, "SIGTERM");
     for (const name of ["pid", "keys", "screen"]) rmSync(part(address, name));
     rmSync(address);
+  },
+  rm() {
+    rmSync(address);
+    tell(address, "removed", {});
+  },
+  ls() {
+    console.log("[]");
   },
   connect() {
     const { id, method, params } = JSON.parse(readFileSync(0, "utf8"));
@@ -112,8 +139,7 @@ const commands = {
       const { data } = linesOf(events)
         .map((line) => JSON.parse(line).params)
         .findLast((event) => event.terminal === params.terminal);
-      const event = { terminal: params.terminal, type: "follow", data: { ...data, with_user: false } };
-      appendFileSync(events, `${JSON.stringify({ method: "event", params: event })}\n`);
+      tell(params.terminal, "follow", { ...data, with_user: false });
     }
     const answer = existsSync(params.terminal) ? { result: {} } : { error: "no terminal" };
     console.log(JSON.stringify({ id, ...answer }));
