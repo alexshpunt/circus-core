@@ -1,0 +1,29 @@
+name: nightly
+
+# Every night the whole CI runs on develop. It is a workflow of its own because the GitHub intake service of the owner
+# watches this file and sends an email about a failed run or a missed night, but not about a failed PR.
+# The nightly report of circus-app reads the result and keeps an issue there, because this repository has no issues.
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: Fail at once on purpose, to test the email. No check runs.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  simulate:
+    if: inputs.simulate_failure
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo 'This failure is a test of the nightly alerts.' && exit 1
+
+  ci:
+    if: ${{ !inputs.simulate_failure }}
+    uses: ./.github/workflows/ci.yml
