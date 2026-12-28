@@ -203,9 +203,10 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /files/names?path=~/dev/shop` | `{names, cut}`: the files in a folder and in all its folders, for a search. What Git ignores is left out. `cut` tells that there are more than 100,000 |
 | `GET /folders?within=dev` | `{home, folders}`: the home of the user, and the names of the folders in this folder of it |
 | `GET /helpers` | The chats that agents started with `hc agents start`: `[{agent, session, folder, title, owner, with_user}]`. `owner` is `{agent, session}` or `null`. `with_user` tells that the user wrote to the helper, so its owner hears nothing from it. After each start and each change of the owner or of `with_user`, also by a command of an agent, the journal has the note `_circus/helpers_changed` |
-| `POST /helpers` | Starts a helper: `{owner, agent, folder, fork, model, options}` |
+| `POST /helpers` | Starts a helper: `{owner, profile, agent, folder, fork, model, options}`. The answer has its `terminal`. With a `profile` it also has the `instructions` for the first message, and `fallback_because` if the fallback started |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
+| `GET /profiles` | The [kinds of helpers](./src/profiles.rs) of the user: `[{name, description, agent, model, effort, fallback: {agent, model, effort}, instructions}]`. They are `profiles` in the settings. Empty while the extension `workflow` is off |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
 | `PUT /settings` | Replaces the settings |
 | `GET /terminals/{id}/output` | The end of what a terminal of an agent printed, as plain text. The ID is that of its `terminal_update`. Status 404 if the terminal is gone |

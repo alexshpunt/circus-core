@@ -11,6 +11,12 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   `--agent claude`, `codex`, `opencode` or `pi`. `--model` and `--effort` take a part of a name that only one value
   has. `--set <option>=<value>` sets any other option of that agent. A wrong value is refused with the list of the
   right ones, and no helper stays behind.
+- `hc agents profiles` lists the kinds of helpers that the user described in Circus, each with the reason to use it.
+  `hc agents start --profile <name> "<task>"` takes the agent, the model and the effort from one, and puts its
+  instructions before the task. `--agent`, `--model`, `--effort` and `--set` win over it. If the agent or the model
+  cannot start, the helper starts with the fallback of the profile, and `fallback_because` in the answer has the
+  reason. A limit that an agent reaches later is no failed start: its owner hears of it and decides. With `--agent` or
+  `--model` there is no fallback.
 - `hc agents start --fork "<task>"` starts the helper with your whole conversation. This works for an agent that is
   itself a chat of the host, and only with the same agent.
 - The core tells you about each stop: the last answer of the helper comes as a message and starts your turn. A stop

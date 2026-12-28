@@ -187,6 +187,8 @@ enum AgentsCmd {
     /// Start an agent in a chat of its own and give it a task. When an agent
     /// runs this, the new one is its helper: each stop comes back as a message.
     Start(agents::StartArgs),
+    /// The kinds of helpers that your user described, for `hc agents start --profile`.
+    Profiles,
     /// The last answer of a helper, whole.
     Last { terminal: String },
     /// Follow an agent that runs already: its stops come to you as messages.
@@ -669,6 +671,7 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
                 return Ok(None);
             }
             AgentsCmd::Start(args) => agents::start(&paths, args)?,
+            AgentsCmd::Profiles => agents::profiles(&paths)?,
             AgentsCmd::Last { terminal } => agents::last(&paths, &terminal)?,
             AgentsCmd::Claim { terminal } => agents::claim(&paths, &terminal)?,
             AgentsCmd::Release { terminal } => agents::release(&paths, &terminal)?,

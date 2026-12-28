@@ -36,9 +36,12 @@ of them and take over. Exact flags: `hc <command> --help`.
 ## Start helpers
 
 For claude, codex, opencode and pi use `hc agents start`. Each helper is a chat that your user sees too.
+Your user can describe kinds of helpers: read `hc agents profiles` first. If a description fits the task, start with
+that profile, also when you would choose another model. If none fits, name the options yourself.
 
 ```sh
-hc agents start "Review src/x.rs for bugs. Read-only. End with the list of bugs."
+hc agents profiles
+hc agents start --profile Reviewer "Review src/x.rs for bugs. Read-only. End with the list of bugs."
 hc agents start --agent codex --effort low --cwd ~/app "Run the tests and tell me what fails."
 hc agents start --fork "Write the documents for what we just built."   # knows your whole conversation
 ```
