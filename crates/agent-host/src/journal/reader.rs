@@ -1,4 +1,4 @@
-//! Reads the journal: the newest lines from memory and the others from the file, so that no line waits in memory for
+//! Reads the journal: the newest lines from memory and the others from the files, so that no line waits in memory for
 //! a window that may come.
 
 use std::{fs::File, io, os::unix::fs::FileExt, sync::Arc, vec};
@@ -14,7 +14,7 @@ const BATCH_BYTES: usize = 256 * 1024;
 pub struct Reader {
     lines: Arc<Lines>,
     news: watch::Receiver<()>,
-    /// The last line that is in `batch` or was there. In the file it ends here or later.
+    /// The last line that is in `batch` or was there. In the files it ends here or later.
     seen: Position,
     batch: vec::IntoIter<Line>,
     /// The last line when the reader came.
@@ -77,9 +77,13 @@ impl Reader {
         let lines = match self.lines.after(self.seen, BATCH_BYTES) {
             Place::Memory(lines) if lines.is_empty() => return Ok(false),
             Place::Memory(lines) => lines,
-            Place::File { start, end } => {
-                let lines = self.lines.clone();
-                let text = task::spawn_blocking(move || read_lines(lines.file(), start, end)).await??;
+            Place::Gone { lines, last } => {
+                self.seen = last;
+                self.batch = lines.into_iter();
+                return Ok(true);
+            }
+            Place::File { file, base, start, end } => {
+                let text = task::spawn_blocking(move || read_lines(&file, start - base, end - base)).await??;
                 self.seen.bytes = start + text.len() as u64;
                 let lines: Option<Vec<_>> = text.lines().map(Line::parse).collect();
                 let mut lines = lines.ok_or(io::ErrorKind::InvalidData)?;

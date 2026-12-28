@@ -49,6 +49,8 @@ pub struct Connection {
     recorder: Arc<Recorder>,
     settings: Arc<SettingsFile>,
     open_requests: Mutex<OpenRequests>,
+    /// What the agent asked without an answer until now, in order.
+    questions: Mutex<Questions>,
     /// The requests of the host itself without an answer, by their ID.
     own_requests: Mutex<HashMap<String, oneshot::Sender<Value>>>,
 }
@@ -64,6 +66,50 @@ enum Peer {
 struct OpenRequests {
     to_agent: HashMap<String, String>,
     from_agent: HashMap<String, String>,
+}
+
+#[derive(Default)]
+struct Questions {
+    open: Vec<Value>,
+    /// The IDs of those that were open when the interface asked for a replay, by the text of the ID of its request.
+    before_replays: HashMap<String, Vec<Value>>,
+}
+
+impl Questions {
+    fn sent(&mut self, message: &Value) {
+        let params = &message["params"];
+        if message["method"].is_null() {
+            self.settle(&message["id"]);
+        } else if !params["replayFrom"].is_null() {
+            let of_session = self.open.iter().filter(|question| question["params"]["sessionId"] == params["sessionId"]);
+            let asked = of_session.map(|question| question["id"].clone()).collect();
+            self.before_replays.insert(message["id"].to_string(), asked);
+        }
+    }
+
+    /// Returns the questions that the interface has to get again after this message. An agent does not repeat them in
+    /// its replay, and the interface forgets what it had before the replay.
+    fn told(&mut self, message: &Value) -> Vec<Value> {
+        let id = &message["id"];
+        if message["method"].is_null() {
+            let asked = self.before_replays.remove(&id.to_string()).unwrap_or_default();
+            return self.open.iter().filter(|question| asked.contains(&question["id"])).cloned().collect();
+        }
+        if message["method"] == "$/cancel_request" {
+            self.settle(&message["params"]["requestId"]);
+        } else if !id.is_null() {
+            self.open.push(message.clone());
+        }
+        Vec::new()
+    }
+
+    fn settle(&mut self, id: &Value) {
+        self.open.retain(|question| question["id"] != *id);
+    }
+
+    fn session_ended(&mut self, session: &str) {
+        self.open.retain(|question| question["params"]["sessionId"] != session);
+    }
 }
 
 impl Drop for Connection {
@@ -122,6 +168,7 @@ impl Connection {
             recorder,
             settings,
             open_requests: Mutex::default(),
+            questions: Mutex::default(),
             own_requests: Mutex::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
@@ -165,6 +212,7 @@ impl Connection {
         let seq = self.log.add(&entry);
 
         self.recorder.sent(&message);
+        self.questions().sent(&message);
 
         match &self.peer {
             Peer::Acp(agent) => agent.receive(message, seq),
@@ -254,7 +302,10 @@ impl Connection {
                     }
                 }
                 Told::Typed { session, typed } => self.pass_typed(&session, typed),
-                Told::SessionEnded(session) => self.recorder.session_ended(&session),
+                Told::SessionEnded(session) => {
+                    self.recorder.session_ended(&session);
+                    self.questions().session_ended(&session);
+                }
                 Told::Room(room) => self.log.release(room),
             }
         }
@@ -290,6 +341,14 @@ impl Connection {
 
     fn receive(&self, message: Value, cause: Option<usize>) {
         self.learn_models(&message["result"]["configOptions"]);
+        let questions = self.questions().told(&message);
+        self.pass(message, cause);
+        for question in questions {
+            self.deliver(question, cause);
+        }
+    }
+
+    fn pass(&self, message: Value, cause: Option<usize>) {
         let Some(messages) = self.recorder.take(&message) else {
             return self.deliver(message, cause);
         };
@@ -367,6 +426,10 @@ impl Connection {
 
     fn own_requests(&self) -> MutexGuard<'_, HashMap<String, oneshot::Sender<Value>>> {
         self.own_requests.lock().expect("no code panics while it holds the requests")
+    }
+
+    fn questions(&self) -> MutexGuard<'_, Questions> {
+        self.questions.lock().expect("no code panics while it holds the questions")
     }
 
     fn check_outgoing(&self, message: &Value) -> Vec<String> {
