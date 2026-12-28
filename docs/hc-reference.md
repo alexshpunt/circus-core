@@ -36,6 +36,9 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
 - When a person writes to a helper in a window, its stops are for that person. `hc agents give-back <t>` returns it.
 - `hc agents rename "<title>"` gives the chat of the agent that runs it a title. It works for Claude Code, Codex and Pi,
   not for OpenCode. A name that the user chose in the window stays.
+- `hc agents done` marks the chat of the agent that runs it as finished. The windows light it up when the agent stops.
+  A stop without it means that the agent waits. The next message of the user removes the mark, a message of an agent does
+  not. It is a command of the built-in extension [Done](../crates/agent-host/src/extensions/commands/built-in/done/core.ts).
 - A message from an agent has its sender: `<hc from="t7 review">`. A script gives its name with
   `hc send --from <name>`. Without it the message looks like one from the user.
 - The API: `terminal.follow` sets or clears the `owner`. With `ends_with_owner`, the terminal ends when the owner

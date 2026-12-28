@@ -72,6 +72,13 @@ In Codex run `hc` as a command of its own, not in a pipe or after `cd`: only the
 `hc agents rename "Fix the login"` gives your own chat a title, so that your user finds it among the others. Do it when
 the task is clear and the title does not fit it, or when your user asks. A name that the user chose stays.
 
+### Say that you are done
+
+When you stop, your user sees only that you stopped. You can also wait for a build, a check or a helper then. So run
+`hc agents done` right before the last answer of a finished task: your chat lights up, and your user knows that there is
+a result to look at. Leave it out when you only wait, when you ask something, and when another agent gave you the task.
+The next message of your user takes the light away.
+
 ### An agent without a chat
 
 `hc agents start` works on this machine and for the four agents above. For another agent program, for a template of
@@ -233,6 +240,7 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents claim <t>`, `hc agents release <t>`, `hc agents give-back <t>` | Take a helper, let it go, give it back after a person talked with it |
 | `hc agents close <t>` | Ends a helper with its own helpers, and takes their chats away |
 | `hc agents rename <title>` | Names your own chat |
+| `hc agents done` | Tells your user that the task is finished |
 | `hc agents connect` | The connection for windows that show chats. Not for you |
 | `hc voice show`, `hc voice use <source>` | Who makes the text of voice messages, choose another one |
 | `hc voice download <model>`, `hc voice cancel <model>`, `hc voice connect <service>`, `hc voice forget <source>` | Set one up, or remove it |

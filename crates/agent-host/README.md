@@ -133,6 +133,7 @@ The terminal of a chat behaves like the terminal of an ordinary agent, with each
 | `hc ls`, `hc get`, `hc wait` | The keeper tells the core the agent, the title of the chat and its status. It makes them from the output of the agent, so they are right without a host too |
 | `hc send` | The message goes to the host, which sends it as a message from the window. During work it steers the agent |
 | `hc agents rename` | An agent gives its own chat a title. A name that the user chose in the window stays. OpenCode refuses it |
+| `hc agents done` | An agent tells that it finished the task of its user, and the windows light up its chat. It is a command of the extension [Done](./src/extensions/commands/built-in/done/core.ts) |
 | `hc interrupt` | Stops the turn, as in the window. Without a host it does nothing |
 | `hc read`, `hc attach` | The conversation as plain text. What you type in an attached terminal goes to the agent after Enter |
 | `hc sleep`, `hc wake`, `hc restart` | The core runs the keeper again with the same session. Pi starts at once. Another agent starts when a host opens the session, because only a host can do that, so until then it takes no memory |
@@ -224,6 +225,8 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /agents/{id}/stop` | Ends all processes of the agent |
 | `GET /branch?path=~/dev/shop` | `{branch}`: the Git branch that is checked out in the folder, or the start of the commit without a branch. `null` outside of a repository |
 | `POST /blocks` | The messages with a code block of one language in many chats, see [History](#history). Status 422 if the language has other characters than small letters, digits and `-` |
+| `GET /chats/done` | The chats whose agents finished the task of their user: `[{agent, session, time}]`. A chat leaves the list with the next `session/prompt` from an interface. After each change the journal has the note `_circus/done_changed` |
+| `POST /chats/done` | The agent finished its task: `{terminal}`, with its own terminal. The answer has the chat: `{agent, session}`. Another call gives it a new `time` |
 | `PUT /extensions` | Replaces the [extensions](#extensions) of the interface: `[{name, entries, instructions}]`. Status 422 if a name has other characters than small letters, digits and `-` |
 | `GET /files?path=src&within=~/dev/shop` | What is at the path: `{kind: "folder", path, entries: [{name, folder}]}` or `{kind: "file", path, size, modified}`. `path` is absolute, starts with `~`, or starts in `within`. Status 404 if nothing is there |
 | `GET /files/content?path=…&within=…` | The bytes of a file. The header `range` asks for a part |

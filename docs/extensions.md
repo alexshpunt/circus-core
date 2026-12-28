@@ -52,6 +52,8 @@ The name of the folder is the name of the extension. It has only small letters, 
 
 `core.host(method, path, body)` asks the [agent host](../crates/agent-host/README.md#requests), such as `core.host("GET", "/helpers")`. It gives the value of a JSON answer, and any other answer as text.
 
+`core.ownAgent(context)` gives the terminal of the agent that runs the command, or `null` for a person at a shell. Do not take `context.terminal` for it: some agents run each command in a terminal of its own, below the terminal of the agent.
+
 ## Rules
 
 - A command of `hc` itself always wins. An extension cannot replace `hc send`.

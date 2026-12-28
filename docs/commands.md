@@ -118,6 +118,18 @@ Options:
   -h, --help          Print help
 ```
 
+## hc agents done
+
+```text
+Tell your user that the task is finished: your chat lights up when you stop. Leave it out when you stop only to wait
+
+Usage: hc agents done [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
 ## hc agents give-back
 
 ```text

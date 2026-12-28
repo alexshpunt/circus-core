@@ -50,10 +50,10 @@ fn reference() -> Reference {
 /// The commands of the built-in extensions, from the script that runs them.
 fn built_in() -> Reference {
     let commands = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-host/src/extensions/commands");
-    let helpers = commands.join("built-in/helpers/core.ts");
-    let voice = commands.join("built-in/voice/core.ts");
-    let extensions = json!([{ "name": "helpers", "main": helpers }, { "name": "voice", "main": voice }]);
-    let start = json!({ "extensions": extensions });
+    let folders = std::fs::read_dir(commands.join("built-in")).unwrap().map(|folder| folder.unwrap());
+    let extensions =
+        folders.map(|folder| json!({ "name": folder.file_name().to_str(), "main": folder.path().join("core.ts") }));
+    let start = json!({ "extensions": extensions.collect::<Vec<_>>() });
     let mut node = Command::new("node")
         .arg(commands.join("runner.mjs"))
         .stdin(Stdio::piped())

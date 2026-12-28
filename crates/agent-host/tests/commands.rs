@@ -262,14 +262,12 @@ async fn an_extension_of_the_user_stands_in_place_of_a_built_in_one() {
         let commands = commands["commands"].as_array().unwrap().clone();
         commands.into_iter().map(|command| command["usage"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
     };
-    let built_in = owner().await;
-    let (helpers, others) = built_in.split_at(2);
-    assert_eq!(helpers, ["agents start <message>", "agents profiles"]);
+    let is_of_helpers = |usage: &String| usage.starts_with("agents start") || usage == "agents profiles";
+    let (helpers, mut others): (Vec<_>, Vec<_>) = owner().await.into_iter().partition(is_of_helpers);
+    assert_eq!(helpers.len(), 2, "{helpers:?}");
     home.add("helpers", "return 'mine';");
-    let now = owner().await;
-    assert!(now.contains(&"helpers".to_owned()), "{now:?}");
-    assert!(others.iter().all(|usage| now.contains(usage)), "{now:?}");
-    assert_eq!(now.len(), others.len() + 1);
+    others.insert(0, "helpers".to_owned());
+    assert_eq!(owner().await, others);
 }
 
 /// The extension itself is TypeScript.
