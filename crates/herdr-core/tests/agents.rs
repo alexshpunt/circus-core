@@ -472,6 +472,7 @@ fn a_helper_with_a_wrong_option_does_not_start() {
     assert_eq!(refusal(&s, &["agents", "start", "--set", "effort", "Go"])["kind"], "usage");
     assert_eq!(refusal(&s, &["agents", "start", "Go"])["kind"], "invalid_params");
 }
+
 #[tokio::test]
 async fn a_helper_starts_by_a_profile_of_the_user() {
     let s = Session::new();
