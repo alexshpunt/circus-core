@@ -4,6 +4,7 @@
 //! anything: when the core ends, the pipe ends, and so does the host. The agents run in terminals and outlive both.
 
 use crate::api::AgentsStartResult;
+use crate::input::Author;
 use crate::paths::Paths;
 use crate::rpc::RpcError;
 use crate::runtime::Core;
@@ -35,10 +36,20 @@ fn socket(paths: &Paths) -> PathBuf {
 /// The arguments of the agent host, if this process is to be one of its programs.
 pub fn arguments(mut args: impl Iterator<Item = String>) -> Option<Vec<String>> {
     let program = args.next()?;
-    if Path::new(&program).file_name().is_some_and(|name| name == KEEPER) {
+    if is_keeper(&program) {
         return Some(args.collect());
     }
     (args.next()? == HOST).then(|| args.collect())
+}
+
+fn is_keeper(program: &str) -> bool {
+    Path::new(program).file_name().is_some_and(|name| name == KEEPER)
+}
+
+/// What stands before words that the core types and that are not the user's. Only a chat understands it.
+pub fn mark(argv: &[String], author: Author) -> &'static str {
+    let is_chat = argv.first().is_some_and(|program| is_keeper(program));
+    if is_chat && author == Author::Core { platform::CORE_WRITES } else { "" }
 }
 
 /// With the core, for one that had a host before: a message to a chat needs it.
@@ -56,6 +67,8 @@ pub async fn start(core: &Arc<Core>) -> Result<AgentsStartResult, RpcError> {
 #[cfg(windows)]
 mod platform {
     use super::*;
+
+    pub const CORE_WRITES: &str = "";
 
     pub fn keep_running(_: &Arc<Core>) {}
 
@@ -80,6 +93,8 @@ mod platform {
     use tokio::net::UnixStream;
     use tokio::process::Command;
     use tokio::time::{sleep, timeout};
+
+    pub use agent_host::CORE_WRITES;
 
     const LOOK_AGAIN: Duration = Duration::from_millis(20);
     const FIRST_PAUSE: Duration = Duration::from_millis(250);

@@ -19,6 +19,7 @@ use crate::{
     agents::{AgentSpec, Protocol},
     convert::{
         DELIVERY, LETTER,
+        meta::FROM_CORE,
         sink::{Converted, Told},
         text_block,
     },
@@ -247,7 +248,7 @@ impl Connection {
     /// The words of the user in the terminal go the same way as the ones in the window.
     fn pass_typed(&self, session: &str, typed: Typed) {
         let message = match typed {
-            Typed::Message(Letter { id, text }) => json!({
+            Typed::Message(Letter { id, text, from_core }) => json!({
                 "jsonrpc": "2.0",
                 "id": format!("{LETTER}{id}"),
                 "method": "session/prompt",
@@ -256,7 +257,7 @@ impl Connection {
                     "prompt": [text_block(&text)],
                     // The next host sends a message again that the agent did not take yet. It must stay one message.
                     "idempotencyKey": id,
-                    "_meta": { DELIVERY: "steer" },
+                    "_meta": { DELIVERY: "steer", FROM_CORE: from_core },
                 },
             }),
             Typed::Interrupt => json!({

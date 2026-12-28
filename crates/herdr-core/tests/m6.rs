@@ -372,6 +372,30 @@ fn messages_between_agents_say_who_sent_them() {
 }
 
 #[test]
+fn a_chat_learns_which_words_are_not_the_users() {
+    let s = session();
+    let keeper = s.root.join("circus-host");
+    std::os::unix::fs::symlink("/bin/sh", &keeper).unwrap();
+    let owner = run(&s, &["--name", "boss"], "r state=idle; sleep 100");
+    let other = run(&s, &[], "r state=idle; sleep 100");
+    let echo = "stty -echo; r state=idle; while read -r l; do printf 'got:%s\\n' \"$l\" | tr '\\033' '^'; done";
+    let echo = script(&s, echo);
+    let chat = s.json(&["run", "--bg", "--parent", &owner, keeper.to_str().unwrap(), "-c", &echo]);
+    let chat = chat["address"].as_str().unwrap();
+    wait_until("reported", || [&owner, &other, chat].iter().all(|t| get(&s, t)["reported"] == true));
+    let got = |want: String| wait_until(&want, || text(&s, chat).contains(&want));
+
+    s.json(&["send", chat, "from a person"]);
+    got("got:from a person".into());
+    hc_in(&s, &owner, &["send", chat, "do it"]);
+    got(format!("got:<hc from=\"{owner} boss\">do it</hc>"));
+    hc_in(&s, &other, &["send", chat, "hello"]);
+    got(format!("got:^[=1~<hc from=\"{other}\">hello</hc>"));
+    let kid = run(&s, &["--parent", chat], "exit 3");
+    got(format!("got:^[=1~<hc>{kid} exited (exit 3)"));
+}
+
+#[test]
 fn notes_off_means_plain_messages_too() {
     // `notes = false`: nothing hc adds on its own, tags included.
     let s = session();

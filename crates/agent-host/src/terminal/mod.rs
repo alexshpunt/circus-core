@@ -3,6 +3,7 @@
 
 mod answer;
 mod input;
+pub use input::CORE_WRITES;
 mod text;
 
 use std::{

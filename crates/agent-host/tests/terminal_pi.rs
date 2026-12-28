@@ -5,12 +5,12 @@ mod common;
 
 use std::path::Path;
 
-use agent_host::{agents::Protocol, extensions::Extension, keeper::Door};
+use agent_host::{CORE_WRITES, agents::Protocol, extensions::Extension, history::Conversation, keeper::Door};
 use serde_json::{Value, json};
 use tokio::{runtime::Runtime, time::timeout};
 
 use common::{
-    Run,
+    Run, empty_history,
     hosts::{ESCAPE, GO, Hosts, PATIENCE, until},
     update,
 };
@@ -79,6 +79,38 @@ async fn typed_message_is_a_turn_with_text_and_states() {
     until("the message is forgotten", || hosts.files() == 3).await;
 
     run.request(2, "session/close", json!({ "sessionId": session })).await;
+}
+
+#[tokio::test]
+async fn message_of_the_core_is_no_answer_of_the_user_also_for_the_next_host() {
+    let (hosts, store) = (hosts("of-core"), empty_history());
+    let run = hosts.start_with_history(1, store.clone()).await;
+    let session = open(&run).await;
+    let ends = |run: &Run, count| run.records().iter().filter(|r| update(r)["stopReason"].is_string()).count() == count;
+    let answers = || {
+        let of = Conversation { agent: "fake", session: &session };
+        let language = "notes".to_owned().try_into().unwrap();
+        let messages = store.blocks(of, &language).unwrap().into_iter();
+        messages.filter(|message| message.from_user).map(|message| message.text).collect::<Vec<_>>()
+    };
+
+    hosts.type_keys("Give a block\r");
+    answer(&run).await;
+    until("the question is there", || ends(&run, 1)).await;
+    hosts.type_keys(&format!("{CORE_WRITES}\x1b[200~just a note\x1b[201~\r"));
+    until("Pi has the note", || ends(&run, 2)).await;
+    run.agent.save();
+    assert_eq!(answers(), Vec::<String>::new());
+    hosts.type_keys("just blue\r");
+    until("Pi has the answer", || ends(&run, 3)).await;
+    run.agent.save();
+    assert_eq!(answers(), ["just blue"]);
+    run.agent.stop().await;
+
+    let next = hosts.start_with_history(2, store.clone()).await;
+    next.resume(&session).await;
+    assert_eq!(answers(), ["just blue"]);
+    next.agent.stop().await;
 }
 
 #[tokio::test]

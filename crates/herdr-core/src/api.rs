@@ -769,12 +769,17 @@ async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcEr
     }
     .or_else(|| p.caller.clone());
     let text = core.tagged(speaker.as_deref(), p.sender.as_deref(), id, &p.text, false);
+    let is_owner = || {
+        let st = core.lock();
+        speaker.is_some() && st.reg.terminals.get(&id).is_some_and(|t| t.parent == speaker)
+    };
+    let author = if text == p.text || is_owner() { crate::input::Author::User } else { crate::input::Author::Core };
     // With a tag, it is a message for an agent, which can hold the news that did not call the agent.
     let (notes, told) = if text == p.text { Default::default() } else { core.quiet_stops(id) };
     let text = [vec![text], notes].concat().join("\n");
     core.core.wake_for_send(id).await?;
     let only_if = p.only_if.map(|w| word(&w));
-    let sent = core.send(id, &text, p.force, only_if.as_deref()).await?;
+    let sent = core.send(id, &text, author, p.force, only_if.as_deref()).await?;
     core.mark_told(&told);
     if let Some(child) = speaker.as_deref().and_then(crate::terminals::parse_id) {
         let mut st = core.lock();

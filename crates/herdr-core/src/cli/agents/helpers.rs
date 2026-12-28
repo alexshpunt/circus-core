@@ -146,6 +146,28 @@ pub(in crate::cli) fn release(paths: &Paths, terminal: &str) -> Result<Out, RpcE
     Ok(Out { human: format!("{terminal} has no owner now"), json })
 }
 
+pub(in crate::cli) fn close(paths: &Paths, terminal: &str) -> Result<Out, RpcError> {
+    let Some(owner) = own_agent(paths)? else {
+        let hint = "run it in the terminal or the chat of the agent that started the helper";
+        return Err(RpcError::new("invalid_params", "only an agent can close its helper", hint));
+    };
+    // A helper that ended has no terminal, but its chat is still there.
+    let terminal = match call(paths, "terminal.get", json!({ "terminal": terminal, "fields": ["address"] })) {
+        Err(error) if error.kind == "not_found" => terminal.to_owned(),
+        found => found?["address"].as_str().unwrap_or(terminal).to_owned(),
+    };
+    let host = call(paths, "agents.start", json!({}))?;
+    let wanted = json!({ "terminal": terminal, "owner": owner });
+    let closed = post(host["socket"].as_str().unwrap_or_default(), "/helpers/closed", &wanted)?;
+    let under = closed.as_array().map_or(0, Vec::len).saturating_sub(1);
+    let human = match under {
+        0 => format!("{terminal} is closed"),
+        1 => format!("{terminal} and the helper under it are closed"),
+        _ => format!("{terminal} and the {under} helpers under it are closed"),
+    };
+    Ok(Out { human, json: json!({ "closed": closed }) })
+}
+
 pub(in crate::cli) fn give_back(paths: &Paths, terminal: &str) -> Result<Out, RpcError> {
     let json = call(paths, "terminal.stopped", json!({ "terminal": terminal, "with_user": false }))?;
     Ok(Out { human: format!("{terminal} works for its owner again"), json })

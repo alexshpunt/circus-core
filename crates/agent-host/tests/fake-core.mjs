@@ -60,6 +60,10 @@ const commands = {
     start(terminal, program);
   },
   get() {
+    if (!existsSync(address)) {
+      console.error(JSON.stringify({ error: { kind: "not_found", message: "no terminal" } }));
+      process.exit(3);
+    }
     console.log(readFileSync(address, "utf8"));
   },
   keep() {
@@ -79,7 +83,7 @@ const commands = {
   read() {
     console.log(read(address).output);
   },
-  kill() {
+  kill(address = words[0]) {
     const { refusal, output } = read(address);
     if (refusal) {
       console.error(refusal);
@@ -97,7 +101,12 @@ const commands = {
     rmSync(address);
   },
   connect() {
-    const { id, params } = JSON.parse(readFileSync(0, "utf8"));
+    const { id, method, params } = JSON.parse(readFileSync(0, "utf8"));
+    if (method === "terminal.kill") {
+      commands.kill(params.terminal);
+      console.log(JSON.stringify({ id, result: {} }));
+      return;
+    }
     if (params.with_user === false) {
       const events = eventsOf(dirname(params.terminal));
       const { data } = linesOf(events)

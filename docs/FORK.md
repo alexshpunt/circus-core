@@ -8,7 +8,7 @@ A kept terminal can carry a recovery command: `hc keep <t> -- <argv>`, or `termi
 
 A core can refuse input, for example while a program in the terminal is replaced. Its frame has kind 7, which upstream later took for `SIZE_CONTROL`. On a stream that confirmed `size_control`, the fork sends the refusal as kind 11, on every other stream as kind 7 ([frames](../schema/README.md)). Installed clients of the fork and of upstream both keep working. A client of the fork that starts to ask for `size_control` must read kind 11.
 
-`hc --skill` prints upstream's short manual with a section about the fork. The details for agents are in [the hc reference](hc-reference.md).
+`hc --skill` prints the only manual, [SKILL.md](../crates/herdr-core/src/SKILL.md). The fork wrote it again, and `hc --help` only leads to it: upstream has a second list of the commands there, and it became old. A test refuses a command that the manual does not name. After a merge from upstream, take what is new in its `SKILL.md` and `help.txt` into the manual, and leave `help.txt` deleted. More details are in [the hc reference](hc-reference.md).
 
 An agent uses it when its instructions, such as `AGENTS.md` or `CLAUDE.md`, have this line:
 

@@ -3,7 +3,7 @@
 
 mod helpers;
 
-pub(super) use helpers::{StartArgs, claim, give_back, last, profiles, release, rename, start};
+pub(super) use helpers::{StartArgs, claim, close, give_back, last, profiles, release, rename, start};
 
 use super::*;
 use crate::attach::read_frame;

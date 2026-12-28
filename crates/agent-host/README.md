@@ -77,7 +77,9 @@ When the interface asks for a replay, the agent tells its conversation to the ho
 
 The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
 
-An extension can show a code block of its language in another way, and the interface can ask which chats have one: `POST /blocks` with `{language, sessions: [{agent, session}]}` answers `[{agent, session, messages: [{from_user, id, text, time}]}]`. `messages` has the messages of the agent with such a block, and each message of the user after the first of them, in their order. A message that an extension wrote in the name of the user is not one of them. It comes from the file too, so no agent has to run. The host does not read the block: it looks for the text ` ```language `, so another language that begins with the same name counts too. The first request for a language makes an index in the file. For a history of 800 MB this takes 5 seconds.
+An extension can show a code block of its language in another way, and the interface can ask which chats have one: `POST /blocks` with `{language, sessions: [{agent, session}]}` answers `[{agent, session, messages: [{from_user, id, text, time}]}]`. `messages` has the messages of the agent with such a block, and each message of the user after the first of them, in their order. A message that an extension or the core wrote in the name of the user is not one of them. It comes from the file too, so no agent has to run. The host does not read the block: it looks for the text ` ```language `, so another language that begins with the same name counts too. The first request for a language makes an index in the file. For a history of 800 MB this takes 5 seconds.
+
+The interface can find words in many chats at once: `POST /search` with `{words, messages, steps, sessions: [{agent, session, before}], limit}` answers `[{agent, session, count, places, hits: [{id, from, quote, time}]}]`. All words have to be in one message or one step, and capital letters do not matter. `messages` and `steps` tell where to look. A step is a thought, or a call with its input and its text output. With `before` only the items before this key count, for the part of a chat that the interface did not load. The newest hit is the first, `limit` cuts the hits of each chat, and `count` and `places` count all of them. `from` is `user`, `agent`, `step` or `circus`: an extension or the core wrote it in the name of the user. A chat without a hit is not in the answer. The host [reads](./src/history/search.rs) the file for each search, with connections of its own. The first search makes an index in the file with a copy of the messages. In a history of 1.2 GB with 66 chats this took 4 seconds and added 3% to the file. After that a search in the messages takes 0.3 seconds, and one in the steps 1 to 5 seconds. It stops when the interface does not wait any more.
 
 During a replay the host tells nothing of the conversation. Then it tells the last part with everything in it, and `replay_complete` has the same `before` in `_meta["app.circus/history"]`.
 
@@ -118,13 +120,15 @@ A program that the agent starts with `hc run` is a child of its chat. The sandbo
 
 A message stays in `<session>.mail` until the agent takes it, also when the agent or the host ends before that. The next host sends it again with the same `idempotencyKey`, so Codex and Claude Code never get it twice. If no host has the session open, the keeper asks the host at `host.sock` to open it. If no host runs, the message waits for the next one.
 
+The core types its notes about helpers into the terminal, and also what other agents and scripts send. Before such a message it types `ESC [ = 1 ~`, and only for a keeper. The host remembers the words in the history as a message of the core, so it does not count as an answer of the user, also after a restart. A message of the agent that owns the chat has no mark, because the owner answers its helper in the place of the user. With `notes = false` in the configuration of the core, no message of an agent has a mark.
+
 The core does not put a chat to sleep by itself, because an idle agent can have background work.
 
 ### Limits of kept agents
 
 - A prompt that waits in the host for OpenCode is lost with the host. ACP v1 has no queue.
 - A host that ends during `session/new` can leave a process that no session leads to.
-- A new keeper runs only for new processes. A running one keeps the program that it started with.
+- A new keeper runs only for new processes. A running one keeps the program that it started with. One from before the mark of the core ignores it, so there a note still counts as a message of the user.
 - The live output of a `!command` of the user is lost if the host ends during it.
 - During a long run without a pause, the file can grow to tens of MB.
 
@@ -204,9 +208,12 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /folders?within=dev` | `{home, folders}`: the home of the user, and the names of the folders in this folder of it |
 | `GET /helpers` | The chats that agents started with `hc agents start`: `[{agent, session, folder, title, owner, with_user}]`. `owner` is `{agent, session}` or `null`. `with_user` tells that the user wrote to the helper, so its owner hears nothing from it. After each start and each change of the owner or of `with_user`, also by a command of an agent, the journal has the note `_circus/helpers_changed` |
 | `POST /helpers` | Starts a helper: `{owner, profile, agent, folder, fork, model, options}`. The answer has its `terminal`. With a `profile` it also has the `instructions` for the first message, and `fallback_because` if the fallback started |
+| `GET /helpers/closed` | The helpers that their owners closed in the last year: `[{agent, session}]`. A window takes these chats away, also one that was closed meanwhile. After each change the journal has the note `_circus/helpers_changed`. A `session/resume` takes the session out of the list |
+| `POST /helpers/closed` | Closes a helper with all helpers under it and deletes their conversations: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `GET /profiles` | The [kinds of helpers](./src/profiles.rs) of the user: `[{name, description, agent, model, effort, fallback: {agent, model, effort}, instructions}]`. They are `profiles` in the settings. Empty while the extension `workflow` is off |
+| `POST /search` | The messages and steps with some words in many chats, see [History](#history) |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
 | `PUT /settings` | Replaces the settings |
 | `GET /terminals/{id}/output` | The end of what a terminal of an agent printed, as plain text. The ID is that of its `terminal_update`. Status 404 if the terminal is gone |

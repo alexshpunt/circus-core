@@ -1,9 +1,15 @@
 //! The file with the conversations. It belongs to the machine with the project, as the agents do.
 
-use std::{fs, path::Path, sync::Mutex, time::Duration};
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Duration,
+};
 
 use anyhow::{Context, Result, bail};
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -46,6 +52,25 @@ const MARKS_TABLE: &str = "
         PRIMARY KEY (agent, session)
     ) STRICT;
 ";
+/// The messages that Core wrote and not the user, by their words: no agent tells later who wrote a message.
+const CORE_MESSAGES_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS core_messages (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        text TEXT NOT NULL,
+        PRIMARY KEY (agent, session, text)
+    ) STRICT;
+";
+/// The helpers that their owners closed. A window can be away for a long time, but not forever.
+const CLOSED_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS closed (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        time TEXT NOT NULL,
+        PRIMARY KEY (agent, session)
+    ) STRICT;
+";
+const KEEP_CLOSED: &str = "-1 year";
 /// Another host can write for a moment while one ends and the next one starts.
 const WAIT_FOR_LOCK: Duration = Duration::from_secs(5);
 
@@ -93,6 +118,7 @@ impl From<Item> for Message {
 }
 
 pub struct Store {
+    path: PathBuf,
     database: Mutex<Connection>,
 }
 
@@ -102,7 +128,12 @@ impl Store {
             fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
         }
         let database = open_database(path).with_context(|| format!("open {}", path.display()))?;
-        Ok(Self { database: Mutex::new(database) })
+        Ok(Self { path: path.to_owned(), database: Mutex::new(database) })
+    }
+
+    /// Another connection that only reads.
+    pub(super) fn reader(&self) -> Result<Connection> {
+        Ok(Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY)?)
     }
 
     pub fn find(&self, of: Conversation, key: &str) -> Result<Option<Item>> {
@@ -118,6 +149,9 @@ impl Store {
     pub fn save(&self, of: Conversation, items: &[Item]) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if is_closed(&change, of)? {
+            return Ok(());
+        }
         for item in items {
             change
                 .prepare_cached(
@@ -137,6 +171,9 @@ impl Store {
     pub fn merge(&self, of: Conversation, mut told: Vec<Item>, now: Option<&str>) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if is_closed(&change, of)? {
+            return Ok(());
+        }
         let settled: Vec<_> = told[..settled_part(&told)].iter().map(|item| item.key.clone()).collect();
         let mut start = 1;
         if now.is_some()
@@ -183,6 +220,9 @@ impl Store {
     pub fn keep_entries(&self, of: Conversation, entries: &[Value]) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if is_closed(&change, of)? {
+            return Ok(());
+        }
         for entry in entries {
             change
                 .prepare_cached(
@@ -192,6 +232,40 @@ impl Store {
                 .execute(params![of.agent, of.session, entry["id"].as_str().unwrap_or_default(), entry.to_string()])?;
         }
         Ok(change.commit()?)
+    }
+
+    /// Deletes the conversation and remembers that it is closed. What its agent still tells is not written any more.
+    pub fn close(&self, of: Conversation) -> Result<()> {
+        let mut database = self.database();
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for table in ["items", "entries", "marks"] {
+            change.execute(
+                &format!("DELETE FROM {table} WHERE agent = ? AND session = ?"),
+                params![of.agent, of.session],
+            )?;
+        }
+        change.execute("DELETE FROM closed WHERE time < datetime('now', ?)", [KEEP_CLOSED])?;
+        change.execute(
+            "INSERT OR REPLACE INTO closed (agent, session, time) VALUES (?, ?, datetime('now'))",
+            params![of.agent, of.session],
+        )?;
+        Ok(change.commit()?)
+    }
+
+    /// Returns whether the conversation was closed.
+    pub fn reopen(&self, of: Conversation) -> Result<bool> {
+        let changed = self
+            .database()
+            .execute("DELETE FROM closed WHERE agent = ? AND session = ?", params![of.agent, of.session])?;
+        Ok(changed > 0)
+    }
+
+    /// The agents and sessions of the closed conversations.
+    pub fn closed(&self) -> Result<Vec<(String, String)>> {
+        let database = self.database();
+        let mut query = database.prepare_cached("SELECT agent, session FROM closed ORDER BY time")?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The items before the one with this key, or the last ones.
@@ -249,7 +323,7 @@ impl Store {
     }
 
     /// The messages of the agent that have a code block of this language, and each message of the user after the
-    /// first of them, in their order. A message that an extension wrote in the name of the user is none.
+    /// first of them, in their order. A message that an extension or Core wrote in the name of the user is none.
     /// The search is by text, so a language that only begins with this name counts too.
     pub fn blocks(&self, of: Conversation, language: &Name) -> Result<Vec<Message>> {
         let database = self.database();
@@ -259,15 +333,31 @@ impl Store {
             return Ok(Vec::new());
         };
         let replies = items_with(&database, of, "user_messages", r#""sessionUpdate":"user_message""#, *first)?;
-        let replies = replies.into_iter().filter(|(_, item)| !item.is_from_extension());
+        let from_core = core_messages(&database, of)?;
+        let is_from_user = |item: &Item| !item.is_from_extension() && !from_core.contains(item.text().trim());
+        let replies = replies.into_iter().filter(|(_, item)| is_from_user(item));
         let mut found: Vec<_> = answers.into_iter().chain(replies).collect();
         found.sort_by_key(|(position, _)| *position);
         Ok(found.into_iter().map(|(_, item)| Message::from(item)).collect())
     }
 
-    fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
+    /// Remembers that Core wrote the message with these words.
+    pub fn keep_core_message(&self, of: Conversation, text: &str) -> Result<()> {
+        self.database()
+            .prepare_cached("INSERT INTO core_messages (agent, session, text) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")?
+            .execute(params![of.agent, of.session, text.trim()])?;
+        Ok(())
+    }
+
+    pub(super) fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.database.lock().expect("no code panics while it holds the database")
     }
+}
+
+pub(super) fn core_messages(database: &Connection, of: Conversation) -> Result<HashSet<String>> {
+    let mut query = database.prepare_cached("SELECT text FROM core_messages WHERE agent = ? AND session = ?")?;
+    let texts = query.query_map(params![of.agent, of.session], |row| row.get(0))?;
+    Ok(texts.collect::<rusqlite::Result<_>>()?)
 }
 
 fn open_database(path: &Path) -> Result<Connection> {
@@ -288,6 +378,8 @@ fn open_database(path: &Path) -> Result<Connection> {
     }
     database.execute_batch(ENTRIES_TABLE)?;
     database.execute_batch(MARKS_TABLE)?;
+    database.execute_batch(CORE_MESSAGES_TABLE)?;
+    database.execute_batch(CLOSED_TABLE)?;
     Ok(database)
 }
 
@@ -325,6 +417,11 @@ fn entries_of(database: &Connection, of: Conversation) -> Result<Vec<Value>> {
         database.prepare_cached("SELECT entry FROM entries WHERE agent = ? AND session = ? ORDER BY rowid")?;
     let texts = query.query_map(params![of.agent, of.session], |row| row.get(0))?;
     texts.map(|text| Ok(serde_json::from_str(&text.map(|text: String| text)?)?)).collect()
+}
+
+fn is_closed(change: &Transaction, of: Conversation) -> Result<bool> {
+    let mut query = change.prepare_cached("SELECT 1 FROM closed WHERE agent = ? AND session = ?")?;
+    Ok(query.exists(params![of.agent, of.session])?)
 }
 
 /// How many of the first items the agent does not change any more. It did not store an item without a time yet. A call
@@ -384,7 +481,7 @@ fn put(change: &Transaction, of: Conversation, item: &Item, position: i64) -> Re
     Ok(())
 }
 
-fn read(key: String, text: &str) -> Result<Item> {
+pub(super) fn read(key: String, text: &str) -> Result<Item> {
     let update = serde_json::from_str(text).with_context(|| format!("read {key}"))?;
     Ok(Item { key, update })
 }

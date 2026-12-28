@@ -25,3 +25,4 @@ pub mod summaries;
 mod terminal;
 
 pub use program::main;
+pub use terminal::CORE_WRITES;

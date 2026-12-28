@@ -389,6 +389,20 @@ fn state_word(t: &Terminal) -> Option<String> {
     crate::status::state(t).map(String::from)
 }
 
+/// Whose words the core types.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Author {
+    /// A person, or the owner of the agent, who answers it in the place of the user.
+    User,
+    /// The core itself, another agent or a script.
+    Core,
+}
+
+/// The paste of a message for the program of this terminal.
+pub fn message(t: &Terminal, bracketed: bool, text: &str, author: Author) -> Vec<u8> {
+    [crate::agents::mark(&t.argv, author).as_bytes(), &paste(bracketed, text)].concat()
+}
+
 /// A paste the way a terminal sends one: bracketed when the program asked.
 pub fn paste(bracketed: bool, text: &str) -> Vec<u8> {
     let text = text.replace("\x1b[201~", "");
@@ -595,18 +609,26 @@ impl Core {
 
     /// Paste + Enter, after a person has paused typing. Refuses a blocked
     /// program (typing would answer its dialog) unless `force`.
-    pub async fn send(&self, id: u32, text: &str, force: bool, only_if: Option<&str>) -> Result<Sent, RpcError> {
-        self.send_message(id, text, force, only_if, false).await
+    pub async fn send(
+        &self,
+        id: u32,
+        text: &str,
+        author: Author,
+        force: bool,
+        only_if: Option<&str>,
+    ) -> Result<Sent, RpcError> {
+        self.send_message(id, text, author, force, only_if, false).await
     }
 
     pub(crate) async fn send_first_task(&self, id: u32, text: &str) -> Result<Sent, RpcError> {
-        self.send_message(id, text, false, None, true).await
+        self.send_message(id, text, Author::User, false, None, true).await
     }
 
     async fn send_message(
         &self,
         id: u32,
         text: &str,
+        author: Author,
         force: bool,
         only_if: Option<&str>,
         first_task: bool,
@@ -658,7 +680,7 @@ impl Core {
                     None => b"\r".to_vec(),
                 };
                 let gap = t.paste_gap_ms.map_or(PASTE_GAP, Duration::from_millis);
-                let bytes = paste(screen.dec_mode(2004), text);
+                let bytes = message(t, screen.dec_mode(2004), text, author);
                 let paste = if first_task { Step::FirstTask(bytes) } else { Step::Write(bytes) };
                 let steps = vec![paste, Step::Pause(gap), Step::Write(submit)];
                 Ok(((word, t.turn, t.reported), steps))

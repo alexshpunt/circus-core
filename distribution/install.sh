@@ -124,4 +124,4 @@ case ":$PATH:" in
   *":$bin:"*) ;;
   *) say "Add $bin to your PATH to use hc." ;;
 esac
-say "Agents: hc --skill. People: hc --help."
+say "The manual, for you and your agents: hc --skill"
