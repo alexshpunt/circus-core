@@ -22,12 +22,12 @@ use super::{
     process::StartedPi,
     queue::{Accepted, Prompt, Queue, Withdrawal},
     rpc::Rpc,
-    stored,
+    stored, voice,
 };
 use crate::{
     agent_process::AgentProcess,
     convert::{
-        meta::FOLDER,
+        meta::{AUDIO, FOLDER},
         notice,
         sink::{Failure, INVALID_REQUEST, NOT_FOUND, Outcome, Sink},
         text_block,
@@ -58,6 +58,8 @@ struct State {
     config: Config,
     commands: Vec<Value>,
     bridge: Bridge,
+    /// Whether an extension in this Pi takes voice messages.
+    takes_audio: bool,
     title: Option<String>,
     /// The file that told the folder of the session.
     file: Option<String>,
@@ -110,6 +112,7 @@ impl Session {
             config: Config::default(),
             commands: Vec::new(),
             bridge: Bridge::default(),
+            takes_audio: false,
             title: None,
             file: None,
             last_entry: None,
@@ -135,6 +138,10 @@ impl Session {
     /// Whether Pi worked before this host found it.
     pub fn was_running(&self) -> bool {
         self.was_running
+    }
+
+    pub fn takes_audio(&self) -> bool {
+        self.state().takes_audio
     }
 
     /// Whether Pi works on without the host.
@@ -168,7 +175,7 @@ impl Session {
             result: json!({
                 "configOptions": state.config.options(),
                 "availableCommands": state.commands,
-                "_meta": { FOLDER: state.translator.folder() },
+                "_meta": { FOLDER: state.translator.folder(), AUDIO: state.takes_audio },
             }),
             cause: commands.cause,
         })
@@ -658,6 +665,14 @@ impl Session {
 
     fn receive_ui_request(self: &Arc<Self>, record: Value, past: Option<usize>) {
         let mut state = self.state();
+        if let Some(takes_audio) = voice::declared(&record) {
+            let seq = self.log_event(record, past, None, false);
+            if takes_audio != mem::replace(&mut state.takes_audio, takes_audio) {
+                let update = json!({ "sessionUpdate": "session_info_update", "_meta": { AUDIO: takes_audio } });
+                self.update(update, seq);
+            }
+            return;
+        }
         let pi_id = record["id"].clone();
         match state.dialogs.show(&self.id, &record) {
             Shown::Question { id, request, limit } => {

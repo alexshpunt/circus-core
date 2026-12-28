@@ -5,6 +5,8 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const TITLE_LENGTH = 200;
+// The line for a recording in a message, see voice.rs. Its path tells the user nothing.
+const RECORDING = /<voice-message path="[^"]*"\/>/g;
 const [command,folder] = process.argv.slice(-2);
 
 function findPackage() {
@@ -22,5 +24,5 @@ function findPackage() {
 const {SessionManager} = await import(pathToFileURL(join(findPackage(),'dist/index.js')));
 const sessions = await SessionManager.list(folder);
 console.log(JSON.stringify(sessions.map(({id,cwd,name,firstMessage,modified}) => ({
-  sessionId:id,cwd:cwd || folder,title:(name || firstMessage || '').slice(0,TITLE_LENGTH),updatedAt:modified
+  sessionId:id,cwd:cwd || folder,title:(name || firstMessage || '').replace(RECORDING,'Voice message').slice(0,TITLE_LENGTH),updatedAt:modified
 }))));

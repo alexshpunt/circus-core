@@ -2,6 +2,7 @@
 // A prompt with "long" gets two more calls, and one with "block" gets an answer with a code block. One with
 // "jump <folder>" first moves the session to that folder. After one with "more", an extension and then the user in
 // the terminal write a message each, in the same millisecond. One that starts with "just" is a turn without work.
+// With the bridge, an extension takes voice messages after a change of the model.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -106,6 +107,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "set_model") {
     answers.get_state = { ...answers.get_state, model: large, thinkingLevel: "off" };
     print({ type: "thinking_level_changed", level: "off" });
+    if (isExtended) print({ type: "extension_ui_request", id: "v1", method: "setStatus", statusKey: "circus:voice", statusText: '{"message":true}' });
     return respond(large);
   }
   if (type === "prompt" && rest.message.includes("queue")) {

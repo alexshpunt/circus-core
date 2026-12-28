@@ -187,6 +187,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/search", post(search))
         .route("/settings", get(tell_settings).put(change_settings))
         .route("/terminals/{id}/attach", post(terminals::attach))
+        .route("/terminals/{id}/chat", get(terminals::chat))
         .route("/terminals/{id}/output", get(terminals::output))
         .route("/titles", post(titles::rename))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))

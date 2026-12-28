@@ -32,7 +32,7 @@ use tokio::{
 };
 
 pub use attach::{Size, View};
-pub use client::{Keepers, KeptProcess, Past};
+pub use client::{Chat, Keepers, KeptProcess, Past};
 pub use door::{Door, Knock};
 pub use family::Member;
 pub use mail::Letter;

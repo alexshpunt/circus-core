@@ -30,7 +30,8 @@ fn extended(agent: AgentSpec) -> AgentSpec {
         entries: vec!["test:got".to_owned()],
         instructions: vec!["Move".to_owned(), "the cards".to_owned()],
     };
-    agent.extended_by(vec![board].into(), Path::new("bridge.js"))
+    let recordings = std::env::temp_dir().join(format!("circus-recordings-{}", std::process::id()));
+    agent.extended_by(vec![board].into(), Path::new("bridge.js")).recording_to(recordings)
 }
 
 fn extended_pi() -> AgentSpec {
@@ -255,4 +256,32 @@ async fn pi_without_the_bridge_gets_no_command() {
     assert!(answer["error"].is_object(), "{answer}");
     let sent = run.records().iter().any(|record| record["native"]["type"] == "prompt");
     assert!(!sent);
+}
+
+/// `UklGRg==` is `RIFF`, the start of each WAV file.
+#[tokio::test]
+async fn a_recording_reaches_pi_as_a_file_when_an_extension_takes_it() {
+    let run = Run::start_agent("extensions-voice", extended_pi()).await;
+    let session = open_session(&run, 1).await;
+    let blocks = json!([
+        { "type": "text", "text": "just" },
+        { "type": "audio", "mimeType": "audio/wav", "data": "UklGRg==" },
+    ]);
+    let prompt = json!({ "sessionId": session, "prompt": blocks });
+    run.send(2, "session/prompt", prompt.clone());
+    let refused = run.answer_to(2).await;
+    assert!(refused["error"]["message"].as_str().unwrap().contains("does not take voice messages"), "{refused}");
+
+    let option = json!({ "sessionId": session, "configId": "model", "type": "id", "value": "fake/large" });
+    run.send(3, "session/set_config_option", option);
+    run.wait_for(|record| record["message"]["params"]["update"]["_meta"]["app.circus/audio"] == true).await;
+
+    run.send(4, "session/prompt", prompt);
+    let shown = run.wait_for(|record| record["message"]["params"]["update"]["sessionUpdate"] == "user_message").await;
+    let content = &shown["message"]["params"]["update"]["content"];
+    assert_eq!(content[0]["text"], "just");
+    assert_eq!(content[1]["mimeType"], "audio/wav");
+    let path = content[1]["uri"].as_str().unwrap().strip_prefix("file://").unwrap();
+    assert_eq!(fs::read(path).unwrap(), b"RIFF");
+    fs::remove_file(path).unwrap();
 }

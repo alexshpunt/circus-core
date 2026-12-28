@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{extensions::Extensions, keeper::Keepers};
+use crate::{extensions::Extensions, keeper::Keepers, pi::Recordings};
 
 /// The protocol that the process of the agent speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +48,9 @@ pub struct AgentSpec {
     /// The extensions of Circus.
     #[serde(skip)]
     pub extensions: Extensions,
+    /// Where Pi finds the voice messages. The other agents take the sound itself.
+    #[serde(skip)]
+    pub recordings: Option<Recordings>,
     /// Answers one question and keeps no session, for [`crate::summaries`]. Empty if the agent cannot do this.
     #[serde(skip)]
     pub ask_once: Vec<String>,
@@ -62,6 +65,7 @@ impl AgentSpec {
             command: command.iter().map(|part| (*part).to_owned()).collect(),
             keepers: None,
             extensions: Extensions::default(),
+            recordings: None,
             ask_once: Vec::new(),
         }
     }
@@ -90,6 +94,10 @@ impl AgentSpec {
         }
         self.extensions = extensions;
         self
+    }
+
+    pub fn recording_to(self, folder: PathBuf) -> Self {
+        Self { recordings: Some(Recordings::new(folder)), ..self }
     }
 
     pub fn kept_by(self, keepers: Option<Keepers>) -> Self {
