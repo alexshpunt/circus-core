@@ -24,8 +24,10 @@ use super::{
     Frame, Knock, LOST, Order, PROGRAM, Pipe, Record, Report, STOPPED, Size, SocketLines, View, control_line,
     core::Core,
     files::{SessionFiles, Start, helpers, session_in},
-    keep_command, record_line, split,
-    terminals::{CommandTerminal, Terminals},
+    keep_command, record_line,
+    shells::Shell,
+    split,
+    terminals::{Command, CommandTerminal, Terminals},
 };
 use crate::{
     agents::Program,
@@ -48,7 +50,10 @@ pub struct Keepers {
     with_user: Arc<Mutex<HashSet<String>>>,
     /// Whether the core told its terminals since the start of the host.
     pub(super) knows_relations: Arc<watch::Sender<bool>>,
-    pub(super) terminals: Terminals,
+    pub(super) terminals: Terminals<Command>,
+    /// The terminals that the user started.
+    pub(super) shells: Terminals<Shell>,
+    pub(super) shell_starts: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// The agent of a session with everything that it prints from now on.
@@ -120,6 +125,8 @@ impl Keepers {
             with_user: Arc::default(),
             knows_relations: Arc::default(),
             terminals: Terminals::default(),
+            shells: Terminals::default(),
+            shell_starts: Arc::default(),
         })
     }
 
@@ -210,7 +217,7 @@ impl Keepers {
     }
 
     /// The terminals of the commands that agents run.
-    pub fn terminals(&self) -> &Terminals {
+    pub fn terminals(&self) -> &Terminals<Command> {
         &self.terminals
     }
 
@@ -219,20 +226,27 @@ impl Keepers {
         self.core.end_command(&terminal.address).await
     }
 
-    /// What the terminal of a command shows. Nothing if the core has no such terminal any more.
+    /// What the terminal of a command or of the user shows. Nothing if the core has no such terminal any more.
     pub async fn terminal_output(&self, id: &str) -> Result<Option<String>> {
-        match self.terminals.find(id) {
-            Some(terminal) => Ok(Some(self.core.read(&terminal.address).await?)),
+        match self.find_terminal(id).await? {
+            Some(address) => Ok(Some(self.core.read(&address).await?)),
             None => Ok(None),
         }
     }
 
-    /// Lets a window see the terminal of a command and type in it. Nothing if the core has no such terminal any more.
+    /// Lets a window see such a terminal and type in it. Nothing if the core has no such terminal any more.
     pub async fn attach(&self, id: &str, size: Size) -> Result<Option<View>> {
-        match self.terminals.find(id) {
-            Some(terminal) => Ok(Some(View::open(&self.core, &terminal.address, size).await?)),
+        match self.find_terminal(id).await? {
+            Some(address) => Ok(Some(View::open(&self.core, &address, size).await?)),
             None => Ok(None),
         }
+    }
+
+    async fn find_terminal(&self, id: &str) -> Result<Option<String>> {
+        // Right after the start of the host no terminal is known, and none of them is gone.
+        self.relations_known().await?;
+        let command = self.terminals.find(id).map(|terminal| terminal.address);
+        Ok(command.or_else(|| Some(self.shells.find(id)?.address)))
     }
 
     /// The terminal of an open session. The keeper can still be on the way to it or to the name of the session.

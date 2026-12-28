@@ -1,6 +1,7 @@
-//! The terminals that agents start. A server can print for days, so the output goes only to a window that asks.
+//! The terminals of the agents and of the user. A server can print for days, so the output goes only to a window that
+//! asks.
 
-use std::sync::Arc;
+use std::{env, path::PathBuf, sync::Arc};
 
 use axum::{
     Json,
@@ -10,8 +11,66 @@ use axum::{
 };
 use serde::Serialize;
 
-use super::{Failure, Host};
-use crate::keeper::{Chat, Size};
+use serde::Deserialize;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::{Failure, Host, files::from_home};
+use crate::{
+    journal::{Direction, Entry},
+    keeper::{Chat, ListedShell, Size},
+};
+
+/// The note in the journal that the list of the terminals of the user is another one.
+const SHELLS_CHANGED: &str = "_circus/shells_changed";
+
+#[derive(Deserialize)]
+pub struct Wanted {
+    /// The window chooses it, so that it can show the terminal before the answer.
+    id: Uuid,
+    chat: String,
+    folder: PathBuf,
+}
+
+impl Host {
+    /// Tells the windows about each new and ended terminal of the user, until the host ends.
+    pub async fn follow_shells(&self) {
+        let Some(keepers) = self.keepers() else {
+            return;
+        };
+        let changed = || {
+            let message = json!({ "jsonrpc": "2.0", "method": SHELLS_CHANGED, "params": {} });
+            // No agent has a part in it.
+            let entry = Entry { message: Some(message), ..Entry::new("", Direction::Host) };
+            if let Err(error) = self.journal.append(&entry) {
+                println!("The windows do not know about the terminals of the user: {error:#}");
+            }
+        };
+        keepers.follow_shells(changed).await;
+    }
+}
+
+/// The terminals that the user started, in all chats.
+pub async fn list_shells(State(host): State<Arc<Host>>) -> Json<Option<Vec<ListedShell>>> {
+    Json(host.keepers().and_then(|keepers| keepers.shells()))
+}
+
+/// Starts the shell of the user in a chat.
+pub async fn start_shell(
+    State(host): State<Arc<Host>>,
+    Json(Wanted { id, chat, folder }): Json<Wanted>,
+) -> Result<Json<ListedShell>, Failure> {
+    let keepers = host.keepers().ok_or_else(|| Failure::refused("This machine has no terminals for the user"))?;
+    // Without a slash at the end, because the shell shows its folder in the prompt.
+    let folder: PathBuf = from_home(&folder, &env::home_dir().unwrap_or_default()).components().collect();
+    Ok(Json(keepers.start_shell(&id.to_string(), &chat, &folder).await?))
+}
+
+/// Ends a terminal of the user, or takes away one that failed.
+pub async fn end_shell(State(host): State<Arc<Host>>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+    let is_ended = host.keepers().ok_or_else(gone)?.end_shell(&id).await?;
+    is_ended.then_some(StatusCode::NO_CONTENT).ok_or_else(gone)
+}
 
 #[derive(Serialize)]
 pub struct Address {
