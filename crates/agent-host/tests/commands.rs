@@ -64,7 +64,7 @@ impl Home {
 
     async fn text(&self, line: &str) -> String {
         match self.run(line).await {
-            Outcome::Done { text, .. } => text,
+            Outcome::Done { text, .. } | Outcome::Help(text) => text,
             other => panic!("{line}: {other:?}"),
         }
     }
