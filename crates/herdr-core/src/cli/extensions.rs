@@ -31,7 +31,7 @@ pub(super) fn run(args: &[OsString]) -> Option<Result<Answer, RpcError>> {
         argv.push("--help".into());
     }
     // A wrong word must not start the core for nothing.
-    if argv.first().is_none_or(|word| !BUILT_IN_GROUPS.contains(&&**word)) && !user_has_some() {
+    if argv.first().is_none_or(|word| !BUILT_IN_GROUPS.contains(&&**word)) && !has_added_some() {
         return None;
     }
     argv.extend(rest);
@@ -94,7 +94,7 @@ pub(super) fn skill() -> String {
     }
     format!(
         "{}\n## Commands of extensions\n\n\
-        Your user added these commands. They work like the ones above, and `hc <command> --help` shows the options.\n\n\
+        Your user or the interface added these commands. They work like the ones above, and `hc <command> --help` shows the options.\n\n\
         | Command | What it does |\n| --- | --- |\n{rows}",
         manual::manual()
     )
@@ -103,11 +103,8 @@ pub(super) fn skill() -> String {
 /// The usage and the description of each command that the manual does not name. The manual must open without a core
 /// too, so a problem only makes this list empty.
 fn listed() -> Vec<(String, String)> {
-    if !user_has_some() {
-        return Vec::new();
-    }
     let Ok(paths) = Paths::from_env() else { return Vec::new() };
-    if client::connect_existing(&paths).is_none() {
+    if !has_added_some() || client::connect_existing(&paths).is_none() {
         return Vec::new();
     }
     let listed = ask_host(&paths, "GET", "/commands", None).unwrap_or_default();
@@ -121,10 +118,12 @@ fn listed() -> Vec<(String, String)> {
     commands.iter().filter(is_new).map(|command| (text(command, "usage"), text(command, "description"))).collect()
 }
 
-fn user_has_some() -> bool {
-    std::env::home_dir()
-        .and_then(|home| std::fs::read_dir(home.join(FOLDER)).ok())
-        .is_some_and(|mut entries| entries.next().is_some())
+/// Whether the user or the interface added an extension that can have commands.
+fn has_added_some() -> bool {
+    let of_user = std::env::home_dir().map(|home| home.join(FOLDER));
+    let of_interface = Paths::from_env().ok().map(|paths| crate::agents::brought(&paths));
+    let has_entries = |folder| std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some());
+    of_user.into_iter().chain(of_interface).any(has_entries)
 }
 
 #[cfg(test)]
@@ -132,7 +131,7 @@ mod tests {
     use super::BUILT_IN_GROUPS;
     use std::{fs, path::Path};
 
-    /// A group that is not in the list works only for a user with extensions of their own.
+    /// A group that is not in the list works only where the user or the interface added an extension.
     #[test]
     fn every_built_in_command_is_in_a_known_group() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-host/src/extensions/commands/built-in");

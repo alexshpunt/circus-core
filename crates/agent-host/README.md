@@ -29,7 +29,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | `settings.json` | The settings of the interface. An edit of the file counts too |
 | `recordings/` | The voice messages, with their words in a `.txt` next to each one |
 | `extensions.json` | The [extensions](#extensions) that the interface brings with it |
-| `brought/` | The files of their commands for `hc` |
+| `brought/` | The files of their commands. `hc` asks the host for a command that it does not know only if this folder or the one of the user has an extension |
 | `lock` | One host at a time has the folder. The host of a new core waits here for the end of the former one |
 
 The journal and the history hold your real messages. The errors of the host are in `agents.log` next to the folder.
