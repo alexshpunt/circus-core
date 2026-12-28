@@ -122,7 +122,7 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
             } else {
                 reference.values().find_map(|help| flag_value(help, flag))
             }
-            .or_else(|| ["--skill", "--licenses"].contains(&flag).then_some(false));
+            .or_else(|| ["--skill", "--licenses"].contains(&flag).then_some(flag == "--skill"));
             let Some(takes_value) = known else {
                 return Err(format!("unknown flag {flag} for hc {path}"));
             };
@@ -179,7 +179,7 @@ fn help_reference_and_examples_are_current() {
         rendered,
         "docs/commands.md is stale; run just docs"
     );
-    let mut paths = vec![root.join("README.md")];
+    let mut paths = vec![root.join("README.md"), root.join("skills/hc-extensions/SKILL.md")];
     paths.extend(
         std::fs::read_dir(root.join("docs"))
             .unwrap()

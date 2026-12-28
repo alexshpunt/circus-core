@@ -247,6 +247,10 @@ pub fn main() -> i32 {
             print!("{}", extensions::skill());
             return 0;
         }
+        [Some("--skill"), Some("extensions")] => {
+            print!("{}", extensions::guide());
+            return 0;
+        }
         [Some("--licenses")] => {
             print!("{}", include_str!("../THIRD-PARTY-NOTICES"));
             return 0;

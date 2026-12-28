@@ -34,6 +34,17 @@ impl Core {
         Ok(())
     }
 
+    /// Starts the shell of the user with the label. The core brings it back after a crash and after a restart of the
+    /// machine.
+    pub async fn run_shell(&self, (name, value): (&str, &str), folder: &Path) -> Result<()> {
+        let mut run = self.start(&["run", "--bg", "--no-parent", "--no-notify", "--keep"]);
+        run.args(["--label", &format!("{name}={value}"), "--cwd"]).arg(folder);
+        let started: Value = serde_json::from_slice(&answer(run).await?).context("read the new terminal")?;
+        let address = started["address"].as_str().context("the new terminal has no address")?;
+        // An agent that the user starts in it must not go to sleep either.
+        self.sleep_only_on_command(address).await
+    }
+
     /// Runs the recovery command of a terminal that sleeps. One that is awake stays as it is.
     pub async fn wake(&self, terminal: &str, label: &str) -> Result<()> {
         self.check(terminal, label).await?;
@@ -64,7 +75,19 @@ impl Core {
         Ok(find(get, label).await?.is_none_or(|found| matches!(found["state"].as_str(), Some("finished" | "asleep"))))
     }
 
-    /// Ends the command of an agent. Its terminal stays with the output.
+    /// Removes a terminal whose program ended.
+    pub async fn remove(&self, terminal: &str) -> Result<()> {
+        answer(self.start(&["rm", terminal])).await?;
+        Ok(())
+    }
+
+    /// Starts the core if it does not run. Each command does that.
+    pub async fn start_core(&self) -> Result<()> {
+        answer(self.start(&["ls", "--json"])).await?;
+        Ok(())
+    }
+
+    /// Ends the command of an agent or the shell of the user. Its terminal stays with the output.
     pub async fn end_command(&self, terminal: &str) -> Result<()> {
         answer(self.start(&["kill", terminal])).await?;
         Ok(())

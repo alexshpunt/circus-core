@@ -37,6 +37,11 @@ impl Keepers {
         }
     }
 
+    /// Whether the core told its terminals since the start of the host.
+    pub(super) fn knows_terminals(&self) -> bool {
+        *self.knows_relations.borrow()
+    }
+
     /// Waits until the host knows who talks with the agents. Right after its start it does not.
     pub(super) async fn relations_known(&self) -> Result<()> {
         let mut knows = self.knows_relations.subscribe();
@@ -52,8 +57,14 @@ impl Keepers {
             let message: Value = serde_json::from_str(&line).context("read an event")?;
             let snapshot = known(&message);
             match snapshot {
-                Some(terminals) => self.terminals.replace(terminals),
-                None => self.terminals.apply(&message["params"]),
+                Some(terminals) => {
+                    self.terminals.replace(terminals);
+                    self.shells.replace(terminals);
+                }
+                None => {
+                    self.terminals.apply(&message["params"]);
+                    self.shells.apply(&message["params"]);
+                }
             }
             for relation in self.relations(&message)? {
                 if let Some(session) = self.learn(&relation)? {
