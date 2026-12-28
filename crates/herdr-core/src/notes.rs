@@ -1,7 +1,7 @@
 //! Parents and children: news about a child is typed into its parent agent
 //! as a marked note, only when the parent can take it and hasn't seen it.
 
-use crate::followed::Following;
+use crate::followed::{Caller, Following, Overdue, WaitsFor};
 use crate::input::{Author, Step, message};
 use crate::rpc::RpcError;
 use crate::runtime::{Core, State, now_ms};
@@ -54,6 +54,42 @@ fn is_reminder(t: &Terminal) -> bool {
 pub(crate) fn must_hear_end(st: &State, t: &Terminal) -> bool {
     let has_owner = || parent_id(t).and_then(|id| st.reg.terminals.get(&id)).is_some_and(|p| p.state != "finished");
     t.following.is_some() && t.notify && t.news > t.seen.max(t.noted) && has_owner()
+}
+
+/// The label of the terminals that the tools of Pi open for its commands.
+const PI_COMMAND: &str = "pi.shell";
+
+/// Whether Pi runs the terminal in the background. It starts to work again by itself when such a command ends.
+fn is_background_of_pi(t: &Terminal) -> bool {
+    let label = t.labels.get(PI_COMMAND).and_then(|label| serde_json::from_str::<serde_json::Value>(label).ok());
+    t.is_live() && label.is_some_and(|label| label["background"] == true)
+}
+
+/// What starts the next turn of `id`, as far as the core knows.
+pub(crate) fn caller(st: &State, id: u32) -> Caller {
+    let address = crate::terminals::address(id);
+    let children = st.reg.terminals.values().filter(|t| t.parent.as_deref() == Some(address.as_str()));
+    let tells = st.reg.terminals[&id].following.as_ref().is_some_and(|following| following.own_work);
+    let own = if tells { Caller::Program } else { Caller::Nobody };
+    children.map(call_of).fold(own, Caller::max)
+}
+
+/// How the child starts the next turn of its parent.
+fn call_of(child: &Terminal) -> Caller {
+    if !child.notify {
+        return if is_background_of_pi(child) { Caller::Program } else { Caller::Nobody };
+    }
+    if calls_parent(child) && child.news > child.seen.max(child.noted) {
+        return Caller::Helper;
+    }
+    match crate::followed::reason(child) {
+        Some(reason) if reason.wakes_owner() => Caller::Nobody,
+        Some(_) => Caller::Program,
+        None if says(child, "working") => Caller::Helper,
+        // A plain program, whose end is news. With `--rm` it is gone before the parent can hear of it.
+        None if child.is_live() && !child.reported && (child.following.is_some() || !child.rm) => Caller::Program,
+        None => Caller::Nobody,
+    }
 }
 
 /// The last lines a plain program wrote, for its exit note: blanks dropped,
@@ -377,12 +413,39 @@ impl Core {
         self.save_facts(&st, reminded);
     }
 
+    /// Tells each owner about a child that waits for its own work in vain or for too long.
+    fn end_waits(&self, limit: Duration) {
+        let now = now_ms();
+        let mut st = self.lock();
+        let followed: Vec<u32> =
+            st.reg.terminals.values().filter(|t| t.following.is_some()).map(Terminal::id).collect();
+        let mut told = Vec::new();
+        for id in followed {
+            let caller = caller(&st, id);
+            let t = st.reg.terminals.get_mut(&id).expect("listed");
+            let Some(overdue) = crate::followed::overdue(t, caller, now, limit) else { continue };
+            let following = t.following.as_mut().expect("followed");
+            match overdue {
+                Overdue::Long => following.waits_long = true,
+                Overdue::Lost => {
+                    if let Some(stop) = &mut following.stop {
+                        stop.waits_for = WaitsFor::Nothing;
+                    }
+                }
+            }
+            self.news(&mut st, id);
+            told.push(id);
+        }
+        self.save_facts(&st, told);
+    }
+
     /// Reminds owners for as long as the core runs.
     pub async fn run_reminders(self: Arc<Self>) {
         let limit = crate::followed::remind_after();
         let mut look = tokio::time::interval((limit / 20).max(Duration::from_millis(50)));
         loop {
             look.tick().await;
+            self.end_waits(limit);
             self.remind(limit);
         }
     }

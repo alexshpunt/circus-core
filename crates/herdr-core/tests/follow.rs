@@ -85,6 +85,113 @@ fn a_child_that_waits_for_its_own_helper_does_not_call() {
     assert!(!text(&s, &owner).contains("<hc>"), "the helper wakes the child");
 }
 
+/// An idle agent that shows what it gets, after the turn in which it started `program`.
+fn start_with_program(s: &Session, owner: &str, args: &[&str]) -> (String, String) {
+    let child = run(s, "lead", &format!("r state=working; w a; {OWNER}"));
+    follow(s, &child, Some(owner));
+    wait_state(s, &child, "working");
+    let program = as_parent(s, &child, args)["address"].as_str().unwrap().to_owned();
+    stopped(s, &child, "The build runs.", "unknown");
+    touch(s, "a");
+    wait_state(s, &child, "idle");
+    (child, program)
+}
+
+#[test]
+fn a_child_that_waits_for_its_own_program_does_not_call_until_it_stops_without_one() {
+    let s = session(60_000);
+    let owner = run(&s, "boss", OWNER);
+    let build = script(&s, "w b; echo built");
+    // As an agent, it starts to work a moment after the whole message.
+    let hears = "while read -r l; do case $l in Read:*) break;; esac; done; sleep 0.5";
+    let body = format!(
+        "stty -echo; r state=working; w a; r state=idle; {hears}; r state=working; w c; r state=idle; sleep 100"
+    );
+    let child = run(&s, "lead", &body);
+    follow(&s, &child, Some(&owner));
+    wait_state(&s, &child, "working");
+    let program = as_parent(&s, &child, &["run", "--bg", "sh", "-c", &build]);
+    assert_eq!(program["parent"], child.as_str());
+    stopped(&s, &child, "The build runs.", "unknown");
+    touch(&s, "a");
+    wait_state(&s, &child, "idle");
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(!text(&s, &owner).contains("<hc>"), "the program wakes the child");
+
+    touch(&s, "b");
+    wait_state(&s, &child, "working");
+    stopped(&s, &child, "The build works.", "unknown");
+    touch(&s, "c");
+    wait_until("the result", || text(&s, &owner).contains("got:The build works."));
+    assert!(!text(&s, &owner).contains("The build runs."));
+}
+
+#[test]
+fn an_owner_hears_of_a_child_whose_program_ended_without_waking_it() {
+    // An owner hears of lost work after a tenth of the limit.
+    let s = session(6_000);
+    let owner = run(&s, "boss", OWNER);
+    let build = script(&s, "w b");
+    let (child, _) = start_with_program(&s, &owner, &["run", "--bg", "sh", "-c", &build]);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(!text(&s, &owner).contains("<hc>"), "the program still runs");
+
+    touch(&s, "b");
+    wait_until("the news", || text(&s, &child).contains("exited (exit 0)"));
+    wait_until("the stop", || text(&s, &owner).contains("lead finished its turn. Its answer:"));
+    assert_eq!(get(&s, &child)["following"]["stop"]["waits_for"], "nothing");
+}
+
+#[test]
+fn a_program_whose_end_does_not_reach_the_child_is_nothing_to_wait_for() {
+    for args in [["run", "--bg", "--no-notify", "sleep", "100"], ["run", "--bg", "--rm", "sleep", "100"]] {
+        let s = session(60_000);
+        let owner = run(&s, "boss", OWNER);
+        start_with_program(&s, &owner, &args);
+        wait_until("the stop", || text(&s, &owner).contains("lead finished its turn"));
+    }
+}
+
+#[test]
+fn a_background_command_of_pi_keeps_its_agent_quiet_and_a_foreground_one_does_not() {
+    for (background, is_quiet) in [(true, true), (false, false)] {
+        let s = session(60_000);
+        let owner = run(&s, "boss", OWNER);
+        let label = format!("pi.shell={}", json!({"version": 1, "background": background}));
+        start_with_program(&s, &owner, &["run", "--bg", "--no-notify", "--label", &label, "sleep", "100"]);
+        std::thread::sleep(Duration::from_millis(800));
+        assert_eq!(!text(&s, &owner).contains("<hc>"), is_quiet, "background: {background}");
+    }
+}
+
+#[test]
+fn an_owner_hears_once_of_a_child_whose_program_does_not_end() {
+    // An owner hears of a long wait after six times the limit, and gets no reminder of it.
+    let s = session(400);
+    let owner = run(&s, "boss", OWNER);
+    start_with_program(&s, &owner, &["run", "--bg", "sleep", "100"]);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert!(!text(&s, &owner).contains("<hc>"));
+    wait_until("the notice", || text(&s, &owner).contains("has waited for its own work for a long time"));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(text(&s, &owner).matches("<hc>").count(), 1);
+}
+
+#[test]
+fn an_agent_whose_last_work_ended_gets_time_to_start_again() {
+    let s = session(20_000);
+    let owner = run(&s, "boss", OWNER);
+    let child = run(&s, "lead", "r state=working; w a; r state=idle; sleep 100");
+    follow(&s, &child, Some(&owner));
+    stopped(&s, &child, "The build runs.", "own_work");
+    touch(&s, "a");
+    wait_state(&s, &child, "idle");
+    stopped(&s, &child, "The build runs.", "unknown");
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(!text(&s, &owner).contains("<hc>"), "it can start by itself");
+    wait_until("the stop", || text(&s, &owner).contains("lead finished its turn"));
+}
+
 #[test]
 fn a_child_does_not_call_while_its_helper_waits_too() {
     let s = session(60_000);

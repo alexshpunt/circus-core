@@ -45,7 +45,9 @@ The life of a helper:
 1. **Start it.** Without `--fork` it knows nothing of your conversation, so the task must have all that it needs: what
    to do, where, and what its last answer must say.
 2. **Go on with your own work, or end your turn.** Do not wait for it, do not poll it, and do not ask it to report.
-   When it stops, its last answer comes to you as a message and starts your next turn.
+   When it stops, its last answer comes to you as a message and starts your next turn. While it only waits for its
+   own helpers or programs, you hear nothing. If you are the helper and leave a program that runs on, such as a
+   server, write `Status: done` on a line of your last answer.
 3. **Answer or correct it** with `hc send <t> "..."`. An answer that was cut is whole in `hc agents last <t>`, and the
    conversation is in `hc read <t>`. `hc interrupt <t>` stops its current turn.
 4. **Close it** with `hc agents close <t>` as soon as you checked its result and need nothing more from it. This ends
