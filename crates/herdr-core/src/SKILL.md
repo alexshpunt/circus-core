@@ -191,6 +191,35 @@ The file is `~/.config/herdr-core/config.toml`. A change applies to the next mes
 - `draft_wait = 60`: how many seconds an unfinished text of a person holds messages back. `0` keeps only a short pause.
 - `wait_timeout = 180`: after how many seconds a wait returns with `timeout`.
 
+Circus keeps its settings in `~/.local/state/herdr-core/default/agents/settings.json`: the lines about finished work,
+the extensions that are off, and the kinds of helpers. An edit counts from the next use. A file with a mistake changes
+nothing, and `agents.log` in the folder above tells why.
+
+## Voice messages
+
+In Circus the user can speak a message. `hc voice show` tells who makes the text of the recordings: `nobody`, a model on
+this computer or a service. With `nobody`, no sound leaves the computer. A service costs money and gets each new
+recording, so choose one only if the user asks for it. Never ask the user for a key in a chat: Settings > Voice messages
+takes it, and `hc voice connect <service> --key-from pi` uses the one that Pi has.
+
+You can edit `~/.circus/voice.json`. A change applies to the next recording:
+
+```json
+{
+  "used": "openai",
+  "languages": ["ru", "en"],
+  "words": ["Circus", "pull request"],
+  "hint": "Informal speech about programming. Keep slang.",
+  "openai": { "model": "gpt-transcribe", "key": "pi" }
+}
+```
+
+- `used`: `nobody`, `gigaam-v4`, `parakeet-v3`, `whisper-turbo`, `openrouter`, `openai` or `server`.
+- `languages`, `words` and `hint` help a service. The models on this computer do not use them, and OpenRouter takes only
+  one language.
+- `key` is the place of the key and never the key itself: `saved`, `env:NAME` or `pi`.
+- `server` also has an `address` with the interface of OpenAI, such as `http://localhost:4000/v1`.
+
 ## All commands
 
 `<t>` is an address or a name. A person in a terminal can leave it out and choose from a list. The output is JSON when
@@ -213,6 +242,9 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents rename <title>` | Names your own chat |
 | `hc agents done` | Tells your user that the task is finished |
 | `hc agents connect` | The connection for windows that show chats. Not for you |
+| `hc voice show`, `hc voice use <source>` | Who makes the text of voice messages, choose another one |
+| `hc voice download <model>`, `hc voice cancel <model>`, `hc voice connect <service>`, `hc voice forget <source>` | Set one up, or remove it |
+| `hc voice transcribe <file>` | Prints the text of a WAV recording |
 | `hc exec <command>` | Runs a command without a terminal |
 | `hc file read <path>`, `hc file write <path>`, `hc file edit <path>` | A file here or on a machine |
 | `hc machine add <host>`, `hc machine ls`, `hc machine login <name>`, `hc machine update <name>`, `hc machine rename <name> <new>`, `hc machine rm <name>` | The other machines |

@@ -26,7 +26,8 @@ The core starts the host through your login shell, so the host finds the same pr
 | `journal/` | The [journal](#journal) |
 | `history.sqlite` | The [history](#history) |
 | `sessions/` | The [running sessions](#agents-that-outlive-the-host) |
-| `settings.json` | The settings of the interface |
+| `settings.json` | The settings of the interface. An edit of the file counts too |
+| `recordings/` | The voice messages, with their words in a `.txt` next to each one |
 | `extensions.json` | The [extensions](#extensions) that the interface brings with it |
 | `lock` | One host at a time has the folder. The host of a new core waits here for the end of the former one |
 
@@ -62,6 +63,7 @@ For all extensions:
 - `circus.instructions` is a list of lines for the agent. While the extension is on, the bridge puts them in a section of the system prompt, from the next turn on. An ACP agent that advertises `session.systemPrompt` gets them with the request that opens the session in a new process. A process that already works keeps what it has, because Codex refuses a change during a turn. Claude Code keeps the first system prompt of a conversation until it compacts it.
 - `_app.circus/session/send` with `{sessionId, name, type, data}` reaches the extensions in Pi in the same way, as `circus:data`.
 - An extension of Pi can give voice messages to the model. It emits `circus:voice` with `{message: true}` in `session_start` or later, and with `{message: false}` when that ends, such as in `model_select` for a model that does not hear. The bridge passes this to the host, and the session gets `_meta["app.circus/audio"]`. The host keeps each recording as a file in `recordings/`, and the message in Pi has the line `<voice-message path="/…/recording.wav"/>` in its place. So the queue, a retry and a replay work as for each text. The extension finds this line in `before_provider_request`, reads the file and adds the sound to the request of the model.
+- While no extension takes voice messages, the bridge puts the words from `recording.txt` in the place of this line, in each request to the model. The session keeps the line. So after a change of the model the new one gets the words or the sound, as it can.
 - An extension of Pi can write a message in the name of the user, such as Plannotator after an approval. Directly before such a message, the bridge stores a `custom` entry `circus:extension-message` with the time of the message. The message gets `_meta["app.circus/fromExtension"]`. A message without it counts as one of the user.
 - `_app.circus/entries` gives the interface the `custom` entries of the session whose type is in `circus.entries`. The host keeps a copy of them, and the last page of the history has it as `entries`. So the interface has them while the agent sleeps.
 
@@ -74,6 +76,14 @@ An extension can also add commands to `hc`, for all agents and without a window 
 - While a command runs, the host asks Node.js each second whether it still answers. After 5 seconds without an answer it is over.
 - When Node.js ends, the host takes the extension that caused it out until its files change. It knows the extension from the error, from what was loading, or else it takes the command that started last. This guess can be wrong. Then the right one follows with the next crash.
 - [Helpers](./src/extensions/commands/built-in/helpers/core.ts) is built in and never goes out because of a command, so `hc agents start` stays. It also chooses the profile and the fallback. `POST /helpers` knows no profiles.
+
+#### Voice messages as text
+
+The built-in extension [voice](./src/extensions/commands/built-in/voice/core.ts) turns a recording into text, with a model on this machine or with a service. `hc --skill` describes its settings. It starts with `nobody`, and then it sends and downloads nothing.
+
+- The models run with [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), in a process of their own for each recording. The program and the models come with `hc voice download`, into `~/.local/share/circus/voice`. The versions and the checksums of the models are fixed.
+- `~/.circus/voice-keys.json` has the keys. In WSL, Windows encrypts them for the account of the user. Elsewhere only the user can read the file.
+- An interface uses the extension of the machine of the user, also for a chat on another machine. So the other machine gets no key.
 
 ### History
 
@@ -234,6 +244,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /sessions/{session}/terminal` | `{terminal}`: the address of the agent of this session, for `hc send` and the other commands. Status 404 if the session has no agent |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |
 | `PUT /settings` | Replaces the settings |
+| `PUT /transcripts` | What the interface knows about the words of a voice message: `{agent, session, transcript}`. `transcript.recording` is the path of the recording. If it has a `text` and the recording is one of the host, the host also writes the text next to it. The rest belongs to the interface. The last page of the [history](#history) has all of them as `transcripts` |
 | `POST /terminals/{id}/attach?cols=100&rows=30` | The terminal itself, for a window that shows it. The answer goes on with the output, and the body of the request goes on with the keys. Both are [frames of the core](../../schema/README.md#framed-mode) without the channel: DATA, CREDIT, CLOSE, RESIZE, FOCUS and AUTOMATIC_INPUT from the window, and SIZE_CONTROL, DATA and CLOSE to it. The core paints the screen and its history first, so a window that lost its connection clears its screen and asks again. An answer that ends without CLOSE is such a loss. Of a program that ended the core keeps only the text, so the window gets it without colors, and CLOSE. The window that types or changes its size decides on the size of the terminal |
 | `GET /shells` | The [terminals that the user started](#terminals-of-the-user), in all chats: `[{id, chat, number, started_at, ended_at, exit_code}]`. The answer is `null` until Herdr Core told them, such as right after the start of the host. After that and after each change the journal has the note `_circus/shells_changed` |
 | `POST /shells` | Starts the shell of the user in a chat: `{id, chat, folder}`. The window chooses the UUID `id`, so that it can show the terminal before the answer. A second request with the same ID starts nothing. The answer is the entry in the list |

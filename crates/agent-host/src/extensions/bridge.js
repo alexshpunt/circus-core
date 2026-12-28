@@ -1,11 +1,15 @@
 // Runs in each Pi of Circus and passes on what the host sends to the extensions there.
 // The host writes `/circus-switch` and `/circus-send` with JSON to the input of Pi.
+import { readFileSync } from 'node:fs';
+
 const SWITCHES = Symbol.for('circus:switches');
 const INSTRUCTIONS = Symbol.for('circus:instructions');
 // The type of the stored entry that comes before a message of an extension.
 const EXTENSION_MESSAGE = 'circus:extension-message';
 // The status line that tells the host which voice this Pi takes. The host does not show it.
 const VOICE = 'circus:voice';
+
+const RECORDING = /^<voice-message path="([^"\r\n]+)\.wav"\/>$/gm;
 
 export default function (pi) {
   // A reload of the extensions makes them forget their switch, and the host does not know of the reload.
@@ -43,6 +47,11 @@ export default function (pi) {
     tellVoice();
     for (const [name, on] of switches) pi.events.emit('circus:switch', { name, on });
   });
+  // A model that does not hear gets the words of a recording. The session keeps the recording, for a model that hears.
+  pi.on('context', ({ messages }) => {
+    if (voice?.message === true) return;
+    return { messages: messages.map(message => message.role === 'user' ? withWords(message) : message) };
+  });
   // A section of its own keeps the rest of the prompt in the cache of the provider.
   pi.on('before_agent_start', ({ systemPromptOptions: options }) => {
     options.sections ??= {};
@@ -69,4 +78,17 @@ export default function (pi) {
   });
 }
 
+const withWords = message => {
+  const { content } = message;
+  if (typeof content === 'string') return { ...message, content: toWords(content) };
+  return { ...message, content: content.map(block => block.type === 'text' ? { ...block, text: toWords(block.text) } : block) };
+};
+const toWords = text => text.replace(RECORDING, (line, path) => {
+  try {
+    return readFileSync(`${path}.txt`, 'utf8');
+  } catch {
+    // Nobody made its text.
+    return line;
+  }
+});
 const textOf = ({ content }) => typeof content === 'string' ? content : content.map(({ text = '' }) => text).join('');

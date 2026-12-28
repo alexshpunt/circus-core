@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{env, fs, path::PathBuf, sync::Arc};
+use std::{env, fs, path::PathBuf, process::Command, sync::Arc};
 
 use agent_host::{
     extensions::commands::{Commands, Context, Outcome, Reach, Request},
@@ -262,7 +262,27 @@ async fn an_extension_of_the_user_stands_in_place_of_a_built_in_one() {
         let commands = commands["commands"].as_array().unwrap().clone();
         commands.into_iter().map(|command| command["usage"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
     };
-    assert_eq!(owner().await, ["agents done", "agents start <message>", "agents profiles"]);
+    let is_of_helpers = |usage: &String| usage.starts_with("agents start") || usage == "agents profiles";
+    let (helpers, mut others): (Vec<_>, Vec<_>) = owner().await.into_iter().partition(is_of_helpers);
+    assert_eq!(helpers.len(), 2, "{helpers:?}");
     home.add("helpers", "return 'mine';");
-    assert_eq!(owner().await, ["helpers", "agents done"]);
+    others.insert(0, "helpers".to_owned());
+    assert_eq!(owner().await, others);
+}
+
+/// The extension itself is TypeScript.
+#[test]
+fn voice_messages_get_their_text_from_the_chosen_source() {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/voice.test.mjs");
+    let output = Command::new("node").args(["--test", script]).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+}
+
+/// It has several files, so all of them must reach the folder of the host.
+#[tokio::test]
+async fn a_built_in_extension_with_several_files_runs() {
+    let home = Home::new("built-in");
+    let Outcome::Help(text) = home.run("voice show --help").await else { panic!("no help") };
+    assert!(text.contains("Usage: hc voice show"), "{text}");
+    assert!(home.commands.list().await.unwrap().problems.is_empty());
 }
