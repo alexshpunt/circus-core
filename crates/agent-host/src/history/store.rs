@@ -61,6 +61,16 @@ const CORE_MESSAGES_TABLE: &str = "
         PRIMARY KEY (agent, session, text)
     ) STRICT;
 ";
+/// What the voice messages say. An agent that does not hear got only the text, so it cannot tell the recording again.
+const TRANSCRIPTS_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS transcripts (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        recording TEXT NOT NULL,
+        transcript TEXT NOT NULL,
+        PRIMARY KEY (agent, session, recording)
+    ) STRICT;
+";
 /// The helpers that their owners closed. A window can be away for a long time, but not forever.
 const CLOSED_TABLE: &str = "
     CREATE TABLE IF NOT EXISTS closed (
@@ -94,6 +104,8 @@ pub struct Page {
     pub before: Option<String>,
     /// The data that extensions stored in the session. Only the last part of the conversation has it.
     pub entries: Vec<Value>,
+    /// Of the voice messages in the whole conversation, in their order. Only the last part has them.
+    pub transcripts: Vec<Value>,
 }
 
 /// A message of a conversation without its pictures.
@@ -238,7 +250,7 @@ impl Store {
     pub fn close(&self, of: Conversation) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for table in ["items", "entries", "marks"] {
+        for table in ["items", "entries", "marks", "transcripts"] {
             change.execute(
                 &format!("DELETE FROM {table} WHERE agent = ? AND session = ?"),
                 params![of.agent, of.session],
@@ -271,9 +283,9 @@ impl Store {
     /// The items before the one with this key, or the last ones.
     pub fn page(&self, of: Conversation, before: Option<&str>) -> Result<Page> {
         let database = self.database();
-        let entries = match before {
-            None => entries_of(&database, of)?,
-            Some(_) => Vec::new(),
+        let (entries, transcripts) = match before {
+            None => (entries_of(&database, of)?, transcripts_of(&database, of)?),
+            Some(_) => Default::default(),
         };
         let mut query = database.prepare_cached(
             "SELECT key, item FROM items
@@ -291,7 +303,7 @@ impl Store {
             if is_complete {
                 // There is one more, so the last item is not the first of the conversation.
                 updates.reverse();
-                return Ok(Page { updates, before: start, entries });
+                return Ok(Page { updates, before: start, entries, transcripts });
             }
             let mut item = read(row.get(0)?, &row.get::<_, String>(1)?)?;
             item.empty_tool_pictures();
@@ -301,7 +313,7 @@ impl Store {
             start = Some(item.key);
         }
         updates.reverse();
-        Ok(Page { updates, before: None, entries })
+        Ok(Page { updates, before: None, entries, transcripts })
     }
 
     /// The items from the one with this key to the end, or all.
@@ -349,6 +361,22 @@ impl Store {
         Ok(())
     }
 
+    /// Keeps what the interface knows about the text of a recording. A later one stands in its place.
+    pub fn keep_transcript(&self, of: Conversation, recording: &str, transcript: &Value) -> Result<()> {
+        let mut database = self.database();
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if is_closed(&change, of)? {
+            return Ok(());
+        }
+        change
+            .prepare_cached(
+                "INSERT INTO transcripts (agent, session, recording, transcript) VALUES (?, ?, ?, ?)
+                ON CONFLICT DO UPDATE SET transcript = excluded.transcript",
+            )?
+            .execute(params![of.agent, of.session, recording, transcript.to_string()])?;
+        Ok(change.commit()?)
+    }
+
     pub(super) fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.database.lock().expect("no code panics while it holds the database")
     }
@@ -379,6 +407,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(ENTRIES_TABLE)?;
     database.execute_batch(MARKS_TABLE)?;
     database.execute_batch(CORE_MESSAGES_TABLE)?;
+    database.execute_batch(TRANSCRIPTS_TABLE)?;
     database.execute_batch(CLOSED_TABLE)?;
     Ok(database)
 }
@@ -415,6 +444,13 @@ fn items_with(
 fn entries_of(database: &Connection, of: Conversation) -> Result<Vec<Value>> {
     let mut query =
         database.prepare_cached("SELECT entry FROM entries WHERE agent = ? AND session = ? ORDER BY rowid")?;
+    let texts = query.query_map(params![of.agent, of.session], |row| row.get(0))?;
+    texts.map(|text| Ok(serde_json::from_str(&text.map(|text: String| text)?)?)).collect()
+}
+
+fn transcripts_of(database: &Connection, of: Conversation) -> Result<Vec<Value>> {
+    let mut query =
+        database.prepare_cached("SELECT transcript FROM transcripts WHERE agent = ? AND session = ? ORDER BY rowid")?;
     let texts = query.query_map(params![of.agent, of.session], |row| row.get(0))?;
     texts.map(|text| Ok(serde_json::from_str(&text.map(|text: String| text)?)?)).collect()
 }
@@ -599,6 +635,22 @@ mod tests {
 
         let first = &store.blocks(CHAT, &notes).unwrap()[0];
         assert_eq!((first.text.as_str(), &first.time), (block, &json!("2026-01-02T03:04:05.678Z")));
+    }
+
+    #[test]
+    fn a_transcript_stays_with_its_conversation_and_goes_with_it() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.keep_transcript(CHAT, "/a.wav", &json!({ "state": "failed" })).unwrap();
+        store.keep_transcript(CHAT, "/b.wav", &json!({ "state": "done", "text": "B" })).unwrap();
+        store.keep_transcript(CHAT, "/a.wav", &json!({ "state": "done", "text": "A" })).unwrap();
+        let transcripts = |of| store.page(of, None).unwrap().transcripts;
+        assert_eq!(transcripts(CHAT), [json!({ "state": "done", "text": "A" }), json!({ "state": "done", "text": "B" })]);
+        assert!(transcripts(Conversation { session: "s2", ..CHAT }).is_empty());
+
+        store.close(CHAT).unwrap();
+        // One that was on its way when the user closed the chat.
+        store.keep_transcript(CHAT, "/a.wav", &json!({ "state": "done", "text": "A" })).unwrap();
+        assert!(transcripts(CHAT).is_empty());
     }
 
     #[test]

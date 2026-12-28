@@ -5,6 +5,7 @@ mod closing;
 pub mod commands;
 mod files;
 mod helpers;
+pub mod recordings;
 mod terminals;
 mod titles;
 

@@ -1,5 +1,8 @@
 // The half of Circus in Pi hands the instructions of its extensions to the agent. tests/extensions.rs runs this.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import bridge from "../src/extensions/bridge.js";
 
@@ -30,6 +33,7 @@ function createPi() {
     startMessage: (role, text, timestamp) =>
       listeners.get("message_start")({ message: { role, content: [{ type: "text", text }], timestamp } }),
     turn: (name, on, instructions) => commands.get("circus-switch")(JSON.stringify({ name, on, instructions })),
+    toModel: (messages) => listeners.get("context")({ messages })?.messages ?? messages,
     sectionsAfter(sections) {
       const systemPromptOptions = { sections: { ...sections } };
       listeners.get("before_agent_start")({ systemPromptOptions });
@@ -96,4 +100,26 @@ test("a terminal shows no status line about the voice", () => {
   pi.start("tui");
   pi.declareVoice({ message: true });
   assert.deepEqual(pi.statuses, []);
+});
+
+test("a model that does not hear gets the words of a recording, and one that hears gets the recording again", () => {
+  const folder = mkdtempSync(join(tmpdir(), "circus-voice-"));
+  try {
+    writeFileSync(join(folder, "a.txt"), "Fix the $& bug");
+    const [known, unknown] = ["a", "b"].map((name) => `<voice-message path="${join(folder, name)}.wav"/>`);
+    const messages = [
+      { role: "user", content: `Listen:\n${known}` },
+      { role: "user", content: [{ type: "text", text: unknown }, { type: "image", data: "" }] },
+      { role: "assistant", content: [{ type: "text", text: known }] },
+    ];
+    const pi = createPi();
+    pi.start("rpc");
+    const heard = pi.toModel(messages);
+    assert.equal(heard[0].content, "Listen:\nFix the $& bug");
+    assert.deepEqual(heard.slice(1), messages.slice(1));
+    pi.declareVoice({ message: true });
+    assert.deepEqual(pi.toModel(messages), messages);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 });

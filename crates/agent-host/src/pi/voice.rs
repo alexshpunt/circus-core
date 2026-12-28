@@ -2,7 +2,7 @@
 //! in Pi gives the sound to the model. That extension says so through the bridge.
 
 use std::{
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -46,15 +46,25 @@ impl Recordings {
         let sound = STANDARD
             .decode(block["data"].as_str().unwrap_or_default())
             .map_err(|error| format!("The recording is damaged: {error}"))?;
-        let path = self.0.join(format!("{}.wav", Uuid::now_v7()));
-        write(&path, &sound).map_err(|error| format!("Cannot write {}: {error}", path.display()))?;
+        let path = self.write(&sound).map_err(|error| format!("Cannot keep the recording: {error}"))?;
         Ok(format!("{BEFORE_PATH}{}{AFTER_PATH}", path.display()))
     }
-}
 
-fn write(path: &Path, sound: &[u8]) -> std::io::Result<()> {
-    fs::create_dir_all(path.parent().expect("a recording is in a folder"))?;
-    fs::write(path, sound)
+    /// Returns the path of the new file.
+    pub fn write(&self, sound: &[u8]) -> io::Result<PathBuf> {
+        let path = self.0.join(format!("{}.wav", Uuid::now_v7()));
+        fs::create_dir_all(&self.0)?;
+        fs::write(&path, sound)?;
+        Ok(path)
+    }
+
+    /// Puts the words into a file next to the recording. The bridge gives them to a model that does not hear.
+    pub fn write_words(&self, recording: &Path, words: &str) -> io::Result<()> {
+        if recording.parent() != Some(&self.0) || !recording.is_file() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "this host has no such recording"));
+        }
+        fs::write(recording.with_extension("txt"), words)
+    }
 }
 
 /// The text of a user message, with a link to the file in the place of each line about a recording.

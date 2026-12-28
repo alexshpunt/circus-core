@@ -51,7 +51,9 @@ fn reference() -> Reference {
 fn built_in() -> Reference {
     let commands = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-host/src/extensions/commands");
     let helpers = commands.join("built-in/helpers/core.ts");
-    let start = json!({ "extensions": [{ "name": "helpers", "main": helpers }] });
+    let voice = commands.join("built-in/voice/core.ts");
+    let extensions = json!([{ "name": "helpers", "main": helpers }, { "name": "voice", "main": voice }]);
+    let start = json!({ "extensions": extensions });
     let mut node = Command::new("node")
         .arg(commands.join("runner.mjs"))
         .stdin(Stdio::piped())
