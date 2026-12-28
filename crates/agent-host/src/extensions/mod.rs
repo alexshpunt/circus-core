@@ -9,7 +9,7 @@ use std::{
     collections::HashSet,
     env, fs,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 use anyhow::{Context, Result};
@@ -54,6 +54,8 @@ pub struct Extensions {
     known: Arc<watch::Sender<Vec<Extension>>>,
     /// Empty if nothing can change.
     sources: Option<Sources>,
+    /// Several windows can bring their extensions at the same time, and each one replaces files.
+    bringing: Arc<Mutex<()>>,
 }
 
 /// Where the host finds the extensions.
@@ -92,7 +94,7 @@ impl Extension {
 
 impl From<Vec<Extension>> for Extensions {
     fn from(extensions: Vec<Extension>) -> Self {
-        Self { known: Arc::new(watch::Sender::new(extensions)), sources: None }
+        Self { known: Arc::new(watch::Sender::new(extensions)), ..Self::default() }
     }
 }
 
@@ -122,6 +124,7 @@ impl Extensions {
     /// Takes the extensions that the interface brings, in place of the ones that it brought before.
     pub fn bring(&self, brought: &[Brought]) -> Result<()> {
         let sources = self.sources.as_ref().context("the extensions of this host do not change")?;
+        let _alone = self.bringing.lock().expect("no code panics while it replaces the files");
         write_files(&sources.brought.with_file_name(brought::FOLDER), brought)?;
         let extensions: Vec<_> = brought.iter().map(|brought| &brought.extension).collect();
         write_json(&sources.brought, &extensions)?;
