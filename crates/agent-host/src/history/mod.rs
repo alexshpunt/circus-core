@@ -24,7 +24,7 @@ pub use store::{Conversation, Message, Page, Store};
 pub use work::{Work, told_part_length};
 
 use crate::{
-    convert::meta::{BACKGROUND, TIME},
+    convert::meta::{BACKGROUND, FROM_CORE, TIME},
     extensions::ENTRIES,
     journal::AgentLog,
 };
@@ -122,9 +122,16 @@ impl Recorder {
         }
     }
 
-    /// Notices a message to the agent that asks for a replay.
+    /// Notices a message to the agent that asks for a replay or that Core wrote.
     pub fn sent(&self, message: &Value) {
         let params = &message["params"];
+        if let (Some(session), true) = (params["sessionId"].as_str(), params["_meta"][FROM_CORE] == true) {
+            let blocks = params["prompt"].as_array().into_iter().flatten();
+            let text: String = blocks.filter_map(|block| block["text"].as_str()).collect();
+            if let Err(error) = self.store.keep_core_message(self.of(session), &text) {
+                self.failed::<()>(&error);
+            }
+        }
         let (Some(session), false) = (params["sessionId"].as_str(), params["replayFrom"].is_null()) else {
             return;
         };

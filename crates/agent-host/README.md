@@ -77,7 +77,7 @@ When the interface asks for a replay, the agent tells its conversation to the ho
 
 The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
 
-An extension can show a code block of its language in another way, and the interface can ask which chats have one: `POST /blocks` with `{language, sessions: [{agent, session}]}` answers `[{agent, session, messages: [{from_user, id, text, time}]}]`. `messages` has the messages of the agent with such a block, and each message of the user after the first of them, in their order. A message that an extension wrote in the name of the user is not one of them. It comes from the file too, so no agent has to run. The host does not read the block: it looks for the text ` ```language `, so another language that begins with the same name counts too. The first request for a language makes an index in the file. For a history of 800 MB this takes 5 seconds.
+An extension can show a code block of its language in another way, and the interface can ask which chats have one: `POST /blocks` with `{language, sessions: [{agent, session}]}` answers `[{agent, session, messages: [{from_user, id, text, time}]}]`. `messages` has the messages of the agent with such a block, and each message of the user after the first of them, in their order. A message that an extension or the core wrote in the name of the user is not one of them. It comes from the file too, so no agent has to run. The host does not read the block: it looks for the text ` ```language `, so another language that begins with the same name counts too. The first request for a language makes an index in the file. For a history of 800 MB this takes 5 seconds.
 
 During a replay the host tells nothing of the conversation. Then it tells the last part with everything in it, and `replay_complete` has the same `before` in `_meta["app.circus/history"]`.
 
@@ -118,13 +118,15 @@ A program that the agent starts with `hc run` is a child of its chat. The sandbo
 
 A message stays in `<session>.mail` until the agent takes it, also when the agent or the host ends before that. The next host sends it again with the same `idempotencyKey`, so Codex and Claude Code never get it twice. If no host has the session open, the keeper asks the host at `host.sock` to open it. If no host runs, the message waits for the next one.
 
+The core types its notes about helpers into the terminal, and also what other agents and scripts send. Before such a message it types `ESC [ = 1 ~`, and only for a keeper. The host remembers the words in the history as a message of the core, so it does not count as an answer of the user, also after a restart. A message of the agent that owns the chat has no mark, because the owner answers its helper in the place of the user. With `notes = false` in the configuration of the core, no message of an agent has a mark.
+
 The core does not put a chat to sleep by itself, because an idle agent can have background work.
 
 ### Limits of kept agents
 
 - A prompt that waits in the host for OpenCode is lost with the host. ACP v1 has no queue.
 - A host that ends during `session/new` can leave a process that no session leads to.
-- A new keeper runs only for new processes. A running one keeps the program that it started with.
+- A new keeper runs only for new processes. A running one keeps the program that it started with. One from before the mark of the core ignores it, so there a note still counts as a message of the user.
 - The live output of a `!command` of the user is lost if the host ends during it.
 - During a long run without a pause, the file can grow to tens of MB.
 

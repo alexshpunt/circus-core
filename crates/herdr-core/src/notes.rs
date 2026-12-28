@@ -2,7 +2,7 @@
 //! as a marked note, only when the parent can take it and hasn't seen it.
 
 use crate::followed::Following;
-use crate::input::{Step, paste};
+use crate::input::{Author, Step, message};
 use crate::rpc::RpcError;
 use crate::runtime::{Core, State, now_ms};
 use crate::terminals::{Terminal, parse_id};
@@ -547,7 +547,7 @@ impl Core {
                 let told = kids.iter().map(|id| (*id, st.reg.terminals[id].news)).collect();
                 let bracketed = st.screens.get(&parent).is_some_and(|s| s.dec_mode(2004));
                 let steps = vec![
-                    Step::Write(paste(bracketed, &text.join("\n"))),
+                    Step::Write(message(t, bracketed, &text.join("\n"), Author::Core)),
                     Step::Pause(crate::input::PASTE_GAP),
                     Step::Write(b"\r".to_vec()),
                 ];

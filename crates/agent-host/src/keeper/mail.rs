@@ -11,6 +11,9 @@ use super::files::SessionFiles;
 pub struct Letter {
     pub id: String,
     pub text: String,
+    /// Core wrote it and not the user. A letter from before this field has none.
+    #[serde(default)]
+    pub from_core: bool,
 }
 
 /// The letters in their order. The file always has the same ones.
@@ -23,8 +26,8 @@ impl Mail {
         Ok(Self(letters.collect::<Result<_, _>>()?))
     }
 
-    pub fn add(&mut self, text: String, files: &SessionFiles) -> io::Result<Letter> {
-        let letter = Letter { id: Uuid::now_v7().to_string(), text };
+    pub fn add(&mut self, text: String, from_core: bool, files: &SessionFiles) -> io::Result<Letter> {
+        let letter = Letter { id: Uuid::now_v7().to_string(), text, from_core };
         self.0.push(letter.clone());
         self.save(files)?;
         Ok(letter)

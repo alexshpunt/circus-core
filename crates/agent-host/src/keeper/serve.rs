@@ -400,7 +400,7 @@ impl Keeper {
         for key in typed {
             let watch = &mut self.watch;
             let typed = match key {
-                Key::Send(text) => Typed::Message(watch.mail.add(text, &self.files)?),
+                Key::Send { text, from_core } => Typed::Message(watch.mail.add(text, from_core, &self.files)?),
                 Key::Interrupt if watch.screen.is_working() => Typed::Interrupt,
                 Key::Interrupt => continue,
             };
