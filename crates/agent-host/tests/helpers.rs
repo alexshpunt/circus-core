@@ -193,8 +193,9 @@ async fn a_helper_starts_by_a_profile_of_the_user() {
     let helper = started(&start(json!({ "profile": "coder" })).await);
     assert_eq!((&helper["agent"], &helper["instructions"]), (&json!("fake"), &json!("Write tests first.")));
     assert_eq!(values(), ["fake/large", "low"]);
-    start(json!({ "profile": "Coder", "model": "small", "options": { "effort": "high" } })).await;
-    assert_eq!(values()[2..], ["fake/small", "high"], "what the agent names wins");
+    let own = json!({ "profile": "Coder", "model": "small", "options": { "effort": "off" } });
+    assert_eq!(started(&start(own).await)["agent"], "fake");
+    assert_eq!(values()[2..], ["fake/small", "off"], "what the agent names wins");
 
     let helper = started(&start(json!({ "profile": "Scout" })).await);
     assert_eq!(helper["fallback_because"], "There is no agent missing");
