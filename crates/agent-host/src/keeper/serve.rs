@@ -19,7 +19,7 @@ use tokio::{
 };
 
 use super::{
-    Frame, Order, Pipe, Report, SocketLines, Typed, control_line,
+    Frame, Order, Pipe, Report, STOPPED, SocketLines, Typed, control_line,
     door::Knock,
     files::{SessionFiles, Start},
     keep_command,
