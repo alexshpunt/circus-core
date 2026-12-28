@@ -21,7 +21,7 @@ use crate::{
 
 /// An agent can load many extensions and servers at its start.
 const OPEN_LIMIT: Duration = Duration::from_secs(120);
-/// The note in the journal about a new helper, or about one with another owner or another person to talk with.
+/// The note in the journal about a new or closed helper, or about one with another owner or another person to talk with.
 const HELPERS_CHANGED: &str = "_circus/helpers_changed";
 
 #[derive(Deserialize)]
@@ -136,7 +136,7 @@ impl Host {
     }
 
     /// The windows ask for the list again.
-    fn announce_helper(&self, agent: &str, session: &str) -> Result<()> {
+    pub(super) fn announce_helper(&self, agent: &str, session: &str) -> Result<()> {
         let message = json!({ "jsonrpc": "2.0", "method": HELPERS_CHANGED, "params": { "sessionId": session } });
         self.journal.append(&Entry { message: Some(message), ..Entry::new(agent, Direction::Host) })?;
         Ok(())

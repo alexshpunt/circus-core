@@ -78,6 +78,10 @@ impl Keepers {
         let owner = relation.owner.as_deref().unwrap_or_default();
         let has_new_owner = files.owner().unwrap_or_default() != owner;
         if has_new_owner {
+            // An agent that starts a chat writes its owner first.
+            if files.owner().is_none() {
+                files.mark_claimed().context("mark the claimed chat")?;
+            }
             files.write_owner(owner).context("write the owner of the helper")?;
         }
         let has_new_talk = self.set_with_user(&relation.terminal, relation.with_user);

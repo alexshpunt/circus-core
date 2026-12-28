@@ -45,8 +45,6 @@ const STOP_LIMIT: Duration = Duration::from_secs(2);
 const SIGNAL_DELAY: Duration = Duration::from_millis(200);
 /// The core gives these to each terminal. With them, what the agent starts belongs to its chat.
 const OWN_TERMINAL: [&str; 3] = ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"];
-/// The interface knows the end of an agent by its first word.
-const STOPPED: &str = "Exited: Herdr Core stopped the terminal";
 
 /// The file where hosts connect. It goes away with this value.
 struct SocketFile(PathBuf);

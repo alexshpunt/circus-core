@@ -17,6 +17,10 @@ const PRIVATE: u32 = 0o600;
 const START: &str = "start";
 const MAIL: &str = "mail";
 const OWNER: &str = "owner";
+/// An empty file: no agent started this chat, one only claimed it later.
+const CLAIMED: &str = "claimed";
+/// The files that stay without a keeper.
+const KEPT: [&str; 4] = [START, MAIL, OWNER, CLAIMED];
 
 #[derive(Clone, Debug)]
 pub struct SessionFiles {
@@ -92,10 +96,18 @@ impl SessionFiles {
         self.replace(OWNER, terminal.as_bytes())
     }
 
+    pub fn is_claimed(&self) -> bool {
+        self.with_ending(CLAIMED).exists()
+    }
+
+    pub fn mark_claimed(&self) -> io::Result<()> {
+        self.replace(CLAIMED, b"")
+    }
+
     /// The files that stay without a keeper get the name of the other session.
     pub fn rename(&mut self, session: &str) -> io::Result<()> {
         let new = Self::new(&self.folder, session);
-        for ending in [START, MAIL, OWNER] {
+        for ending in KEPT {
             match fs::rename(self.with_ending(ending), new.with_ending(ending)) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
                 _ => {}
@@ -107,9 +119,12 @@ impl SessionFiles {
 
     /// The session has no agent any more.
     pub fn remove(&self) -> io::Result<()> {
-        remove(&self.with_ending(START))?;
-        remove(&self.with_ending(OWNER))?;
-        remove(&self.with_ending(MAIL))
+        KEPT.iter().try_for_each(|ending| remove(&self.with_ending(ending)))
+    }
+
+    /// A killed keeper leaves what the agent said.
+    pub fn remove_transcript(&self) -> io::Result<()> {
+        remove(&self.transcript())
     }
 
     fn with_ending(&self, ending: &str) -> PathBuf {

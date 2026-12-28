@@ -20,7 +20,7 @@ use tokio::{
 };
 
 use super::{
-    Frame, Knock, Order, PROGRAM, Pipe, Record, Report, SocketLines, control_line,
+    Frame, Knock, Order, PROGRAM, Pipe, Record, Report, STOPPED, SocketLines, control_line,
     core::Core,
     files::{SessionFiles, Start, helpers, session_in},
     keep_command, record_line, split,
@@ -33,6 +33,8 @@ use crate::{
 
 const START_LIMIT: Duration = Duration::from_secs(20);
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
+/// How long the core can take to notice that a program ended.
+const NOTICE_LIMIT: Duration = Duration::from_secs(2);
 const PRIVATE: u32 = 0o700;
 
 /// Starts and finds the keepers of the sessions.
@@ -175,7 +177,7 @@ impl Keepers {
         if with_user { talks.insert(terminal.to_owned()) } else { talks.remove(terminal) }
     }
 
-    fn talks_with_user(&self, terminal: &str) -> bool {
+    pub(super) fn talks_with_user(&self, terminal: &str) -> bool {
         self.with_user.lock().unwrap().contains(terminal)
     }
 
@@ -210,9 +212,11 @@ impl Keepers {
     }
 
     async fn connect(&self, session: &str) -> Option<Connection> {
-        let connection = UnixStream::connect(self.files(session).socket()).await;
-        let (lines, writer) = split(connection.ok()?);
-        Some(Connection { lines, writer })
+        let files = self.files(session);
+        let (lines, writer) = split(UnixStream::connect(files.socket()).await.ok()?);
+        // The session can get another name later, so the files count now.
+        let terminal = files.start().ok().and_then(|start| Some((start.terminal?, start.label)));
+        Some(Connection { lines, writer, end: SilentEnd { core: self.core.clone(), terminal } })
     }
 
     async fn wait_for(&self, session: &str) -> Result<Connection> {
@@ -257,7 +261,7 @@ impl Keepers {
         }
     }
 
-    fn files(&self, session: &str) -> SessionFiles {
+    pub(super) fn files(&self, session: &str) -> SessionFiles {
         SessionFiles::new(&self.folder, session)
     }
 }
@@ -275,6 +279,34 @@ fn point_to(program: &Path, link: &Path) -> io::Result<()> {
 struct Connection {
     lines: SocketLines,
     writer: OwnedWriteHalf,
+    end: SilentEnd,
+}
+
+/// Finds out why a connection ended without a last word of the keeper.
+struct SilentEnd {
+    core: Core,
+    /// The address and the label.
+    terminal: Option<(String, String)>,
+}
+
+impl SilentEnd {
+    /// The core kills a keeper that takes too long to end. The interface opens a lost session again, but not one whose
+    /// terminal was ended or put to sleep.
+    async fn note(&self) -> String {
+        if let Some((terminal, label)) = &self.terminal {
+            // The core notices the end a moment after the connection does.
+            let end = Instant::now() + NOTICE_LIMIT;
+            while Instant::now() < end {
+                match self.core.has_ended(terminal, label).await {
+                    Ok(true) => return STOPPED.to_owned(),
+                    Ok(false) => sleep(LOOK_AGAIN).await,
+                    // Without the core nobody ended the terminal.
+                    Err(_) => break,
+                }
+            }
+        }
+        "Lost the connection to the keeper".to_owned()
+    }
 }
 
 impl Connection {
@@ -324,7 +356,10 @@ impl Connection {
 
         tokio::spawn(write(self.writer, queued, alive.clone()));
         tokio::spawn(async move {
-            let note = read_live(self.lines, &sender).await;
+            let note = match read_live(self.lines, &sender).await {
+                Some(note) => note,
+                None => self.end.note().await,
+            };
             let _ = sender.send(Output::Exited(note));
             let _ = alive_sender.send(false);
         });
@@ -389,11 +424,11 @@ fn send_printed(Record { pipe, line }: Record, output: &mpsc::UnboundedSender<Ou
     };
 }
 
-/// Returns the note about the end.
-async fn read_live(mut lines: SocketLines, output: &mpsc::UnboundedSender<Output>) -> String {
+/// Returns the note about the end, if the keeper told it.
+async fn read_live(mut lines: SocketLines, output: &mpsc::UnboundedSender<Output>) -> Option<String> {
     while let Ok(Some(line)) = lines.next_line().await {
         match Frame::parse(&line) {
-            Some(Frame::Control(Report::Exited { note })) => return note,
+            Some(Frame::Control(Report::Exited { note })) => return Some(note),
             Some(Frame::Record(record)) => send_printed(record, output),
             Some(Frame::Control(Report::Typed { typed })) => {
                 let _ = output.send(Output::Typed(typed));
@@ -401,7 +436,7 @@ async fn read_live(mut lines: SocketLines, output: &mpsc::UnboundedSender<Output
             _ => {}
         }
     }
-    "Lost the connection to the keeper".to_owned()
+    None
 }
 
 /// Ends when the host drops the process or the connection is gone.
