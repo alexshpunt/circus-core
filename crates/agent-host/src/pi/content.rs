@@ -117,7 +117,7 @@ mod tests {
     fn prompt_keeps_text_links_and_images() {
         let image = json!({ "type": "image", "data": "AA==", "mimeType": "image/png" });
         let link = json!({ "type": "resource_link", "name": "a", "uri": "file:///tmp/a.txt" });
-        let (text, images) = from_prompt(&[text_block("Look at"), link, image.clone()]).unwrap();
+        let (text, images) = from_prompt(&[text_block("Look at"), link, image.clone()], None).unwrap();
         assert_eq!(text, "Look at\n/tmp/a.txt");
         assert_eq!(images, [image]);
     }
