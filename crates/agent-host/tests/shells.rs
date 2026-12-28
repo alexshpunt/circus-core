@@ -83,8 +83,9 @@ impl<'a> Window<'a> {
     }
 
     async fn stop(&self, shell: &Value) -> String {
-        let answer = exchange(self.address, "DELETE", &format!("/shells/{}", shell["id"].as_str().unwrap()), "", "");
-        answer.await.lines().next().unwrap().to_owned()
+        let path = format!("/shells/{}", shell["id"].as_str().unwrap());
+        let answer = exchange(self.address, "DELETE", &path, "", "").await;
+        answer.lines().next().unwrap().to_owned()
     }
 
     /// How often the windows heard that the list is another one.
