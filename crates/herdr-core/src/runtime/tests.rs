@@ -938,8 +938,10 @@ fn on_fake_holder(root: &std::path::Path, answers: &[&str]) -> (Arc<Core>, u32, 
     welcome.extend(proto::frame(proto::TAIL, id, b""));
     let socket = root.join("run/core.holder.fake.sock");
     let listener = platform::listen(&socket).unwrap();
+    let dies = answers.last() == Some(&"dies");
     let answers: Vec<Vec<u8>> = answers
         .iter()
+        .filter(|a| **a != "dies")
         .map(|a| {
             let mut frames = if a.contains("welcome") { welcome.clone() } else { vec![] };
             if a.contains("garbage") {
@@ -950,6 +952,7 @@ fn on_fake_holder(root: &std::path::Path, answers: &[&str]) -> (Arc<Core>, u32, 
         .collect();
     let (heard, reports) = mpsc::channel();
     std::thread::spawn(move || {
+        let last = answers.len() - 1;
         for (n, (stream, answer)) in listener.incoming().zip(answers).enumerate() {
             let (mut stream, heard) = (stream.unwrap(), heard.clone());
             std::thread::spawn(move || {
@@ -962,6 +965,13 @@ fn on_fake_holder(root: &std::path::Path, answers: &[&str]) -> (Arc<Core>, u32, 
                 while let Ok(Some(_)) = proto::read(&mut stream) {} // the core's frames, until it closes
                 let _ = heard.send(format!("{n} closed"));
             });
+            if dies && n == last {
+                // As a killed holder: the next connect still gets in line, then the listener closes.
+                let mut next =
+                    libc::pollfd { fd: std::os::fd::AsRawFd::as_raw_fd(&listener), events: libc::POLLIN, revents: 0 };
+                assert_eq!(unsafe { libc::poll(&mut next, 1, 10_000) }, 1);
+                return;
+            }
         }
     });
     assert!(core.take_over(platform::connect(&socket).unwrap(), false, &socket, None).unwrap().is_some());
@@ -1043,6 +1053,21 @@ fn a_reconnect_that_fails_leaves_the_holders_terminals_live() {
     assert_eq!(reported(&reports, 4), ["0 closed", "0 hello", "1 closed", "1 hello"]);
     assert!(core.lock().holders.is_empty());
     assert!(still_live(&core, id), "its holder still answers: nothing ends");
+    drop(core);
+    remove_root(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_holder_that_dies_while_the_core_reconnects_loses_its_terminals() {
+    let root = crate::test_tmp().join(format!("hc-holder-relink-{}", platform::random_hex()));
+    let (core, id, _reports) = on_fake_holder(&root, &["welcome garbage", "dies"]);
+    let start = Instant::now();
+    while still_live(&core, id) {
+        assert!(start.elapsed() < Duration::from_secs(30), "its terminals wait for a holder that is gone");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(core.lock().reg.terminals[&id].reason.as_deref(), Some("holder_lost"));
     drop(core);
     remove_root(&root);
 }
