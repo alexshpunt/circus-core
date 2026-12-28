@@ -1,6 +1,6 @@
 //! Requests of Pi extensions to the user: dialogs as ACP elicitations, the rest as updates of the session.
 
-use std::{collections::HashMap, time::Duration};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -28,11 +28,12 @@ pub enum Shown {
 
 #[derive(Default)]
 pub struct Dialogs {
-    /// The IDs of Pi for the open questions, by the IDs of our requests.
-    open: HashMap<String, OpenDialog>,
+    /// The open questions in their order.
+    open: Vec<OpenDialog>,
 }
 
 struct OpenDialog {
+    request: Value,
     pi_id: Value,
     confirms: bool,
 }
@@ -71,7 +72,7 @@ impl Dialogs {
 
     /// The record for Pi, if the answer of the interface belongs to an open question.
     pub fn answer(&mut self, answer: &Value) -> Option<Value> {
-        let OpenDialog { pi_id, confirms } = self.open.remove(answer["id"].as_str()?)?;
+        let OpenDialog { pi_id, confirms, .. } = self.take(answer["id"].as_str()?)?;
         let mut record = json!({ "type": "extension_ui_response", "id": pi_id });
         let value = &answer["result"]["content"][FIELD];
         if answer["result"]["action"] != "accept" || value.is_null() {
@@ -86,17 +87,26 @@ impl Dialogs {
 
     /// Pi does not wait for this question any more. Returns `false` if it already has an answer.
     pub fn expire(&mut self, id: &str) -> bool {
-        self.open.remove(id).is_some()
+        self.take(id).is_some()
     }
 
-    pub fn close_all(&mut self) -> Vec<String> {
-        self.open.drain().map(|(id, _)| id).collect()
+    /// The requests of the open questions.
+    pub fn open(&self) -> impl Iterator<Item = &Value> {
+        self.open.iter().map(|dialog| &dialog.request)
+    }
+
+    fn take(&mut self, id: &str) -> Option<OpenDialog> {
+        let place = self.open().position(|request| request["id"] == id)?;
+        Some(self.open.remove(place))
+    }
+
+    /// Returns the IDs of the requests.
+    pub fn close_all(&mut self) -> Vec<Value> {
+        self.open.drain(..).map(|mut dialog| dialog.request["id"].take()).collect()
     }
 
     fn ask(&mut self, session: &str, method: &str, record: &Value) -> Shown {
         let id = format!("pi/{session}/{}", record["id"].as_str().unwrap_or_default());
-        self.open.insert(id.clone(), OpenDialog { pi_id: record["id"].clone(), confirms: method == "confirm" });
-
         let field = match method {
             "select" => json!({ "type": "string", "enum": record["options"] }),
             "confirm" => json!({ "type": "boolean" }),
@@ -127,6 +137,9 @@ impl Dialogs {
                 },
             },
         });
+        let dialog =
+            OpenDialog { request: request.clone(), pi_id: record["id"].clone(), confirms: method == "confirm" };
+        self.open.push(dialog);
         Shown::Question { id, request, limit: record["timeout"].as_u64().map(Duration::from_millis) }
     }
 }

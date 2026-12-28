@@ -33,6 +33,26 @@ fn answer(run: &Run, question: &Value, confirmed: bool) {
 }
 
 #[tokio::test]
+async fn open_question_comes_again_after_a_replay() {
+    let (run, session, question) = until_question("pi-question-again").await;
+    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    run.request(6, "session/resume", params.clone()).await;
+    let asked = |record: &Value| record["message"]["method"] == "elicitation/create";
+    let again = run.wait_for(|record| {
+        asked(record) && record["message"] == question && {
+            let answers = |other: &&Value| other["message"]["id"] == 6 && other["message"]["method"].is_null();
+            run.records().iter().find(answers).is_some_and(|answer| answer["seq"].as_u64() < record["seq"].as_u64())
+        }
+    });
+    again.await;
+
+    answer(&run, &question, true);
+    run.wait_until_idle().await;
+    run.request(7, "session/resume", params).await;
+    assert_eq!(run.records().iter().filter(|record| asked(record)).count(), 2);
+}
+
+#[tokio::test]
 async fn run_is_converted_and_each_message_names_its_record() {
     let (run, _, question) = until_question("pi-run").await;
     answer(&run, &question, true);

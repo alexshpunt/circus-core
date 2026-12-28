@@ -51,6 +51,8 @@ use crate::{
 const LAST_EVENT_HEADER: &str = "last-event-id";
 /// Names the journal. A reader learns from it that the host restarted, and that its last line is of another journal.
 const JOURNAL_HEADER: &str = "circus-journal";
+/// The first number from which the journal has all lines. A reader that comes back with an older one missed some.
+const JOURNAL_FIRST_HEADER: &str = "circus-journal-first";
 /// The comment after the last line that was there before the reader.
 const CAUGHT_UP: &str = "caught up";
 
@@ -357,7 +359,7 @@ fn with_native() -> bool {
     true
 }
 
-/// Sends the whole journal and then each new line, with a comment between them. A reader that connects again continues
+/// Sends the journal and then each new line, with a comment between them. A reader that connects again continues
 /// after its last line.
 async fn stream_journal(
     State(host): State<Arc<Host>>,
@@ -367,6 +369,7 @@ async fn stream_journal(
     let last_seen = headers.get(LAST_EVENT_HEADER).and_then(|value| value.to_str().ok()?.parse().ok()).unwrap_or(0);
 
     let reader = host.journal.read_after(last_seen);
+    let first = reader.first();
     let reader = if native { reader } else { reader.without_native() };
     // An error ends the stream, and its reader connects again.
     let events = stream::try_unfold((reader, true), async |(mut reader, is_past)| {
@@ -379,7 +382,8 @@ async fn stream_journal(
         Ok(line.map(|line| (to_event(&line), (reader, false))))
     });
     let events = Sse::new(events).keep_alive(KeepAlive::default());
-    ([(JOURNAL_HEADER, host.journal.name())], events)
+    let journal = [(JOURNAL_HEADER, host.journal.name()), (JOURNAL_FIRST_HEADER, first.to_string())];
+    (journal, events)
 }
 
 fn to_event(line: &Line) -> Event {

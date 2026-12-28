@@ -48,7 +48,7 @@ The journal and the history hold your real messages. The errors of the host are 
 | [acp_v1](./src/acp_v1) | Converts ACP v1 to v2 |
 | [convert](./src/convert) | What both converters use: [diffs](./src/convert/patch.rs) and [sink.rs](./src/convert/sink.rs), which passes the results on, each with the record that caused it |
 | [schema.rs](./src/schema.rs) | Checks each message against the pinned schema. A message that breaks the schema still goes through |
-| [journal](./src/journal) | Keeps every message in order, in one file per run |
+| [journal](./src/journal) | Keeps every message in order, in the files of the run |
 | [server.rs](./src/server.rs) | Serves the live journal and takes messages to agents |
 
 ### Extensions
@@ -212,7 +212,9 @@ Each line is one JSON object with `seq`, `time`, `agent` and `direction`. The ot
 | `skipped` | Why a raw record has no ACP message |
 | `problems` | What breaks the schema, or that the converter does not know the record |
 
-A thread of its own writes the journal, so no agent and no interface waits for the disk. An interface gets the newest lines from memory and the older ones from the file, so the memory of the host does not grow with the journal. If a write fails, for example on a full disk, the file misses these lines. The numbers of the others stay, and `agents.log` names the missing ones. Each start of the host makes a new file. Then the older ones may have 1 GB together, and the host removes the oldest. The file of the last run always stays. A new file does not repeat what an agent did before this host. A line tells the number of these events, and the file of the former host has the ones that it heard. What happened while no host ran is in no file. For the stored entries that the host reads when it opens a session of Pi, the file has only their number. The current file has no limit: a day with several busy chats can write gigabytes.
+A thread of its own writes the journal, so no agent and no interface waits for the disk. An interface gets the newest lines from memory and the older ones from the file, so the memory of the host does not grow with the journal. If a write fails, for example on a full disk, the file misses these lines. The numbers of the others stay, and `agents.log` names the missing ones. Each start of the host makes a new file, and so does each 64 MB. All files together have at most 1 GB, also those of former runs: before a new file, the host removes the oldest ones. So the records of a busy day are gone after some hours. A new file does not repeat what an agent did before this host. A line tells the number of these events, and the file of the former host has the ones that it heard. What happened while no host ran is in no file. For the stored entries that the host reads when it opens a session of Pi, the file has only their number.
+
+An interface that connects after the first files are gone still gets the [lines that count](./src/journal/lasting.rs), with their old numbers: the requests without an answer, what the agent can do, the end of a session, and its last title, options, commands, usage, queue, status and widgets. The conversation itself comes with a replay (`session/resume` with `replayFrom`). After a replay the host also tells the open questions of the agent again, with the same ID.
 
 The host also uses [one heap for all threads](./src/program.rs). With the heaps of glibc for each thread, a replay of a recorded run took 1.3 GB instead of 0.3 GB.
 
@@ -239,7 +241,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /helpers/closed` | The helpers that their owners closed in the last year: `[{agent, session}]`. A window takes these chats away, also one that was closed meanwhile. After each change the journal has the note `_circus/helpers_changed`. A `session/resume` takes the session out of the list |
 | `POST /helpers/closed` | Closes a helper with all helpers under it and deletes their conversations: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
-| `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
+| `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. The header `circus-journal-first` of the answer is the number from which no line is missing. An interface that comes back with an older `last-event-id` missed lines and has to ask for replays. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `POST /search` | The messages and steps with some words in many chats, see [History](#history) |
 | `GET /sessions/{session}/terminal` | `{terminal}`: the address of the agent of this session, for `hc send` and the other commands. Status 404 if the session has no agent |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |

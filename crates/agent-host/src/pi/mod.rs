@@ -160,8 +160,14 @@ impl Shared {
             _ => {
                 let agent = self.clone();
                 tokio::spawn(async move {
+                    let params = &message["params"];
+                    let replayed = agent.session(params).ok().filter(|_| !params["replayFrom"].is_null());
+                    let asked = replayed.map(|session| (session.open_questions(), session));
                     let outcome = agent.answer(&message, cause).await;
                     agent.sink.answer(&message["id"], outcome);
+                    if let Some((questions, session)) = asked {
+                        session.ask_again(&questions);
+                    }
                 });
             }
         }

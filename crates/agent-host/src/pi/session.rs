@@ -689,7 +689,7 @@ impl Session {
                             state.dialogs.expire(&id)
                         };
                         if expired {
-                            session.cancel_question(&id);
+                            session.cancel_question(&id.into());
                         }
                     });
                 }
@@ -872,7 +872,21 @@ impl Session {
         let _ = self.rpc.send(&self.rpc.new_id(), command, cause);
     }
 
-    fn cancel_question(&self, id: &str) {
+    /// The IDs of the questions that wait for an answer.
+    pub fn open_questions(&self) -> Vec<Value> {
+        self.state().dialogs.open().map(|request| request["id"].clone()).collect()
+    }
+
+    /// Asks these questions once more, if they still wait. A replay removes them from every window that shows the
+    /// session.
+    pub fn ask_again(&self, questions: &[Value]) {
+        let state = self.state();
+        for request in state.dialogs.open().filter(|request| questions.contains(&request["id"])) {
+            self.sink.send(request.clone(), None);
+        }
+    }
+
+    fn cancel_question(&self, id: &Value) {
         let params = json!({ "requestId": id });
         let message = json!({ "jsonrpc": "2.0", "method": "$/cancel_request", "params": params });
         self.sink.send(message, None);

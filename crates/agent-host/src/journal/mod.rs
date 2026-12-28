@@ -1,12 +1,13 @@
-//! The journal: every message in order, in one file for each run. The interface reads it from there, also when it
-//! connects late, and we can look at a run again.
+//! The journal: every message in order, in the files of the run. The interface reads it from there, also when it
+//! connects late, and we can look at a run again. The oldest files go away, and [`lasting`] has what still counts.
 
+mod files;
+mod lasting;
 mod lines;
-mod old_files;
 mod reader;
 
 use std::{
-    fs::{self, File},
+    fs,
     path::{Path, PathBuf},
     sync::Arc,
     thread,
@@ -14,18 +15,37 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use jiff::Timestamp;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{OwnedSemaphorePermit, watch};
 
+use files::{Segment, remove_old_files};
+use lasting::Change;
 pub use lines::Line;
-use lines::Lines;
-use old_files::{NAME_FORMAT, remove_old_files};
+use lines::{Lines, Position};
 pub use reader::Reader;
 
-/// Former runs keep this much on the disk together.
-const OLD_FILES_LIMIT: u64 = 1024 * 1024 * 1024;
+/// How many bytes the journal may have on the disk.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// The next file starts after this. A file can have one write more.
+    pub file: u64,
+    /// All files together, also those of former runs.
+    pub all_files: u64,
+}
+
+impl Limits {
+    /// The rest is for the file that starts.
+    fn old_files(self) -> u64 {
+        self.all_files.saturating_sub(self.file)
+    }
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { file: 64 * 1024 * 1024, all_files: 1024 * 1024 * 1024 }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -89,32 +109,33 @@ pub struct Journal {
 }
 
 impl Journal {
-    /// Starts a new file in the folder and removes the oldest ones. Its name is the time of the start.
     pub fn create(folder: &Path) -> Result<Self> {
+        Self::with_limits(folder, Limits::default())
+    }
+
+    /// Starts a new file in the folder and removes the oldest ones. Its name is the time of the start.
+    pub fn with_limits(folder: &Path, limits: Limits) -> Result<Self> {
         fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
-        if let Err(error) = remove_old_files(folder, OLD_FILES_LIMIT) {
+        if let Err(error) = remove_old_files(folder, limits.old_files()) {
             eprintln!("Old journals stay in {}: {error}", folder.display());
         }
-        let name = Timestamp::now().strftime(NAME_FORMAT).to_string();
-        let path = folder.join(name);
-        let file = File::options()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .with_context(|| format!("create {}", path.display()))?;
+        let first = Segment::create(folder, Position::default())
+            .with_context(|| format!("create a journal in {}", folder.display()))?;
+        let path = folder.join(first.name());
 
-        let lines = Arc::new(Lines::new(file));
+        let lines = Arc::new(Lines::new(folder.to_owned(), limits, first));
         let writer = lines.clone();
         // A thread of its own, because one slow write to the disk would stop all agents on a thread of the runtime.
         thread::Builder::new().name("journal".to_owned()).spawn(move || writer.write_all())?;
         Ok(Self { path, lines, news: watch::Sender::new(()) })
     }
 
+    /// The first file.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
+    /// The name stays the same for the whole run.
     pub fn name(&self) -> String {
         let name = self.path.file_name().expect("the journal is a file");
         name.to_string_lossy().into_owned()
@@ -123,8 +144,8 @@ impl Journal {
     /// Adds the entry and returns its number. The readers get it at once. The file gets it as soon as the disk can.
     pub fn append(&self, entry: &Entry) -> Result<usize> {
         // Before anything that the other agents wait for: an entry can have megabytes.
-        let entry = serde_json::to_string(entry)?;
-        let seq = self.lines.add(&entry);
+        let json = serde_json::to_string(entry)?;
+        let seq = self.lines.add(&entry.agent, &json, Change::of(entry));
         self.news.send_replace(());
         Ok(seq)
     }
