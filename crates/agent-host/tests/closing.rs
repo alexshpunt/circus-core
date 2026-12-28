@@ -103,7 +103,7 @@ async fn a_helper_closes_with_all_helpers_under_it() {
     let page = || chats.store.page(of, None).unwrap();
     let entry = json!({ "id": "e1", "customType": "note" });
     chats.store.keep_entries(of, std::slice::from_ref(&entry)).unwrap();
-    assert_eq!(page().entries, [entry.clone()]);
+    assert_eq!(page().entries, std::slice::from_ref(&entry));
 
     let news = chats.news();
     assert_eq!(closed(&chats.close(&helper, &owner).await), [helper["session"].clone(), under["session"].clone()]);

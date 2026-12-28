@@ -94,6 +94,7 @@ Commands:
   last       The last answer of a helper, whole
   claim      Follow an agent that runs already: its stops come to you as messages
   release    Stop following a helper. It works on, for nobody
+  close      Close your helper and all helpers under it for good. Their chats go away from Circus, also after `hc kill`. Only the agents keep their sessions
   give-back  Give a helper back to its owner after a person talked with it
   rename     Give your own chat a title. Only an agent in a chat of Circus can run this
   help       Print this message or the help of the given subcommand(s)
