@@ -1,15 +1,9 @@
 //! The file with the conversations. It belongs to the machine with the project, as the agents do.
 
-use std::{
-    collections::HashSet,
-    fs,
-    path::{Path, PathBuf},
-    sync::Mutex,
-    time::Duration,
-};
+use std::{collections::HashSet, fs, path::Path, sync::Mutex, time::Duration};
 
 use anyhow::{Context, Result, bail};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -118,7 +112,6 @@ impl From<Item> for Message {
 }
 
 pub struct Store {
-    path: PathBuf,
     database: Mutex<Connection>,
 }
 
@@ -128,12 +121,7 @@ impl Store {
             fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
         }
         let database = open_database(path).with_context(|| format!("open {}", path.display()))?;
-        Ok(Self { path: path.to_owned(), database: Mutex::new(database) })
-    }
-
-    /// Another connection that only reads.
-    pub(super) fn reader(&self) -> Result<Connection> {
-        Ok(Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY)?)
+        Ok(Self { database: Mutex::new(database) })
     }
 
     pub fn find(&self, of: Conversation, key: &str) -> Result<Option<Item>> {
@@ -349,12 +337,12 @@ impl Store {
         Ok(())
     }
 
-    pub(super) fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
+    fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.database.lock().expect("no code panics while it holds the database")
     }
 }
 
-pub(super) fn core_messages(database: &Connection, of: Conversation) -> Result<HashSet<String>> {
+fn core_messages(database: &Connection, of: Conversation) -> Result<HashSet<String>> {
     let mut query = database.prepare_cached("SELECT text FROM core_messages WHERE agent = ? AND session = ?")?;
     let texts = query.query_map(params![of.agent, of.session], |row| row.get(0))?;
     Ok(texts.collect::<rusqlite::Result<_>>()?)
@@ -481,7 +469,7 @@ fn put(change: &Transaction, of: Conversation, item: &Item, position: i64) -> Re
     Ok(())
 }
 
-pub(super) fn read(key: String, text: &str) -> Result<Item> {
+fn read(key: String, text: &str) -> Result<Item> {
     let update = serde_json::from_str(text).with_context(|| format!("read {key}"))?;
     Ok(Item { key, update })
 }

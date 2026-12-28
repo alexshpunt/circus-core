@@ -123,13 +123,7 @@ impl Core {
     /// Calls a method that has no command.
     async fn ask(&self, method: &str, params: &Value) -> Result<()> {
         let request = json!({ "id": 1, "method": method, "params": params });
-        let mut child = self
-            .start(&["connect"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .with_context(|| format!("run {}", self.0))?;
+        let mut child = self.connect().spawn().with_context(|| format!("run {}", self.0))?;
         let mut stdin = child.stdin.take().expect("the input is a pipe");
         stdin.write_all(format!("{request}\n").as_bytes()).await?;
         drop(stdin);
@@ -139,6 +133,13 @@ impl Core {
             bail!("Herdr Core refused {method}: {error}");
         }
         Ok(())
+    }
+
+    /// The API of the core over the input and the output of the command.
+    pub(super) fn connect(&self) -> Command {
+        let mut connect = self.start(&["connect"]);
+        connect.stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true);
+        connect
     }
 
     async fn check(&self, terminal: &str, label: &str) -> Result<()> {

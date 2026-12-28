@@ -7,14 +7,7 @@ mod helpers;
 mod terminals;
 mod titles;
 
-use std::{
-    env, fs, io,
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering::Relaxed},
-    },
-};
+use std::{env, fs, io, path::PathBuf, sync::Arc};
 
 use anyhow::Result;
 use axum::{
@@ -37,7 +30,7 @@ use crate::{
     agents::AgentSpec,
     connection::{Connection, OWN_REQUEST},
     extensions::{Extension, Extensions},
-    history::{Conversation, Found, Message, Page, Search, Store},
+    history::{Conversation, Message, Page, Store},
     journal::{Journal, Line},
     keeper::{Door, Knock},
     name::Name,
@@ -183,8 +176,8 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/helpers/closed", get(closing::list).post(closing::close))
         .route("/helpers/{session}/give-back", post(helpers::give_back))
         .route("/journal", get(stream_journal))
-        .route("/search", post(search))
         .route("/settings", get(tell_settings).put(change_settings))
+        .route("/terminals/{id}/attach", post(terminals::attach))
         .route("/terminals/{id}/output", get(terminals::output))
         .route("/titles", post(titles::rename))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
@@ -272,28 +265,6 @@ async fn tell_blocks(
         sessions.into_iter().map(blocks_of).collect::<Result<_>>()
     });
     Ok(Json(blocks.await.expect("no code panics while it reads the blocks")?))
-}
-
-/// Ends a search when nobody waits for its answer any more: with each letter the interface asks again.
-struct Cancel(Arc<AtomicBool>);
-
-impl Drop for Cancel {
-    fn drop(&mut self) {
-        self.0.store(true, Relaxed);
-    }
-}
-
-/// Reads only our own history, so none of the chats has to run.
-async fn search(State(host): State<Arc<Host>>, Json(search): Json<Search>) -> Result<Json<Vec<Found>>, Failure> {
-    let cancel = Cancel(Arc::default());
-    let is_cancelled = cancel.0.clone();
-    let found = spawn_blocking(move || {
-        for connection in host.agents.iter().filter_map(Slot::connection_now) {
-            connection.save();
-        }
-        host.store.search(&search, &is_cancelled)
-    });
-    Ok(Json(found.await.expect("no code panics while it searches")?))
 }
 
 /// An interface with extensions of its own sends all of them after it connects.
