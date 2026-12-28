@@ -4,6 +4,7 @@
 //! Both sides send lines. The first character says what the rest of the line is: a line of the agent, or a control
 //! message of the keeper as JSON.
 
+mod attach;
 mod client;
 mod core;
 mod door;
@@ -30,6 +31,7 @@ use tokio::{
     },
 };
 
+pub use attach::{Size, View};
 pub use client::{Keepers, KeptProcess, Past};
 pub use door::{Door, Knock};
 pub use family::Member;
