@@ -8,77 +8,47 @@ Run `just docs` to refresh it and `just docs-check` to check it.
 ## hc
 
 ```text
-hc - run programs and coding agents in terminals that stay alive
+herdr-core: a terminal runtime for coding agents
 
-Usage: hc <command> [options]
-       hc               pick a terminal and attach (new… on top)
+Usage: hc [OPTIONS] [COMMAND]
 
-Terminals
-  run <cmd|template> [task]   run it and wait like a shell (--bg: don't wait)
-  ls                          list live terminals (--all: finished too)
-                              --table prints a table even when piped
-  get <t>                     show one terminal
-  process <t> --pid <pid>     register or observe a process instance
-  attach [t]                  put this terminal on it (ctrl+\ detaches)
-  read <t>                    print its screen and history
-  kill <t>                    end its program
-  rm <t>                      remove a finished terminal
-  label <t> k=v...            set labels
-  keep <t> [--off]            recover lost terminals in place (also run --keep)
-                              signal death recovers too; streams end on loss, reattach
-  sleep <t>                   end an eligible program, keep its screen and record
-  wake <t>                    resume a sleeping terminal with its recovery command
-  restart <t>                 restart a kept terminal in place with its recovery command
+Commands:
+  run        Start a program, or a template by name with its task: hc run reviewer "review src/x.rs"
+  ls         List live terminals
+  get        Show one terminal
+  process    Register or observe a terminal process instance
+  kill       End a terminal's program (hangup, then escalate)
+  rm         Remove a finished terminal
+  label      Set labels (key=value; key= removes)
+  keep       Keep a live terminal after loss (--off disables)
+  sleep      Put an eligible terminal to sleep, keeping its screen and record
+  wake       Wake a sleeping terminal with its recovery command
+  restart    Restart a kept terminal in place with its recovery command
+  send       Paste text into a terminal and press Enter (waits for a person's unfinished draft)
+  wait       Wait for your children (--children any) or one terminal; a message to you also ends it
+  keys       Press named keys (enter, esc, up, ctrl+c, alt+x, f5, a...)
+  interrupt  Press the stop key and report what happened
+  attach     Put this terminal on a core terminal (detach: ctrl+\)
+  read       Print a terminal's screen and history
+  put        Send a local file beside a terminal (on its machine); prints where it landed
+  exec       Run one program without a terminal, here or on a machine: exactly what it wrote, and its exit code
+  stream     Stream binary stdin, stdout and stderr through Herdr Network
+  forward    Forward a local loopback port to a Herdr Network machine
+  file       Read, write or edit a file here or on a machine: an agent's hands there
+  server     Start, stop or inspect the core
+  machine    Other machines
+  events     Follow fact changes as they happen (one JSON line each when piped)
+  templates  Templates you can run by name (~/.config/herdr-core/templates)
+  update     Swap this hc for another build and restart (terminals keep running)
+  schema     Every API method with its JSON Schema, for app builders
+  connect    Speak the protocol over stdin/stdout (`ssh box hc connect`)
+  agents     The agent host: chats with agents, for windows that show them
+  help       Print this message or the help of the given subcommand(s)
 
-Talk to programs
-  send <t> <text>             paste text and press enter
-  keys <t> <keys...>          press keys: enter, esc, up, ctrl+c
-  interrupt <t>               press the stop key, report what happened
-  wait <t>                    wait until it stops working (--output X: until it prints X,
-                              --children: your helpers). Use it instead of sleep.
-  put <t> <file>              send a file beside it, print where it landed
-
-Machines
-  machine add|ls|login|update|rename|rm   machines over SSH or a command
-                              (--via 'fly ssh console -a x --pty=false -C')
-
-No terminal
-  stream --on m <cmd>         pipe bytes through a Herdr Network command
-  forward m <port|here:there> forward a loopback port over Herdr Network
-  exec [--on m] <cmd>         run it, print exactly what it wrote, exit with its code
-                              (-i: feed it what is piped in)
-  file read|write|edit [--on m] <path>
-                              a file here or there: print it, write what is piped
-                              in, or replace exact text (--old X --new Y)
-
-More
-  templates                   list templates
-  events                      follow changes live
-  server start|stop|status|restart
-                              stop parks kept terminals; next start resumes them or opens shells
-  update [--version X|--from <file>]   latest release, at least X, or a build
-  connect                     the API over stdin/stdout (ssh box hc connect)
-  agents connect [--on m]     the agent host for windows with chats (HTTP/2)
-  schema                      the API as JSON Schema, for app builders
-
-<t> is an address like t7 or t1b, or a name. In a terminal, attach, read, get,
-kill, rm, wait and interrupt pick one when it's left out.
-Options: --json (default when piped; run and read print text), -V --version,
---licenses (what hc includes, and their licenses).
-Per command: hc <command> --help
-Settings: ~/.config/herdr-core/config.toml. notes = false: hc types nothing
-on its own (no notes to parent agents, no <hc> tags on messages).
-shell = ["nu"] overrides the shell for new terminals and keep recovery.
-draft_wait = 60: seconds a draft holds sends and notes after your last key;
-0 keeps only the quiet pause. Changes apply to the next delivery.
-
-Examples
-  hc run --on vps "cd app && npm test"     like ssh, in a terminal that stays
-  hc run --bg claude                       Claude Code in a new terminal
-  hc attach t3                             take it over
-  hc run reviewer "review src/x.rs"        a template with a task
-
-Agent? Run: hc --skill
+Options:
+      --json     JSON output even in a terminal
+  -h, --help     Print help
+  -V, --version  Print version
 ```
 
 ## hc agents

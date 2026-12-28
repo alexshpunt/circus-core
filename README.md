@@ -187,8 +187,8 @@ Use `hc connect` to carry the protocol over stdin and stdout, including through 
 - [Security](docs/security.md): access, state, and updates.
 - [API](schema/README.md): build a client.
 
-For a quick lookup, run `hc --help` or a command's help, such as `hc run --help`.
-For agents, use `hc --skill`.
+`hc --skill` prints the manual, for people and for agents. It names every command.
+For the options of a command, use its help, such as `hc run --help`.
 
 ## Build from source
 

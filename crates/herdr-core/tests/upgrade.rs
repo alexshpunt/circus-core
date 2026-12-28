@@ -139,9 +139,8 @@ fn an_update_keeps_terminals_and_machines_running() {
     install(&mut rohan, &old);
     install(&mut s, &old);
     s.env.push(fake_ssh(&s, &[("rohan", &rohan)]));
-    let help = String::from_utf8(s.hc(&["--help"]).stdout).unwrap();
-    let machines = help.contains("machine add");
-    let old_has_put = help.contains("put <t>");
+    let machines = s.hc(&["machine", "--help"]).status.success();
+    let old_has_put = s.hc(&["put", "--help"]).status.success();
 
     let echo = "echo before; while read l; do echo got-$l; done";
     let live = start(&s, &["--name", "echo", "sh", "-c", echo]);

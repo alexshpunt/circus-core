@@ -25,7 +25,7 @@ fn reference() -> Reference {
     let mut pending = vec![String::new()];
     while let Some(path) = pending.pop() {
         let mut words: Vec<_> = path.split_whitespace().collect();
-        // The single --help form is the short human tour, not clap's tree.
+        // The single --help form only leads to the manual, clap's tree has the commands.
         if path.is_empty() {
             words.push("--json");
         }
@@ -62,7 +62,6 @@ fn render(reference: &Reference) -> String {
     );
     for (path, help) in reference {
         let title = format!("hc {path}").trim().to_owned();
-        let help = if path.is_empty() { read_help(&["--help"]) } else { help.clone() };
         doc.push_str(&format!("\n## {title}\n\n```text\n{help}```\n"));
     }
     doc
@@ -164,6 +163,25 @@ fn help_reference_and_examples_are_current() {
         })
         .collect();
     assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+/// The commands without commands of their own that a manual does not name.
+fn unnamed<'a>(manual: &str, reference: &'a Reference) -> Vec<&'a str> {
+    let is_group = |path: &str| reference.keys().any(|other| other.starts_with(&format!("{path} ")));
+    let names = |path: &str| manual.split(&format!("`hc {path}")).skip(1).any(|after| after.starts_with(['`', ' ']));
+    reference.keys().map(String::as_str).filter(|path| !path.is_empty() && !is_group(path) && !names(path)).collect()
+}
+
+#[test]
+fn the_manual_names_every_command_and_only_real_ones() {
+    let reference = reference();
+    let manual = include_str!("../src/SKILL.md");
+    assert_eq!(unnamed(manual, &reference), Vec::<&str>::new(), "add these commands to src/SKILL.md");
+    let errors = check_markdown("src/SKILL.md", manual, &reference);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+
+    let without_close = manual.replace("`hc agents close", "`hc agents end");
+    assert_eq!(unnamed(&without_close, &reference), ["agents close"]);
 }
 
 #[test]

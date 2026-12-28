@@ -202,17 +202,9 @@ enum AgentsCmd {
     Rename { title: String },
 }
 
-const HELP: &str = include_str!("help.txt");
+/// The manual names all commands, so a second list here would only become old.
+const HELP: &str = "Read the manual: hc --skill. The options of one command: hc <command> --help\n";
 const SKILL: &str = include_str!("SKILL.md");
-/// Every command a person or agent can type (for checking the help names them all).
-pub fn command_names() -> Vec<String> {
-    use clap::CommandFactory;
-    Cli::command()
-        .get_subcommands()
-        .filter(|c| !c.is_hide_set() && c.get_name() != "help")
-        .map(|c| c.get_name().to_string())
-        .collect()
-}
 
 pub fn main() -> i32 {
     // First, while this process has one thread and nothing of hc runs yet.
@@ -268,7 +260,7 @@ pub fn main() -> i32 {
     let cli = match Cli::try_parse_from(std::env::args_os().take(1).chain(args.iter().cloned())) {
         Ok(cli) => cli,
         Err(e) if !e.use_stderr() || !(piped || args.iter().any(|a| a == "--json")) => e.exit(),
-        Err(e) => return fail(&RpcError::new("usage", usage_message(&e), "see `hc --help`"), true),
+        Err(e) => return fail(&RpcError::new("usage", usage_message(&e), "see `hc --skill`"), true),
     };
     // A template's trailing flags may include --json: parse them before choosing how to print.
     let (cmd, asked) = match cli.cmd {
