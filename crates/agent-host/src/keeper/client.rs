@@ -20,7 +20,7 @@ use tokio::{
 };
 
 use super::{
-    Frame, Knock, Order, PROGRAM, Pipe, Record, Report, STOPPED, SocketLines, control_line,
+    Frame, Knock, LOST, Order, PROGRAM, Pipe, Record, Report, STOPPED, SocketLines, control_line,
     core::Core,
     files::{SessionFiles, Start, helpers, session_in},
     keep_command, record_line, split,
@@ -305,7 +305,7 @@ impl SilentEnd {
                 }
             }
         }
-        "Lost the connection to the keeper".to_owned()
+        LOST.to_owned()
     }
 }
 

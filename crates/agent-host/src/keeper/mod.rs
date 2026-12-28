@@ -45,6 +45,7 @@ const CONTROL: char = '=';
 
 /// The interface knows the end of an agent by its first word.
 const STOPPED: &str = "Exited: Herdr Core stopped the terminal";
+const LOST: &str = "Lost the connection to the keeper";
 
 type SocketLines = Lines<BufReader<OwnedReadHalf>>;
 
