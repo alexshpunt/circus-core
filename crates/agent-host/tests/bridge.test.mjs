@@ -82,6 +82,15 @@ test("the host learns whether an extension takes voice messages, also before and
   assert.deepEqual(pi.statuses, [yes, no, no]);
 });
 
+test("a new host learns again that an extension takes voice messages", async () => {
+  const pi = createPi();
+  pi.start("rpc");
+  pi.declareVoice({ message: true });
+  pi.statuses.length = 0;
+  await pi.turn("board", true, "");
+  assert.deepEqual(pi.statuses, [["circus:voice", '{"message":true}']]);
+});
+
 test("a terminal shows no status line about the voice", () => {
   const pi = createPi();
   pi.start("tui");

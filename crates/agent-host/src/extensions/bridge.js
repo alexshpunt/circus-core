@@ -11,6 +11,8 @@ export default function (pi) {
   // A reload of the extensions makes them forget their switch, and the host does not know of the reload.
   const switches = globalThis[SWITCHES] ??= new Map();
   const instructions = globalThis[INSTRUCTIONS] ??= new Map();
+  let voice, ui;
+  const tellVoice = () => ui?.setStatus(VOICE, voice?.message === true ? JSON.stringify({ message: true }) : undefined);
   pi.registerCommand('circus-switch', {
     description: 'Circus turned one of its extensions on or off',
     handler: async args => {
@@ -18,6 +20,8 @@ export default function (pi) {
       switches.set(name, on);
       instructions.set(name, text);
       pi.events.emit('circus:switch', { name, on });
+      // A new host turns on all extensions again, and it does not know what this Pi said before.
+      tellVoice();
     },
   });
   pi.registerCommand('circus-send', {
@@ -28,8 +32,6 @@ export default function (pi) {
     },
   });
   // An extension that gives recordings to the model says so with circus:voice, and says it again when that changes.
-  let voice, ui;
-  const tellVoice = () => ui?.setStatus(VOICE, voice?.message === true ? JSON.stringify({ message: true }) : undefined);
   pi.events.on('circus:voice', declared => {
     voice = declared;
     tellVoice();
