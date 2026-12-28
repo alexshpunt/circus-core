@@ -52,6 +52,10 @@ impl Change {
             return Some(Self::Settles(request(receiver, &message["id"])));
         };
         if !message["id"].is_null() {
+            // Without the first lines of its replay, an interface would take the rest for the whole conversation.
+            if !params["replayFrom"].is_null() {
+                return None;
+            }
             return Some(Self::Stays { topic: request(sender, &message["id"]), session });
         }
         if method == "$/cancel_request" && matches!(entry.direction, Direction::FromAgent) {
@@ -182,6 +186,13 @@ mod tests {
         assert_eq!(left_of(vec![question(), message(Direction::ToAgent, json!({ "id": 1, "result": {} }))]), NOTHING);
         let cancel = json!({ "method": "$/cancel_request", "params": { "requestId": 1 } });
         assert_eq!(left_of(vec![question(), message(Direction::FromAgent, cancel)]), NOTHING);
+    }
+
+    #[test]
+    fn half_a_replay_is_no_replay() {
+        let params = json!({ "sessionId": "s", "replayFrom": { "type": "start" } });
+        let resume = json!({ "id": 1, "method": "session/resume", "params": params });
+        assert_eq!(left_of(vec![message(Direction::ToAgent, resume)]), NOTHING);
     }
 
     #[test]
