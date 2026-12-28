@@ -216,7 +216,7 @@ async fn next(lines: &mut mpsc::UnboundedReceiver<Output>) -> Result<Told, Strin
                 Err(_) => println!("Extensions: {line}"),
             },
             Some(Output::ErrorLine(line)) => println!("Extensions: {line}"),
-            Some(Output::Typed(_)) => {}
+            Some(Output::Typed(_) | Output::Room(_)) => {}
             Some(Output::Exited(note)) => return Err(note),
             None => return Err("its output ended".to_owned()),
         }
