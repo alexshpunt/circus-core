@@ -2,6 +2,8 @@
 
 use serde_json::{Value, json};
 
+use crate::convert::meta::{SOURCE, add_meta};
+
 const MODEL: &str = "model";
 const THINKING: &str = "thinking";
 const STEERING: &str = "steering_mode";
@@ -128,12 +130,14 @@ pub fn available_commands(commands: &Value) -> Vec<Value> {
     };
     let commands = commands.as_array().into_iter().flatten();
     let commands = commands.filter(own).map(|command| {
-        json!({
+        let mut offered = json!({
             "type": "command",
             "name": command["name"],
             "description": command["description"].as_str().unwrap_or_default(),
             "input": { "type": "text", "hint": "Arguments" },
-        })
+        });
+        add_meta(&mut offered, SOURCE, &command["source"]);
+        offered
     });
     [compact].into_iter().chain(commands).collect()
 }
@@ -150,6 +154,18 @@ mod tests {
     fn model_with_a_slash_in_its_id_keeps_it() {
         let command = set_command(&json!({ "configId": "model", "value": "router/a/b" }));
         assert_eq!(command.unwrap(), json!({ "type": "set_model", "provider": "router", "modelId": "a/b" }));
+    }
+
+    #[test]
+    fn command_tells_its_source() {
+        let commands = available_commands(&json!([
+            { "name": "commit", "description": "Commit the work", "source": "prompt" },
+            { "name": "circus-send", "source": "extension" },
+            { "name": "old" },
+        ]));
+        let sources = commands.iter().map(|command| (command["name"].as_str(), command["_meta"][SOURCE].as_str()));
+        let expected = [(Some("compact"), None), (Some("commit"), Some("prompt")), (Some("old"), None)];
+        assert!(sources.eq(expected), "{commands:?}");
     }
 
     #[test]
