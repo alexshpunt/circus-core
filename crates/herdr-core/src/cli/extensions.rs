@@ -2,7 +2,7 @@
 //! only what it does not know comes here.
 
 use super::agents::ask_host;
-use super::{HELP, Out, SKILL, caller, client};
+use super::{HELP, Out, caller, client, manual};
 use crate::paths::Paths;
 use crate::rpc::RpcError;
 use serde_json::{Value, json};
@@ -12,9 +12,6 @@ use std::ffi::OsString;
 const FOLDER: &str = ".circus/extensions";
 /// The commands of the built-in extensions are in this group.
 const BUILT_IN_GROUP: &str = "agents";
-/// Also a skill that can be installed, so it begins with the header of one.
-const GUIDE: &str = include_str!("../../../../skills/hc-extensions/SKILL.md");
-const INTERFACE: &str = include_str!("../../../../docs/extensions.md");
 const REPOSITORY: &str = "https://github.com/alexshpunt/circus-core/blob/develop";
 
 pub(super) enum Answer {
@@ -79,9 +76,10 @@ pub(super) fn help() -> String {
 
 /// What `hc --skill extensions` prints: how to add a command, and the interface for it.
 pub(super) fn guide() -> String {
-    let steps = GUIDE.splitn(3, "---").last().unwrap_or_default().trim_start();
+    let steps = manual::extension_steps();
+    let steps = steps.splitn(3, "---").last().unwrap_or_default().trim_start();
     // Outside the repository only full addresses lead to its files.
-    format!("{steps}\n{}", INTERFACE.replace("](../", &format!("]({REPOSITORY}/")))
+    format!("{steps}\n{}", manual::extension_interface().replace("](../", &format!("]({REPOSITORY}/")))
 }
 
 /// What `hc --skill` prints.
@@ -92,12 +90,13 @@ pub(super) fn skill() -> String {
     });
     let rows: String = rows.collect();
     if rows.is_empty() {
-        return SKILL.to_owned();
+        return manual::manual().into_owned();
     }
     format!(
-        "{SKILL}\n## Commands of extensions\n\n\
+        "{}\n## Commands of extensions\n\n\
         Your user added these commands. They work like the ones above, and `hc <command> --help` shows the options.\n\n\
-        | Command | What it does |\n| --- | --- |\n{rows}"
+        | Command | What it does |\n| --- | --- |\n{rows}",
+        manual::manual()
     )
 }
 
@@ -113,9 +112,10 @@ fn listed() -> Vec<(String, String)> {
     }
     let listed = ask_host(&paths, "GET", "/commands", None).unwrap_or_default();
     let commands = listed["commands"].as_array().cloned().unwrap_or_default();
+    let manual = manual::manual();
     let is_new = |command: &&Value| {
         let words: Vec<_> = command["words"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-        !SKILL.split(&format!("`hc {}", words.join(" "))).skip(1).any(|after| after.starts_with(['`', ' ']))
+        !manual.split(&format!("`hc {}", words.join(" "))).skip(1).any(|after| after.starts_with(['`', ' ']))
     };
     let text = |command: &Value, field: &str| command[field].as_str().unwrap_or_default().to_owned();
     commands.iter().filter(is_new).map(|command| (text(command, "usage"), text(command, "description"))).collect()

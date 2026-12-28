@@ -17,6 +17,7 @@ mod agents;
 mod extensions;
 mod file;
 mod machine;
+mod manual;
 mod network;
 mod output;
 mod run;
@@ -206,7 +207,6 @@ enum AgentsCmd {
 
 /// The manual names all commands, so a second list here would only become old.
 const HELP: &str = "Read the manual: hc --skill. The options of one command: hc <command> --help\n";
-const SKILL: &str = include_str!("SKILL.md");
 
 pub fn main() -> i32 {
     // First, while this process has one thread and nothing of hc runs yet.
