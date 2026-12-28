@@ -16,7 +16,7 @@ use serde_json::Value;
 use tokio::{
     io::AsyncWriteExt,
     net::{UnixStream, unix::OwnedWriteHalf},
-    sync::{Semaphore, mpsc, watch},
+    sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch},
     time::{Instant, sleep, timeout},
 };
 
@@ -40,8 +40,8 @@ const PRIVATE: u32 = 0o700;
 /// The lines of all agents that the host works on or that wait for the disk take this much together. A day of many busy
 /// agents had no minute with so much.
 const ROOM_KILOBYTES: usize = 32 * 1024;
-/// Without room, an agent brings only [`FREE_KILOBYTES`] in each such time. A keeper drops a host after 10 seconds
-/// without progress, so this is less.
+/// Without room, an agent brings only about [`FREE_KILOBYTES`] in each such time. A keeper drops a host after
+/// 10 seconds without progress, so this is less.
 const NO_ROOM_LIMIT: Duration = Duration::from_secs(5);
 /// More than the buffer of a socket holds: Linux wakes a waiting writer only when most of the buffer is empty.
 const FREE_KILOBYTES: usize = 256;
@@ -398,9 +398,10 @@ impl Connection {
         let (queue, queued) = mpsc::unbounded_channel();
         let (alive_sender, alive) = watch::channel(true);
 
+        let share = Share { room: self.room, free_kilobytes: 0 };
         tokio::spawn(write(self.writer, queued, alive.clone()));
         tokio::spawn(async move {
-            let note = match read_live(self.lines, &sender, &self.room).await {
+            let note = match read_live(self.lines, &sender, share).await {
                 Some(note) => note,
                 None => self.end.note().await,
             };
@@ -468,28 +469,43 @@ fn send_printed(Record { pipe, line }: Record, output: &mpsc::UnboundedSender<Ou
     };
 }
 
+/// What one agent may bring into the memory of the host.
+struct Share {
+    room: Arc<Semaphore>,
+    /// So much still comes in without room.
+    free_kilobytes: usize,
+}
+
+impl Share {
+    /// Waits for room for the line. Returns nothing if the line comes in without it.
+    async fn take(&mut self, line: &str) -> Option<OwnedSemaphorePermit> {
+        // A longer line than the whole room comes in alone.
+        let kilobytes = (line.len() / 1024 + 1).min(ROOM_KILOBYTES);
+        let wanted = kilobytes.try_into().expect("the room is small");
+        // The last free line can be longer than the rest. If it waited, the buffer of the socket could stay full.
+        let is_free = self.free_kilobytes > 0;
+        let limit = if is_free { Duration::ZERO } else { NO_ROOM_LIMIT };
+        if let Ok(room) = timeout(limit, self.room.clone().acquire_many_owned(wanted)).await {
+            return Some(room.expect("nobody closes the room"));
+        }
+        if !is_free {
+            self.free_kilobytes = FREE_KILOBYTES;
+        }
+        self.free_kilobytes = self.free_kilobytes.saturating_sub(kilobytes);
+        None
+    }
+}
+
 /// Returns the note about the end, if the keeper told it.
-async fn read_live(
-    mut lines: SocketLines,
-    output: &mpsc::UnboundedSender<Output>,
-    room: &Arc<Semaphore>,
-) -> Option<String> {
-    // What this agent may still bring without room.
-    let mut free = 0;
+async fn read_live(mut lines: SocketLines, output: &mpsc::UnboundedSender<Output>, mut share: Share) -> Option<String> {
     while let Ok(Some(line)) = lines.next_line().await {
         match Frame::parse(&line) {
             Some(Frame::Control(Report::Exited { note })) => return Some(note),
             Some(Frame::Record(record)) => {
-                // A longer line than the whole room comes in alone.
-                let kilobytes = (record.line.len() / 1024 + 1).min(ROOM_KILOBYTES);
-                let wanted = kilobytes.try_into().expect("the room is small");
-                let limit = if kilobytes <= free { Duration::ZERO } else { NO_ROOM_LIMIT };
-                let taken = timeout(limit, room.clone().acquire_many_owned(wanted)).await;
+                let taken = share.take(&record.line).await;
                 send_printed(record, output);
-                if let Ok(taken) = taken {
-                    let _ = output.send(Output::Room(taken.expect("nobody closes the room")));
-                } else {
-                    free = if limit.is_zero() { free } else { FREE_KILOBYTES }.saturating_sub(kilobytes);
+                if let Some(room) = taken {
+                    let _ = output.send(Output::Room(room));
                 }
             }
             Some(Frame::Control(Report::Typed { typed })) => {
