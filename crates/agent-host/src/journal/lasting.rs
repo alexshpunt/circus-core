@@ -133,6 +133,8 @@ mod tests {
 
     use super::*;
 
+    const NOTHING: [usize; 0] = [];
+
     fn left_of(entries: Vec<Entry>) -> Vec<usize> {
         let mut lines = LastingLines::default();
         let count = entries.len();
@@ -177,9 +179,9 @@ mod tests {
         ];
         assert_eq!(left_of(entries), [2, 3]);
 
-        assert_eq!(left_of(vec![question(), message(Direction::ToAgent, json!({ "id": 1, "result": {} }))]), []);
+        assert_eq!(left_of(vec![question(), message(Direction::ToAgent, json!({ "id": 1, "result": {} }))]), NOTHING);
         let cancel = json!({ "method": "$/cancel_request", "params": { "requestId": 1 } });
-        assert_eq!(left_of(vec![question(), message(Direction::FromAgent, cancel)]), []);
+        assert_eq!(left_of(vec![question(), message(Direction::FromAgent, cancel)]), NOTHING);
     }
 
     #[test]
@@ -200,7 +202,7 @@ mod tests {
         let work = || told(&json!({ "sessionUpdate": "state_update", "state": "running" }));
         let end = "Exited: 0 (session s)";
         assert_eq!(left_of(vec![question(), note(end)]), [2]);
-        assert_eq!(left_of(vec![note(end), work()]), []);
+        assert_eq!(left_of(vec![note(end), work()]), NOTHING);
         assert_eq!(left_of(vec![question(), note("Exited: 0 (session other)"), note("s")]), [1, 2]);
     }
 }
