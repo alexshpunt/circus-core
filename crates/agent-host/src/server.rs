@@ -185,6 +185,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/journal", get(stream_journal))
         .route("/search", post(search))
         .route("/profiles", get(helpers::list_profiles))
+        .route("/sessions/{session}/terminal", get(terminals::of_session))
         .route("/settings", get(tell_settings).put(change_settings))
         .route("/shells", get(terminals::list_shells).post(terminals::start_shell))
         .route("/shells/{id}", delete(terminals::end_shell))
