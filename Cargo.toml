@@ -13,6 +13,11 @@ lto = "fat"
 codegen-units = 1
 strip = true
 
+# Full debug information made one set of the test programs 36 GB. Line tables keep the file and the
+# line in a backtrace. For a debugger, set CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"
+
 # An opened chat can have tens of megabytes of records.
 [profile.dev.package.agent-host]
 opt-level = 1

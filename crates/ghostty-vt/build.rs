@@ -84,9 +84,9 @@ fn patched_source(src: &Path, out: &Path) -> PathBuf {
     }
     fs::create_dir_all(&dst).unwrap();
     for name in ["src", "build.zig", "build.zig.zon", "include", "pkg", "vendor"] {
-        let path = src.join(name);
-        println!("cargo:rerun-if-changed={}", path.display());
-        copy(&path, &dst.join(name));
+        // A relative path: with an absolute one, the same sources in another folder build again.
+        println!("cargo:rerun-if-changed=../../vendor/ghostty/{name}");
+        copy(&src.join(name), &dst.join(name));
     }
 
     let patch = "kitty-upload.patch";
