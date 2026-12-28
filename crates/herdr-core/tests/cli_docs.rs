@@ -1,7 +1,9 @@
 //! Human docs use the shipped help, without starting a core or running examples.
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 type Reference = BTreeMap<String, String>;
 
@@ -41,7 +43,35 @@ fn reference() -> Reference {
         }
         reference.insert(path, help);
     }
+    reference.extend(built_in());
     reference
+}
+
+/// The commands of the built-in extensions, from the script that runs them.
+fn built_in() -> Reference {
+    let commands = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-host/src/extensions/commands");
+    let helpers = commands.join("built-in/helpers/core.ts");
+    let start = json!({ "extensions": [{ "name": "helpers", "main": helpers }] });
+    let mut node = Command::new("node")
+        .arg(commands.join("runner.mjs"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("Node.js runs the extensions");
+    writeln!(node.stdin.as_mut().unwrap(), "{start}").unwrap();
+    let lines = BufReader::new(node.stdout.take().unwrap()).lines();
+    let ready = lines
+        .map(|line| serde_json::from_str::<Value>(&line.unwrap()).unwrap())
+        .inspect(|told| assert!(told["failed"].is_null(), "{told}"))
+        .find_map(|mut told| told.get_mut("ready").map(Value::take))
+        .expect("the extensions load");
+    drop(node.stdin.take());
+    node.wait().unwrap();
+    let command = |command: &Value| {
+        let words: Vec<_> = command["words"].as_array().unwrap().iter().map(|word| word.as_str().unwrap()).collect();
+        (words.join(" "), command["help"].as_str().unwrap().to_owned())
+    };
+    ready.as_array().unwrap().iter().map(command).collect()
 }
 
 fn flag_value(help: &str, name: &str) -> Option<bool> {
@@ -119,8 +149,13 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
 
 fn check_markdown(path: &str, text: &str, reference: &Reference) -> Vec<String> {
     let mut errors = Vec::new();
+    // A manual for extensions uses the commands of its examples.
+    let example = |span: &str| {
+        let mut added = text.split("addCommand(\"").skip(1).filter_map(|usage| usage.split(' ').next());
+        added.any(|word| span.starts_with(&format!("hc {word} ")))
+    };
     for (line, source) in text.lines().enumerate() {
-        for span in source.split('`') {
+        for span in source.split('`').filter(|span| !example(span)) {
             if let Err(error) = check_span(span, reference) {
                 errors.push(format!("{path}:{}: {error}", line + 1));
             }

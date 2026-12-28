@@ -60,8 +60,6 @@ Usage: hc agents [OPTIONS] <COMMAND>
 
 Commands:
   connect    Speak HTTP/2 with the agent host over stdin/stdout, starting it if needed
-  start      Start an agent in a chat of its own and give it a task. When an agent runs this, the new one is its helper: each stop comes back as a message
-  profiles   The kinds of helpers that your user described, for `hc agents start --profile`
   last       The last answer of a helper, whole
   claim      Follow an agent that runs already: its stops come to you as messages
   release    Stop following a helper. It works on, for nobody
@@ -73,6 +71,8 @@ Commands:
 Options:
       --json  JSON output even in a terminal
   -h, --help  Print help
+
+`hc agents start` gives an agent a task, and `hc agents profiles` lists the kinds of helpers for it: see `hc agents start --help`.
 ```
 
 ## hc agents claim
@@ -156,8 +156,8 @@ The kinds of helpers that your user described, for `hc agents start --profile`
 Usage: hc agents profiles [OPTIONS]
 
 Options:
-      --json  JSON output even in a terminal
-  -h, --help  Print help
+  --json  JSON output even in a terminal
+  --help  Print help
 ```
 
 ## hc agents release
@@ -193,23 +193,20 @@ Options:
 ## hc agents start
 
 ```text
-Start an agent in a chat of its own and give it a task. When an agent runs this, the new one is its helper: each stop comes back as a message
+Start an agent in a chat of its own and give it a task. When an agent runs this, the new one is its helper: each stop comes back as a message.
 
-Usage: hc agents start [OPTIONS] <MESSAGE>
-
-Arguments:
-  <MESSAGE>  The task, as the first message
+Usage: hc agents start [OPTIONS] <message>
 
 Options:
-      --json                JSON output even in a terminal
-      --profile <NAME>      One of `hc agents profiles`: it sets the agent, the model and the effort. Your own options win
-      --agent <AGENT>       claude, codex, opencode or pi (default: the same as yours)
-      --fork                Let the helper start with your whole conversation
-      --cwd <CWD>           Its folder (default: this one)
-      --model <MODEL>       The model, or a part of its name that only one model has
-      --effort <EFFORT>     How much it thinks, such as low or high
-      --set <OPTION=VALUE>  Another option of the agent
-  -h, --help                Print help
+  --profile <NAME>      One of `hc agents profiles`: it sets the agent, the model and the effort. Your own options win
+  --agent <AGENT>       claude, codex, opencode or pi (default: the same as yours)
+  --fork                Let the helper start with your whole conversation
+  --cwd <CWD>           Its folder (default: this one)
+  --model <MODEL>       The model, or a part of its name that only one model has
+  --effort <EFFORT>     How much it thinks, such as low or high
+  --set <OPTION=VALUE>  Another option of the agent
+  --json                JSON output even in a terminal
+  --help                Print help
 ```
 
 ## hc attach

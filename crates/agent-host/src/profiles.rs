@@ -1,12 +1,7 @@
-//! The kinds of helpers that the user described. An agent chooses one by its description, so it does not have to know
-//! which model is good for what.
+//! The kinds of helpers that the user described. The host only keeps them in its settings, and the built-in extension
+//! [Helpers](../src/extensions/commands/built-in/helpers/core.ts) starts helpers by them.
 
 use serde::{Deserialize, Serialize};
-
-use crate::summaries::Settings;
-
-/// The extension of the interface that edits the profiles. While it is off, the agents have none.
-const EXTENSION: &str = "workflow";
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
@@ -33,24 +28,4 @@ pub struct Choice {
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
-}
-
-/// The profiles that agents can use now.
-pub fn offered(settings: Settings) -> Vec<Profile> {
-    let is_off = settings.extensions_off.iter().any(|name| name == EXTENSION);
-    if is_off { Vec::new() } else { settings.profiles }
-}
-
-pub fn find(settings: Settings, name: &str) -> Result<Profile, String> {
-    let mut profiles = offered(settings);
-    let wanted = name.trim().to_lowercase();
-    if let Some(place) = profiles.iter().position(|profile| profile.name.to_lowercase() == wanted) {
-        return Ok(profiles.swap_remove(place));
-    }
-    let names: Vec<_> = profiles.into_iter().map(|profile| profile.name).collect();
-    Err(if names.is_empty() {
-        format!("There is no profile {name}. Your user has none")
-    } else {
-        format!("There is no profile {name}. Choose one of: {}", names.join(", "))
-    })
 }

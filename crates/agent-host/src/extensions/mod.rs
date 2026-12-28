@@ -1,6 +1,7 @@
 //! The extensions of Circus as the host sees them: whose data it passes on, and which of them the user turned off.
 //! The host does not understand the data.
 
+pub mod commands;
 mod installed;
 
 use std::{

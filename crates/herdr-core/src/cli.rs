@@ -8,11 +8,13 @@ use crate::client;
 use crate::paths::Paths;
 use crate::picker;
 use crate::rpc::RpcError;
+use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::io::{IsTerminal, Read};
 
 mod agents;
+mod extensions;
 mod file;
 mod machine;
 mod network;
@@ -163,6 +165,9 @@ enum Cmd {
         session: Option<String>,
     },
     /// The agent host: chats with agents, for windows that show them.
+    #[command(
+        after_help = "`hc agents start` gives an agent a task, and `hc agents profiles` lists the kinds of helpers for it: see `hc agents start --help`."
+    )]
     Agents {
         #[command(subcommand)]
         action: AgentsCmd,
@@ -184,11 +189,6 @@ enum AgentsCmd {
         #[arg(long, value_name = "MACHINE")]
         on: Option<String>,
     },
-    /// Start an agent in a chat of its own and give it a task. When an agent
-    /// runs this, the new one is its helper: each stop comes back as a message.
-    Start(agents::StartArgs),
-    /// The kinds of helpers that your user described, for `hc agents start --profile`.
-    Profiles,
     /// The last answer of a helper, whole.
     Last { terminal: String },
     /// Follow an agent that runs already: its stops come to you as messages.
@@ -240,11 +240,11 @@ pub fn main() -> i32 {
     }
     match args.iter().map(|a| a.to_str()).collect::<Vec<_>>().as_slice() {
         [Some("--help" | "-h" | "help")] => {
-            print!("{HELP}");
+            print!("{}", extensions::help());
             return 0;
         }
         [Some("--skill")] => {
-            print!("{SKILL}");
+            print!("{}", extensions::skill());
             return 0;
         }
         [Some("--licenses")] => {
@@ -259,7 +259,19 @@ pub fn main() -> i32 {
     }
     // Before parsing we can only guess (for how to print a parse error).
     let piped = !std::io::stdout().is_terminal();
-    let cli = match Cli::try_parse_from(std::env::args_os().take(1).chain(args.iter().cloned())) {
+    let parsed = Cli::try_parse_from(std::env::args_os().take(1).chain(args.iter().cloned()));
+    let is_unknown = parsed.as_ref().is_err_and(|e| e.kind() == ErrorKind::InvalidSubcommand);
+    if is_unknown && let Some(result) = extensions::run(&args) {
+        let json = piped || args.iter().take_while(|a| *a != "--").any(|a| a == "--json");
+        return match result {
+            Ok(out) => {
+                print(&out, json);
+                0
+            }
+            Err(err) => fail(&err, json),
+        };
+    }
+    let cli = match parsed {
         Ok(cli) => cli,
         Err(e) if !e.use_stderr() || !(piped || args.iter().any(|a| a == "--json")) => e.exit(),
         Err(e) => return fail(&RpcError::new("usage", usage_message(&e), "see `hc --skill`"), true),
@@ -665,8 +677,6 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
                 agents::connect_agents(&paths, on.as_deref())?;
                 return Ok(None);
             }
-            AgentsCmd::Start(args) => agents::start(&paths, args)?,
-            AgentsCmd::Profiles => agents::profiles(&paths)?,
             AgentsCmd::Last { terminal } => agents::last(&paths, &terminal)?,
             AgentsCmd::Claim { terminal } => agents::claim(&paths, &terminal)?,
             AgentsCmd::Release { terminal } => agents::release(&paths, &terminal)?,
