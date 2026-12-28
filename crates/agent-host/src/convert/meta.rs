@@ -16,6 +16,8 @@ pub const FROM_EXTENSION: &str = "app.circus/fromExtension";
 pub const WORK_LINE: &str = "app.circus/workLine";
 /// The line about a part of a long block, on the first step of the part, and the ID of its last step.
 pub const WORK_PART: &str = "app.circus/workPart";
+/// What a command of Pi is: `skill`, `prompt` or `extension`.
+pub const SOURCE: &str = "app.circus/source";
 /// Where the agent works now. It can move to another folder and keep its session.
 pub const FOLDER: &str = "app.circus/folder";
 
