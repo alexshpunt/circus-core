@@ -59,18 +59,22 @@ function parseUsage(usage) {
   return { words, positionals };
 }
 
+/** The options that every command of hc has. They do not come here. */
+const COMMON = {
+  json: { description: "JSON output even in a terminal" },
+  help: { description: "Print help" },
+};
+
 function helpOf({ words, usage, description, options }) {
-  const rows = Object.entries(options).map(([name, option]) => [
+  const rows = Object.entries({ ...options, ...COMMON }).map(([name, option]) => [
     `--${name}${option.value ? ` <${option.value}>` : ""}`,
     option.description ?? "",
   ]);
-  const width = Math.max(0, ...rows.map(([flag]) => flag.length));
+  const width = Math.max(...rows.map(([flag]) => flag.length));
   const list = rows.map(([flag, text]) => `  ${flag.padEnd(width)}  ${text}`.trimEnd());
   const after = usage.trim().split(/\s+/).slice(words.length);
-  const line = ["hc", ...words, ...(rows.length ? ["[OPTIONS]"] : []), ...after].join(" ");
-  const parts = [description, `Usage: ${line}`];
-  if (rows.length) parts.push(`Options:\n${list.join("\n")}`);
-  return `${parts.join("\n\n")}\n`;
+  const line = ["hc", ...words, "[OPTIONS]", ...after].join(" ");
+  return `${description}\n\nUsage: ${line}\n\nOptions:\n${list.join("\n")}\n`;
 }
 
 function addCommand(extension, usage, { description, options = {}, run }) {
@@ -78,6 +82,8 @@ function addCommand(extension, usage, { description, options = {}, run }) {
   if (typeof run !== "function") throw new Error(`"${usage}" has no function run`);
   const { words, positionals } = parseUsage(usage);
   const names = [...positionals.map(({ name }) => name), ...Object.keys(options)];
+  const common = Object.keys(options).find((name) => Object.hasOwn(COMMON, name));
+  if (common) throw new Error(`"${usage}" cannot have an option of its own with the name ${common}`);
   const twice = names.find((name, at) => names.indexOf(name) < at);
   if (twice) throw new Error(`"${usage}" has two arguments with the name ${twice}`);
   const other = commands.find((command) => command.words.join(" ") === words.join(" "));

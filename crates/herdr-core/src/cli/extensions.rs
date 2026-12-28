@@ -20,7 +20,7 @@ pub(super) fn run(args: &[OsString]) -> Option<Result<Out, RpcError>> {
     let rest = argv.split_off(end);
     argv.retain(|word| word != "--json");
     // A wrong word must not start the core for nothing.
-    if !argv.first().is_some_and(|word| word == BUILT_IN_GROUP) && !user_has_some() {
+    if argv.first().is_none_or(|word| word != BUILT_IN_GROUP) && !user_has_some() {
         return None;
     }
     argv.extend(rest);

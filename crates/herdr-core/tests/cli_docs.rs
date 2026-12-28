@@ -149,8 +149,13 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
 
 fn check_markdown(path: &str, text: &str, reference: &Reference) -> Vec<String> {
     let mut errors = Vec::new();
+    // A manual for extensions uses the commands of its examples.
+    let example = |span: &str| {
+        let mut added = text.split("addCommand(\"").skip(1).filter_map(|usage| usage.split(' ').next());
+        added.any(|word| span.starts_with(&format!("hc {word} ")))
+    };
     for (line, source) in text.lines().enumerate() {
-        for span in source.split('`') {
+        for span in source.split('`').filter(|span| !example(span)) {
             if let Err(error) = check_span(span, reference) {
                 errors.push(format!("{path}:{}: {error}", line + 1));
             }

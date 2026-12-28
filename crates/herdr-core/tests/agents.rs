@@ -339,7 +339,7 @@ async fn helpers_and_terminals_work_on_while_an_extension_ends_node() {
     window.send(json!({"id": asked, "result": answer})).await;
     wait_until("the owner hears about its helper", || text(&s, &owner).contains("<hc>"));
     assert_eq!(hosts(&s), host);
-    assert_eq!(get(&s, helper["terminal"].as_str().unwrap())["state"], "running");
+    assert_eq!(get(&s, helper["terminal"].as_str().unwrap())["state"], "live");
     let next = as_parent(&s, &owner, &["agents", "start", "--agent", "pi", "Go"]);
     assert_ne!(next["terminal"], helper["terminal"]);
 }
