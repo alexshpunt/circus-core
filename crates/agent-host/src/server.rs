@@ -3,6 +3,7 @@
 mod branch;
 mod closing;
 pub mod commands;
+mod done;
 mod files;
 mod helpers;
 mod terminals;
@@ -174,6 +175,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/history", post(tell_history))
         .route("/agents/{id}/stop", post(stop_agent))
         .route("/branch", get(branch::tell))
+        .route("/chats/done", get(done::list).post(done::mark))
         .route("/blocks", post(tell_blocks))
         .route("/extensions", put(bring_extensions))
         .route("/files", get(files::describe))
@@ -211,6 +213,7 @@ async fn send_message(
 ) -> Result<StatusCode, Failure> {
     let connection = host.running(host.slot(&id)?).await?;
     host.reopen(&id, &message).await?;
+    host.begin_task(&id, &message);
     connection.send(message)?;
     Ok(StatusCode::ACCEPTED)
 }

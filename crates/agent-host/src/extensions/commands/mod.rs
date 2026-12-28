@@ -26,7 +26,8 @@ const RUNNER: &str = include_str!("runner.mjs");
 /// In the home of the user, with a folder for each extension.
 const FOLDER: &str = ".circus/extensions";
 /// They come with `hc`. An extension of the user with the same name stands in place of one.
-const BUILT_IN: [(&str, &str); 1] = [("helpers", include_str!("built-in/helpers/core.ts"))];
+const BUILT_IN: [(&str, &str); 2] =
+    [("done", include_str!("built-in/done/core.ts")), ("helpers", include_str!("built-in/helpers/core.ts"))];
 const NEEDS_NO_COMMAND: [&str; 2] = ["--help", "-h"];
 
 /// A command as people and agents see it.
