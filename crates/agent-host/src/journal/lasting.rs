@@ -52,8 +52,9 @@ impl Change {
             return Some(Self::Settles(request(receiver, &message["id"])));
         };
         if !message["id"].is_null() {
-            // Without the first lines of its replay, an interface would take the rest for the whole conversation.
-            if !params["replayFrom"].is_null() {
+            // Without the first lines of its replay, an interface would take the rest for the whole conversation. And the
+            // answer to `initialize` stays without its request.
+            if !params["replayFrom"].is_null() || method == "initialize" {
                 return None;
             }
             return Some(Self::Stays { topic: request(sender, &message["id"]), session });
@@ -101,10 +102,7 @@ pub(super) struct LastingLines(HashMap<String, HashMap<String, Lasting>>);
 
 impl LastingLines {
     pub fn take(&mut self, agent: &str, change: Change, line: &Line) {
-        if !self.0.contains_key(agent) {
-            self.0.insert(agent.to_owned(), HashMap::new());
-        }
-        let lines = self.0.get_mut(agent).expect("the agent was added");
+        let lines = self.0.entry(agent.to_owned()).or_default();
         match change {
             Change::Stays { topic, session } => {
                 lines.insert(topic, Lasting { session, line: line.clone() });
@@ -198,6 +196,7 @@ mod tests {
     #[test]
     fn last_line_of_each_kind_stays_without_the_conversation() {
         let entries = vec![
+            message(Direction::ToAgent, json!({ "id": 0, "method": "initialize", "params": {} })),
             message(Direction::FromAgent, json!({ "id": 0, "result": { "capabilities": {} } })),
             told(&json!({ "sessionUpdate": "usage_update", "used": 1 })),
             told(&json!({ "sessionUpdate": "session_info_update", "title": "Name" })),
@@ -205,7 +204,7 @@ mod tests {
             told(&json!({ "sessionUpdate": "agent_message_chunk", "messageId": "m" })),
             told(&json!({ "sessionUpdate": "usage_update", "used": 2 })),
         ];
-        assert_eq!(left_of(entries), [1, 3, 4, 6]);
+        assert_eq!(left_of(entries), [2, 4, 5, 7]);
     }
 
     #[test]

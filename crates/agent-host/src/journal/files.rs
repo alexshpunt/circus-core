@@ -29,17 +29,11 @@ pub struct Segment {
 impl Segment {
     /// The clock can go back, but the names of new files must not: the oldest ones go away.
     pub fn create(folder: &Path, start: Position) -> io::Result<Self> {
-        loop {
-            let newest = journals(folder)?.into_iter().map(|(time, _)| time).max();
-            let next = newest.map(|time| time.checked_add(1.millisecond())).transpose().map_err(io::Error::other)?;
-            let time = next.map_or_else(Timestamp::now, |next| next.max(Timestamp::now()));
-            match File::options().read(true).write(true).create_new(true).open(folder.join(name_of(time))) {
-                Ok(file) => return Ok(Self { file: Arc::new(file), time, start, marks: Vec::new() }),
-                // Another host was faster.
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
-            }
-        }
+        let newest = journals(folder)?.into_iter().map(|(time, _)| time).max();
+        let next = newest.map(|time| time.checked_add(1.millisecond())).transpose().map_err(io::Error::other)?;
+        let time = next.map_or_else(Timestamp::now, |next| next.max(Timestamp::now()));
+        let file = File::options().read(true).write(true).create_new(true).open(folder.join(name_of(time)))?;
+        Ok(Self { file: Arc::new(file), time, start, marks: Vec::new() })
     }
 
     pub fn name(&self) -> String {

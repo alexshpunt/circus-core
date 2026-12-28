@@ -227,7 +227,7 @@ impl Lines {
 
     /// The first number from which all lines are in the files or in memory.
     pub fn first(&self) -> usize {
-        self.queue().segments.front().map_or(1, |segment| segment.start.seq + 1)
+        self.queue().segments.front().expect("a journal has a file").start.seq + 1
     }
 
     /// Finds the lines after `seen`. `seen.bytes` is a position in the file before them.
@@ -245,7 +245,7 @@ impl Lines {
         // A file can miss its last lines after an error of the disk. Then the reader is at its end before their numbers.
         let is_before = |segment: &Segment| segment.start.seq <= seen.seq || segment.start.bytes <= seen.bytes;
         let next = queue.segments.partition_point(is_before);
-        let segment = &queue.segments[next.saturating_sub(1)];
+        let segment = &queue.segments[next - 1];
         let marks = segment.marks.partition_point(|mark| mark.seq <= seen.seq);
         let mark = marks.checked_sub(1).map_or(segment.start, |last| segment.marks[last]);
         Place::File {
