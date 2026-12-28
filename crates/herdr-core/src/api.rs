@@ -61,7 +61,7 @@ use put::*;
 pub use put::{begin_read, forget_puts};
 mod waiting;
 use run::*;
-pub(crate) use run::{child_env, child_env_with_policy, not_stopping, tail, terminal_env, terminal_identity};
+pub(crate) use run::{RUN_MARK, child_env, child_env_with_policy, not_stopping, tail, terminal_env, terminal_identity};
 use terminal_replies::{GetParams, GetResult, LabelResult, terminal_get, terminal_label};
 pub use types::*;
 use waiting::*;
@@ -150,6 +150,9 @@ methods! { Ctx<'_>;
     "terminal.run" => terminal_run, RunParams => RunResult,
         "Start a program in a new terminal; or, when argv[0] names a template, start its command and send its body plus the rest of argv as the first message once the agent is ready. Returns once it runs (and the first message is sent or not).",
         errors ["invalid_params", "name_taken", "spawn_failed", "unavailable", "invalid_template", "not_found", "machine_unknown", "config", "unsupported", "denied"];
+    "terminal.run_wait" => terminal_run_wait, RunWaitParams => RunResult,
+        "Wait on for a run with `wait` whose reply was lost, such as in a restart of the core. The run needs the label `hc.run`, and `run` is its value. Starts nothing.",
+        errors ["not_found", "unavailable", "invalid_params", "machine_unknown", "denied"];
     "templates.list" => templates_list, Empty => TemplatesResult,
         "Templates by name and description, so you can pick a role without knowing its command.",
         errors [];
@@ -813,7 +816,7 @@ async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcEr
     let wait = if p.wait && sent.started == Some(false) {
         Ok(Some(core.wait_result(id, false, "not_started", None)))
     } else if p.wait {
-        let spec = WaitSpec { output: None, timeout, after_turn: Some(sent.turn) };
+        let spec = WaitSpec { output: None, timeout, after_turn: Some(sent.turn), resumed: false };
         tokio::select! {
             biased;
             () = crate::server::request_cancelled() => Err(crate::server::cancelled()),

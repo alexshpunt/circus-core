@@ -1,7 +1,7 @@
 //! `hc`: one API call per command. Tables for people, JSON when piped or `--json`.
 
 use crate::api::{
-    AttachParams, ExecParams, InterruptParams, KeysParams, LabelParams, ListParams, ProcessParams, PutParams,
+    AttachParams, ExecParams, InterruptParams, KeysParams, Label, LabelParams, ListParams, ProcessParams, PutParams,
     ReadParams, RunParams, SendParams, SubscribeParams, TerminalParams, WaitParams,
 };
 use crate::client;
@@ -20,6 +20,7 @@ mod machine;
 mod manual;
 mod network;
 mod output;
+mod restart;
 mod run;
 mod server;
 mod streams;
@@ -28,6 +29,7 @@ use file::*;
 use machine::*;
 use network::*;
 use output::*;
+use restart::*;
 use run::*;
 use server::*;
 use update::*;
@@ -358,7 +360,7 @@ fn interactive(json: bool) -> bool {
 
 fn call(paths: &Paths, method: &str, params: Value) -> Result<Value, RpcError> {
     let stream = client::connect_or_start(paths)?;
-    client::call(&stream, method, params).map_err(|e| client::explain_closed(paths, e))
+    client::call(&stream, method, params).map_err(|e| client::explain_closed(paths, method, e))
 }
 
 /// The given target, else a picker in a terminal, else an error naming the
@@ -495,7 +497,18 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
                 p.terminal = Some(target(p.terminal)?);
             }
             p.caller = Some(caller());
-            let r = call("terminal.wait", to(&p))?;
+            // Only the core of the terminal's machine knows what it printed in the meantime.
+            let afar = p.terminal.as_deref().is_some_and(|t| t.contains('/'));
+            let r = if p.output.is_some() && afar {
+                call("terminal.wait", to(&p))?
+            } else {
+                see_through(&paths, p.timeout, "terminal.wait", to(&p), |left| {
+                    let mut params = to(&p);
+                    params["timeout"] = left.into();
+                    params["resumed"] = true.into();
+                    ("terminal.wait", params)
+                })?
+            };
             let human = describe_wait(&r);
             Out { json: r, human }
         }
@@ -536,7 +549,16 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             }
             p.wait = !p.bg;
             p.die_with_parent = !p.outlive_parent; // what an older core reads
-            let r = call("terminal.run", to(&p))?;
+            let r = if p.wait {
+                let mark = crate::platform::random_hex();
+                p.labels.push(Label(crate::api::RUN_MARK.into(), mark.clone()));
+                see_through(&paths, p.timeout, "terminal.run", to(&p), |left| {
+                    let params = json!({"run": mark, "on": p.on, "timeout": left, "caller": p.caller});
+                    ("terminal.run_wait", params)
+                })?
+            } else {
+                call("terminal.run", to(&p))?
+            };
             if p.wait && !asked {
                 return ran(&r);
             }
@@ -743,7 +765,8 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
                 ServerCmd::Restart { fresh: false } => client::connect_or_start_lifecycle(&paths)?,
                 _ => unreachable!(),
             };
-            let r = client::call(&stream, "server.status", json!({})).map_err(|e| client::explain_closed(&paths, e))?;
+            let r = client::call(&stream, "server.status", json!({}))
+                .map_err(|e| client::explain_closed(&paths, "server.status", e))?;
             let id = r["core"]["id"].as_str().unwrap_or("?");
             let human = format!(
                 "core {} ({}) running, pid {}, up {}s",

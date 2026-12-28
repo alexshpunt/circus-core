@@ -88,6 +88,9 @@ impl Core {
                 Relay::take_responses(&mut screen);
                 relay = Relay::default(); // the replacement starts without win32 input
             }
+            if exact && let Some(printed) = &mut st.since_restart {
+                printed.insert(id, tail[replay_from..].to_vec());
+            }
             relay.feed(&mut screen, &tail[switch..]);
             relay.flush(&mut screen);
             // After a handover the tail is new output nobody answered yet; after a

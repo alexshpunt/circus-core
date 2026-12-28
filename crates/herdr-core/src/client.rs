@@ -409,24 +409,44 @@ pub(crate) fn wait_for_startup(
 
 const CLOSED: &str = "the core closed the connection";
 
-/// A call the core cut off: if a core answers again soon it was a restart
-/// (an update, usually) and the command can simply run again.
-pub fn explain_closed(paths: &Paths, err: RpcError) -> RpcError {
-    if err.message != CLOSED {
-        return err;
-    }
+/// The core went away before it answered this call.
+pub fn was_cut_off(err: &RpcError) -> bool {
+    err.message == CLOSED
+}
+
+/// The core that answers after a call was cut off. None: it stopped and did not restart.
+pub fn reconnect(paths: &Paths) -> Option<Stream> {
     // A loaded machine can take seconds to bring the new core up (seen on CI
     // at over 3 s); only a core that really stopped waits this out.
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) {
-        if connect_existing(paths).is_some() {
-            return RpcError::new(
-                "unavailable",
-                "the core restarted while this ran (an update?)",
-                "run the command again; terminals kept running",
-            );
+        if let Some(stream) = connect_existing(paths) {
+            return Some(stream);
         }
         std::thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+/// The error of a call that a restart cut off. The hint never makes the caller do a thing twice.
+pub fn restarted(method: &str) -> RpcError {
+    let hint = match method {
+        "terminal.run" => "it may have started: look for it with hc ls before you run it again",
+        "terminal.send" | "terminal.keys" => {
+            "it may have arrived: read the terminal with hc read before you send it again"
+        }
+        _ => "run the command again; terminals kept running",
+    };
+    RpcError::new("unavailable", "the core restarted while this ran (an update?)", hint)
+}
+
+/// A call the core cut off: if a core answers again soon it was a restart (an update, usually).
+pub fn explain_closed(paths: &Paths, method: &str, err: RpcError) -> RpcError {
+    if !was_cut_off(&err) {
+        return err;
+    }
+    if reconnect(paths).is_some() {
+        return restarted(method);
     }
     RpcError::new(
         "unavailable",
@@ -441,7 +461,12 @@ pub fn call(stream: &Stream, method: &str, params: Value) -> Result<Value, RpcEr
     let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
     (&*stream).write_all(format!("{req}\n").as_bytes()).map_err(lost)?;
     let mut line = String::new();
-    BufReader::new(stream).read_line(&mut line).map_err(lost)?;
+    match BufReader::new(stream).read_line(&mut line) {
+        // It went away with our request unread.
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => line.clear(),
+        Err(e) => return Err(lost(e)),
+        Ok(_) => {}
+    }
     if line.is_empty() {
         return Err(unavailable(CLOSED.into()));
     }

@@ -255,7 +255,9 @@ async fn connection(core: Arc<Core>, read: platform::AsyncRead, mut write: Write
                 handled = handling => handled,
                 () = closed(&mut read, &mut ahead) => return Ok(()),
             },
-            Some("terminal.put" | "terminal.wait" | "network.login.start" | "network.login.wait") => tokio::select! {
+            Some(
+                "terminal.put" | "terminal.wait" | "terminal.run_wait" | "network.login.start" | "network.login.wait",
+            ) => tokio::select! {
                 biased;
                 () = disconnected(&mut read, &mut ahead) => return Ok(()),
                 handled = handling => handled,
@@ -623,7 +625,14 @@ impl Inflight {
             (id, pending)
         } else if matches!(
             request["method"].as_str(),
-            Some("machine.exec" | "terminal.put" | "terminal.wait" | "network.login.start" | "network.login.wait")
+            Some(
+                "machine.exec"
+                    | "terminal.put"
+                    | "terminal.wait"
+                    | "terminal.run_wait"
+                    | "network.login.start"
+                    | "network.login.wait"
+            )
         ) {
             let id = request["id"].to_string();
             (id, Pending::Abort(tokio::spawn(call(request)).abort_handle()))
