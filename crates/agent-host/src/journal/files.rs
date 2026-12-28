@@ -53,8 +53,8 @@ fn journals(folder: &Path) -> io::Result<Vec<(Timestamp, u64)>> {
     for file in fs::read_dir(folder)? {
         let file = file?;
         let time = file.file_name().to_str().and_then(|name| DateTime::strptime(NAME_FORMAT, name).ok());
-        if let Some(time) = time.and_then(|time| time.to_zoned(TimeZone::UTC).ok()) {
-            journals.push((time.timestamp(), file.metadata()?.len()));
+        if let Some(time) = time.and_then(|time| TimeZone::UTC.to_timestamp(time).ok()) {
+            journals.push((time, file.metadata()?.len()));
         }
     }
     Ok(journals)
