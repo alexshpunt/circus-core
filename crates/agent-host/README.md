@@ -72,7 +72,7 @@ An extension can also add commands to `hc`, for all agents and without a window 
 - Before each command the host compares the names, sizes and times of the files of all extensions, without `node_modules`. After a change it starts a new Node.js, because Node.js cannot unload a module. The former one ends after its last command.
 - While a command runs, the host asks Node.js each second whether it still answers. After 5 seconds without an answer it is over.
 - When Node.js ends, the host takes the extension that caused it out until its files change. It knows the extension from the error, from what was loading, or else it takes the command that started last. This guess can be wrong. Then the right one follows with the next crash.
-- [Helpers](./src/extensions/commands/built-in/helpers/core.ts) is built in and never goes out because of a command, so `hc agents start` stays.
+- [Helpers](./src/extensions/commands/built-in/helpers/core.ts) is built in and never goes out because of a command, so `hc agents start` stays. It also chooses the profile and the fallback. `POST /helpers` knows no profiles.
 
 ### History
 
@@ -88,8 +88,6 @@ When the interface asks for a replay, the agent tells its conversation to the ho
 The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
 
 An extension can show a code block of its language in another way, and the interface can ask which chats have one: `POST /blocks` with `{language, sessions: [{agent, session}]}` answers `[{agent, session, messages: [{from_user, id, text, time}]}]`. `messages` has the messages of the agent with such a block, and each message of the user after the first of them, in their order. A message that an extension or the core wrote in the name of the user is not one of them. It comes from the file too, so no agent has to run. The host does not read the block: it looks for the text ` ```language `, so another language that begins with the same name counts too. The first request for a language makes an index in the file. For a history of 800 MB this takes 5 seconds.
-
-The interface can find words in many chats at once: `POST /search` with `{words, messages, steps, sessions: [{agent, session, before}], limit}` answers `[{agent, session, count, places, hits: [{id, from, quote, time}]}]`. All words have to be in one message or one step, and capital letters do not matter. `messages` and `steps` tell where to look. A step is a thought, or a call with its input and its text output. With `before` only the items before this key count, for the part of a chat that the interface did not load. The newest hit is the first, `limit` cuts the hits of each chat, and `count` and `places` count all of them. `from` is `user`, `agent`, `step` or `circus`: an extension or the core wrote it in the name of the user. A chat without a hit is not in the answer. The host [reads](./src/history/search.rs) the file for each search, with connections of its own. The first search makes an index in the file with a copy of the messages. In a history of 1.2 GB with 66 chats this took 4 seconds and added 3% to the file. After that a search in the messages takes 0.3 seconds, and one in the steps 1 to 5 seconds. It stops when the interface does not wait any more.
 
 During a replay the host tells nothing of the conversation. Then it tells the last part with everything in it, and `replay_complete` has the same `before` in `_meta["app.circus/history"]`.
 
@@ -224,9 +222,9 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /helpers/closed` | Closes a helper with all helpers under it and deletes their conversations: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
-| `POST /search` | The messages and steps with some words in many chats, see [History](#history) |
-| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
+| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |
 | `PUT /settings` | Replaces the settings |
+| `POST /terminals/{id}/attach?cols=100&rows=30` | The terminal itself, for a window that shows it. The answer goes on with the output, and the body of the request goes on with the keys. Both are [frames of the core](../../schema/README.md#framed-mode) without the channel: DATA, CREDIT, CLOSE, RESIZE, FOCUS and AUTOMATIC_INPUT from the window, and SIZE_CONTROL, DATA and CLOSE to it. The core paints the screen and its history first, so a window that lost its connection clears its screen and asks again. An answer that ends without CLOSE is such a loss. Of a program that ended the core keeps only the text, so the window gets it without colors, and CLOSE. The window that types or changes its size decides on the size of the terminal |
 | `GET /terminals/{id}/output` | The end of what a terminal of an agent printed, as plain text. The ID is that of its `terminal_update`. Status 404 if the terminal is gone |
 | `POST /titles` | Gives a chat the title that its own agent wants: `{terminal, title}`. The windows hear of it from the agent, as `session_info_update` |
 
@@ -236,7 +234,7 @@ The host does not use the ACP library for Rust. It passes messages as they are, 
 
 Each `state_update` has the list `background` of ACP with the terminals that the agent runs in the background. Codex and Claude Code tell it themselves. Pi starts its commands in terminals of the core with the label `pi.shell`, so the host makes the list from [the terminals of the core](./src/keeper/terminals.rs).
 
-A terminal belongs to the session that its label names, so the list survives a restart of the host and a new terminal of the chat. `terminal/cancel` ends one of them. ACP has no field for its name, machine, program, tool call and times, so they are in `_meta["app.circus/background"]`. The output is not in the updates, because the journal keeps each of them: a window asks for it with `GET /terminals/{id}/output`.
+A terminal belongs to the session that its label names, so the list survives a restart of the host and a new terminal of the chat. `terminal/cancel` ends one of them. ACP has no field for its name, machine, program, tool call and times, so they are in `_meta["app.circus/background"]`. The output is not in the updates, because the journal keeps each of them: a window asks for it with `GET /terminals/{id}/output`, or shows the terminal itself with `POST /terminals/{id}/attach`.
 
 ## Scenarios
 

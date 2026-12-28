@@ -165,7 +165,9 @@ enum Cmd {
         session: Option<String>,
     },
     /// The agent host: chats with agents, for windows that show them.
-    #[command(after_help = "`hc agents start` gives an agent a task: see `hc agents start --help`.")]
+    #[command(
+        after_help = "`hc agents start` gives an agent a task, and `hc agents profiles` lists the kinds of helpers for it: see `hc agents start --help`."
+    )]
     Agents {
         #[command(subcommand)]
         action: AgentsCmd,

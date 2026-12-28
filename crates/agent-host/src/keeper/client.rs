@@ -20,7 +20,7 @@ use tokio::{
 };
 
 use super::{
-    Frame, Knock, LOST, Order, PROGRAM, Pipe, Record, Report, STOPPED, SocketLines, control_line,
+    Frame, Knock, LOST, Order, PROGRAM, Pipe, Record, Report, STOPPED, Size, SocketLines, View, control_line,
     core::Core,
     files::{SessionFiles, Start, helpers, session_in},
     keep_command, record_line, split,
@@ -203,6 +203,14 @@ impl Keepers {
     pub async fn terminal_output(&self, id: &str) -> Result<Option<String>> {
         match self.terminals.find(id) {
             Some(terminal) => Ok(Some(self.core.read(&terminal.address).await?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Lets a window see the terminal of a command and type in it. Nothing if the core has no such terminal any more.
+    pub async fn attach(&self, id: &str, size: Size) -> Result<Option<View>> {
+        match self.terminals.find(id) {
+            Some(terminal) => Ok(Some(View::open(&self.core, &terminal.address, size).await?)),
             None => Ok(None),
         }
     }

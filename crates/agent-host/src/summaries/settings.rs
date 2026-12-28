@@ -1,5 +1,5 @@
-//! What the user chose for the lines about the work and for the extensions. The file belongs to the machine, as
-//! the history does.
+//! What the user chose for the lines about the work, for the extensions and for helpers. The file belongs to the
+//! machine, as the history does.
 
 use std::{
     collections::BTreeMap,
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use super::models::small_model;
-use crate::stored::write_json;
+use crate::{profiles::Profile, stored::write_json};
 
 const PART_SIZE: NonZeroUsize = NonZeroUsize::new(10).unwrap();
 /// A line needs little thought.
@@ -25,6 +25,8 @@ pub struct Settings {
     pub summaries: Summaries,
     /// The names of the extensions that the user turned off.
     pub extensions_off: Vec<String>,
+    /// In the order of the user.
+    pub profiles: Vec<Profile>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -237,7 +237,7 @@ async fn an_extension_of_the_user_stands_in_place_of_a_built_in_one() {
         let commands = commands["commands"].as_array().unwrap().clone();
         commands.into_iter().map(|command| command["usage"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
     };
-    assert_eq!(owner().await, ["agents start <message>"]);
+    assert_eq!(owner().await, ["agents start <message>", "agents profiles"]);
     home.add("helpers", "return 'mine';");
     assert_eq!(owner().await, ["helpers"]);
 }
