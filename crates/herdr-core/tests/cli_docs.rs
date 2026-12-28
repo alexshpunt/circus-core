@@ -137,7 +137,9 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
                     break;
                 }
                 path = format!("{path} {word}").trim().into();
-                if !reference.contains_key(&path) {
+                // An extension can add commands below a word that is no command itself.
+                let is_group = reference.keys().any(|p| p.starts_with(&format!("{path} ")));
+                if !is_group && !reference.contains_key(&path) {
                     return Err(format!("unknown command hc {path}"));
                 }
             } else if matches!(path.as_str(), "run" | "exec") {

@@ -860,6 +860,95 @@ Options:
   -h, --help             Print help
 ```
 
+## hc voice cancel
+
+```text
+Stop the download of a model
+
+Usage: hc voice cancel [OPTIONS] <model>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc voice connect
+
+```text
+Set up openrouter, openai or your own server, after a check of the key without cost
+
+Usage: hc voice connect [OPTIONS] <service>
+
+Options:
+  --key <KEY>         The key. It is kept apart from the settings
+  --key-from <PLACE>  `env:NAME` for a variable, or `pi` for the key that Pi has
+  --model <MODEL>     The model of the service
+  --address <URL>     Of your own server, such as http://localhost:4000/v1
+  --json              JSON output even in a terminal
+  --help              Print help
+```
+
+## hc voice download
+
+```text
+Download a model that runs on this computer: gigaam-v4, parakeet-v3, whisper-turbo
+
+Usage: hc voice download [OPTIONS] <model>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc voice forget
+
+```text
+Delete a downloaded model, or the key of a service
+
+Usage: hc voice forget [OPTIONS] <source>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc voice show
+
+```text
+Show who turns voice messages into text, and the file with these settings
+
+Usage: hc voice show [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc voice transcribe
+
+```text
+Print the text of a WAV recording. A service gets paid for it
+
+Usage: hc voice transcribe [OPTIONS] <file>
+
+Options:
+  --source <SOURCE>  Another one than the chosen one
+  --json             JSON output even in a terminal
+  --help             Print help
+```
+
+## hc voice use
+
+```text
+Choose who does it: nobody, gigaam-v4, parakeet-v3, whisper-turbo, openrouter, openai, server
+
+Usage: hc voice use [OPTIONS] <source>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
 ## hc wait
 
 ```text
