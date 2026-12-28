@@ -893,6 +893,7 @@ const GARBAGE: [u8; 9] = [proto::OUTPUT, 1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff];
 /// A core with one live terminal on a fake holder. Each connection's hello is
 /// answered as told ("welcome", "garbage", or both), and the fake reports
 /// what it saw: connection number, then "hello", "no hello" or "closed".
+/// "dies" at the end: after the last answer it dies like a killed holder.
 #[cfg(unix)]
 fn on_fake_holder(root: &std::path::Path, answers: &[&str]) -> (Arc<Core>, u32, mpsc::Receiver<String>) {
     let paths = Paths {
