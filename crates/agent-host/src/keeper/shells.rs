@@ -70,15 +70,17 @@ impl Terminal<Shell> {
 }
 
 impl Keepers {
-    /// The shells that run or failed, the oldest first.
-    pub fn shells(&self) -> Vec<ListedShell> {
-        listed(&self.shells.follow().borrow())
+    /// The shells that run or failed, the oldest first. `None`: Herdr Core did not tell them yet.
+    pub fn shells(&self) -> Option<Vec<ListedShell>> {
+        self.knows_terminals().then(|| listed(&self.shells.follow().borrow()))
     }
 
-    /// Calls `changed` after each change of the list, until the host ends.
+    /// Calls `changed` when the host knows the shells and after each change of the list, until the host ends.
     pub async fn follow_shells(&self, changed: impl Fn()) {
         let mut shells = self.shells.follow();
-        let mut told = Vec::new();
+        while self.relations_known().await.is_err() {}
+        let mut told = listed(&shells.borrow_and_update());
+        changed();
         while shells.changed().await.is_ok() {
             let now = listed(&shells.borrow_and_update());
             if now != told {
@@ -99,7 +101,7 @@ impl Keepers {
         if let Some(known) = self.shells.find(id) {
             return Ok(known.listed());
         }
-        let own: Vec<_> = self.shells().into_iter().filter(|shell| shell.chat == chat).collect();
+        let own: Vec<_> = self.shells().into_iter().flatten().filter(|shell| shell.chat == chat).collect();
         let is_free = |number: &usize| own.iter().all(|shell| shell.number != *number);
         let number = (1..).find(is_free).expect("the list has an end");
         let shell = Shell { id: id.to_owned(), chat: chat.to_owned(), number, started: Timestamp::now() };
@@ -115,6 +117,7 @@ impl Keepers {
 
     /// Ends the shell, or takes away one that failed. Returns `false` if it is gone already.
     pub async fn end_shell(&self, id: &str) -> Result<bool> {
+        self.relations_known().await?;
         let Some(shell) = self.shells.find(id) else {
             return Ok(false);
         };

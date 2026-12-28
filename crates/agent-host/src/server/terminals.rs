@@ -50,8 +50,8 @@ impl Host {
 }
 
 /// The terminals that the user started, in all chats.
-pub async fn list_shells(State(host): State<Arc<Host>>) -> Json<Vec<ListedShell>> {
-    Json(host.keepers().map(|keepers| keepers.shells()).unwrap_or_default())
+pub async fn list_shells(State(host): State<Arc<Host>>) -> Json<Option<Vec<ListedShell>>> {
+    Json(host.keepers().and_then(|keepers| keepers.shells()))
 }
 
 /// Starts the shell of the user in a chat.

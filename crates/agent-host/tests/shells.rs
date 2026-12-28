@@ -53,8 +53,10 @@ impl<'a> Window<'a> {
 
     /// The chat and the number of each terminal of this test. The fake Core tells every host about all of them.
     async fn listed(&self) -> Vec<(String, u64)> {
-        let listed: Vec<Value> = serde_json::from_str(&ask(self.address, "GET", "/shells", "").await).unwrap();
-        let own = listed.iter().filter(|shell| self.hosts.terminals().join(shell["id"].as_str().unwrap()).exists());
+        // Right after the start of the host there is no list yet.
+        let listed: Option<Vec<Value>> = serde_json::from_str(&ask(self.address, "GET", "/shells", "").await).unwrap();
+        let own =
+            listed.iter().flatten().filter(|shell| self.hosts.terminals().join(shell["id"].as_str().unwrap()).exists());
         own.map(|shell| (shell["chat"].as_str().unwrap().to_owned(), shell["number"].as_u64().unwrap())).collect()
     }
 
