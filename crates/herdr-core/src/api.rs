@@ -773,7 +773,7 @@ async fn terminal_send(core: Ctx<'_>, p: SendParams) -> Result<SendResult, RpcEr
         let st = core.lock();
         speaker.is_some() && st.reg.terminals.get(&id).is_some_and(|t| t.parent == speaker)
     };
-    let author = if text == p.text || is_owner() { Author::User } else { Author::Core };
+    let author = if text == p.text || is_owner() { crate::input::Author::User } else { crate::input::Author::Core };
     // With a tag, it is a message for an agent, which can hold the news that did not call the agent.
     let (notes, told) = if text == p.text { Default::default() } else { core.quiet_stops(id) };
     let text = [vec![text], notes].concat().join("\n");
