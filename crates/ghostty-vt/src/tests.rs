@@ -124,6 +124,28 @@ fn parses_reads_and_round_trips_a_snapshot() {
 }
 
 #[test]
+fn a_paint_adds_no_row_between_the_history_and_the_screen() {
+    for (name, text) in [
+        ("less history than a screen", "1\r\n2\r\n3\r\n4\r\n5\r\n6"),
+        ("more history than a screen", "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n10\r\n11"),
+        ("the history ends with empty rows", "1\r\n2\r\n\r\n\r\n5\r\n6\r\n7\r\n8"),
+        ("the history begins with an empty row", "\r\n2\r\n3\r\n4\r\n5\r\n6"),
+        ("the history has only empty rows", "\r\n\r\n\r\n4\r\n5\r\n6\r\n7"),
+        ("the last history row has only spaces", "1\r\n   \r\n3\r\n4\r\n5\r\n6"),
+        ("the last history row has a color", "1\r\n\x1b[31m2\x1b[0m\r\n3\r\n4\r\n5\r\n6"),
+    ] {
+        let mut source = Terminal::new(30, 4, 1 << 20);
+        source.write(text.as_bytes());
+        for reflow in [false, true] {
+            let mut viewer = Terminal::new(30, 4, 1 << 20);
+            viewer.write(&source.paint_with_reflow(usize::MAX, reflow));
+            assert_eq!(viewer.history_rows(), source.history_rows(), "{name}, reflow {reflow}");
+            assert_eq!(viewer.plain_text(), source.plain_text(), "{name}, reflow {reflow}");
+        }
+    }
+}
+
+#[test]
 fn a_painted_terminal_looks_the_same_on_a_fresh_one() {
     let mut t = Terminal::new(30, 4, 1 << 20);
     for i in 0..8 {
