@@ -1,4 +1,4 @@
-//! Finds words in the stored conversations. It reads them as they are, so nothing has to be built or kept up to date.
+//! Finds words in the stored conversations. It reads the texts themselves, so it also finds a part of a word.
 
 use std::{
     collections::HashSet,
@@ -82,6 +82,13 @@ pub enum Writer {
     Circus,
 }
 
+const ONLY_MESSAGES: &str = "AND key GLOB 'messageId/*'";
+/// The messages are a fiftieth of the file and stand between the long results of the calls. This copy has them
+/// together. A host that does not know it keeps it up to date too.
+const MESSAGES_INDEX: &str = "
+    CREATE INDEX IF NOT EXISTS messages ON items (agent, session, position, key, item) WHERE key GLOB 'messageId/*'
+";
+
 struct Words {
     each: Vec<Regex>,
     any: Regex,
@@ -130,6 +137,7 @@ impl Store {
     /// The conversations that have the words, in the order of the search. Ends early after a cancellation.
     pub fn search(&self, search: &Search, is_cancelled: &AtomicBool) -> Result<Vec<Found>> {
         let words = Words::new(&search.words)?;
+        self.database().execute_batch(MESSAGES_INDEX)?;
         let readers =
             thread::available_parallelism().map_or(1, usize::from).min(MAX_READERS).min(search.sessions.len());
         let next = AtomicUsize::new(0);
@@ -168,15 +176,16 @@ fn look_in(
 ) -> Result<Found> {
     let mut found = Found { agent: agent.clone(), session: session.clone(), count: 0, places: 0, hits: Vec::new() };
     let from_core = core_messages(database, super::Conversation { agent, session })?;
-    // The key stands before the item, so a search in the messages does not read the long results of the calls.
-    let mut query = database.prepare_cached(
+    // SQLite takes the index only for a query with the same condition.
+    let only = if search.steps { "" } else { ONLY_MESSAGES };
+    let mut query = database.prepare_cached(&format!(
         "SELECT key, item FROM items
-        WHERE agent = ?1 AND session = ?2 AND (?4 OR key GLOB 'messageId/*') AND (?3 IS NULL OR position < (
+        WHERE agent = ?1 AND session = ?2 AND (?3 IS NULL OR position < (
             SELECT position FROM items WHERE agent = ?1 AND session = ?2 AND key = ?3
-        ))
-        ORDER BY position DESC",
-    )?;
-    let mut rows = query.query(params![agent, session, before, search.steps])?;
+        )) {only}
+        ORDER BY position DESC"
+    ))?;
+    let mut rows = query.query(params![agent, session, before])?;
     while let Some(row) = rows.next()? {
         if is_cancelled.load(Relaxed) {
             break;

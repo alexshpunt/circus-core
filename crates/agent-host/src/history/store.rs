@@ -349,7 +349,7 @@ impl Store {
         Ok(())
     }
 
-    fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(super) fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.database.lock().expect("no code panics while it holds the database")
     }
 }
