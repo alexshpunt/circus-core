@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use super::voice::{self, Recordings};
 use crate::convert::text_block;
 
 /// Gives a message the same ID live and in a replay: Pi stores the time of a message, but no ID in its events.
@@ -66,8 +67,18 @@ pub fn plain_text(content: &Value) -> String {
     }
 }
 
-/// A prompt of the interface as the `message` and the `images` of a Pi command.
-pub fn from_prompt(blocks: &[Value]) -> Result<(String, Vec<Value>), String> {
+/// The content of a message of the user, which can name recordings.
+pub fn to_user_blocks(content: &Value) -> Vec<Value> {
+    let with_recordings = |block: Value| match block["text"].as_str() {
+        Some(text) => voice::to_blocks(text),
+        None => vec![block],
+    };
+    to_blocks(content).into_iter().flat_map(with_recordings).collect()
+}
+
+/// A prompt of the interface as the `message` and the `images` of a Pi command. Without `recordings` no extension in
+/// this Pi takes voice messages.
+pub fn from_prompt(blocks: &[Value], recordings: Option<&Recordings>) -> Result<(String, Vec<Value>), String> {
     let mut texts = Vec::new();
     let mut images = Vec::new();
     for block in blocks {
@@ -78,6 +89,11 @@ pub fn from_prompt(blocks: &[Value]) -> Result<(String, Vec<Value>), String> {
                 texts.push(uri.strip_prefix("file://").unwrap_or(uri).to_owned());
             }
             "image" => images.push(to_block(block).expect("the block is an image")),
+            "audio" => {
+                let recordings =
+                    recordings.ok_or("Pi does not take voice messages with this model and its extensions")?;
+                texts.push(recordings.keep(block)?);
+            }
             other => return Err(format!("Pi does not take content of the type {other}")),
         }
     }

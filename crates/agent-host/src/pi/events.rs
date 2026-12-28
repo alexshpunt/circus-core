@@ -8,7 +8,7 @@ use std::{
 use serde_json::{Value, json};
 
 use super::{
-    content::{MessageIds, MessageKind, to_blocks},
+    content::{MessageIds, MessageKind, to_blocks, to_user_blocks},
     tools,
 };
 use crate::convert::{
@@ -182,7 +182,7 @@ impl Translator {
         let mut update = json!({
             "sessionUpdate": "user_message",
             "messageId": id,
-            "content": to_blocks(&message["content"]),
+            "content": to_user_blocks(&message["content"]),
         });
         // The next message can have the same time.
         if message["timestamp"].as_u64().is_some_and(|time| self.from_extensions.remove(&time)) {

@@ -5,15 +5,17 @@ import bridge from "../src/extensions/bridge.js";
 
 /** Plays a Pi that loads its extensions again with each call of load. */
 function createPi() {
-  let commands, listeners;
-  const entries = [];
+  let commands, listeners, events;
+  const entries = [], statuses = [];
+  const ui = { setStatus: (key, text) => statuses.push([key, text]) };
   const load = () => {
     commands = new Map();
     listeners = new Map();
+    events = new Map();
     bridge({
       registerCommand: (name, { handler }) => commands.set(name, handler),
       on: (name, listener) => listeners.set(name, listener),
-      events: { emit() {} },
+      events: { emit() {}, on: (name, listener) => events.set(name, listener) },
       appendEntry: (type, data) => entries.push({ type, data }),
     });
   };
@@ -21,6 +23,9 @@ function createPi() {
   return {
     load,
     entries,
+    statuses,
+    declareVoice: (voice) => events.get("circus:voice")(voice),
+    start: (mode) => listeners.get("session_start")({}, { mode, ui }),
     write: (source, text) => listeners.get("input")({ source, text }),
     startMessage: (role, text, timestamp) =>
       listeners.get("message_start")({ message: { role, content: [{ type: "text", text }], timestamp } }),
@@ -63,4 +68,23 @@ test("a lost message of an extension does not claim the same words of the user",
   pi.write("rpc", "Approved");
   pi.startMessage("user", "Approved", 1);
   assert.deepEqual(pi.entries, []);
+});
+
+test("the host learns whether an extension takes voice messages, also before and after the start of the session", () => {
+  const yes = ["circus:voice", '{"message":true}'], no = ["circus:voice", undefined];
+  const pi = createPi();
+  pi.declareVoice({ message: true });
+  assert.deepEqual(pi.statuses, [], "nobody listens yet");
+  pi.start("rpc");
+  pi.declareVoice({ message: false });
+  pi.load();
+  pi.start("rpc");
+  assert.deepEqual(pi.statuses, [yes, no, no]);
+});
+
+test("a terminal shows no status line about the voice", () => {
+  const pi = createPi();
+  pi.start("tui");
+  pi.declareVoice({ message: true });
+  assert.deepEqual(pi.statuses, []);
 });
