@@ -9,6 +9,8 @@ use tokio::{
     process::{Child, Command},
 };
 
+use crate::terminal::Stop;
+
 const LABEL: &str = "circus";
 const OUTPUT_LINES: &str = "1000";
 
@@ -120,8 +122,9 @@ impl Core {
     }
 
     /// Tells the agent that follows the one in this terminal about its stop.
-    pub async fn stopped(&self, terminal: &str, answer: &str) -> Result<()> {
-        let stop = json!({ "answer": answer });
+    pub async fn stopped(&self, terminal: &str, stop: &Stop) -> Result<()> {
+        let waits_for = if stop.has_own_work { "own_work" } else { "unknown" };
+        let stop = json!({ "answer": stop.answer, "waits_for": waits_for });
         self.ask("terminal.stopped", &json!({ "terminal": terminal, "stop": stop })).await
     }
 

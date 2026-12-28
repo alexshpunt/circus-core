@@ -1,7 +1,7 @@
 //! Who works for whom: an agent becomes the followed child of another one, and stops being it.
 
 use super::{Ctx, Public, record, resolve};
-use crate::followed::{Following, Stop, WaitsFor};
+use crate::followed::{Following, Reason, Stop, WaitsFor, reason};
 use crate::rpc::RpcError;
 use crate::runtime::State;
 use crate::terminals::{Terminal, address, parse_id};
@@ -82,42 +82,37 @@ fn check_owner(st: &State, id: u32, owner: u32) -> Result<(), RpcError> {
 pub async fn stopped(core: Ctx<'_>, p: StoppedParams) -> Result<Public, RpcError> {
     let id = resolve(core, &p.terminal)?;
     let mut st = core.lock();
-    let is_called = is_called_by_child(&st, id);
+    let is_called = crate::notes::caller(&st, id) != crate::followed::Caller::Nobody;
     let t = st.reg.terminals.get_mut(&id).expect("resolved terminal");
+    // The program tells of a stop before it reports the new status, so an idle one has only more to tell about its stop.
+    let was_waiting = matches!(reason(t), Some(Reason::WaitsForOwnWork | Reason::WaitsLong));
+    let is_idle = crate::status::state(t) == Some("idle");
     let Some(following) = &mut t.following else {
         drop(st);
         return Ok(Public(record(core, id)?));
     };
     if let Some(mut stop) = p.stop {
-        if is_called && matches!(stop.waits_for, WaitsFor::Nothing | WaitsFor::Unknown) {
+        following.own_work = stop.waits_for == WaitsFor::OwnWork;
+        let is_open = matches!(stop.waits_for, WaitsFor::Nothing | WaitsFor::Unknown);
+        // An agent whose last work ended just now can start again by itself. If it does not, its owner hears of it.
+        if is_open && (is_called || was_waiting) {
             stop.waits_for = WaitsFor::OwnWork;
         }
-        following.stop = Some(stop);
-        following.told_ms = None;
+        let had_stop = following.stop.replace(stop).is_some();
+        if !(is_idle && had_stop) {
+            following.told_ms = None;
+            following.waits_long = false;
+        }
     }
     let is_back = following.with_user && p.with_user == Some(false);
     following.with_user = p.with_user.unwrap_or(following.with_user);
-    if is_back && crate::followed::reason(t).is_some() {
+    if is_back && reason(t).is_some() {
         core.news(&mut st, id);
     }
     core.save_facts(&st, [id]);
     told(core, &mut st, id);
     drop(st);
     Ok(Public(record(core, id)?))
-}
-
-/// Whether a child of `id` starts its next turn, which its program cannot know. The child works, waits for something
-/// itself, or has news that `id` did not get yet.
-fn is_called_by_child(st: &State, id: u32) -> bool {
-    let address = address(id);
-    let mut children = st.reg.terminals.values().filter(|t| t.parent.as_deref() == Some(address.as_str()));
-    children.any(|child| {
-        child.notify
-            && match crate::followed::reason(child) {
-                Some(reason) => !reason.wakes_owner() || child.news > child.seen.max(child.noted),
-                None => child.is_live() && crate::status::state(child) == Some("working"),
-            }
-    })
 }
 
 /// Windows show the owner, and who talks with the child.
