@@ -3,7 +3,10 @@
 //! A process that leaves the session and drops its environment escapes.
 
 #[cfg(unix)]
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 
 pub const VAR: &str = "HC_SCOPE";
 /// Marks hc's own cores and holders: never swept, nor anything beneath them
@@ -76,12 +79,10 @@ pub fn sweep(tokens: &[String]) {
         return;
     }
     // Once found, a process counts until it ends: its environment is gone before it is (at exit, or by an exec).
-    let mut found = std::collections::HashSet::new();
+    let mut found = HashSet::new();
     let mut left = || -> Vec<i32> {
-        let now: std::collections::HashSet<i32> = members(tokens).into_iter().collect();
-        let live = processes();
-        found.extend(live.iter().filter(|(pid, ..)| now.contains(pid)).map(|&(pid, _, started)| (pid, started)));
-        live.into_iter().filter(|&(pid, _, started)| found.contains(&(pid, started))).map(|(pid, ..)| pid).collect()
+        found = look(tokens, &found);
+        found.iter().map(|&(pid, _)| pid).collect()
     };
     for (signal, wait) in [(libc::SIGHUP, 500), (libc::SIGTERM, 500), (libc::SIGKILL, 2000)] {
         let mut pids = left();
@@ -112,21 +113,29 @@ pub fn sweep(tokens: &[String]) {
 /// tool shell), but not their parents.
 #[cfg(unix)]
 pub fn members(tokens: &[String]) -> Vec<i32> {
+    look(tokens, &HashSet::new()).into_iter().map(|(pid, _)| pid).collect()
+}
+
+/// `members` with their starts. Those `found` before count while they live, whatever their environment is now,
+/// unless they became hc's own: a core that a terminal starts carries the terminal's token until its exec.
+#[cfg(unix)]
+fn look(tokens: &[String], found: &HashSet<(i32, u64)>) -> HashSet<(i32, u64)> {
     if tokens.is_empty() {
-        return Vec::new();
+        return HashSet::new();
     }
-    let entries: std::collections::HashSet<Vec<u8>> =
-        tokens.iter().map(|t| format!("{VAR}={t}").into_bytes()).collect();
+    let entries: HashSet<Vec<u8>> = tokens.iter().map(|t| format!("{VAR}={t}").into_bytes()).collect();
     let runtime = format!("{RUNTIME}=1").into_bytes();
     let me = std::process::id() as i32;
-    let (mut set, mut hc) = (std::collections::HashSet::new(), std::collections::HashSet::new());
     let live: Vec<(i32, i32, u64)> = processes().into_iter().filter(|(pid, ..)| *pid != me).collect();
+    let known = live.iter().filter(|&&(pid, _, started)| found.contains(&(pid, started)));
+    let (mut set, mut hc) = (known.map(|&(pid, ..)| pid).collect::<HashSet<i32>>(), HashSet::new());
     let oldest = oldest(tokens);
     for &(pid, ..) in live.iter().filter(|(.., started)| *started >= oldest) {
         let Some(env) = environ(pid) else { continue };
         let mut vars = env.split(|b| *b == 0);
         if vars.clone().any(|e| e == runtime) {
             hc.insert(pid);
+            set.remove(&pid);
         } else if vars.any(|e| entries.contains(e)) {
             set.insert(pid);
         }
@@ -140,7 +149,11 @@ pub fn members(tokens: &[String]) -> Vec<i32> {
             .collect();
         set.extend(children);
         if set.len() == before {
-            return set.into_iter().collect();
+            return live
+                .iter()
+                .filter(|(pid, ..)| set.contains(pid))
+                .map(|&(pid, _, started)| (pid, started))
+                .collect();
         }
     }
 }
@@ -235,6 +248,30 @@ signal.signal(signal.SIGHUP, bare); print('ready', flush=True); time.sleep(30)";
         let ended = child.try_wait().unwrap();
         let _ = child.kill();
         assert!(ended.is_some(), "the sweep returned with it alive");
+    }
+
+    #[test]
+    fn a_process_that_became_hcs_own_after_it_was_found_is_left_alone() {
+        let tokens = [token()];
+        let mut core = python("import time; time.sleep(30)").env(VAR, &tokens[0]).env(RUNTIME, "1").spawn().unwrap();
+        let mut bare = python("import time; time.sleep(30)").env_remove(VAR).spawn().unwrap();
+        let ids = [core.id() as i32, bare.id() as i32];
+        let found =
+            processes().into_iter().filter(|(pid, ..)| ids.contains(pid)).map(|(pid, _, at)| (pid, at)).collect();
+        let start = Instant::now();
+        // Until its exec is done, the core's environment is not readable.
+        let left = loop {
+            let left = look(&tokens, &found);
+            if left.len() == 1 || start.elapsed() > Duration::from_secs(30) {
+                break left;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        for child in [&mut core, &mut bare] {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+        assert_eq!(left.into_iter().map(|(pid, _)| pid).collect::<Vec<_>>(), [bare.id() as i32]);
     }
 
     #[test]
