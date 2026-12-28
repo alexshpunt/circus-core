@@ -23,7 +23,11 @@ pub use item::Item;
 pub use store::{Conversation, Message, Page, Store};
 pub use work::{Work, told_part_length};
 
-use crate::{convert::meta::TIME, extensions::ENTRIES, journal::AgentLog};
+use crate::{
+    convert::meta::{BACKGROUND, TIME},
+    extensions::ENTRIES,
+    journal::AgentLog,
+};
 use item::key_of;
 use merge::Replay;
 use work::{Extent, WorkId};
@@ -155,6 +159,11 @@ impl Recorder {
 
         if update["sessionUpdate"] == "state_update" {
             self.take_state(session, update);
+            return None;
+        }
+
+        // A list next to the conversation, not a part of it. The core remembers it.
+        if !update["_meta"][BACKGROUND].is_null() {
             return None;
         }
 

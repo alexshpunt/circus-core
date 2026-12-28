@@ -60,6 +60,8 @@ pub struct Translator {
     from_extensions: HashSet<u64>,
     /// The compaction that runs now, or the last one.
     compaction: String,
+    /// The terminals that Pi runs in the background. Nothing if the host does not know them.
+    background: Option<Vec<String>>,
 }
 
 impl Translator {
@@ -78,6 +80,7 @@ impl Translator {
             without_cursor: VecDeque::new(),
             from_extensions: HashSet::new(),
             compaction: String::new(),
+            background: None,
         }
     }
 
@@ -126,17 +129,37 @@ impl Translator {
         }
     }
 
+    /// Returns whether this is news.
+    pub fn set_background(&mut self, terminals: Vec<String>) -> bool {
+        let is_news = self.background.as_ref() != Some(&terminals);
+        self.background = Some(terminals);
+        is_news
+    }
+
+    /// Starts the conversation again. What runs in the background is not a part of it.
+    pub fn restart(&mut self) -> Self {
+        let mut new = Self::new(self.folder.clone());
+        new.background = self.background.take();
+        new
+    }
+
     pub fn is_running(&self) -> bool {
         self.agent_works || self.compacts
     }
 
     /// The state that the interface must know now, with the reason of the last stop if the session is idle.
     pub fn state(&self) -> Value {
-        if self.is_running() {
-            return json!({ "sessionUpdate": "state_update", "state": "running" });
+        let is_running = self.is_running();
+        let mut state =
+            json!({ "sessionUpdate": "state_update", "state": if is_running { "running" } else { "idle" } });
+        if !is_running {
+            merge(&mut state, &self.last_stop);
         }
-        let mut state = json!({ "sessionUpdate": "state_update", "state": "idle" });
-        merge(&mut state, &self.last_stop);
+        // ACP wants the complete list in every state.
+        if let Some(terminals) = &self.background {
+            let list = terminals.iter().map(|id| json!({ "type": "terminal", "terminalId": id }));
+            state["background"] = list.collect();
+        }
         state
     }
 

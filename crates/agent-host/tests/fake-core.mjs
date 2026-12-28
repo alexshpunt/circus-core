@@ -75,7 +75,22 @@ const commands = {
   wake() {
     if (!pid(address)) start(address, read(address).recovery);
   },
+  // The command of an agent keeps its terminal. A test chooses what the core says to its end.
+  read() {
+    console.log(read(address).output);
+  },
   kill() {
+    const { refusal, output } = read(address);
+    if (refusal) {
+      console.error(refusal);
+      process.exit(1);
+    }
+    if (output) {
+      const data = { reason: "killed", exit_code: null, finished_ms: 1_000 };
+      const event = { terminal: address, type: "finished", data };
+      appendFileSync(eventsOf(dirname(address)), `${JSON.stringify({ method: "event", params: event })}\n`);
+      return;
+    }
     const running = pid(address);
     if (running) process.kill(-running, "SIGTERM");
     for (const name of ["pid", "keys", "screen"]) rmSync(part(address, name));
@@ -97,13 +112,16 @@ const commands = {
   events() {
     const test = process.ppid;
     const isOurs = (name) => name.startsWith("circus-") && name.endsWith(`-${test}-terminals.events`);
-    let told = 0;
+    // Each host of the test writes its own file, so a new line is not always the last one of all.
+    const told = new Map();
     console.log(JSON.stringify({ terminals: [] }));
     setInterval(() => {
       if (process.ppid !== test) process.exit();
-      const lines = readdirSync(tmpdir()).filter(isOurs).flatMap((name) => linesOf(`${tmpdir()}/${name}`));
-      for (const line of lines.slice(told)) console.log(line);
-      told = lines.length;
+      for (const name of readdirSync(tmpdir()).filter(isOurs)) {
+        const lines = linesOf(`${tmpdir()}/${name}`);
+        for (const line of lines.slice(told.get(name))) console.log(line);
+        told.set(name, lines.length);
+      }
     }, 20);
   },
 };

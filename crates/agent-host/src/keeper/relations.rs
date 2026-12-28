@@ -1,5 +1,5 @@
-//! Who an agent works for and who talks with it, as Herdr Core knows it. Agents change this with `hc` alone, so the host
-//! listens to the core.
+//! Who an agent works for, who talks with it and which terminals it has, as Herdr Core knows it. Agents change this
+//! without the host, so the host listens to the core.
 
 use std::{collections::HashSet, time::Duration};
 
@@ -41,6 +41,10 @@ impl Keepers {
         let mut lines = BufReader::new(events.stdout.take().expect("the output is a pipe")).lines();
         while let Some(line) = lines.next_line().await? {
             let message: Value = serde_json::from_str(&line).context("read an event")?;
+            match known(&message) {
+                Some(terminals) => self.terminals.replace(terminals),
+                None => self.terminals.apply(&message["params"]),
+            }
             for relation in self.relations(&message)? {
                 if let Some(session) = self.learn(&relation)? {
                     changed(&session);

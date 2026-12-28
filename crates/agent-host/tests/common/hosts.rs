@@ -107,6 +107,13 @@ impl Hosts {
         writeln!(events, "{event}").unwrap();
     }
 
+    /// Gives the fake Core a terminal that no chat runs in. Returns its address.
+    pub fn add_terminal(&self, name: &str, content: &Value) -> String {
+        let path = self.terminals().join(name);
+        fs::write(&path, content.to_string()).unwrap();
+        path.to_str().unwrap().to_owned()
+    }
+
     fn events(&self) -> PathBuf {
         self.terminals().with_extension("events")
     }
