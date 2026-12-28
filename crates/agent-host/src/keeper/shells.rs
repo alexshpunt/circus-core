@@ -7,7 +7,6 @@ use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::timeout;
-use uuid::Uuid;
 
 use super::{
     Keepers,
@@ -89,18 +88,21 @@ impl Keepers {
         }
     }
 
-    /// Starts the shell of the user in the folder.
-    pub async fn start_shell(&self, chat: &str, folder: &Path) -> Result<ListedShell> {
+    /// Starts the shell of the user in the folder. A second request with the same ID starts nothing.
+    pub async fn start_shell(&self, id: &str, chat: &str, folder: &Path) -> Result<ListedShell> {
         // Two terminals that start at once must not get the same number.
         let _turn = self.shell_starts.lock().await;
         if !self.knows_terminals() {
             self.core.start_core().await?;
             self.relations_known().await?;
         }
+        if let Some(known) = self.shells.find(id) {
+            return Ok(known.listed());
+        }
         let own: Vec<_> = self.shells().into_iter().filter(|shell| shell.chat == chat).collect();
         let is_free = |number: &usize| own.iter().all(|shell| shell.number != *number);
         let number = (1..).find(is_free).expect("the list has an end");
-        let shell = Shell { id: Uuid::now_v7().to_string(), chat: chat.to_owned(), number, started: Timestamp::now() };
+        let shell = Shell { id: id.to_owned(), chat: chat.to_owned(), number, started: Timestamp::now() };
         self.core.run_shell((Shell::LABEL, &serde_json::to_string(&shell)?), folder).await?;
 
         // The window attaches at once, so the terminal must be known.

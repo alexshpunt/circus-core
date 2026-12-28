@@ -11,6 +11,7 @@ use agent_host::{
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
+use uuid::Uuid;
 
 use common::{
     ask, empty_history, exchange,
@@ -42,7 +43,11 @@ impl<'a> Window<'a> {
     }
 
     async fn start(&self, chat: &str) -> Value {
-        let wanted = json!({ "chat": chat, "folder": self.folder.0 }).to_string();
+        self.start_as(Uuid::now_v7(), chat).await
+    }
+
+    async fn start_as(&self, id: Uuid, chat: &str) -> Value {
+        let wanted = json!({ "id": id, "chat": chat, "folder": self.folder.0 }).to_string();
         serde_json::from_str(&ask(self.address, "POST", "/shells", &wanted).await).unwrap()
     }
 
@@ -99,6 +104,8 @@ async fn the_user_starts_and_stops_terminals_in_a_chat() {
     let mut numbers = [&first, &second, &third].map(|shell| shell["number"].as_u64().unwrap());
     numbers.sort_unstable();
     assert_eq!(numbers, [1, 2, 3]);
+    let id = first["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(window.start_as(id, "shop").await, first);
     assert_eq!((&first["ended_at"], &first["exit_code"]), (&Value::Null, &Value::Null));
     let output = format!("/terminals/{}/output", first["id"].as_str().unwrap());
     assert_eq!(ask(window.address, "GET", &output, "").await, "$");
@@ -154,7 +161,7 @@ async fn the_next_host_knows_the_terminals_and_no_agent_does() {
 async fn a_start_that_fails_tells_the_reason() {
     let (hosts, folder) = (Hosts::new("shells-fail", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-fail"));
     let window = Window::open(&hosts, &folder).await;
-    let wanted = json!({ "chat": "shop", "folder": "/no/such/folder" }).to_string();
+    let wanted = json!({ "id": Uuid::now_v7(), "chat": "shop", "folder": "/no/such/folder" }).to_string();
     let answer = exchange(window.address, "POST", "/shells", "", &wanted).await;
     assert!(answer.starts_with("HTTP/1.1 502") && answer.contains("no folder /no/such/folder"), "{answer}");
     assert_eq!(window.listed().await, Vec::new());

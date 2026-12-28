@@ -12,6 +12,7 @@ use axum::{
 
 use serde::Deserialize;
 use serde_json::json;
+use uuid::Uuid;
 
 use super::{Failure, Host, files::from_home};
 use crate::{
@@ -24,6 +25,8 @@ const SHELLS_CHANGED: &str = "_circus/shells_changed";
 
 #[derive(Deserialize)]
 pub struct Wanted {
+    /// The window chooses it, so that it can show the terminal before the answer.
+    id: Uuid,
     chat: String,
     folder: PathBuf,
 }
@@ -54,11 +57,11 @@ pub async fn list_shells(State(host): State<Arc<Host>>) -> Json<Vec<ListedShell>
 /// Starts the shell of the user in a chat.
 pub async fn start_shell(
     State(host): State<Arc<Host>>,
-    Json(Wanted { chat, folder }): Json<Wanted>,
+    Json(Wanted { id, chat, folder }): Json<Wanted>,
 ) -> Result<Json<ListedShell>, Failure> {
     let keepers = host.keepers().ok_or_else(|| Failure::refused("This machine has no terminals for the user"))?;
     let folder = from_home(&folder, &env::home_dir().unwrap_or_default());
-    Ok(Json(keepers.start_shell(&chat, &folder).await?))
+    Ok(Json(keepers.start_shell(&id.to_string(), &chat, &folder).await?))
 }
 
 /// Ends a terminal of the user, or takes away one that failed.
