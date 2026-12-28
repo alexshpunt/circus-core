@@ -70,7 +70,17 @@ const CLOSED_TABLE: &str = "
         PRIMARY KEY (agent, session)
     ) STRICT;
 ";
-const KEEP_CLOSED: &str = "-1 year";
+/// The chats whose agents finished the task of their user, until the next message of the user.
+const DONE_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS done (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        time TEXT NOT NULL,
+        PRIMARY KEY (agent, session)
+    ) STRICT;
+";
+/// How long a chat stays in the lists of the closed and of the done ones.
+const KEEP_LISTED: &str = "-1 year";
 /// Another host can write for a moment while one ends and the next one starts.
 const WAIT_FOR_LOCK: Duration = Duration::from_secs(5);
 
@@ -238,13 +248,13 @@ impl Store {
     pub fn close(&self, of: Conversation) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for table in ["items", "entries", "marks"] {
+        for table in ["items", "entries", "marks", "done"] {
             change.execute(
                 &format!("DELETE FROM {table} WHERE agent = ? AND session = ?"),
                 params![of.agent, of.session],
             )?;
         }
-        change.execute("DELETE FROM closed WHERE time < datetime('now', ?)", [KEEP_CLOSED])?;
+        change.execute("DELETE FROM closed WHERE time < datetime('now', ?)", [KEEP_LISTED])?;
         change.execute(
             "INSERT OR REPLACE INTO closed (agent, session, time) VALUES (?, ?, datetime('now'))",
             params![of.agent, of.session],
@@ -265,6 +275,33 @@ impl Store {
         let database = self.database();
         let mut query = database.prepare_cached("SELECT agent, session FROM closed ORDER BY time")?;
         let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Another call gives the chat a new time.
+    pub fn mark_done(&self, of: Conversation) -> Result<()> {
+        let database = self.database();
+        database.execute("DELETE FROM done WHERE time < datetime('now', ?)", [KEEP_LISTED])?;
+        database.execute(
+            "INSERT OR REPLACE INTO done (agent, session, time) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![of.agent, of.session],
+        )?;
+        Ok(())
+    }
+
+    /// Returns whether the chat was done.
+    pub fn forget_done(&self, of: Conversation) -> Result<bool> {
+        let changed = self
+            .database()
+            .execute("DELETE FROM done WHERE agent = ? AND session = ?", params![of.agent, of.session])?;
+        Ok(changed > 0)
+    }
+
+    /// The agents and sessions of the done chats, and since when they are done.
+    pub fn done(&self) -> Result<Vec<(String, String, String)>> {
+        let database = self.database();
+        let mut query = database.prepare_cached("SELECT agent, session, time FROM done ORDER BY time")?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -380,6 +417,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(MARKS_TABLE)?;
     database.execute_batch(CORE_MESSAGES_TABLE)?;
     database.execute_batch(CLOSED_TABLE)?;
+    database.execute_batch(DONE_TABLE)?;
     Ok(database)
 }
 

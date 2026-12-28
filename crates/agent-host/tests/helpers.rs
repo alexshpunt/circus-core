@@ -151,6 +151,57 @@ async fn an_agent_renames_its_own_chat() {
 }
 
 #[tokio::test]
+async fn a_chat_is_done_until_the_next_message_of_the_user() {
+    let hosts = Hosts::new("done", Protocol::PiRpc, "fake-pi.mjs");
+    let folder = Folder::new("done");
+    let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
+    let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
+    let schema = Arc::new(Schema::pinned());
+    let agents = vec![hosts.agent()];
+    let host = Host::new(agents, Extensions::default(), journal.clone(), schema, empty_history(), settings);
+    let address = serve(host).await;
+    let post = async |path: &str, body: Value| ask(address, "POST", path, &body.to_string()).await;
+    let list = async || serde_json::from_str::<Vec<Value>>(&ask(address, "GET", "/chats/done", "").await).unwrap();
+    let news = || {
+        let is_news = |record: &&Value| record["message"]["method"] == "_circus/done_changed";
+        records(&journal).iter().filter(is_news).count()
+    };
+    let start = async || {
+        let answer = post("/helpers", json!({ "folder": folder.0, "agent": "fake" })).await;
+        serde_json::from_str::<Value>(&answer).unwrap_or_else(|_| panic!("{answer}"))
+    };
+    let (chat, other) = (start().await, start().await);
+    let mark = async |chat: &Value| post("/chats/done", json!({ "terminal": chat["terminal"] })).await;
+    assert!(list().await.is_empty());
+
+    let answer: Value = serde_json::from_str(&mark(&chat).await).unwrap();
+    assert_eq!(answer, json!({ "agent": "fake", "session": chat["session"] }));
+    let first = list().await;
+    assert_eq!(first.iter().map(|done| &done["session"]).collect::<Vec<_>>(), [&chat["session"]]);
+    assert_eq!(news(), 1);
+
+    // The end of another task looks new to a window that showed the first one.
+    sleep(Duration::from_millis(5)).await;
+    mark(&chat).await;
+    assert_ne!(list().await[0]["time"], first[0]["time"]);
+
+    mark(&other).await;
+    let say = |chat: &Value| {
+        let prompt = [json!({ "type": "text", "text": "Go on" })];
+        let params = json!({ "sessionId": chat["session"], "prompt": prompt });
+        json!({ "jsonrpc": "2.0", "id": "next", "method": "session/prompt", "params": params })
+    };
+    post("/agents/fake/messages", say(&chat)).await;
+    until("the news", || news() == 4).await;
+    let left = list().await;
+    assert_eq!(left.iter().map(|done| &done["session"]).collect::<Vec<_>>(), [&other["session"]]);
+
+    let refused = post("/chats/done", json!({ "terminal": "" })).await;
+    assert!(refused.contains("not in a chat"), "{refused}");
+    ask(address, "POST", "/agents/fake/stop", "").await;
+}
+
+#[tokio::test]
 async fn an_agent_renames_its_chat_before_the_new_host_opened_it() {
     let hosts = Hosts::new("titles-restart", Protocol::PiRpc, "fake-pi.mjs");
     let folder = Folder::new("titles-restart");
