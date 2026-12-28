@@ -12,6 +12,8 @@ pub const TIME: &str = "app.circus/time";
 pub const CUSTOM_TYPE: &str = "app.circus/customType";
 /// An extension wrote this message in the name of the user.
 pub const FROM_EXTENSION: &str = "app.circus/fromExtension";
+/// Core wrote this prompt and not the user: a note about a helper, or a message of another agent.
+pub const FROM_CORE: &str = "app.circus/fromCore";
 /// The line about a block of work, on the first step of the block.
 pub const WORK_LINE: &str = "app.circus/workLine";
 /// The line about a part of a long block, on the first step of the part, and the ID of its last step.

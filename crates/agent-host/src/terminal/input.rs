@@ -5,6 +5,9 @@ use std::mem;
 const ESCAPE: u8 = 0x1b;
 const PASTE_START: &[u8] = b"\x1b[200~";
 const PASTE_END: &[u8] = b"\x1b[201~";
+/// Core types this before words that are not the user's. It is a key without a meaning, so a keeper from before it
+/// ignores it.
+pub const CORE_WRITES: &str = "\x1b[=1~";
 const CTRL_C: u8 = 0x03;
 const CTRL_U: u8 = 0x15;
 const BACKSPACE: [u8; 2] = [0x08, 0x7f];
@@ -12,7 +15,10 @@ const BACKSPACE: [u8; 2] = [0x08, 0x7f];
 #[derive(Debug, PartialEq, Eq)]
 pub enum Key {
     /// The draft is ready.
-    Send(String),
+    Send {
+        text: String,
+        from_core: bool,
+    },
     Interrupt,
 }
 
@@ -22,6 +28,8 @@ pub struct Input {
     /// Bytes of a sequence or a character that is not complete yet.
     rest: Vec<u8>,
     draft: String,
+    /// Core writes this draft, and the user has no word in it.
+    from_core: bool,
     pastes: bool,
 }
 
@@ -74,14 +82,16 @@ impl Input {
             }
             ESCAPE => self.read_sequence(bytes),
             b'\r' | b'\n' => {
-                let message = mem::take(&mut self.draft);
-                if !message.trim().is_empty() {
-                    keys.push(Key::Send(message));
+                let text = mem::take(&mut self.draft);
+                let from_core = mem::take(&mut self.from_core);
+                if !text.trim().is_empty() {
+                    keys.push(Key::Send { text, from_core });
                 }
                 1
             }
             CTRL_C | CTRL_U => {
                 self.draft.clear();
+                self.from_core = false;
                 1
             }
             key if BACKSPACE.contains(&key) => {
@@ -92,11 +102,15 @@ impl Input {
         }
     }
 
-    /// Only the start of a paste has a meaning here. Arrows and the like do nothing.
+    /// Only the start of a paste and the mark of Core have a meaning here. Arrows and the like do nothing.
     fn read_sequence(&mut self, bytes: &[u8]) -> usize {
         if bytes.starts_with(PASTE_START) {
             self.pastes = true;
             return PASTE_START.len();
+        }
+        if bytes.starts_with(CORE_WRITES.as_bytes()) {
+            self.from_core = self.draft.trim().is_empty();
+            return CORE_WRITES.len();
         }
         if bytes[1] != b'[' && bytes[1] != b'O' {
             // Alt with a key.
@@ -130,7 +144,16 @@ mod tests {
     use super::*;
 
     fn send(text: &str) -> Key {
-        Key::Send(text.to_owned())
+        Key::Send { text: text.to_owned(), from_core: false }
+    }
+
+    #[test]
+    fn a_mark_tells_that_core_wrote_the_next_message() {
+        let mut input = Input::default();
+        let keys = input.read(format!("{CORE_WRITES}\x1b[200~note\x1b[201~\rgo\r").as_bytes());
+        assert_eq!(keys, [Key::Send { text: "note".to_owned(), from_core: true }, send("go")]);
+        let keys = input.read(format!("my draft {CORE_WRITES}\x1b[200~note\x1b[201~\r").as_bytes());
+        assert_eq!(keys, [send("my draft note")], "the user wrote a part of it");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The file with the conversations. It belongs to the machine with the project, as the agents do.
 
-use std::{fs, path::Path, sync::Mutex, time::Duration};
+use std::{collections::HashSet, fs, path::Path, sync::Mutex, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -44,6 +44,15 @@ const MARKS_TABLE: &str = "
         session TEXT NOT NULL,
         key TEXT NOT NULL,
         PRIMARY KEY (agent, session)
+    ) STRICT;
+";
+/// The messages that Core wrote and not the user, by their words: no agent tells later who wrote a message.
+const CORE_MESSAGES_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS core_messages (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        text TEXT NOT NULL,
+        PRIMARY KEY (agent, session, text)
     ) STRICT;
 ";
 /// The helpers that their owners closed. A window can be away for a long time, but not forever.
@@ -302,7 +311,7 @@ impl Store {
     }
 
     /// The messages of the agent that have a code block of this language, and each message of the user after the
-    /// first of them, in their order. A message that an extension wrote in the name of the user is none.
+    /// first of them, in their order. A message that an extension or Core wrote in the name of the user is none.
     /// The search is by text, so a language that only begins with this name counts too.
     pub fn blocks(&self, of: Conversation, language: &Name) -> Result<Vec<Message>> {
         let database = self.database();
@@ -312,15 +321,31 @@ impl Store {
             return Ok(Vec::new());
         };
         let replies = items_with(&database, of, "user_messages", r#""sessionUpdate":"user_message""#, *first)?;
-        let replies = replies.into_iter().filter(|(_, item)| !item.is_from_extension());
+        let from_core = core_messages(&database, of)?;
+        let is_from_user = |item: &Item| !item.is_from_extension() && !from_core.contains(item.text().trim());
+        let replies = replies.into_iter().filter(|(_, item)| is_from_user(item));
         let mut found: Vec<_> = answers.into_iter().chain(replies).collect();
         found.sort_by_key(|(position, _)| *position);
         Ok(found.into_iter().map(|(_, item)| Message::from(item)).collect())
     }
 
+    /// Remembers that Core wrote the message with these words.
+    pub fn keep_core_message(&self, of: Conversation, text: &str) -> Result<()> {
+        self.database()
+            .prepare_cached("INSERT INTO core_messages (agent, session, text) VALUES (?, ?, ?) ON CONFLICT DO NOTHING")?
+            .execute(params![of.agent, of.session, text.trim()])?;
+        Ok(())
+    }
+
     fn database(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.database.lock().expect("no code panics while it holds the database")
     }
+}
+
+fn core_messages(database: &Connection, of: Conversation) -> Result<HashSet<String>> {
+    let mut query = database.prepare_cached("SELECT text FROM core_messages WHERE agent = ? AND session = ?")?;
+    let texts = query.query_map(params![of.agent, of.session], |row| row.get(0))?;
+    Ok(texts.collect::<rusqlite::Result<_>>()?)
 }
 
 fn open_database(path: &Path) -> Result<Connection> {
@@ -341,6 +366,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     }
     database.execute_batch(ENTRIES_TABLE)?;
     database.execute_batch(MARKS_TABLE)?;
+    database.execute_batch(CORE_MESSAGES_TABLE)?;
     database.execute_batch(CLOSED_TABLE)?;
     Ok(database)
 }
