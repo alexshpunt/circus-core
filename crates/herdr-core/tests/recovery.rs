@@ -362,20 +362,22 @@ fn parents_are_relaunched_before_their_children_one_after_another() {
     let s = session();
     let parent = run(&s, &["--keep", "sleep", "100"]);
     let child = run(&s, &["--keep", "--parent", &parent, "sleep", "100"]);
-    let note = |name: &str| {
-        let body = format!("date +%s%N >> {}/{name}.log; exec sleep 100", s.root.display());
-        json!({"command": ["sh", "-c", body]})
-    };
     // Set the child's first: the order comes from the tree, not from the order of the records.
-    set_record(&s, &child, note("child"), None);
-    set_record(&s, &parent, note("parent"), None);
+    set_record(&s, &child, json!({"command": noting(&s)}), None);
+    set_record(&s, &parent, json!({"command": noting(&s)}), None);
+    let mut events = s.connect();
+    events.call(1, "events.subscribe", json!({}));
     unsafe { libc::kill(holder_pid(&s), libc::SIGKILL) };
-    let read = |n: &str| std::fs::read_to_string(s.root.join(format!("{n}.log"))).unwrap_or_default();
-    wait_until_for("both started", std::time::Duration::from_secs(20), || {
-        !read("parent").is_empty() && !read("child").is_empty()
-    });
-    let at = |n: &str| read(n).trim().parse::<u128>().unwrap();
-    assert!(at("parent") < at("child"), "parent first");
-    assert!(at("child") - at("parent") >= 40_000_000, "staggered by about recovery_stagger_ms");
+    // The core tells when it launches. The programs themselves can start late on a busy machine.
+    let mut launch = || {
+        let attempt = next_event(&mut events, |e| e["params"]["type"] == "recovery.attempt");
+        (attempt["params"]["terminal"].clone(), attempt["params"]["data"]["ms"].as_u64().unwrap())
+    };
+    let (first, first_ms) = launch();
+    let (second, second_ms) = launch();
+    assert_eq!([&first, &second], [&json!(parent), &json!(child)], "parent first");
+    // The wait is 50 ms. Both times are cut to whole milliseconds.
+    assert!(second_ms >= first_ms + 49, "staggered by recovery_stagger_ms: {first_ms}, {second_ms}");
+    wait_until("both started", || log(&s).lines().count() == 2);
     assert_eq!(get(&s, &child)["parent"], parent);
 }
