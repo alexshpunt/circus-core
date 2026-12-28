@@ -6,7 +6,6 @@ mod common;
 use std::{
     collections::HashMap,
     ffi::c_void,
-    fs,
     sync::{Arc, Condvar, Mutex},
     time::Duration,
 };
@@ -19,7 +18,7 @@ use agent_host::{
 use common::{
     Run,
     hosts::{Folder, Hosts, PATIENCE},
-    records, update,
+    records, resident_bytes, update,
 };
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
@@ -173,11 +172,4 @@ async fn window_gets_new_lines_while_the_disk_stops() {
 
     drop(disk);
     assert_eq!(records(&journal).len(), 3);
-}
-
-fn resident_bytes() -> usize {
-    let pages = fs::read_to_string("/proc/self/statm").unwrap();
-    let resident: usize = pages.split(' ').nth(1).unwrap().parse().unwrap();
-    // SAFETY: the function only reads a constant of the system.
-    resident * unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize
 }
