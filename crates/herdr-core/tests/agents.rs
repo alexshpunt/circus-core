@@ -98,6 +98,126 @@ async fn next(body: &mut RecvStream) -> Option<Vec<u8>> {
     Some(piece.to_vec())
 }
 
+/// The kinds of the frames, see the API of the core.
+const DATA: u8 = 0;
+const CLOSE: u8 = 2;
+const RESIZE: u8 = 3;
+const SIZE_CONTROL: u8 = 7;
+
+/// A window that shows the terminal of a command.
+struct Screen {
+    keys: h2::SendStream<Body>,
+    body: RecvStream,
+    rest: Vec<u8>,
+}
+
+impl Screen {
+    async fn open(window: &Window, id: &str, (cols, rows): (u16, u16)) -> Screen {
+        let uri = format!("http://agents/terminals/{id}/attach?cols={cols}&rows={rows}");
+        let request = Request::builder().method("POST").uri(uri).body(()).unwrap();
+        let mut ready = window.http.clone().ready().await.unwrap();
+        let (answer, keys) = ready.send_request(request, false).unwrap();
+        let answer = timeout(PATIENCE, answer).await.expect("the terminal").unwrap();
+        let status = answer.status();
+        let mut body = answer.into_body();
+        if !status.is_success() {
+            let reason = next(&mut body).await.unwrap_or_default();
+            panic!("{status}: {}", String::from_utf8_lossy(&reason));
+        }
+        Screen { keys, body, rest: Vec::new() }
+    }
+
+    fn send(&mut self, kind: u8, payload: &[u8]) {
+        let frame = [&[kind][..], &(payload.len() as u32).to_le_bytes(), payload].concat();
+        self.keys.send_data(Body::new(frame), false).unwrap();
+    }
+
+    async fn frame(&mut self) -> (u8, Vec<u8>) {
+        loop {
+            if let Some((head, rest)) = self.rest.split_first_chunk::<5>() {
+                let length = u32::from_le_bytes(head[1..].try_into().unwrap()) as usize;
+                if rest.len() >= length {
+                    let frame = (head[0], rest[..length].to_vec());
+                    self.rest.drain(..5 + length);
+                    return frame;
+                }
+            }
+            self.rest.extend(next(&mut self.body).await.expect("the terminal goes on"));
+        }
+    }
+
+    async fn size(&mut self) -> (u16, u16) {
+        loop {
+            if let (SIZE_CONTROL, size) = self.frame().await {
+                return (u16::from_le_bytes([size[0], size[1]]), u16::from_le_bytes([size[2], size[3]]));
+            }
+        }
+    }
+
+    /// Everything that it prints until this text.
+    async fn until(&mut self, end: &str) -> String {
+        let mut printed = String::new();
+        while !printed.contains(end) {
+            if let (DATA, bytes) = self.frame().await {
+                printed.push_str(&String::from_utf8_lossy(&bytes));
+            }
+        }
+        printed
+    }
+}
+
+/// Runs a command as Pi does it.
+fn run_as_agent(s: &Session, id: &str, script: &str) -> String {
+    let label = json!({
+        "session": id, "agent": "chat", "background": true, "started": "2026-01-01T00:00:00Z", "command": script,
+    });
+    let label = format!("pi.shell={label}");
+    s.json(&["run", "--bg", "--label", &label, "sh", "-c", script])["address"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn a_window_works_in_the_terminal_of_an_agent_and_loses_nothing_with_its_connection() {
+    let s = Session::new();
+    let terminal = run_as_agent(&s, "server", "echo ready; while read line; do echo \"got <$line>\"; done; exit 3");
+    let window = Window::open(&s).await;
+
+    let mut screen = Screen::open(&window, "server", (100, 30)).await;
+    assert_eq!(screen.size().await, (100, 30));
+    screen.until("ready").await;
+    screen.send(DATA, b"first\r");
+    screen.until("got <first>").await;
+    screen.send(RESIZE, &[90, 0, 20, 0]);
+    assert_eq!(screen.size().await, (90, 20));
+
+    drop(screen);
+    drop(window);
+    s.json(&["send", &terminal, "second"]);
+    wait_until("the answer without a window", || text(&s, &terminal).contains("got <second>"));
+
+    let window = Window::open(&s).await;
+    let mut screen = Screen::open(&window, "server", (90, 20)).await;
+    let mut painted = screen.until("got <second>").await;
+    screen.send(DATA, b"third\r");
+    painted.push_str(&screen.until("got <third>").await);
+    for answer in ["ready", "got <first>", "got <second>", "got <third>"] {
+        assert_eq!(painted.matches(answer).count(), 1, "{answer} in {painted:?}");
+    }
+
+    screen.send(DATA, b"\x04");
+    let end = loop {
+        if let (CLOSE, reason) = screen.frame().await {
+            break serde_json::from_slice::<Value>(&reason).unwrap();
+        }
+    };
+    assert_eq!((&end["reason"], &end["exit_code"]), (&json!("exited"), &json!(3)));
+
+    // The terminal of a command that ended still has its text, in lines of their own.
+    let mut screen = Screen::open(&window, "server", (90, 20)).await;
+    let text = screen.until("got <third>").await;
+    assert!(text.contains("got <first>\r\n"), "{text:?}");
+    assert_eq!(screen.frame().await.0, CLOSE);
+}
+
 /// The live journal, as server-sent events.
 struct Journal {
     body: RecvStream,

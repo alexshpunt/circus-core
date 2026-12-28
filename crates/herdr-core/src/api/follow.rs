@@ -82,14 +82,14 @@ fn check_owner(st: &State, id: u32, owner: u32) -> Result<(), RpcError> {
 pub async fn stopped(core: Ctx<'_>, p: StoppedParams) -> Result<Public, RpcError> {
     let id = resolve(core, &p.terminal)?;
     let mut st = core.lock();
-    let has_helpers = has_working_child(&st, id);
+    let is_called = is_called_by_child(&st, id);
     let t = st.reg.terminals.get_mut(&id).expect("resolved terminal");
     let Some(following) = &mut t.following else {
         drop(st);
         return Ok(Public(record(core, id)?));
     };
     if let Some(mut stop) = p.stop {
-        if has_helpers && matches!(stop.waits_for, WaitsFor::Nothing | WaitsFor::Unknown) {
+        if is_called && matches!(stop.waits_for, WaitsFor::Nothing | WaitsFor::Unknown) {
             stop.waits_for = WaitsFor::OwnWork;
         }
         following.stop = Some(stop);
@@ -106,11 +106,18 @@ pub async fn stopped(core: Ctx<'_>, p: StoppedParams) -> Result<Public, RpcError
     Ok(Public(record(core, id)?))
 }
 
-/// Whether an agent works for `id` and calls it. That starts the next turn of `id`, which its program cannot know.
-fn has_working_child(st: &State, id: u32) -> bool {
+/// Whether a child of `id` starts its next turn, which its program cannot know. The child works, waits for something
+/// itself, or has news that `id` did not get yet.
+fn is_called_by_child(st: &State, id: u32) -> bool {
     let address = address(id);
     let mut children = st.reg.terminals.values().filter(|t| t.parent.as_deref() == Some(address.as_str()));
-    children.any(|child| child.notify && child.is_live() && crate::status::state(child) == Some("working"))
+    children.any(|child| {
+        child.notify
+            && match crate::followed::reason(child) {
+                Some(reason) => !reason.wakes_owner() || child.news > child.seen.max(child.noted),
+                None => child.is_live() && crate::status::state(child) == Some("working"),
+            }
+    })
 }
 
 /// Windows show the owner, and who talks with the child.
