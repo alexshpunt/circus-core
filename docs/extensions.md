@@ -34,7 +34,7 @@ Then run it:
 hc notes add "Buy milk" --tag shop
 ```
 
-A saved change works in the next call. A command that runs already finishes with the old code. What the extension had only in memory is lost.
+A saved change works in the next call. A command that runs already finishes with the old code. What the extension had only in memory is lost. Keep its data in another folder: a file that it writes into its own folder counts as a change too.
 
 The name of the folder is the name of the extension. It has only small letters, digits and `-`. A `package.json` can name another script or another name: `{ "circus": { "name": "notes", "core": "./src/core.ts" } }`. Node.js does not run TypeScript inside `node_modules`, so a package there must contain JavaScript.
 
@@ -46,7 +46,7 @@ The name of the folder is the name of the extension. It has only small letters, 
 - `options` are by their name. One with a `value` takes a text, and one without is a switch. With `multiple` it can come several times, and `run` gets a list.
 - `run(args, context)` gets the arguments and options by their names. `context` has the `folder` of the caller, its `terminal` if it has one, and `caller`, the name that the core knows it by.
 - `run` returns a text, or `{ text, json }`. A person sees the text, and a program or an agent gets the JSON.
-- An error that `run` throws becomes the error of the command, with exit code 1. Give it a `kind` and a `hint` if the caller can do something about it: `Object.assign(new Error("no such note"), { kind: "not_found", hint: "see hc notes ls" })`.
+- An error that `run` throws becomes the error of the command, with exit code 1. Give it a `kind` and a `hint` if the caller can do something about it: `Object.assign(new Error("no such note"), { kind: "not_found", hint: "see hc notes ls" })`. A kind that `hc` itself uses has its own exit code, such as 3 for `not_found`.
 
 `core.call(method, params)` calls the API of the core, such as `core.call("terminal.list", {})`. `hc schema` shows all methods.
 

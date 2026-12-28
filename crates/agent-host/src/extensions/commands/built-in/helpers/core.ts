@@ -12,13 +12,21 @@ const MAX_DEPTH = 8;
 /** The address of a terminal on this machine. */
 const LOCAL = /^t[0-9a-z]+$/;
 
-type Json = Record<string, any>;
-type Core = {
-  addCommand(usage: string, command: Json): void;
-  call(method: string, params?: Json): Promise<Json>;
-  host(method: string, path: string, body?: Json): Promise<Json>;
-};
 type Context = { folder: string; terminal?: string; caller: string };
+type Option = { value?: string; multiple?: boolean; description: string };
+type Command<Args> = {
+  description: string;
+  options: Record<string, Option>;
+  run(args: Args, context: Context): Promise<{ text: string; json: object }>;
+};
+type Core = {
+  addCommand<Args>(usage: string, command: Command<Args>): void;
+  call<Result>(method: string, params: object): Promise<Result>;
+  host<Result>(method: string, path: string, body: object): Promise<Result>;
+};
+/** A terminal has a status if an agent runs in it. */
+type Terminal = { status?: object | null; parent?: string | null };
+type Helper = { terminal: string; agent: string };
 type Start = {
   message: string;
   agent?: string;
@@ -65,11 +73,11 @@ async function start(core: Core, args: Start, { folder, terminal, caller }: Cont
     text: args.fork ? COPY + args.message : args.message,
     caller,
   };
-  let sent;
+  let sent: object;
   try {
-    if (owner) await core.call("terminal.follow", { terminal: helper.terminal, owner, ends_with_owner: true });
+    if (owner) await core.call<object>("terminal.follow", { terminal: helper.terminal, owner, ends_with_owner: true });
     // Typed in, so that the helper sees who writes. A prompt over the host is a message of the user.
-    sent = await core.call("terminal.send", letter);
+    sent = await core.call<object>("terminal.send", letter);
   } catch (error) {
     (error as Error).message = `${helper.terminal} runs, but did not get its task: ${(error as Error).message}`;
     throw error;
@@ -90,9 +98,9 @@ function readOption(text: string): [string, string] {
   return [text.slice(0, at), text.slice(at + 1)];
 }
 
-async function startChat(core: Core, wanted: Json): Promise<Json> {
+async function startChat(core: Core, wanted: object): Promise<Helper> {
   try {
-    return await core.host("POST", "/helpers", wanted);
+    return await core.host<Helper>("POST", "/helpers", wanted);
   } catch (error) {
     if ((error as Refusal).kind === "invalid_params") (error as Refusal).hint = "see `hc agents start --help`";
     throw error;
@@ -103,16 +111,16 @@ async function startChat(core: Core, wanted: Json): Promise<Json> {
 async function ownAgent(core: Core, terminal?: string): Promise<string | undefined> {
   let next = terminal;
   for (let depth = 0; next && depth < MAX_DEPTH; depth += 1) {
-    let found: Json;
+    let found: Terminal;
     try {
-      found = await core.call("terminal.get", { terminal: next });
+      found = await core.call<Terminal>("terminal.get", { terminal: next });
     } catch (error) {
       if ((error as Refusal).kind === "not_found") return undefined;
       throw error;
     }
     if (found.status) return next;
     // An agent on another machine cannot own a helper on this one.
-    next = LOCAL.test(found.parent ?? "") ? found.parent : undefined;
+    next = found.parent && LOCAL.test(found.parent) ? found.parent : undefined;
   }
   return undefined;
 }
