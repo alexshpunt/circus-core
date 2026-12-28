@@ -142,11 +142,17 @@ async fn agents_that_print_too_much_wait_for_the_disk() {
         noise +=
             usize::from(next(&mut lines).await["text"].as_str().is_some_and(|text| text.len() == NOISE_LINE_BYTES));
     }
-    // A session that lost its keeper refuses this.
+    // A session that lost its keeper refuses this. The journal is too long to read it again for each answer.
     for number in 0..SESSIONS {
-        let params = json!({ "sessionId": session(number), "title": "Quiet" });
-        let answer = run.request(400 + number as u64, "session/set_title", params).await;
-        assert_eq!(answer["title"], "Quiet");
+        let id = 400 + number as u64;
+        run.send(id, "session/set_title", json!({ "sessionId": session(number), "title": "Quiet" }));
+        let answer = loop {
+            let record = next(&mut lines).await;
+            if record["direction"] == "from_agent" && record["message"]["id"] == id {
+                break record;
+            }
+        };
+        assert_eq!(answer["message"]["result"]["title"], "Quiet");
     }
     run.agent.stop().await;
 }
