@@ -124,6 +124,21 @@ fn parses_reads_and_round_trips_a_snapshot() {
 }
 
 #[test]
+fn a_paint_adds_no_row_between_the_history_and_the_screen() {
+    for (name, text) in [
+        ("less history than a screen", "1\r\n2\r\n3\r\n4\r\n5\r\n6"),
+        ("more history than a screen", "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n10\r\n11"),
+        ("the history ends with an empty row", "1\r\n2\r\n\r\n\r\n5\r\n6\r\n7\r\n8"),
+    ] {
+        let mut source = Terminal::new(30, 4, 1 << 20);
+        source.write(text.as_bytes());
+        let mut viewer = Terminal::new(30, 4, 1 << 20);
+        viewer.write(&source.paint(usize::MAX));
+        assert_eq!(viewer.plain_text(), source.plain_text(), "{name}");
+    }
+}
+
+#[test]
 fn a_painted_terminal_looks_the_same_on_a_fresh_one() {
     let mut t = Terminal::new(30, 4, 1 << 20);
     for i in 0..8 {
