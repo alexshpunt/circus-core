@@ -3,13 +3,19 @@
 use std::sync::Arc;
 
 use axum::{
+    Json,
     body::Body,
     extract::{Path, Query, State},
     http::StatusCode,
 };
 
 use super::{Failure, Host};
-use crate::keeper::Size;
+use crate::keeper::{Chat, Size};
+
+/// The chat of the agent in this terminal. A message of another agent names only its terminal.
+pub async fn chat(State(host): State<Arc<Host>>, Path(id): Path<String>) -> Result<Json<Chat>, Failure> {
+    host.keepers().and_then(|keepers| keepers.chat_in(&id)).map(Json).ok_or_else(gone)
+}
 
 /// The end of the output as plain text, as the terminal shows it.
 pub async fn output(State(host): State<Arc<Host>>, Path(id): Path<String>) -> Result<String, Failure> {
