@@ -19,6 +19,10 @@ pub(super) fn run(args: &[OsString]) -> Option<Result<Out, RpcError>> {
     let end = argv.iter().position(|word| word == "--").unwrap_or(argv.len());
     let rest = argv.split_off(end);
     argv.retain(|word| word != "--json");
+    if argv.first().is_some_and(|word| word == "help") {
+        argv.remove(0);
+        argv.push("--help".into());
+    }
     // A wrong word must not start the core for nothing.
     if argv.first().is_none_or(|word| word != BUILT_IN_GROUP) && !user_has_some() {
         return None;

@@ -14,7 +14,7 @@ const MAX_DEPTH = 8;
 /** The address of a terminal on this machine. */
 const LOCAL = /^t[0-9a-z]+$/;
 
-type Context = { folder: string; terminal?: string; caller: string };
+type Context = { folder: string; terminal: string | null; caller: string };
 type Option = { value?: string; multiple?: boolean; description: string };
 type Command<Args> = {
   description: string;
@@ -191,7 +191,7 @@ async function startChat(core: Core, wanted: Wanted): Promise<Helper> {
 }
 
 /** The agent that runs this command. A person at a shell needs no messages about a helper. */
-async function ownAgent(core: Core, terminal?: string): Promise<string | undefined> {
+async function ownAgent(core: Core, terminal: string | null): Promise<string | undefined> {
   let next = terminal;
   for (let depth = 0; next && depth < MAX_DEPTH; depth += 1) {
     let found: Terminal;
@@ -203,7 +203,7 @@ async function ownAgent(core: Core, terminal?: string): Promise<string | undefin
     }
     if (found.status) return next;
     // An agent on another machine cannot own a helper on this one.
-    next = found.parent && LOCAL.test(found.parent) ? found.parent : undefined;
+    next = found.parent && LOCAL.test(found.parent) ? found.parent : null;
   }
   return undefined;
 }

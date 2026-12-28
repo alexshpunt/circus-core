@@ -126,40 +126,38 @@ function readResult(result) {
 }
 
 /** Calls a method of Herdr Core. `hc schema` lists them. */
-function call(program, method, params = {}) {
-  return new Promise((resolve, reject) => {
+async function call(program, method, params = {}) {
+  const output = await new Promise((resolve, reject) => {
     const child = spawn(program, ["connect"], { stdio: ["pipe", "pipe", "inherit"] });
     let output = "";
     child.stdout.setEncoding("utf8").on("data", (part) => (output += part));
     child.on("error", reject);
     // A core that ended does not read, and then there is no answer either.
     child.stdin.on("error", () => {});
-    child.on("close", () => {
-      if (!output) return reject(refusal("unavailable", `Herdr Core gave no answer to ${method}`));
-      const { result, error } = JSON.parse(output.split("\n", 1)[0]);
-      if (error) reject(refusal(error.data?.kind ?? "internal", error.message, error.data?.hint));
-      else resolve(result);
-    });
+    child.on("close", () => resolve(output));
     child.stdin.end(`${JSON.stringify({ id: 1, method, params })}\n`);
   });
+  if (!output) throw refusal("unavailable", `Herdr Core gave no answer to ${method}`);
+  const { result, error } = JSON.parse(output.split("\n", 1)[0]);
+  if (error) throw refusal(error.data?.kind ?? "internal", error.message, error.data?.hint);
+  return result;
 }
 
 /** Asks the agent host over HTTP. The README of the host lists the paths. */
-function ask(socketPath, method, path, body) {
-  return new Promise((resolve, reject) => {
+async function ask(socketPath, method, path, body) {
+  const { status, type, text } = await new Promise((resolve, reject) => {
     const headers = { "content-type": "application/json" };
     const asked = request({ socketPath, method, path, headers }, (answer) => {
       let text = "";
       answer.setEncoding("utf8").on("data", (part) => (text += part));
       answer.on("error", reject);
-      answer.on("end", () => {
-        if (answer.statusCode < 300) resolve(text ? JSON.parse(text) : undefined);
-        else reject(refusal(answer.statusCode < 500 ? "invalid_params" : "unavailable", text));
-      });
+      answer.on("end", () => resolve({ status: answer.statusCode, type: answer.headers["content-type"], text }));
     });
     asked.on("error", reject);
     asked.end(body === undefined ? undefined : JSON.stringify(body));
   });
+  if (status >= 300) throw refusal(status < 500 ? "invalid_params" : "unavailable", text);
+  return type?.startsWith("application/json") ? JSON.parse(text) : text;
 }
 
 async function load({ name, main }, { core: program, host }) {

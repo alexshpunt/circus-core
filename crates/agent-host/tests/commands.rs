@@ -9,7 +9,9 @@ use agent_host::{
     extensions::commands::{Commands, Context, Outcome, Reach, Request},
     summaries::{Settings, SettingsFile},
 };
+use axum::{Json, Router, http::StatusCode, routing::get};
 use serde_json::{Value, json};
+use tokio::net::UnixListener;
 
 use common::hosts::until;
 
@@ -157,6 +159,29 @@ async fn an_error_names_its_extension_and_the_others_work() {
     assert_eq!(home.failure("refuses").await, ("not_found".to_owned(), "no milk".to_owned()));
     assert_eq!(home.failure("exits").await.0, "extension_failed");
     assert_eq!(home.text("prints").await, "printed");
+}
+
+#[tokio::test]
+async fn an_extension_asks_the_host_for_json_and_for_text() {
+    let home = Home::new("ask");
+    let script = "
+        export default (core) => core.addCommand('ask <path>', {
+          description: 'Ask the host',
+          run: async ({ path }) => ({ text: 'asked', json: { answer: await core.host('GET', path) } }),
+        });";
+    home.write("ask", script);
+    let host = UnixListener::bind(home.folder.join("host.sock")).unwrap();
+    let answers = Router::new()
+        .route("/json", get(async || Json(json!([1]))))
+        .route("/text", get(async || "{ plain"))
+        .route("/refused", get(async || (StatusCode::BAD_REQUEST, "no")));
+    tokio::spawn(async move { axum::serve(host, answers).await });
+
+    for (path, expected) in [("/json", json!([1])), ("/text", json!("{ plain"))] {
+        let Outcome::Done { json, .. } = home.run(&format!("ask {path}")).await else { panic!("{path} failed") };
+        assert_eq!(json["answer"], expected);
+    }
+    assert_eq!(home.failure("ask /refused").await, ("invalid_params".to_owned(), "no".to_owned()));
 }
 
 #[tokio::test]

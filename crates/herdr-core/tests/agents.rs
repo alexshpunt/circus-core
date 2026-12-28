@@ -435,6 +435,8 @@ fn an_extension_adds_a_command_to_hc_and_to_its_manual() {
     extend(&s, "greet", "throw new Error('no voice');");
     assert_eq!(refusal(&s, &["greet"])["kind"], "extension_failed");
     assert_eq!(refusal(&s, &["gret"])["kind"], "usage");
+    let help = s.json(&["help", "agents", "start"])["help"].to_string();
+    assert!(help.contains("hc agents start [OPTIONS] <message>"), "{help}");
 }
 
 #[tokio::test]

@@ -50,7 +50,7 @@ The name of the folder is the name of the extension. It has only small letters, 
 
 `core.call(method, params)` calls the API of the core, such as `core.call("terminal.list", {})`. `hc schema` shows all methods.
 
-`core.host(method, path, body)` asks the [agent host](../crates/agent-host/README.md#requests), such as `core.host("GET", "/helpers")`.
+`core.host(method, path, body)` asks the [agent host](../crates/agent-host/README.md#requests), such as `core.host("GET", "/helpers")`. It gives the value of a JSON answer, and any other answer as text.
 
 ## Rules
 
