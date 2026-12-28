@@ -499,7 +499,7 @@ async fn a_helper_starts_by_a_profile_of_the_user() {
     let lost = json!({ "name": "Lost", "description": "", "agent": "missing", "fallback": { "agent": "gone" } });
     let mut settings = json!({ "profiles": [coder, scout, lost] });
     let mut window = Window::open(&s).await;
-    window.ask("PUT", "/settings", Some(settings.clone())).await;
+    let _ = window.ask("PUT", "/settings", Some(settings.clone())).await;
     assert_eq!(s.json(&["agents", "profiles"])["profiles"], settings["profiles"]);
 
     let mut journal = window.journal().await;
@@ -524,7 +524,7 @@ async fn a_helper_starts_by_a_profile_of_the_user() {
     assert_eq!(refused(&["Tester"]), "There is no profile Tester. Choose one of: Coder, Scout, Lost");
 
     settings["extensions_off"] = json!(["workflow"]);
-    window.ask("PUT", "/settings", Some(settings)).await;
+    let _ = window.ask("PUT", "/settings", Some(settings)).await;
     assert_eq!(s.json(&["agents", "profiles"]), json!({ "profiles": [] }));
     let kept = window.get("/settings").await;
     assert_eq!(kept["settings"]["profiles"][0]["name"], "Coder", "the user keeps the profiles");
