@@ -482,6 +482,10 @@
       },
       "Following": {
         "properties": {
+          "own_work": {
+            "description": "The program itself told that its background work starts its next turn. The core cannot see that work.",
+            "type": "boolean"
+          },
           "reminder": {
             "$ref": "#/components/schemas/Reminder",
             "description": "The owner left the last stop alone for too long."
@@ -505,6 +509,10 @@
               "integer",
               "null"
             ]
+          },
+          "waits_long": {
+            "description": "It waits for its own work for so long that the owner has to know.",
+            "type": "boolean"
           },
           "with_user": {
             "description": "A person talks with it, so its stops are for that person until they give it back.",

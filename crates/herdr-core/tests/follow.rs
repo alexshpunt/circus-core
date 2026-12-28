@@ -143,25 +143,23 @@ fn an_owner_hears_of_a_child_whose_program_ended_without_waking_it() {
 
 #[test]
 fn a_program_whose_end_does_not_reach_the_child_is_nothing_to_wait_for() {
-    let s = session(60_000);
     for args in [["run", "--bg", "--no-notify", "sleep", "100"], ["run", "--bg", "--rm", "sleep", "100"]] {
+        let s = session(60_000);
         let owner = run(&s, "boss", OWNER);
         start_with_program(&s, &owner, &args);
         wait_until("the stop", || text(&s, &owner).contains("lead finished its turn"));
-        std::fs::remove_file(s.root.join("a")).unwrap();
     }
 }
 
 #[test]
 fn a_background_command_of_pi_keeps_its_agent_quiet_and_a_foreground_one_does_not() {
-    let s = session(60_000);
     for (background, is_quiet) in [(true, true), (false, false)] {
+        let s = session(60_000);
         let owner = run(&s, "boss", OWNER);
         let label = format!("pi.shell={}", json!({"version": 1, "background": background}));
         start_with_program(&s, &owner, &["run", "--bg", "--no-notify", "--label", &label, "sleep", "100"]);
         std::thread::sleep(Duration::from_millis(800));
         assert_eq!(!text(&s, &owner).contains("<hc>"), is_quiet, "background: {background}");
-        std::fs::remove_file(s.root.join("a")).unwrap();
     }
 }
 
