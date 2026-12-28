@@ -1,0 +1,216 @@
+// Runs the extensions that add commands to `hc`, all in this one process. The agent host starts it and talks to it in
+// lines of JSON. The first line has the extensions, and each other line has an ID and wants an answer.
+import { AsyncLocalStorage } from "node:async_hooks";
+import { spawn } from "node:child_process";
+import { request } from "node:http";
+import { dirname, sep } from "node:path";
+import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+const exit = process.exit.bind(process);
+const print = process.stdout.write.bind(process.stdout);
+const tell = (message) => print(`${JSON.stringify(message)}\n`);
+
+// The output belongs to the host. What an extension prints goes to the log of the host.
+process.stdout.write = process.stderr.write.bind(process.stderr);
+process.exit = () => {
+  throw new Error("An extension cannot call process.exit: all extensions run in this process");
+};
+
+/** The name of the extension whose code runs. */
+const running = new AsyncLocalStorage();
+const commands = [];
+let extensions = [];
+
+const textOf = (error) => (error instanceof Error ? error.message || error.name : String(error));
+
+/** An error with a kind and a hint, as the API of Herdr Core has them. */
+const refusal = (kind, message, hint = "") => Object.assign(new Error(message), { kind, hint });
+
+/** Nobody waits for the code that failed, so the state of the process is unknown now. */
+process.on("uncaughtException", (error) => {
+  const stack = String(error?.stack);
+  const byStack = () => extensions.find(({ main }) => stack.includes(dirname(main) + sep))?.name;
+  const extension = running.getStore() ?? byStack();
+  console.error(error);
+  if (extension) print(`${JSON.stringify({ crashed: { extension, message: textOf(error) } })}\n`, () => exit(1));
+  else exit(1);
+});
+
+/** Splits `agents rename <title>` into the words of the command and its arguments. */
+function parseUsage(usage) {
+  const parts = usage.trim().split(/\s+/);
+  const first = parts.findIndex((part) => /^[<[]/.test(part));
+  const words = first < 0 ? parts : parts.slice(0, first);
+  const positionals = (first < 0 ? [] : parts.slice(first)).map((part, at, all) => {
+    const [, open, name, many, close] = /^([<[])([a-z][a-z0-9-]*)(\.\.\.)?([>\]])$/.exec(part) ?? [];
+    if (!name || (open === "<") !== (close === ">")) throw new Error(`${part} in "${usage}" is not <name> or [name]`);
+    if (many && at < all.length - 1) throw new Error(`${part} in "${usage}" must be the last argument`);
+    return { name, required: open === "<", many: Boolean(many) };
+  });
+  if (!words.length || !words.every((word) => /^[a-z0-9][a-z0-9-]*$/.test(word))) {
+    throw new Error(`"${usage}" does not begin with the words of a command`);
+  }
+  const gap = positionals.findIndex(({ required }) => !required);
+  if (gap >= 0 && positionals.slice(gap).some(({ required }) => required)) {
+    throw new Error(`"${usage}" has a required argument after an optional one`);
+  }
+  return { words, positionals };
+}
+
+function helpOf({ words, usage, description, options }) {
+  const rows = Object.entries(options).map(([name, option]) => [
+    `--${name}${option.value ? ` <${option.value}>` : ""}`,
+    option.description ?? "",
+  ]);
+  const width = Math.max(0, ...rows.map(([flag]) => flag.length));
+  const list = rows.map(([flag, text]) => `  ${flag.padEnd(width)}  ${text}`.trimEnd());
+  const after = usage.trim().split(/\s+/).slice(words.length);
+  const line = ["hc", ...words, ...(rows.length ? ["[OPTIONS]"] : []), ...after].join(" ");
+  const parts = [description, `Usage: ${line}`];
+  if (rows.length) parts.push(`Options:\n${list.join("\n")}`);
+  return `${parts.join("\n\n")}\n`;
+}
+
+function addCommand(extension, usage, { description, options = {}, run }) {
+  if (typeof description !== "string" || !description) throw new Error(`"${usage}" has no description`);
+  if (typeof run !== "function") throw new Error(`"${usage}" has no function run`);
+  const { words, positionals } = parseUsage(usage);
+  const names = [...positionals.map(({ name }) => name), ...Object.keys(options)];
+  const twice = names.find((name, at) => names.indexOf(name) < at);
+  if (twice) throw new Error(`"${usage}" has two arguments with the name ${twice}`);
+  const other = commands.find((command) => command.words.join(" ") === words.join(" "));
+  if (other) throw new Error(`the extension ${other.extension} already has the command hc ${words.join(" ")}`);
+  const help = helpOf({ words, usage, description, options });
+  commands.push({ extension, usage: usage.trim(), words, description, help, positionals, options, run });
+}
+
+/** The arguments and options of a call by their names. */
+function readArguments({ words, positionals, options }, argv) {
+  const wanted = Object.entries(options).map(([name, { value, multiple = false }]) => [
+    name,
+    { type: value ? "string" : "boolean", multiple },
+  ]);
+  const hint = `see \`hc ${words.join(" ")} --help\``;
+  let parsed;
+  try {
+    parsed = parseArgs({ args: argv, options: Object.fromEntries(wanted), allowPositionals: true });
+  } catch (error) {
+    throw refusal("usage", textOf(error), hint);
+  }
+
+  const rest = parsed.positionals;
+  const values = { ...parsed.values };
+  for (const { name, required, many } of positionals) {
+    if (required && !rest.length) throw refusal("usage", `<${name}> is missing`, hint);
+    if (many) values[name] = rest.splice(0);
+    else if (rest.length) values[name] = rest.shift();
+  }
+  if (rest.length) throw refusal("usage", `unexpected argument "${rest[0]}"`, hint);
+  return values;
+}
+
+/** What a command returned, for people and for programs. */
+function readResult(result) {
+  if (result === undefined) return { text: "", json: null };
+  if (typeof result === "string") return { text: result, json: { text: result } };
+  if (typeof result?.text !== "string") throw new Error("run must return a text or an object with a text");
+  return { text: result.text, json: result.json ?? { text: result.text } };
+}
+
+/** Calls a method of Herdr Core. `hc schema` lists them. */
+function call(program, method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(program, ["connect"], { stdio: ["pipe", "pipe", "inherit"] });
+    let output = "";
+    child.stdout.setEncoding("utf8").on("data", (part) => (output += part));
+    child.on("error", reject);
+    // A core that ended does not read, and then there is no answer either.
+    child.stdin.on("error", () => {});
+    child.on("close", () => {
+      if (!output) return reject(refusal("unavailable", `Herdr Core gave no answer to ${method}`));
+      const { result, error } = JSON.parse(output.split("\n", 1)[0]);
+      if (error) reject(refusal(error.data?.kind ?? "internal", error.message, error.data?.hint));
+      else resolve(result);
+    });
+    child.stdin.end(`${JSON.stringify({ id: 1, method, params })}\n`);
+  });
+}
+
+/** Asks the agent host over HTTP. The README of the host lists the paths. */
+function ask(socketPath, method, path, body) {
+  return new Promise((resolve, reject) => {
+    const headers = { "content-type": "application/json" };
+    const asked = request({ socketPath, method, path, headers }, (answer) => {
+      let text = "";
+      answer.setEncoding("utf8").on("data", (part) => (text += part));
+      answer.on("error", reject);
+      answer.on("end", () => {
+        if (answer.statusCode < 300) resolve(text ? JSON.parse(text) : undefined);
+        else reject(refusal(answer.statusCode < 500 ? "invalid_params" : "unavailable", text));
+      });
+    });
+    asked.on("error", reject);
+    asked.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+
+async function load({ name, main }, { core: program, host }) {
+  tell({ loading: name });
+  try {
+    await running.run(name, async () => {
+      const module = await import(pathToFileURL(main).href);
+      if (typeof module.default !== "function") throw new Error("it has no default export that is a function");
+      await module.default({
+        addCommand: (usage, command) => addCommand(name, usage, command),
+        call: (method, params) => call(program, method, params),
+        host: (method, path, body) => ask(host, method, path, body),
+      });
+    });
+  } catch (error) {
+    for (let at = commands.length - 1; at >= 0; at -= 1) {
+      if (commands[at].extension === name) commands.splice(at, 1);
+    }
+    console.error(error);
+    const isOld = error?.code === "ERR_UNKNOWN_FILE_EXTENSION" && !process.features.typescript;
+    const old = `Node.js ${process.version} cannot run TypeScript: install Node.js 22.18 or later`;
+    tell({ failed: { extension: name, message: isOld ? old : textOf(error) } });
+  }
+}
+
+async function start({ extensions: wanted, ...reach }) {
+  extensions = wanted;
+  // One after the other, so that the host knows which one hangs.
+  for (const extension of extensions) await load(extension, reach);
+  const facts = ({ extension, words, usage, description, help }) => ({ extension, words, usage, description, help });
+  tell({ ready: commands.map(facts) });
+}
+
+/** A line with a command runs it. One without only asks whether this process still works. */
+async function answer({ id, command: words, argv, context }) {
+  if (!words) return tell({ answer: { id, done: { text: "", json: null } } });
+  const command = commands.find((known) => known.words.join(" ") === words.join(" "));
+  try {
+    const result = await running.run(command.extension, async () => command.run(readArguments(command, argv), context));
+    tell({ answer: { id, done: readResult(result) } });
+  } catch (error) {
+    if (typeof error?.kind === "string") {
+      return tell({ answer: { id, failed: { kind: error.kind, message: textOf(error), hint: error.hint ?? "" } } });
+    }
+    console.error(error);
+    const message = `the extension ${command.extension} failed: ${textOf(error)}`;
+    tell({ answer: { id, failed: { kind: "extension_failed", message, hint: "" } } });
+  }
+}
+
+let isFirst = true;
+createInterface({ input: process.stdin })
+  .on("line", (line) => {
+    const message = JSON.parse(line);
+    if (isFirst) start(message);
+    else answer(message);
+    isFirst = false;
+  })
+  // The host ended, or it has a newer process.
+  .on("close", () => exit(0));

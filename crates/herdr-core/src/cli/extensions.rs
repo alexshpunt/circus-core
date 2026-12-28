@@ -1,0 +1,104 @@
+//! The commands that extensions add to `hc`. The agent host runs them. A command of this program always wins, because
+//! only what it does not know comes here.
+
+use super::agents::ask_host;
+use super::{HELP, Out, SKILL, caller, client};
+use crate::paths::Paths;
+use crate::rpc::RpcError;
+use serde_json::{Value, json};
+use std::ffi::OsString;
+
+/// In the home of the user.
+const FOLDER: &str = ".circus/extensions";
+/// The commands of the built-in extensions are in this group.
+const BUILT_IN_GROUP: &str = "agents";
+
+/// Runs the command. Nothing if no extension has it.
+pub(super) fn run(args: &[OsString]) -> Option<Result<Out, RpcError>> {
+    let mut argv: Vec<_> = args.iter().map(|word| word.to_string_lossy()).collect();
+    let end = argv.iter().position(|word| word == "--").unwrap_or(argv.len());
+    let rest = argv.split_off(end);
+    argv.retain(|word| word != "--json");
+    // A wrong word must not start the core for nothing.
+    if !argv.first().is_some_and(|word| word == BUILT_IN_GROUP) && !user_has_some() {
+        return None;
+    }
+    argv.extend(rest);
+    ask(&json!(argv)).transpose()
+}
+
+fn ask(argv: &Value) -> Result<Option<Out>, RpcError> {
+    let paths = Paths::from_env()?;
+    let folder = std::env::current_dir()
+        .map_err(|error| RpcError::new("unavailable", format!("cannot find this folder: {error}"), ""))?;
+    let request = json!({ "argv": argv, "folder": folder, "terminal": client::terminal_id(), "caller": caller() });
+    let mut outcome = ask_host(&paths, "POST", "/commands", Some(&request))?;
+
+    if let Some(done) = outcome.get_mut("done") {
+        let human = done["text"].as_str().unwrap_or_default().trim_end().to_owned();
+        return Ok(Some(Out { human, json: done["json"].take() }));
+    }
+    if let Some(failed) = outcome.get("failed") {
+        let text = |field: &str| failed[field].as_str().unwrap_or_default();
+        return Err(RpcError::new(text("kind"), text("message"), text("hint")));
+    }
+    let problems = outcome["unknown"]["problems"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if problems.is_empty() {
+        return Ok(None);
+    }
+    let text = |problem: &Value, field: &str| problem[field].as_str().unwrap_or_default().to_owned();
+    let list = problems.iter().map(|problem| format!("{}: {}", text(problem, "extension"), text(problem, "message")));
+    let message =
+        format!("no command has this name. These extensions do not work: {}", list.collect::<Vec<_>>().join("; "));
+    Err(RpcError::new("usage", message, "see `hc --skill`"))
+}
+
+/// What `hc --help` prints.
+pub(super) fn help() -> String {
+    let rows = listed().into_iter().map(|(usage, description)| format!("  hc {usage}  {description}\n"));
+    let rows: String = rows.collect();
+    if rows.is_empty() { HELP.to_owned() } else { format!("{HELP}\nCommands of extensions:\n{rows}") }
+}
+
+/// What `hc --skill` prints.
+pub(super) fn skill() -> String {
+    let rows = listed().into_iter().map(|(usage, description)| {
+        let description = description.replace('|', "\\|").replace('\n', " ");
+        format!("| `hc {usage}` | {description} |\n")
+    });
+    let rows: String = rows.collect();
+    if rows.is_empty() {
+        return SKILL.to_owned();
+    }
+    format!(
+        "{SKILL}\n## Commands of extensions\n\n\
+        Your user added these commands. They work like the ones above, and `hc <command> --help` shows the options.\n\n\
+        | Command | What it does |\n| --- | --- |\n{rows}"
+    )
+}
+
+/// The usage and the description of each command that the manual does not name. The manual must open without a core
+/// too, so a problem only makes this list empty.
+fn listed() -> Vec<(String, String)> {
+    if !user_has_some() {
+        return Vec::new();
+    }
+    let Ok(paths) = Paths::from_env() else { return Vec::new() };
+    if client::connect_existing(&paths).is_none() {
+        return Vec::new();
+    }
+    let listed = ask_host(&paths, "GET", "/commands", None).unwrap_or_default();
+    let commands = listed["commands"].as_array().cloned().unwrap_or_default();
+    let is_new = |command: &&Value| {
+        let words: Vec<_> = command["words"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        !SKILL.split(&format!("`hc {}", words.join(" "))).skip(1).any(|after| after.starts_with(['`', ' ']))
+    };
+    let text = |command: &Value, field: &str| command[field].as_str().unwrap_or_default().to_owned();
+    commands.iter().filter(is_new).map(|command| (text(command, "usage"), text(command, "description"))).collect()
+}
+
+fn user_has_some() -> bool {
+    std::env::home_dir()
+        .and_then(|home| std::fs::read_dir(home.join(FOLDER)).ok())
+        .is_some_and(|mut entries| entries.next().is_some())
+}

@@ -274,3 +274,70 @@ async fn an_unknown_machine_is_an_error_of_the_command() {
     let (_, error) = s.err(&["agents", "connect", "--on", "nowhere"]);
     assert_eq!(error["error"]["kind"], "machine_unknown", "{error}");
 }
+
+fn extend(s: &Session, name: &str, code: &str) {
+    let folder = s.root.join(".circus/extensions").join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    let command = format!("{{ description: 'Is {name}', run: async (args: object) => {{ {code} }} }}");
+    let script = format!("export default (core: any) => core.addCommand('{name} [word]', {command});");
+    std::fs::write(folder.join("core.ts"), script).unwrap();
+}
+
+/// The error of a command, as an agent reads it.
+fn refusal(s: &Session, args: &[&str]) -> Value {
+    let output = s.cmd().args(args).output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stdout));
+    serde_json::from_slice::<Value>(&output.stderr).unwrap()["error"].take()
+}
+
+fn shown(s: &Session, option: &str) -> String {
+    String::from_utf8(s.cmd().arg(option).output().unwrap().stdout).unwrap()
+}
+
+#[test]
+fn an_extension_adds_a_command_to_hc_and_to_its_manual() {
+    let s = Session::new();
+    extend(&s, "greet", "return { text: 'Hi', json: args };");
+    extend(&s, "ls", "return 'mine';");
+    assert!(!shown(&s, "--skill").contains("hc greet"), "the manual starts no core");
+
+    assert_eq!(s.json(&["greet", "you"]), json!({ "word": "you" }));
+    assert!(s.json(&["ls"])["terminals"].is_array(), "a command of hc itself wins");
+    assert!(shown(&s, "--skill").contains("`hc greet [word]`"));
+    assert!(shown(&s, "--help").contains("hc greet [word]"));
+
+    extend(&s, "greet", "throw new Error('no voice');");
+    assert_eq!(refusal(&s, &["greet"])["kind"], "extension_failed");
+    assert_eq!(refusal(&s, &["gret"])["kind"], "usage");
+}
+
+#[test]
+fn helpers_and_terminals_work_on_while_an_extension_ends_node() {
+    let mut s = Session::new();
+    s.env.push(("HC_QUIET_MS".into(), "100".into()));
+    install_fake_pi(&s);
+    extend(&s, "bad", "process.kill(process.pid, 'SIGKILL');");
+    let show = script(&s, "stty -echo; r state=idle; while read -r l; do echo \"got:$l\"; done");
+    let owner = s.json(&["run", "--bg", "sh", "-c", &show])["address"].as_str().unwrap().to_owned();
+    wait_until("the owner reports", || get(&s, &owner)["status"]["state"] == "idle");
+
+    let helper = as_parent(&s, &owner, &["agents", "start", "--agent", "pi", "Go"]);
+    assert_eq!((&helper["agent"], &helper["followed"]), (&json!("pi"), &json!(true)), "{helper}");
+    let host = hosts(&s);
+    assert_eq!(refusal(&s, &["bad"])["kind"], "extension_failed");
+
+    wait_until("the owner hears about its helper", || text(&s, &owner).contains("<hc>"));
+    assert_eq!(hosts(&s), host);
+    assert_eq!(get(&s, helper["terminal"].as_str().unwrap())["state"], "running");
+    let next = as_parent(&s, &owner, &["agents", "start", "--agent", "pi", "Go"]);
+    assert_ne!(next["terminal"], helper["terminal"]);
+}
+
+#[test]
+fn a_helper_with_a_wrong_option_does_not_start() {
+    let s = Session::new();
+    install_fake_pi(&s);
+    assert_eq!(refusal(&s, &["agents", "start"])["kind"], "usage");
+    assert_eq!(refusal(&s, &["agents", "start", "--set", "effort", "Go"])["kind"], "usage");
+    assert_eq!(refusal(&s, &["agents", "start", "Go"])["kind"], "invalid_params");
+}

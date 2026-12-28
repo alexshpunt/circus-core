@@ -2,6 +2,7 @@
 
 mod branch;
 mod closing;
+pub mod commands;
 mod files;
 mod helpers;
 mod terminals;

@@ -6,86 +6,7 @@ use crate::paths::Paths;
 use crate::rpc::RpcError;
 use crate::terminals::parse_id;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::path::PathBuf;
-
-/// Without this a copy goes on with the work of its original, which it remembers as its own.
-const COPY: &str = "You are a helper now: a copy of the agent that wrote the conversation above. The original goes on with \
-    its own work, so do not continue what it was doing. Do only this task, then end your turn with the result.\n\n\
-    Your task: ";
-
-#[derive(clap::Args)]
-pub(in crate::cli) struct StartArgs {
-    /// The task, as the first message.
-    message: String,
-    /// claude, codex, opencode or pi (default: the same as yours).
-    #[arg(long)]
-    agent: Option<String>,
-    /// Let the helper start with your whole conversation.
-    #[arg(long)]
-    fork: bool,
-    /// Its folder (default: this one).
-    #[arg(long)]
-    cwd: Option<PathBuf>,
-    /// The model, or a part of its name that only one model has.
-    #[arg(long)]
-    model: Option<String>,
-    /// How much it thinks, such as low or high.
-    #[arg(long)]
-    effort: Option<String>,
-    /// Another option of the agent.
-    #[arg(long = "set", value_name = "OPTION=VALUE", value_parser = option)]
-    set: Vec<(String, String)>,
-}
-
-fn option(text: &str) -> Result<(String, String), String> {
-    let (name, value) = text.split_once('=').ok_or("write it as OPTION=VALUE")?;
-    Ok((name.to_owned(), value.to_owned()))
-}
-
-pub(in crate::cli) fn start(paths: &Paths, args: StartArgs) -> Result<Out, RpcError> {
-    let here = std::env::current_dir().map_err(|error| {
-        RpcError::new("unavailable", format!("cannot find this folder: {error}"), "name another one with --cwd")
-    })?;
-    let mut options: BTreeMap<_, _> = args.set.into_iter().collect();
-    options.extend(args.effort.map(|effort| ("effort".to_owned(), effort)));
-    let owner = own_agent(paths)?;
-    let wanted = json!({
-        "owner": owner,
-        "agent": args.agent,
-        // Joining an absolute folder gives that folder.
-        "folder": args.cwd.map_or_else(|| here.clone(), |folder| here.join(folder)),
-        "fork": args.fork,
-        "model": args.model,
-        "options": options,
-    });
-    let host = call(paths, "agents.start", json!({}))?;
-    let mut helper = post(host["socket"].as_str().unwrap_or_default(), "/helpers", &wanted)?;
-
-    let terminal = helper["terminal"].as_str().unwrap_or_default().to_owned();
-    let has_no_task = |error: RpcError| RpcError {
-        message: format!("{terminal} runs, but did not get its task: {}", error.message),
-        ..error
-    };
-    if let Some(owner) = &owner {
-        let relation = json!({ "terminal": terminal, "owner": owner, "ends_with_owner": true });
-        call(paths, "terminal.follow", relation).map_err(has_no_task)?;
-    }
-    // Typed in, so that the helper sees who writes. A prompt over the host is a message of the user.
-    let task = if args.fork { format!("{COPY}{}", args.message) } else { args.message };
-    let letter = json!({ "terminal": terminal, "text": task, "caller": caller() });
-    let sent = call(paths, "terminal.send", letter).map_err(has_no_task)?;
-    helper["followed"] = json!(owner.is_some());
-    helper["sent"] = sent;
-
-    let agent = helper["agent"].as_str().unwrap_or_default();
-    let news = match owner {
-        Some(_) => "Its stops come to you as messages: end your turn when you have nothing else to do",
-        None => "Nobody follows it",
-    };
-    Ok(Out { human: format!("{terminal} works ({agent}). {news}."), json: helper })
-}
 
 pub(in crate::cli) fn last(paths: &Paths, terminal: &str) -> Result<Out, RpcError> {
     // The whole record has only the beginning of the answer.
@@ -122,9 +43,8 @@ pub(in crate::cli) fn close(paths: &Paths, terminal: &str) -> Result<Out, RpcErr
         Err(error) if error.kind == "not_found" => terminal.to_owned(),
         found => found?["address"].as_str().unwrap_or(terminal).to_owned(),
     };
-    let host = call(paths, "agents.start", json!({}))?;
     let wanted = json!({ "terminal": terminal, "owner": owner });
-    let closed = post(host["socket"].as_str().unwrap_or_default(), "/helpers/closed", &wanted)?;
+    let closed = ask_host(paths, "POST", "/helpers/closed", Some(&wanted))?;
     let under = closed.as_array().map_or(0, Vec::len).saturating_sub(1);
     let human = match under {
         0 => format!("{terminal} is closed"),
@@ -144,9 +64,8 @@ pub(in crate::cli) fn rename(paths: &Paths, title: &str) -> Result<Out, RpcError
         let hint = "an agent runs it in its own chat";
         return Err(RpcError::new("invalid_params", "only an agent can rename its chat", hint));
     };
-    let host = call(paths, "agents.start", json!({}))?;
     let wanted = json!({ "terminal": terminal, "title": title });
-    let json = post(host["socket"].as_str().unwrap_or_default(), "/titles", &wanted)?;
+    let json = ask_host(paths, "POST", "/titles", Some(&wanted))?;
     Ok(Out { human: format!("Your chat is called {} now", json["title"].as_str().unwrap_or_default()), json })
 }
 
@@ -169,11 +88,18 @@ fn own_agent(paths: &Paths) -> Result<Option<String>, RpcError> {
     Ok(None)
 }
 
-/// Asks the agent host. It ends the connection after the answer.
-fn post(socket: &str, path: &str, body: &Value) -> Result<Value, RpcError> {
-    let body = body.to_string();
+/// Asks the agent host, and starts it if needed. It ends the connection after the answer.
+pub(in crate::cli) fn ask_host(
+    paths: &Paths,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<Value, RpcError> {
+    let host = call(paths, "agents.start", json!({}))?;
+    let socket = host["socket"].as_str().unwrap_or_default();
+    let body = body.map(Value::to_string).unwrap_or_default();
     let request = format!(
-        "POST {path} HTTP/1.1\r\nhost: circus\r\nconnection: close\r\n\
+        "{method} {path} HTTP/1.1\r\nhost: circus\r\nconnection: close\r\n\
         content-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
         body.len()
     );
