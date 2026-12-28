@@ -312,6 +312,8 @@ fn explicit_start_works_with_no_autostart_and_other_values_leave_autostart_enabl
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let before: Value = serde_json::from_slice(&out.stdout).unwrap();
+    // Windows does not give this PID to the new core while a handle to the old one is open.
+    let _old = herdr_core::platform::ProcessIdentity::open(before["pid"].as_i64().unwrap() as i32);
     let restarted = s
         .command("moved", Some("explicit"), &["--json", "server", "restart"])
         .env("HC_NO_AUTOSTART", "1")

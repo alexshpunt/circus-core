@@ -4,6 +4,7 @@
 //! these cover what Windows does differently: pipes, ConPTY, job objects,
 //! Ctrl+C, handle inheritance, the console attach runs in.
 
+use herdr_core::platform::ProcessIdentity;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -261,6 +262,8 @@ static LIVE: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
 struct Session {
     name: String,
     root: PathBuf,
+    /// Every process that `json` named: see `hold_pids`.
+    seen: Mutex<Vec<ProcessIdentity>>,
 }
 
 impl Session {
@@ -291,7 +294,7 @@ impl Session {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         LIVE.lock().unwrap().push((name.clone(), root.clone()));
-        Session { name, root }
+        Session { name, root, seen: Mutex::new(Vec::new()) }
     }
 
     /// The exit code and stdout. `output()` waits for stdout to close: a core
@@ -306,7 +309,9 @@ impl Session {
 
     fn json(&self, args: &[&str]) -> Value {
         let (_, text) = self.out(args);
-        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{args:?}: {e}: {text}"))
+        let value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{args:?}: {e}: {text}"));
+        hold_pids(&value, &mut self.seen.lock().unwrap());
+        value
     }
 
     /// Starts a program in the background; its address.
@@ -377,8 +382,20 @@ fn wait_until(what: &str, mut ok: impl FnMut() -> bool) {
 }
 
 fn alive(pid: u64) -> bool {
-    let out = Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"]).output().unwrap();
-    String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+    ProcessIdentity::open(pid as i32).is_some()
+}
+
+/// Windows can give the PID of an ended process to the next one, such as the
+/// new core after a crash. It does not while a handle to the process is open.
+fn hold_pids(value: &Value, held: &mut Vec<ProcessIdentity>) {
+    match value {
+        Value::Object(fields) => {
+            held.extend(fields.get("pid").and_then(Value::as_i64).and_then(|pid| ProcessIdentity::open(pid as i32)));
+            fields.values().for_each(|v| hold_pids(v, held));
+        }
+        Value::Array(items) => items.iter().for_each(|v| hold_pids(v, held)),
+        _ => {}
+    }
 }
 
 #[test]
