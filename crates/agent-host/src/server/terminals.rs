@@ -60,7 +60,8 @@ pub async fn start_shell(
     Json(Wanted { id, chat, folder }): Json<Wanted>,
 ) -> Result<Json<ListedShell>, Failure> {
     let keepers = host.keepers().ok_or_else(|| Failure::refused("This machine has no terminals for the user"))?;
-    let folder = from_home(&folder, &env::home_dir().unwrap_or_default());
+    // Without a slash at the end, because the shell shows its folder in the prompt.
+    let folder: PathBuf = from_home(&folder, &env::home_dir().unwrap_or_default()).components().collect();
     Ok(Json(keepers.start_shell(&id.to_string(), &chat, &folder).await?))
 }
 

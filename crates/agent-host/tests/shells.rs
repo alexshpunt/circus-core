@@ -95,6 +95,7 @@ impl<'a> Window<'a> {
     }
 }
 
+// The fake Core tells every host about the terminals of all tests, so each test has a chat of its own.
 #[tokio::test]
 async fn the_user_starts_and_stops_terminals_in_a_chat() {
     let (hosts, folder) = (Hosts::new("shells", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells"));
@@ -129,7 +130,7 @@ async fn the_user_starts_and_stops_terminals_in_a_chat() {
 async fn a_shell_that_failed_stays_and_one_that_the_user_left_goes() {
     let (hosts, folder) = (Hosts::new("shells-end", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-end"));
     let window = Window::open(&hosts, &folder).await;
-    let start = async || window.start("shop").await;
+    let start = async || window.start("left").await;
     let [left, after_error, broken, crashed] = [start().await, start().await, start().await, start().await];
 
     window.end(&left, json!(0), 1);
@@ -137,20 +138,20 @@ async fn a_shell_that_failed_stays_and_one_that_the_user_left_goes() {
     window.end(&after_error, json!(1), 60);
     window.end(&broken, json!(127), 1);
     window.end(&crashed, Value::Null, 60);
-    window.shows(&[("shop", 3), ("shop", 4)]).await;
+    window.shows(&[("left", 3), ("left", 4)]).await;
 
     assert_eq!(window.stop(&broken).await, "HTTP/1.1 204 No Content");
-    window.shows(&[("shop", 4)]).await;
+    window.shows(&[("left", 4)]).await;
 }
 
 #[tokio::test]
 async fn the_next_host_knows_the_terminals_and_no_agent_does() {
     let (hosts, folder) = (Hosts::new("shells-again", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-again"));
-    let started = Window::open(&hosts, &folder).await.start("shop").await;
+    let started = Window::open(&hosts, &folder).await.start("kept").await;
 
     let next = Window::open(&hosts, &folder).await;
     until("the first list", || next.notes() > 0).await;
-    next.shows(&[("shop", 1)]).await;
+    next.shows(&[("kept", 1)]).await;
     let wanted = json!({ "folder": folder.0, "agent": "fake" }).to_string();
     let helper: Value = serde_json::from_str(&ask(next.address, "POST", "/helpers", &wanted).await).unwrap();
     assert!(helper["session"].is_string());
@@ -164,9 +165,9 @@ async fn the_next_host_knows_the_terminals_and_no_agent_does() {
 async fn a_start_that_fails_tells_the_reason() {
     let (hosts, folder) = (Hosts::new("shells-fail", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-fail"));
     let window = Window::open(&hosts, &folder).await;
-    let wanted = json!({ "id": Uuid::now_v7(), "chat": "shop", "folder": "/no/such/folder" }).to_string();
+    let wanted = json!({ "id": Uuid::now_v7(), "chat": "refused", "folder": "/no/such/folder" }).to_string();
     let answer = exchange(window.address, "POST", "/shells", "", &wanted).await;
     assert!(answer.starts_with("HTTP/1.1 502") && answer.contains("no folder /no/such/folder"), "{answer}");
     assert_eq!(window.listed().await, Vec::new());
-    assert_eq!(window.start("shop").await["number"], 1);
+    assert_eq!(window.start("refused").await["number"], 1);
 }
