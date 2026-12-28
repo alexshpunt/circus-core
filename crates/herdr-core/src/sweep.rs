@@ -75,12 +75,20 @@ pub fn sweep(tokens: &[String]) {
     if tokens.is_empty() {
         return;
     }
+    // Once found, a process counts until it ends: its environment is gone before it is (at exit, or by an exec).
+    let mut found = std::collections::HashSet::new();
+    let mut left = || -> Vec<i32> {
+        let now: std::collections::HashSet<i32> = members(tokens).into_iter().collect();
+        let live = processes();
+        found.extend(live.iter().filter(|(pid, ..)| now.contains(pid)).map(|&(pid, _, started)| (pid, started)));
+        live.into_iter().filter(|&(pid, _, started)| found.contains(&(pid, started))).map(|(pid, ..)| pid).collect()
+    };
     for (signal, wait) in [(libc::SIGHUP, 500), (libc::SIGTERM, 500), (libc::SIGKILL, 2000)] {
-        let mut pids = members(tokens);
+        let mut pids = left();
         if signal == libc::SIGHUP && pids.is_empty() {
             // A process's environment can be temporarily unreadable during exec.
             std::thread::sleep(Duration::from_millis(50));
-            pids = members(tokens);
+            pids = left();
         }
         if pids.is_empty() {
             return;
@@ -91,7 +99,7 @@ pub fn sweep(tokens: &[String]) {
         let deadline = Instant::now() + Duration::from_millis(wait);
         while Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(25));
-            if members(tokens).is_empty() {
+            if left().is_empty() {
                 return;
             }
         }
@@ -216,6 +224,20 @@ mod tests {
     }
 
     #[test]
+    fn a_process_that_drops_its_environment_during_the_sweep_is_still_ended() {
+        let tokens = [token()];
+        let code = "import os, signal, time
+bare = lambda *_: os.execve('/bin/sleep', ['sleep', '30'], {})
+signal.signal(signal.SIGHUP, bare); print('ready', flush=True); time.sleep(30)";
+        let mut child = python_ready(code, &tokens[0]);
+        assert_eq!(members_settled(&tokens, 1), [child.id() as i32]);
+        sweep(&tokens);
+        let ended = child.try_wait().unwrap();
+        let _ = child.kill();
+        assert!(ended.is_some(), "the sweep returned with it alive");
+    }
+
+    #[test]
     fn a_process_older_than_its_token_is_never_read() {
         // A process older than the token cannot carry it, so its environment need not be read.
         // Linux process starts can be far ahead of now() after suspend.
@@ -263,12 +285,12 @@ mod tests {
 
     // On macOS, wait for the real interpreter to replace the launcher stub.
     fn spawn_sleeper(scope: &str) -> std::process::Child {
+        python_ready("import time; print('ready', flush=True); time.sleep(30)", scope)
+    }
+
+    fn python_ready(code: &str, scope: &str) -> std::process::Child {
         use std::io::BufRead;
-        let mut child = python("import time; print('ready', flush=True); time.sleep(30)")
-            .env(VAR, scope)
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = python(code).env(VAR, scope).stdout(std::process::Stdio::piped()).spawn().unwrap();
         let mut line = String::new();
         std::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
         assert_eq!(line.trim(), "ready");
