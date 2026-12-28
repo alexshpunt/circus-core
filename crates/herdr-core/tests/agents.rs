@@ -444,6 +444,26 @@ fn an_extension_adds_a_command_to_hc_and_to_its_manual() {
 }
 
 #[tokio::test]
+async fn hc_runs_the_commands_that_the_interface_brings_also_without_a_window() {
+    let s = Session::new();
+    assert_eq!(refusal(&s, &["wave"])["kind"], "usage");
+    assert!(hosts(&s).is_empty(), "a wrong word starts no host");
+
+    let mut window = Window::open(&s).await;
+    let command = "{ description: 'Waves', run: async () => ({ text: 'Hi', json: { waved: true } }) }";
+    let code = format!("export default (core: any) => core.addCommand('wave', {command});");
+    let list = json!([{ "name": "wave", "title": "Wave", "files": { "core.ts": code } }]);
+    let (_, mut done) = window.ask("PUT", "/extensions", Some(list)).await;
+    assert!(next(&mut done).await.is_none());
+    drop(window);
+
+    assert_eq!(s.json(&["wave"]), json!({ "waved": true }));
+    assert!(shown(&s, "--skill").contains("| `hc wave` | Waves |"));
+    assert!(shown(&s, "--help").contains("hc wave"));
+    assert_eq!(refusal(&s, &["wavy"])["kind"], "usage");
+}
+
+#[tokio::test]
 async fn helpers_and_terminals_work_on_while_an_extension_ends_node() {
     let mut s = Session::new();
     s.env.push(("HC_QUIET_MS".into(), "100".into()));
