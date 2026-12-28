@@ -435,8 +435,10 @@ fn an_extension_adds_a_command_to_hc_and_to_its_manual() {
     extend(&s, "greet", "throw new Error('no voice');");
     assert_eq!(refusal(&s, &["greet"])["kind"], "extension_failed");
     assert_eq!(refusal(&s, &["gret"])["kind"], "usage");
-    let help = s.json(&["help", "agents", "start"])["help"].to_string();
-    assert!(help.contains("hc agents start [OPTIONS] <message>"), "{help}");
+    for args in [["help", "agents", "start"], ["agents", "start", "--help"]] {
+        let help = String::from_utf8(s.cmd().args(args).output().unwrap().stdout).unwrap();
+        assert!(help.contains("\nUsage: hc agents start [OPTIONS] <message>\n"), "a text also in a pipe: {help}");
+    }
 }
 
 #[tokio::test]

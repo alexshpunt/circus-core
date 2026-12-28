@@ -72,6 +72,8 @@ pub enum Outcome {
         text: String,
         json: Value,
     },
+    /// Always a text, because `hc` prints its own help so for programs too.
+    Help(String),
     Failed {
         kind: String,
         message: String,
@@ -162,7 +164,7 @@ impl Commands {
         };
         let rest = &argv[command.words.len()..];
         if rest.iter().take_while(|word| *word != "--").any(|word| NEEDS_NO_COMMAND.contains(&word.as_str())) {
-            return Outcome::help(command.help.clone());
+            return Outcome::Help(command.help.clone());
         }
         let is_ours = |source: &&Source| source.name == command.extension && !source.is_built_in;
         let suspect = sources.iter().find(is_ours).map(|source| source.name.clone());
@@ -265,15 +267,11 @@ fn group(commands: &[Command], argv: &[String]) -> Option<Outcome> {
         .filter(is_in)
         .map(|command| format!("  hc {}  {}", command.usage, command.description))
         .collect();
-    (!words.is_empty() && !rows.is_empty()).then(|| Outcome::help(format!("Commands:\n{}\n", rows.join("\n"))))
+    (!words.is_empty() && !rows.is_empty()).then(|| Outcome::Help(format!("Commands:\n{}\n", rows.join("\n"))))
 }
 
 impl Outcome {
     fn failed(kind: &str, message: impl Into<String>, hint: impl Into<String>) -> Self {
         Self::Failed { kind: kind.to_owned(), message: message.into(), hint: hint.into() }
-    }
-
-    fn help(text: String) -> Self {
-        Self::Done { json: serde_json::json!({ "help": text }), text }
     }
 }

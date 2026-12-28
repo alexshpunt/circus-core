@@ -13,8 +13,14 @@ const FOLDER: &str = ".circus/extensions";
 /// The commands of the built-in extensions are in this group.
 const BUILT_IN_GROUP: &str = "agents";
 
+pub(super) enum Answer {
+    Done(Out),
+    /// A text for programs too, as the help of the other commands.
+    Help(String),
+}
+
 /// Runs the command. Nothing if no extension has it.
-pub(super) fn run(args: &[OsString]) -> Option<Result<Out, RpcError>> {
+pub(super) fn run(args: &[OsString]) -> Option<Result<Answer, RpcError>> {
     let mut argv: Vec<_> = args.iter().map(|word| word.to_string_lossy()).collect();
     let end = argv.iter().position(|word| word == "--").unwrap_or(argv.len());
     let rest = argv.split_off(end);
@@ -31,7 +37,7 @@ pub(super) fn run(args: &[OsString]) -> Option<Result<Out, RpcError>> {
     ask(&json!(argv)).transpose()
 }
 
-fn ask(argv: &Value) -> Result<Option<Out>, RpcError> {
+fn ask(argv: &Value) -> Result<Option<Answer>, RpcError> {
     let paths = Paths::from_env()?;
     let folder = std::env::current_dir()
         .map_err(|error| RpcError::new("unavailable", format!("cannot find this folder: {error}"), ""))?;
@@ -40,7 +46,10 @@ fn ask(argv: &Value) -> Result<Option<Out>, RpcError> {
 
     if let Some(done) = outcome.get_mut("done") {
         let human = done["text"].as_str().unwrap_or_default().trim_end().to_owned();
-        return Ok(Some(Out { human, json: done["json"].take() }));
+        return Ok(Some(Answer::Done(Out { human, json: done["json"].take() })));
+    }
+    if let Some(help) = outcome["help"].as_str() {
+        return Ok(Some(Answer::Help(help.to_owned())));
     }
     if let Some(failed) = outcome.get("failed") {
         let text = |field: &str| failed[field].as_str().unwrap_or_default();
