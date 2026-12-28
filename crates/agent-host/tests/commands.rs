@@ -262,9 +262,14 @@ async fn an_extension_of_the_user_stands_in_place_of_a_built_in_one() {
         let commands = commands["commands"].as_array().unwrap().clone();
         commands.into_iter().map(|command| command["usage"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
     };
-    assert_eq!(owner().await, ["agents start <message>", "agents profiles"]);
+    let built_in = owner().await;
+    let (helpers, others) = built_in.split_at(2);
+    assert_eq!(helpers, ["agents start <message>", "agents profiles"]);
     home.add("helpers", "return 'mine';");
-    assert_eq!(owner().await, ["helpers"]);
+    let now = owner().await;
+    assert!(now.contains(&"helpers".to_owned()), "{now:?}");
+    assert!(others.iter().all(|usage| now.contains(usage)), "{now:?}");
+    assert_eq!(now.len(), others.len() + 1);
 }
 
 /// The extension itself is TypeScript.
@@ -279,7 +284,7 @@ fn voice_messages_get_their_text_from_the_chosen_source() {
 #[tokio::test]
 async fn a_built_in_extension_with_several_files_runs() {
     let home = Home::new("built-in");
-    let Outcome::Done { text, .. } = home.run("voice show --help").await else { panic!("no help") };
+    let Outcome::Help(text) = home.run("voice show --help").await else { panic!("no help") };
     assert!(text.contains("Usage: hc voice show"), "{text}");
     assert!(home.commands.list().await.unwrap().problems.is_empty());
 }
