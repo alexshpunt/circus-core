@@ -97,7 +97,7 @@ The next host that resumes the session connects to the keeper and reads what the
 
 A question that nobody answered, such as a permission, comes again after the replay. While it waits, the host opens a session of an ACP v2 agent itself, with the last setup and state that the agent told. The agent does not get the `session/resume`, because Codex would cancel its turn.
 
-A keeper drops a host that does not read for 10 seconds, and the agent works on. A slow disk alone does not stop the host from reading: up to 32 MB of lines from all agents wait in its memory for the journal and the history. When they are full, the host stops reading until the disk goes on. The host then writes `Lost the connection to the keeper (session <id>)` to the journal. The session is no longer open in the host until the interface resumes it with a replay.
+A keeper drops a host that does not read for 10 seconds, and the agent works on. A slow disk alone does not stop the host from reading: up to 32 MB of lines from all agents wait in its memory for the journal and the history. When they are full, the host reads at most 256 KB in 5 seconds from each agent until the disk goes on. An agent that prints more waits. The host then writes `Lost the connection to the keeper (session <id>)` to the journal. The session is no longer open in the host until the interface resumes it with a replay.
 
 ### Chats in hc
 

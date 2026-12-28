@@ -16,7 +16,7 @@ use tokio::{
     io::AsyncWriteExt,
     net::{UnixStream, unix::OwnedWriteHalf},
     sync::{Semaphore, mpsc, watch},
-    time::{Instant, sleep},
+    time::{Instant, sleep, timeout},
 };
 
 use super::{
@@ -36,9 +36,14 @@ const LOOK_AGAIN: Duration = Duration::from_millis(20);
 /// How long the core can take to notice that a program ended.
 const NOTICE_LIMIT: Duration = Duration::from_secs(2);
 const PRIVATE: u32 = 0o700;
-/// The lines of all agents that the host works on or that wait for the disk take this much together. Without a limit a
-/// slow disk would fill the memory. Busy agents need more than half a minute for it.
+/// The lines of all agents that the host works on or that wait for the disk take this much together. A day of many busy
+/// agents had no minute with so much.
 const ROOM_KILOBYTES: usize = 32 * 1024;
+/// Without room, an agent brings only [`FREE_KILOBYTES`] in each such time. A keeper drops a host after 10 seconds
+/// without progress, so this is less.
+const NO_ROOM_LIMIT: Duration = Duration::from_secs(5);
+/// More than the buffer of a socket holds: Linux wakes a waiting writer only when most of the buffer is empty.
+const FREE_KILOBYTES: usize = 256;
 
 /// Starts and finds the keepers of the sessions.
 #[derive(Clone, Debug)]
@@ -454,16 +459,23 @@ async fn read_live(
     output: &mpsc::UnboundedSender<Output>,
     room: &Arc<Semaphore>,
 ) -> Option<String> {
+    // What this agent may still bring without room.
+    let mut free = 0;
     while let Ok(Some(line)) = lines.next_line().await {
         match Frame::parse(&line) {
             Some(Frame::Control(Report::Exited { note })) => return Some(note),
             Some(Frame::Record(record)) => {
                 // A longer line than the whole room comes in alone.
                 let kilobytes = (record.line.len() / 1024 + 1).min(ROOM_KILOBYTES);
-                let kilobytes = kilobytes.try_into().expect("the room is small");
-                let taken = room.clone().acquire_many_owned(kilobytes).await.expect("nobody closes the room");
+                let wanted = kilobytes.try_into().expect("the room is small");
+                let limit = if kilobytes <= free { Duration::ZERO } else { NO_ROOM_LIMIT };
+                let taken = timeout(limit, room.clone().acquire_many_owned(wanted)).await;
                 send_printed(record, output);
-                let _ = output.send(Output::Room(taken));
+                if let Ok(taken) = taken {
+                    let _ = output.send(Output::Room(taken.expect("nobody closes the room")));
+                } else {
+                    free = if limit.is_zero() { free } else { FREE_KILOBYTES }.saturating_sub(kilobytes);
+                }
             }
             Some(Frame::Control(Report::Typed { typed })) => {
                 let _ = output.send(Output::Typed(typed));

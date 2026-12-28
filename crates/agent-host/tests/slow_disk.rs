@@ -26,9 +26,7 @@ use tokio::time::{sleep, timeout};
 
 const SESSIONS: usize = 4;
 /// Longer than a keeper waits for its host.
-const STOP: Duration = Duration::from_secs(12);
-/// Long enough for the agents to print all their noise.
-const SHORT_STOP: Duration = Duration::from_secs(5);
+const STOP: Duration = Duration::from_secs(15);
 const NOISE_LINES: usize = 500;
 const NOISE_LINE_BYTES: usize = 100_000;
 
@@ -92,7 +90,7 @@ async fn next(reader: &mut Reader) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn agents_work_on_while_the_disk_stops() {
-    const PARTS: usize = 1500;
+    const PARTS: usize = 2000;
     let _alone = ONE_TEST.lock().await;
     let (hosts, folder) = (Hosts::new("slow-disk", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("slow-disk"));
     let run = start(&hosts, &folder, &format!("flood {PARTS}")).await;
@@ -122,7 +120,7 @@ async fn agents_work_on_while_the_disk_stops() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn lines_wait_outside_of_the_host_while_the_disk_stops() {
+async fn agents_that_print_too_much_wait_for_the_disk() {
     let _alone = ONE_TEST.lock().await;
     let (hosts, folder) = (Hosts::new("full-room", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("full-room"));
     let run = start(&hosts, &folder, "noise 0").await;
@@ -132,7 +130,7 @@ async fn lines_wait_outside_of_the_host_while_the_disk_stops() {
         let prompt = json!([{ "type": "text", "text": format!("noise {NOISE_LINES}") }]);
         run.send(300 + number as u64, "session/prompt", json!({ "sessionId": session(number), "prompt": prompt }));
     }
-    sleep(SHORT_STOP).await;
+    sleep(STOP).await;
     let grown = resident_bytes().saturating_sub(before);
     drop(disk);
 
@@ -143,6 +141,12 @@ async fn lines_wait_outside_of_the_host_while_the_disk_stops() {
     while noise < SESSIONS * NOISE_LINES {
         noise +=
             usize::from(next(&mut lines).await["text"].as_str().is_some_and(|text| text.len() == NOISE_LINE_BYTES));
+    }
+    // A session that lost its keeper refuses this.
+    for number in 0..SESSIONS {
+        let params = json!({ "sessionId": session(number), "title": "Quiet" });
+        let answer = run.request(400 + number as u64, "session/set_title", params).await;
+        assert_eq!(answer["title"], "Quiet");
     }
     run.agent.stop().await;
 }
