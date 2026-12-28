@@ -147,7 +147,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   if (type === "prompt" && rest.message.startsWith("noise ")) {
     respond({ disposition: "started" });
-    for (let line = Number(rest.message.slice(6)); line > 0; line--) process.stdout.write(`${"x".repeat(100_000)}\n`);
+    for (let line = Number(rest.message.slice(6)); line > 0; line--) process.stdout.write(`${"x".repeat(140_000)}\n`);
     return;
   }
   if (type === "prompt" && rest.message.startsWith("just")) {
