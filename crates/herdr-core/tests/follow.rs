@@ -86,6 +86,47 @@ fn a_child_that_waits_for_its_own_helper_does_not_call() {
 }
 
 #[test]
+fn a_child_does_not_call_while_its_helper_waits_too() {
+    let s = session(60_000);
+    let owner = run(&s, "boss", OWNER);
+    let child = run(&s, "lead", "r state=working; w a; r state=idle; sleep 100");
+    let helper = run(&s, "helper", "r state=working; w b; r state=idle; sleep 100");
+    follow(&s, &child, Some(&owner));
+    follow(&s, &helper, Some(&child));
+    stopped(&s, &helper, "The build runs.", "own_work");
+    touch(&s, "b");
+    wait_state(&s, &helper, "idle");
+
+    stopped(&s, &child, "My helper builds it.", "unknown");
+    touch(&s, "a");
+    wait_state(&s, &child, "idle");
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(!text(&s, &owner).contains("<hc>"), "the helper wakes the child later");
+}
+
+#[test]
+fn a_child_does_not_call_before_it_gets_the_news_of_its_helper() {
+    let s = session(60_000);
+    let owner = run(&s, "boss", OWNER);
+    // A dialog holds the note back until the child stops.
+    let body = format!("r state=blocked:kind=question; w a; {OWNER}");
+    let child = run(&s, "lead", &body);
+    let helper = run(&s, "helper", "r state=working; w b; r state=idle; sleep 100");
+    wait_state(&s, &child, "blocked");
+    follow(&s, &child, Some(&owner));
+    follow(&s, &helper, Some(&child));
+    stopped(&s, &helper, "All tests pass.", "nothing");
+    touch(&s, "b");
+    wait_state(&s, &helper, "idle");
+
+    stopped(&s, &child, "I wait for my helper.", "unknown");
+    touch(&s, "a");
+    wait_until("the news", || text(&s, &child).contains("got:All tests pass."));
+    std::thread::sleep(Duration::from_millis(800));
+    assert!(!text(&s, &owner).contains("<hc>"), "the news starts the next turn of the child");
+}
+
+#[test]
 fn an_owner_that_does_nothing_gets_one_reminder() {
     let s = session(1500);
     let owner = run(&s, "boss", OWNER);

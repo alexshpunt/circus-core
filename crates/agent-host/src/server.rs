@@ -176,6 +176,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/helpers/closed", get(closing::list).post(closing::close))
         .route("/helpers/{session}/give-back", post(helpers::give_back))
         .route("/journal", get(stream_journal))
+        .route("/profiles", get(helpers::list_profiles))
         .route("/settings", get(tell_settings).put(change_settings))
         .route("/terminals/{id}/attach", post(terminals::attach))
         .route("/terminals/{id}/output", get(terminals::output))

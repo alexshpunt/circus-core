@@ -19,6 +19,9 @@ const COPY: &str = "You are a helper now: a copy of the agent that wrote the con
 pub(in crate::cli) struct StartArgs {
     /// The task, as the first message.
     message: String,
+    /// One of `hc agents profiles`: it sets the agent, the model and the effort. Your own options win.
+    #[arg(long, value_name = "NAME")]
+    profile: Option<String>,
     /// claude, codex, opencode or pi (default: the same as yours).
     #[arg(long)]
     agent: Option<String>,
@@ -53,6 +56,7 @@ pub(in crate::cli) fn start(paths: &Paths, args: StartArgs) -> Result<Out, RpcEr
     let owner = own_agent(paths)?;
     let wanted = json!({
         "owner": owner,
+        "profile": args.profile,
         "agent": args.agent,
         // Joining an absolute folder gives that folder.
         "folder": args.cwd.map_or_else(|| here.clone(), |folder| here.join(folder)),
@@ -73,7 +77,12 @@ pub(in crate::cli) fn start(paths: &Paths, args: StartArgs) -> Result<Out, RpcEr
         call(paths, "terminal.follow", relation).map_err(has_no_task)?;
     }
     // Typed in, so that the helper sees who writes. A prompt over the host is a message of the user.
-    let task = if args.fork { format!("{COPY}{}", args.message) } else { args.message };
+    let instructions = helper.as_object_mut().and_then(|helper| helper.remove("instructions"));
+    let task = match instructions.as_ref().and_then(Value::as_str) {
+        Some(instructions) => format!("{instructions}\n\n{}", args.message),
+        None => args.message,
+    };
+    let task = if args.fork { format!("{COPY}{task}") } else { task };
     let letter = json!({ "terminal": terminal, "text": task, "caller": caller() });
     let sent = call(paths, "terminal.send", letter).map_err(has_no_task)?;
     helper["followed"] = json!(owner.is_some());
@@ -84,7 +93,32 @@ pub(in crate::cli) fn start(paths: &Paths, args: StartArgs) -> Result<Out, RpcEr
         Some(_) => "Its stops come to you as messages: end your turn when you have nothing else to do",
         None => "Nobody follows it",
     };
-    Ok(Out { human: format!("{terminal} works ({agent}). {news}."), json: helper })
+    let fallback = helper["fallback_because"].as_str().map(|reason| format!(" This is the fallback: {reason}."));
+    let human = format!("{terminal} works ({agent}).{} {news}.", fallback.unwrap_or_default());
+    Ok(Out { human, json: helper })
+}
+
+pub(in crate::cli) fn profiles(paths: &Paths) -> Result<Out, RpcError> {
+    let host = call(paths, "agents.start", json!({}))?;
+    let profiles = exchange(host["socket"].as_str().unwrap_or_default(), "GET", "/profiles", "")?;
+    let lines: Vec<_> = profiles.as_array().into_iter().flatten().map(about_profile).collect();
+    let human = if lines.is_empty() {
+        "There are no profiles. Your user adds them in Circus: Settings, Workflow.".to_owned()
+    } else {
+        lines.join("\n")
+    };
+    Ok(Out { human, json: json!({ "profiles": profiles }) })
+}
+
+fn about_profile(profile: &Value) -> String {
+    let runs = |choice: &Value| {
+        let parts = ["agent", "model", "effort"].map(|part| choice[part].as_str());
+        parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
+    };
+    let text = |part: &str| profile[part].as_str().unwrap_or_default();
+    let fallback = &profile["fallback"];
+    let fallback = if fallback.is_null() { String::new() } else { format!(" (or {})", runs(fallback)) };
+    format!("{}: {}\n  {}{fallback}", text("name"), text("description"), runs(profile))
 }
 
 pub(in crate::cli) fn last(paths: &Paths, terminal: &str) -> Result<Out, RpcError> {
@@ -169,11 +203,14 @@ fn own_agent(paths: &Paths) -> Result<Option<String>, RpcError> {
     Ok(None)
 }
 
-/// Asks the agent host. It ends the connection after the answer.
 fn post(socket: &str, path: &str, body: &Value) -> Result<Value, RpcError> {
-    let body = body.to_string();
+    exchange(socket, "POST", path, &body.to_string())
+}
+
+/// Asks the agent host. It ends the connection after the answer.
+fn exchange(socket: &str, method: &str, path: &str, body: &str) -> Result<Value, RpcError> {
     let request = format!(
-        "POST {path} HTTP/1.1\r\nhost: circus\r\nconnection: close\r\n\
+        "{method} {path} HTTP/1.1\r\nhost: circus\r\nconnection: close\r\n\
         content-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
         body.len()
     );
