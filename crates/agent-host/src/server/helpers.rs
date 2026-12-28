@@ -17,7 +17,6 @@ use crate::{
     journal::{Direction, Entry},
     keeper::{Keepers, Knock},
     options::choose,
-    profiles::{self, Choice, Profile},
 };
 
 /// An agent can load many extensions and servers at its start.
@@ -25,13 +24,10 @@ const OPEN_LIMIT: Duration = Duration::from_secs(120);
 /// The note in the journal about a new or closed helper, or about one with another owner or another person to talk with.
 const HELPERS_CHANGED: &str = "_circus/helpers_changed";
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 pub struct Wanted {
     /// The terminal of the agent that asks.
     owner: Option<String>,
-    /// The name of a [profile](crate::profiles::Profile). What else is wanted wins over it.
-    #[serde(default)]
-    profile: Option<String>,
     /// The ID of the new agent. Without it, the same one as the owner.
     agent: Option<String>,
     folder: PathBuf,
@@ -50,12 +46,6 @@ pub struct Helper {
     agent: String,
     session: String,
     terminal: String,
-    /// What the profile tells it before the task.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    instructions: Option<String>,
-    /// Why the first choice of the profile did not start. This one is its fallback.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    fallback_because: Option<String>,
 }
 
 /// What a window needs to show a helper under its owner.
@@ -90,26 +80,6 @@ pub async fn start(State(host): State<Arc<Host>>, Json(wanted): Json<Wanted>) ->
     Ok(Json(host.start_helper(wanted).await?))
 }
 
-pub async fn list_profiles(State(host): State<Arc<Host>>) -> Json<Vec<Profile>> {
-    Json(profiles::offered(host.settings.get()))
-}
-
-impl Wanted {
-    /// Adds what the agent did not choose itself.
-    fn with(mut self, choice: Choice) -> Self {
-        // Another agent has other models.
-        if self.agent.as_ref().is_some_and(|agent| *agent != choice.agent) {
-            return self;
-        }
-        self.agent = Some(choice.agent);
-        self.model = self.model.or(choice.model);
-        if let Some(effort) = choice.effort {
-            self.options.entry("effort".to_owned()).or_insert(effort);
-        }
-        self
-    }
-}
-
 impl Host {
     /// Tells the windows about helpers that agents claim, release or give back, until the host ends.
     pub async fn follow_helpers(&self) {
@@ -130,32 +100,6 @@ impl Host {
     }
 
     async fn start_helper(&self, wanted: Wanted) -> Result<Helper, Failure> {
-        let Some(name) = &wanted.profile else {
-            return self.open_helper(wanted).await;
-        };
-        let profile = profiles::find(self.settings.get(), name).map_err(Failure::refused)?;
-        // The fallback stands in for the choice of the user, and not for one of the agent.
-        let is_own_choice = wanted.agent.is_some() || wanted.model.is_some();
-        let fallback = profile.fallback.filter(|_| !is_own_choice).map(|fallback| wanted.clone().with(fallback));
-
-        let mut helper = match (self.open_helper(wanted.with(profile.first)).await, fallback) {
-            (Err(first), Some(fallback)) => {
-                let both = |second: Failure| {
-                    Failure::refused(format!(
-                        "{}\nThe fallback did not start either: {}",
-                        first.message, second.message
-                    ))
-                };
-                let started = self.open_helper(fallback).await.map_err(both)?;
-                Helper { fallback_because: Some(first.message), ..started }
-            }
-            (first, _) => first?,
-        };
-        helper.instructions = profile.instructions;
-        Ok(helper)
-    }
-
-    async fn open_helper(&self, wanted: Wanted) -> Result<Helper, Failure> {
         let owner = wanted.owner.as_ref().and_then(|terminal| self.keepers()?.session_in(terminal));
         let agent = wanted.agent.as_ref().or(owner.as_ref().map(|owner| &owner.agent));
         let agent = agent.ok_or_else(|| Failure::refused("Name the agent: you are not in a chat of Circus"))?;
@@ -188,7 +132,7 @@ impl Host {
         let terminal = keepers.terminal_of(&session).await?;
         keepers.set_owner(&session, wanted.owner.as_deref())?;
         self.announce_helper(agent, &session)?;
-        Ok(Helper { agent: agent.clone(), session, terminal, instructions: None, fallback_because: None })
+        Ok(Helper { agent: agent.clone(), session, terminal })
     }
 
     /// The windows ask for the list again.
