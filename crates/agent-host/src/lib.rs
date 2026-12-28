@@ -22,6 +22,7 @@ pub mod server;
 mod stored;
 pub mod summaries;
 mod terminal;
+mod waiting;
 
 pub use program::main;
 pub use terminal::CORE_WRITES;

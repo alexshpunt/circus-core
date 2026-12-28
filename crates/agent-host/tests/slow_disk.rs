@@ -1,0 +1,173 @@
+//! The disk stops while agents work. This file replaces the write function of its process, so it is alone in it.
+#![cfg(target_os = "linux")]
+
+mod common;
+
+use std::{
+    collections::HashMap,
+    ffi::c_void,
+    fs,
+    sync::{Arc, Condvar, Mutex},
+    time::Duration,
+};
+
+use agent_host::{
+    agents::Protocol,
+    history::Store,
+    journal::{Direction, Entry, Journal, Reader},
+};
+use common::{
+    Run,
+    hosts::{Folder, Hosts, PATIENCE},
+    records, update,
+};
+use serde_json::{Value, json};
+use tokio::time::{sleep, timeout};
+
+const SESSIONS: usize = 4;
+/// Longer than a keeper waits for its host.
+const STOP: Duration = Duration::from_secs(12);
+/// Long enough for the agents to print all their noise.
+const SHORT_STOP: Duration = Duration::from_secs(5);
+const NOISE_LINES: usize = 500;
+const NOISE_LINE_BYTES: usize = 100_000;
+
+/// The tests share the disk.
+static ONE_TEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static IS_STOPPED: Mutex<bool> = Mutex::new(false);
+static GOES_ON: Condvar = Condvar::new();
+
+/// The journal and SQLite write with this function, and nothing else here does.
+///
+/// # Safety
+/// The same as for the function of the C library.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pwrite64(file: i32, bytes: *const c_void, length: usize, offset: i64) -> isize {
+    let stopped = IS_STOPPED.lock().unwrap();
+    drop(GOES_ON.wait_while(stopped, |is_stopped| *is_stopped).unwrap());
+    // SAFETY: the caller keeps the promises.
+    unsafe { libc::syscall(libc::SYS_pwrite64, file, bytes, length, offset) as isize }
+}
+
+/// The disk goes on when this value drops, also after a failed test.
+struct StoppedDisk;
+
+impl StoppedDisk {
+    fn new() -> Self {
+        *IS_STOPPED.lock().unwrap() = true;
+        Self
+    }
+}
+
+impl Drop for StoppedDisk {
+    fn drop(&mut self) {
+        *IS_STOPPED.lock().unwrap() = false;
+        GOES_ON.notify_all();
+    }
+}
+
+fn session(number: usize) -> String {
+    format!("s{number}")
+}
+
+/// Each session gets the prompt.
+async fn start(hosts: &Hosts, folder: &Folder, prompt: &str) -> Run {
+    let store = Store::open(&folder.0.join("history.sqlite")).unwrap();
+    let run = hosts.start_with_history(1, Arc::new(store)).await;
+    for number in 0..SESSIONS {
+        let params = json!({ "sessionId": session(number), "cwd": "/tmp", "replayFrom": { "type": "start" } });
+        run.request(100 + number as u64, "session/resume", params).await;
+    }
+    for number in 0..SESSIONS {
+        let prompt = json!([{ "type": "text", "text": prompt }]);
+        run.send(200 + number as u64, "session/prompt", json!({ "sessionId": session(number), "prompt": prompt }));
+    }
+    run
+}
+
+async fn next(reader: &mut Reader) -> Value {
+    let line = timeout(PATIENCE, reader.next()).await.expect("the line arrives");
+    serde_json::from_str(&line.unwrap().unwrap().json).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn agents_work_on_while_the_disk_stops() {
+    const PARTS: usize = 1500;
+    let _alone = ONE_TEST.lock().await;
+    let (hosts, folder) = (Hosts::new("slow-disk", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("slow-disk"));
+    let run = start(&hosts, &folder, &format!("flood {PARTS}")).await;
+    let disk = StoppedDisk::new();
+    sleep(STOP).await;
+    drop(disk);
+
+    let mut window = run.journal.read_after(0).without_native();
+    let (mut texts, mut idle) = (HashMap::<String, String>::new(), 0);
+    while idle < SESSIONS {
+        let record = next(&mut window).await;
+        let update = update(&record);
+        if update["sessionUpdate"] == "agent_message_chunk" {
+            let session = record["message"]["params"]["sessionId"].as_str().unwrap();
+            texts.entry(session.to_owned()).or_default().push_str(update["content"]["text"].as_str().unwrap());
+        }
+        idle += usize::from(update["stopReason"].is_string());
+    }
+
+    for number in 0..SESSIONS {
+        let parts = texts[&session(number)].lines().map(|part| part.split(' ').next().unwrap().parse().unwrap());
+        assert_eq!(parts.collect::<Vec<usize>>(), (0..PARTS).collect::<Vec<_>>());
+    }
+    let numbers: Vec<_> = run.records().iter().map(|record| record["seq"].as_u64().unwrap()).collect();
+    assert_eq!(numbers, (1..=numbers.len() as u64).collect::<Vec<_>>());
+    run.agent.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lines_wait_outside_of_the_host_while_the_disk_stops() {
+    let _alone = ONE_TEST.lock().await;
+    let (hosts, folder) = (Hosts::new("full-room", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("full-room"));
+    let run = start(&hosts, &folder, "noise 0").await;
+    let before = resident_bytes();
+    let disk = StoppedDisk::new();
+    for number in 0..SESSIONS {
+        let prompt = json!([{ "type": "text", "text": format!("noise {NOISE_LINES}") }]);
+        run.send(300 + number as u64, "session/prompt", json!({ "sessionId": session(number), "prompt": prompt }));
+    }
+    sleep(SHORT_STOP).await;
+    let grown = resident_bytes().saturating_sub(before);
+    drop(disk);
+
+    let printed = SESSIONS * NOISE_LINES * NOISE_LINE_BYTES;
+    assert!(grown < printed / 2, "{grown} of {printed} bytes wait in memory");
+    let mut lines = run.journal.read_after(0);
+    let mut noise = 0;
+    while noise < SESSIONS * NOISE_LINES {
+        noise +=
+            usize::from(next(&mut lines).await["text"].as_str().is_some_and(|text| text.len() == NOISE_LINE_BYTES));
+    }
+    run.agent.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn window_gets_new_lines_while_the_disk_stops() {
+    let _alone = ONE_TEST.lock().await;
+    let folder = Folder::new("stopped-journal");
+    let journal = Journal::create(&folder.0).unwrap();
+    let mut window = journal.read_after(0);
+    let disk = StoppedDisk::new();
+    for number in 1..=3 {
+        let text = Some(number.to_string());
+        journal.append(&Entry { text, ..Entry::new("fake", Direction::Host) }).unwrap();
+        assert_eq!(next(&mut window).await["seq"], number);
+    }
+    assert!(!journal.flush(Duration::from_millis(100)));
+
+    drop(disk);
+    assert_eq!(records(&journal).len(), 3);
+}
+
+fn resident_bytes() -> usize {
+    let pages = fs::read_to_string("/proc/self/statm").unwrap();
+    let resident: usize = pages.split(' ').nth(1).unwrap().parse().unwrap();
+    // SAFETY: the function only reads a constant of the system.
+    resident * unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize
+}

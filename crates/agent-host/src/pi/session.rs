@@ -481,6 +481,7 @@ impl Session {
                     }
                 }
                 Output::Typed(typed) => self.take_typed(typed),
+                Output::Room(room) => self.sink.release(room),
                 Output::ErrorLine(line) => self.rpc.log().text(Direction::Stderr, line),
                 Output::Exited(note) => {
                     self.rpc.log().note(format!("{note} (session {})", self.id));

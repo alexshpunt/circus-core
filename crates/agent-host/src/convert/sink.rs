@@ -1,7 +1,7 @@
 //! The way of the converted messages to the interface.
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{OwnedSemaphorePermit, mpsc};
 
 use crate::keeper::Typed;
 
@@ -23,6 +23,8 @@ pub enum Told {
     /// The process of this session is gone, or the host lost it. Whoever opens the session next tells its work
     /// from the beginning.
     SessionEnded(String),
+    /// The lines of an agent until here are converted. See `Output::Room`.
+    Room(OwnedSemaphorePermit),
 }
 
 /// An ACP v2 message and the journal line that it was made from.
@@ -113,6 +115,10 @@ impl Sink {
 
     pub fn session_ended(&self, session: &str) {
         let _ = self.0.send(Told::SessionEnded(session.to_owned()));
+    }
+
+    pub fn release(&self, room: OwnedSemaphorePermit) {
+        let _ = self.0.send(Told::Room(room));
     }
 
     pub fn update(&self, session: &str, update: Value, cause: Option<usize>) {

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{Failure, Host, SessionName};
-use crate::{history::Conversation, keeper::Member};
+use crate::{history::Conversation, keeper::Member, waiting::waiting};
 
 /// An agent saves its session at its end.
 const CLOSE_LIMIT: Duration = Duration::from_secs(60);
@@ -30,7 +30,7 @@ pub struct Closed {
 
 /// The windows take these chats away, also a window that was closed meanwhile.
 pub(super) async fn list(State(host): State<Arc<Host>>) -> Result<Json<Vec<SessionName>>, Failure> {
-    let closed = host.store.closed()?.into_iter();
+    let closed = waiting(move || host.store.closed()).await?.into_iter();
     Ok(Json(closed.map(|(agent, session)| SessionName { agent, session }).collect()))
 }
 
@@ -53,7 +53,8 @@ impl Host {
             let connection = self.running(self.slot(&chat.agent)?).await?;
             connection.ask("session/close", json!({ "sessionId": chat.session }), CLOSE_LIMIT).await?;
             keepers.forget(&chat.session).await?;
-            self.store.close(Conversation { agent: &chat.agent, session: &chat.session })?;
+            let (store, agent, session) = (self.store.clone(), chat.agent.clone(), chat.session.clone());
+            waiting(move || store.close(Conversation { agent: &agent, session: &session })).await?;
             self.announce_helper(&chat.agent, &chat.session)?;
         }
         let closed = family.into_iter().map(|Member { chat, terminal, .. }| Closed {
@@ -65,11 +66,11 @@ impl Host {
     }
 
     /// The user can open a session again that the agent kept. Then the windows show it like any other chat.
-    pub(super) fn reopen(&self, agent: &str, message: &Value) -> Result<(), Failure> {
+    pub(super) async fn reopen(&self, agent: &str, message: &Value) -> Result<(), Failure> {
         let session = message["params"]["sessionId"].as_str().filter(|_| message["method"] == "session/resume");
-        if let Some(session) = session
-            && self.store.reopen(Conversation { agent, session })?
-        {
+        let Some(session) = session else { return Ok(()) };
+        let (store, id, name) = (self.store.clone(), agent.to_owned(), session.to_owned());
+        if waiting(move || store.reopen(Conversation { agent: &id, session: &name })).await? {
             self.announce_helper(agent, session)?;
         }
         Ok(())

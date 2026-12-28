@@ -142,8 +142,9 @@ impl Run {
 }
 
 pub fn records(journal: &Journal) -> Vec<Value> {
+    assert!(journal.flush(PATIENCE), "the journal waits for the disk");
     let text = std::fs::read_to_string(journal.path()).unwrap();
-    // The host can be in the middle of the last line.
+    // The host can be in the middle of the next lines.
     let whole = text.rfind('\n').map_or("", |end| &text[..end]);
     whole.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
 }

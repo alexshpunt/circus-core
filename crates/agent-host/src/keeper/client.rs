@@ -15,7 +15,7 @@ use serde_json::Value;
 use tokio::{
     io::AsyncWriteExt,
     net::{UnixStream, unix::OwnedWriteHalf},
-    sync::{mpsc, watch},
+    sync::{Semaphore, mpsc, watch},
     time::{Instant, sleep},
 };
 
@@ -36,6 +36,9 @@ const LOOK_AGAIN: Duration = Duration::from_millis(20);
 /// How long the core can take to notice that a program ended.
 const NOTICE_LIMIT: Duration = Duration::from_secs(2);
 const PRIVATE: u32 = 0o700;
+/// The lines of all agents that the host works on or that wait for the disk take this much together. Without a limit a
+/// slow disk would fill the memory. Busy agents need more than half a minute for it.
+const ROOM_KILOBYTES: usize = 32 * 1024;
 
 /// Starts and finds the keepers of the sessions.
 #[derive(Clone, Debug)]
@@ -48,6 +51,8 @@ pub struct Keepers {
     /// Whether the core told its terminals since the start of the host.
     pub(super) knows_relations: Arc<watch::Sender<bool>>,
     pub(super) terminals: Terminals,
+    /// In kilobytes.
+    room: Arc<Semaphore>,
 }
 
 /// The agent of a session with everything that it prints from now on.
@@ -111,6 +116,7 @@ impl Keepers {
             with_user: Arc::default(),
             knows_relations: Arc::default(),
             terminals: Terminals::default(),
+            room: Arc::new(Semaphore::new(ROOM_KILOBYTES)),
         })
     }
 
@@ -232,7 +238,8 @@ impl Keepers {
         let (lines, writer) = split(UnixStream::connect(files.socket()).await.ok()?);
         // The session can get another name later, so the files count now.
         let terminal = files.start().ok().and_then(|start| Some((start.terminal?, start.label)));
-        Some(Connection { lines, writer, end: SilentEnd { core: self.core.clone(), terminal } })
+        let end = SilentEnd { core: self.core.clone(), terminal };
+        Some(Connection { lines, writer, end, room: self.room.clone() })
     }
 
     async fn wait_for(&self, session: &str) -> Result<Connection> {
@@ -296,6 +303,7 @@ struct Connection {
     lines: SocketLines,
     writer: OwnedWriteHalf,
     end: SilentEnd,
+    room: Arc<Semaphore>,
 }
 
 /// Finds out why a connection ended without a last word of the keeper.
@@ -372,7 +380,7 @@ impl Connection {
 
         tokio::spawn(write(self.writer, queued, alive.clone()));
         tokio::spawn(async move {
-            let note = match read_live(self.lines, &sender).await {
+            let note = match read_live(self.lines, &sender, &self.room).await {
                 Some(note) => note,
                 None => self.end.note().await,
             };
@@ -441,11 +449,22 @@ fn send_printed(Record { pipe, line }: Record, output: &mpsc::UnboundedSender<Ou
 }
 
 /// Returns the note about the end, if the keeper told it.
-async fn read_live(mut lines: SocketLines, output: &mpsc::UnboundedSender<Output>) -> Option<String> {
+async fn read_live(
+    mut lines: SocketLines,
+    output: &mpsc::UnboundedSender<Output>,
+    room: &Arc<Semaphore>,
+) -> Option<String> {
     while let Ok(Some(line)) = lines.next_line().await {
         match Frame::parse(&line) {
             Some(Frame::Control(Report::Exited { note })) => return Some(note),
-            Some(Frame::Record(record)) => send_printed(record, output),
+            Some(Frame::Record(record)) => {
+                // A longer line than the whole room comes in alone.
+                let kilobytes = (record.line.len() / 1024 + 1).min(ROOM_KILOBYTES);
+                let kilobytes = kilobytes.try_into().expect("the room is small");
+                let taken = room.clone().acquire_many_owned(kilobytes).await.expect("nobody closes the room");
+                send_printed(record, output);
+                let _ = output.send(Output::Room(taken));
+            }
             Some(Frame::Control(Report::Typed { typed })) => {
                 let _ = output.send(Output::Typed(typed));
             }
