@@ -50,8 +50,7 @@ impl Core {
 
     /// Ends the program for the agent that follows it. That agent asked for the end, so it hears nothing of it.
     pub async fn kill_for(&self, owner: &str, terminal: &str, label: &str) -> Result<()> {
-        if self.check(terminal, label).await.is_err() {
-            // The terminal is gone already.
+        if find(self.get(terminal), label).await?.is_none() {
             return Ok(());
         }
         self.ask("terminal.kill", &json!({ "terminal": terminal, "caller": owner })).await
@@ -59,14 +58,10 @@ impl Core {
 
     /// Whether the program in the terminal ended or sleeps. One that the core starts again after a crash did not.
     pub async fn has_ended(&self, terminal: &str, label: &str) -> Result<bool> {
-        let output = self.start(&["get", terminal, "--json"]).env("HC_NO_AUTOSTART", "1").output().await?;
-        if !output.status.success() {
-            let refusal: Value = serde_json::from_slice(&output.stderr).context("read the refusal")?;
-            return Ok(refusal["error"]["kind"] == "not_found");
-        }
-        let found: Value = serde_json::from_slice(&output.stdout).context("read the terminal")?;
-        let is_other = found["labels"][LABEL] != label;
-        Ok(is_other || matches!(found["state"].as_str(), Some("finished" | "asleep")))
+        let mut get = self.get(terminal);
+        // A core that ended does not come back for this question.
+        get.env("HC_NO_AUTOSTART", "1");
+        Ok(find(get, label).await?.is_none_or(|found| matches!(found["state"].as_str(), Some("finished" | "asleep"))))
     }
 
     /// Ends the command of an agent. Its terminal stays with the output.
@@ -146,14 +141,13 @@ impl Core {
         Ok(())
     }
 
-    /// The core can give an old address to another program.
     async fn check(&self, terminal: &str, label: &str) -> Result<()> {
-        let found = answer(self.start(&["get", terminal, "--json"])).await?;
-        let found: Value = serde_json::from_slice(&found).context("read the terminal")?;
-        if found["labels"][LABEL] != label {
-            bail!("{terminal} belongs to another program now");
-        }
+        find(self.get(terminal), label).await?.with_context(|| format!("{terminal} is gone"))?;
         Ok(())
+    }
+
+    fn get(&self, terminal: &str) -> Command {
+        self.start(&["get", terminal, "--json"])
     }
 
     fn start(&self, arguments: &[&str]) -> Command {
@@ -162,6 +156,20 @@ impl Core {
         command.args(arguments).stdin(Stdio::null());
         command
     }
+}
+
+/// Runs `get`. Nothing if the terminal is gone: the core can give an old address to another program.
+async fn find(mut get: Command, label: &str) -> Result<Option<Value>> {
+    let output = get.output().await.context("ask for the terminal")?;
+    if !output.status.success() {
+        let refusal: Value = serde_json::from_slice(&output.stderr).context("read the refusal")?;
+        if refusal["error"]["kind"] == "not_found" {
+            return Ok(None);
+        }
+        bail!("Herdr Core refused: {}", refusal["error"]);
+    }
+    let found: Value = serde_json::from_slice(&output.stdout).context("read the terminal")?;
+    Ok(Some(found).filter(|found| found["labels"][LABEL] == label))
 }
 
 async fn answer(mut command: Command) -> Result<Vec<u8>> {

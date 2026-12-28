@@ -19,7 +19,8 @@ pub struct Member {
 impl Keepers {
     /// The chat in this terminal, then all helpers under it. A helper always comes after its owner. Empty if the
     /// terminal has no chat.
-    pub fn family(&self, terminal: &str) -> Result<Vec<Member>> {
+    pub async fn family(&self, terminal: &str) -> Result<Vec<Member>> {
+        self.relations_known().await?;
         let mut family: Vec<_> = self.session_in(terminal).and_then(|chat| self.member(chat)).into_iter().collect();
         if family.is_empty() {
             return Ok(family);

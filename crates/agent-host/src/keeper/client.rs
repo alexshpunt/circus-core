@@ -45,6 +45,8 @@ pub struct Keepers {
     folder: PathBuf,
     /// The terminals of the helpers that talk with the user.
     with_user: Arc<Mutex<HashSet<String>>>,
+    /// Whether the core told its terminals since the start of the host.
+    pub(super) knows_relations: Arc<watch::Sender<bool>>,
     pub(super) terminals: Terminals,
 }
 
@@ -103,7 +105,13 @@ impl Keepers {
             .create(&folder)
             .with_context(|| format!("create {}", folder.display()))?;
         point_to(program, &folder.join(PROGRAM)).context("point to the program of the keepers")?;
-        Ok(Self { core: Core::new(core), folder, with_user: Arc::default(), terminals: Terminals::default() })
+        Ok(Self {
+            core: Core::new(core),
+            folder,
+            with_user: Arc::default(),
+            knows_relations: Arc::default(),
+            terminals: Terminals::default(),
+        })
     }
 
     pub fn folder(&self) -> &Path {

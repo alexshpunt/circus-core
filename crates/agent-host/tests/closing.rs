@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{fs, net::SocketAddr, path::Path, process::Command, sync::Arc};
+use std::{fs, net::SocketAddr, path::Path, process::Command, sync::Arc, time::Duration};
 
 use agent_host::{
     agents::Protocol,
@@ -15,6 +15,7 @@ use agent_host::{
     summaries::SettingsFile,
 };
 use serde_json::{Value, json};
+use tokio::time::timeout;
 
 use common::{
     Run, ask, empty_history,
@@ -28,11 +29,19 @@ struct Chats {
     folder: Folder,
     journal: Arc<Journal>,
     store: Arc<Store>,
+    host: Arc<Host>,
     address: SocketAddr,
 }
 
 impl Chats {
     async fn new(name: &'static str) -> Self {
+        let chats = Self::without_relations(name).await;
+        chats.follow_relations();
+        chats
+    }
+
+    /// The host just started and did not hear from the core yet.
+    async fn without_relations(name: &'static str) -> Self {
         let hosts = Hosts::new(name, Protocol::PiRpc, "fake-pi.mjs");
         let folder = Folder::new(name);
         let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
@@ -41,9 +50,12 @@ impl Chats {
         let agents = vec![hosts.agent()];
         let host = Host::new(agents, Extensions::default(), journal.clone(), schema, store.clone(), settings);
         let host = Arc::new(host);
-        let listens = host.clone();
+        Self { hosts, folder, journal, store, host: host.clone(), address: serve(host).await }
+    }
+
+    fn follow_relations(&self) {
+        let listens = self.host.clone();
         tokio::spawn(async move { listens.follow_helpers().await });
-        Self { hosts, folder, journal, store, address: serve(host).await }
     }
 
     async fn post(&self, path: &str, body: &Value) -> String {
@@ -140,6 +152,19 @@ async fn a_helper_that_was_killed_can_still_be_closed() {
     assert!(chats.listed("/helpers").await.contains(&helper["session"]), "its chat stays");
     assert_eq!(closed(&chats.close(&helper, &owner).await), [helper["session"].clone()]);
     assert!(!chats.listed("/helpers").await.contains(&helper["session"]));
+    chats.stop().await;
+}
+
+#[tokio::test]
+async fn a_close_waits_until_the_host_knows_who_talks_with_the_user() {
+    let chats = Chats::without_relations("closing-early").await;
+    let owner = chats.start(None).await;
+    let helper = chats.start(Some(&owner)).await;
+    let mut close = std::pin::pin!(chats.close(&helper, &owner));
+    assert!(timeout(Duration::from_millis(300), &mut close).await.is_err());
+    assert!(is_there(&helper));
+    chats.follow_relations();
+    assert_eq!(closed(&close.await), [helper["session"].clone()]);
     chats.stop().await;
 }
 

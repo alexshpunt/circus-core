@@ -42,7 +42,7 @@ pub async fn close(State(host): State<Arc<Host>>, Json(wanted): Json<Wanted>) ->
 impl Host {
     async fn close_helper(&self, Wanted { terminal, owner }: &Wanted) -> Result<Vec<Closed>, Failure> {
         let keepers = self.keepers().ok_or_else(|| Failure::refused("The agents have no terminals for helpers"))?;
-        let family = keepers.family(terminal)?;
+        let family = keepers.family(terminal).await?;
         check(&family, terminal, owner)?;
 
         // The lowest ones first: the core ends the helpers of an agent with it, and a failure leaves no helper without

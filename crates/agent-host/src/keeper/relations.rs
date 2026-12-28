@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
-    time::sleep,
+    time::{sleep, timeout},
 };
 
 use super::{
@@ -16,6 +16,7 @@ use super::{
 };
 
 const LISTEN_AGAIN: Duration = Duration::from_secs(1);
+const KNOW_LIMIT: Duration = Duration::from_secs(10);
 
 /// What the core knows about the agent in one terminal.
 #[derive(Debug, PartialEq)]
@@ -36,12 +37,21 @@ impl Keepers {
         }
     }
 
+    /// Waits until the host knows who talks with the agents. Right after its start it does not.
+    pub(super) async fn relations_known(&self) -> Result<()> {
+        let mut knows = self.knows_relations.subscribe();
+        let known = timeout(KNOW_LIMIT, knows.wait_for(|knows| *knows)).await;
+        known.context("Herdr Core did not tell its terminals")?.context("the host ends")?;
+        Ok(())
+    }
+
     async fn listen(&self, changed: impl Fn(&Knock)) -> Result<()> {
         let mut events = self.core.events()?;
         let mut lines = BufReader::new(events.stdout.take().expect("the output is a pipe")).lines();
         while let Some(line) = lines.next_line().await? {
             let message: Value = serde_json::from_str(&line).context("read an event")?;
-            match known(&message) {
+            let snapshot = known(&message);
+            match snapshot {
                 Some(terminals) => self.terminals.replace(terminals),
                 None => self.terminals.apply(&message["params"]),
             }
@@ -49,6 +59,9 @@ impl Keepers {
                 if let Some(session) = self.learn(&relation)? {
                     changed(&session);
                 }
+            }
+            if snapshot.is_some() {
+                self.knows_relations.send_replace(true);
             }
         }
         Ok(())
