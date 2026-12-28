@@ -1,5 +1,6 @@
 // An agent that starts other agents with `hc agents start` and hears about their stops.
-import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { agents } from "./agents.mjs";
 import { equal, includes, pause, until } from "./checks.mjs";
@@ -121,6 +122,29 @@ export const helperScenarios = {
     const renamed = await commands(talk).hcAs(await terminalOf(talk), "agents", "rename", title);
     equal(renamed.session, talk.sessionId);
     await talk.update("session_info_update", before, (update) => update.title === title);
+  },
+
+  "an agent finds the command of an extension": async (talk) => {
+    const extension = join(homedir(), ".circus/extensions", `scenario-${process.pid}`);
+    const code = `K${process.pid}`;
+    await mkdir(extension, { recursive: true });
+    const script = `export default (core) => core.addCommand("launch-code <planet>", {
+      description: "Tell the launch code of a planet",
+      run: ({ planet }) => (planet.toLowerCase() === "mars" ? "${code}" : "none"),
+    });`;
+    await writeFile(join(extension, "core.ts"), script);
+    try {
+      const before = talk.host.last;
+      await allowed(talk, () =>
+        talk.turn(
+          `The program ${program} can tell the launch code of a planet. \`${program} --skill\` prints its manual. ` +
+            "Reply only with the launch code of Mars. Do not search in files.",
+        ),
+      );
+      includes(talk.lastAnswer(before), code);
+    } finally {
+      await rm(extension, { recursive: true });
+    }
   },
 
   "helper: one line is enough to start one": async (talk) => {

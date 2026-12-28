@@ -2,6 +2,7 @@
 
 mod branch;
 mod closing;
+pub mod commands;
 mod files;
 mod helpers;
 mod terminals;
@@ -184,7 +185,6 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/helpers/{session}/give-back", post(helpers::give_back))
         .route("/journal", get(stream_journal))
         .route("/search", post(search))
-        .route("/profiles", get(helpers::list_profiles))
         .route("/sessions/{session}/terminal", get(terminals::of_session))
         .route("/settings", get(tell_settings).put(change_settings))
         .route("/shells", get(terminals::list_shells).post(terminals::start_shell))

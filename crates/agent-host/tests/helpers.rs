@@ -177,65 +177,6 @@ async fn an_agent_renames_its_chat_before_the_new_host_opened_it() {
 }
 
 #[tokio::test]
-async fn a_helper_starts_by_a_profile_of_the_user() {
-    let hosts = Hosts::new("profiles", Protocol::PiRpc, "fake-pi.mjs");
-    let folder = Folder::new("profiles");
-    let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
-    let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
-    let schema = Arc::new(Schema::pinned());
-    let agents = vec![hosts.agent()];
-    let host = Host::new(agents, Extensions::default(), journal.clone(), schema, empty_history(), settings);
-    let address = serve(host).await;
-    let start = async |wanted: Value| {
-        let mut all = json!({ "folder": folder.0 });
-        all.as_object_mut().unwrap().extend(wanted.as_object().unwrap().clone());
-        ask(address, "POST", "/helpers", &all.to_string()).await
-    };
-    let started = |answer: &str| serde_json::from_str::<Value>(answer).unwrap_or_else(|_| panic!("{answer}"));
-    let set = |record: &Value| {
-        let message = &record["message"];
-        (message["method"] == "session/set_config_option").then(|| message["params"]["value"].clone())
-    };
-    let values = || records(&journal).iter().filter_map(set).collect::<Vec<_>>();
-
-    let refusal = start(json!({ "profile": "Coder" })).await;
-    assert_eq!(refusal, "There is no profile Coder. Your user has none");
-
-    let coder = json!({
-        "name": "Coder", "description": "Writes code", "agent": "fake", "model": "fake/large", "effort": "low",
-        "instructions": "Write tests first.",
-    });
-    let scout = json!({
-        "name": "Scout", "description": "", "agent": "missing", "model": "tiny",
-        "fallback": { "agent": "fake", "model": "fake/small" },
-    });
-    let mut chosen = json!({ "profiles": [coder, scout] });
-    ask(address, "PUT", "/settings", &chosen.to_string()).await;
-    assert_eq!(started(&ask(address, "GET", "/profiles", "").await), chosen["profiles"]);
-
-    let helper = started(&start(json!({ "profile": "coder" })).await);
-    assert_eq!((&helper["agent"], &helper["instructions"]), (&json!("fake"), &json!("Write tests first.")));
-    assert_eq!(values(), ["fake/large", "low"]);
-    let own = json!({ "profile": "Coder", "model": "small", "options": { "effort": "off" } });
-    assert_eq!(started(&start(own).await)["agent"], "fake");
-    assert_eq!(values()[2..], ["fake/small", "off"], "what the agent names wins");
-
-    let helper = started(&start(json!({ "profile": "Scout" })).await);
-    assert_eq!(helper["fallback_because"], "There is no agent missing");
-    assert_eq!(values()[4..], ["fake/small"]);
-    let refusal = start(json!({ "profile": "Scout", "model": "large" })).await;
-    assert_eq!(refusal, "There is no agent missing", "the fallback is not what the agent named");
-    let refusal = start(json!({ "profile": "Tester" })).await;
-    assert_eq!(refusal, "There is no profile Tester. Choose one of: Coder, Scout");
-
-    chosen["extensions_off"] = json!(["workflow"]);
-    ask(address, "PUT", "/settings", &chosen.to_string()).await;
-    assert_eq!(ask(address, "GET", "/profiles", "").await, "[]");
-    assert!(ask(address, "GET", "/settings", "").await.contains("Coder"), "the user keeps the profiles");
-    ask(address, "POST", "/agents/fake/stop", "").await;
-}
-
-#[tokio::test]
 async fn an_agent_starts_a_helper_and_forks_itself() {
     let hosts = Hosts::new("helpers", Protocol::PiRpc, "fake-pi.mjs");
     let folder = Folder::new("helpers");

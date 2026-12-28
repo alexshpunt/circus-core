@@ -1,0 +1,279 @@
+//! The commands that extensions add to `hc`. One Node.js runs all of them. It starts with the first command, and again
+//! after a change of an extension. An extension that ended it stays out until its files change.
+
+mod find;
+mod node;
+
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use anyhow::{Context as _, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::{sync::Mutex, task::spawn_blocking};
+
+use self::{
+    find::{MAIN, Source, find},
+    node::{End, Node},
+};
+use crate::{name::Name, summaries::SettingsFile};
+
+const RUNNER: &str = include_str!("runner.mjs");
+/// In the home of the user, with a folder for each extension.
+const FOLDER: &str = ".circus/extensions";
+/// They come with `hc`. An extension of the user with the same name stands in place of one.
+const BUILT_IN: [(&str, &str); 1] = [("helpers", include_str!("built-in/helpers/core.ts"))];
+const NEEDS_NO_COMMAND: [&str; 2] = ["--help", "-h"];
+
+/// A command as people and agents see it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Command {
+    pub extension: Name,
+    pub words: Vec<String>,
+    /// The words with the arguments, such as `board add <title>`.
+    pub usage: String,
+    pub description: String,
+    pub help: String,
+}
+
+/// An extension without commands, and why.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Problem {
+    pub extension: String,
+    pub message: String,
+}
+
+/// Where a command runs, and for whom.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Context {
+    pub folder: PathBuf,
+    /// The terminal with the caller, if it has one.
+    pub terminal: Option<String>,
+    /// How Herdr Core names the caller.
+    pub caller: String,
+}
+
+/// The words after `hc`.
+#[derive(Debug, Deserialize)]
+pub struct Request {
+    pub argv: Vec<String>,
+    #[serde(flatten)]
+    pub context: Context,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Done {
+        text: String,
+        json: Value,
+    },
+    Failed {
+        kind: String,
+        message: String,
+        hint: String,
+    },
+    /// No extension has the command. It can be one of those with a problem.
+    Unknown {
+        problems: Vec<Problem>,
+    },
+}
+
+#[derive(Debug, Serialize)]
+pub struct Listed {
+    pub commands: Vec<Command>,
+    pub problems: Vec<Problem>,
+}
+
+/// What an extension can ask.
+#[derive(Clone, Debug)]
+pub struct Reach {
+    /// The program of Herdr Core.
+    pub core: PathBuf,
+    /// The socket of the agent host.
+    pub host: PathBuf,
+}
+
+pub struct Commands {
+    /// The folder with the extensions of the user.
+    extensions: PathBuf,
+    built_in: PathBuf,
+    settings: Arc<SettingsFile>,
+    runner: PathBuf,
+    reach: Reach,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    current: Option<Running>,
+    /// The extensions that ended Node.js, as they were then.
+    out: HashMap<Name, (Source, String)>,
+}
+
+#[derive(Clone)]
+struct Running {
+    sources: Vec<Source>,
+    node: Arc<Node>,
+}
+
+impl Commands {
+    /// For the extensions in the home of the user. `folder` belongs to the host.
+    pub fn open(folder: &Path, settings: Arc<SettingsFile>, reach: Reach) -> Result<Self> {
+        let home = std::env::home_dir().context("the user has no home folder")?;
+        Self::open_in(home.join(FOLDER), folder, settings, reach)
+    }
+
+    pub fn open_in(extensions: PathBuf, folder: &Path, settings: Arc<SettingsFile>, reach: Reach) -> Result<Self> {
+        let runner = folder.join("extensions.mjs");
+        let context = || format!("write {}", runner.display());
+        fs::create_dir_all(folder).with_context(context)?;
+        fs::write(&runner, RUNNER).with_context(context)?;
+        let built_in = folder.join("built-in");
+        for (name, text) in BUILT_IN {
+            let folder = built_in.join(name);
+            fs::create_dir_all(&folder).with_context(context)?;
+            fs::write(folder.join(MAIN), text).with_context(context)?;
+        }
+        Ok(Self { extensions, built_in, settings, runner, reach, state: Mutex::default() })
+    }
+
+    pub async fn list(&self) -> Result<Listed, End> {
+        let (Running { node, .. }, problems) = self.ready().await?;
+        Ok(Listed { commands: node.commands.clone(), problems })
+    }
+
+    pub async fn run(&self, Request { argv, context }: Request) -> Outcome {
+        let (Running { sources, node }, problems) = match self.ready().await {
+            Ok(ready) => ready,
+            Err(end) => return Outcome::failed("unavailable", end.message, ""),
+        };
+        let Some(command) = node
+            .commands
+            .iter()
+            .filter(|command| argv.starts_with(&command.words))
+            .max_by_key(|command| command.words.len())
+        else {
+            return group(&node.commands, &argv).unwrap_or(Outcome::Unknown { problems });
+        };
+        let rest = &argv[command.words.len()..];
+        if rest.iter().take_while(|word| *word != "--").any(|word| NEEDS_NO_COMMAND.contains(&word.as_str())) {
+            return Outcome::help(command.help.clone());
+        }
+        let is_ours = |source: &&Source| source.name == command.extension && !source.is_built_in;
+        let suspect = sources.iter().find(is_ours).map(|source| source.name.clone());
+        match node.run(command, suspect, rest, &context).await {
+            Ok(outcome) => outcome,
+            Err(end) => self.broken(command, end),
+        }
+    }
+
+    /// The Node.js with the extensions as they are now, and the extensions that are not in it.
+    async fn ready(&self) -> Result<(Running, Vec<Problem>), End> {
+        let mut state = self.state.lock().await;
+        loop {
+            let (user, built_in) = (self.extensions.clone(), self.built_in.clone());
+            let found = spawn_blocking(move || (find(&user, false), find(&built_in, true).0)).await;
+            let ((mut sources, mut problems), built_in) = found.expect("no code panics while it looks for extensions");
+            sources.extend(built_in);
+            let off = self.settings.get().extensions_off;
+            let mut names = HashSet::new();
+            sources.retain(|source| !off.contains(&source.name.to_string()) && names.insert(source.name.clone()));
+
+            state.put_out_the_suspect();
+            state.out.retain(|_, (source, _)| sources.contains(source));
+            sources.retain(|source| !state.out.contains_key(&source.name));
+            let out = state.out.values();
+            problems.extend(out.map(|(source, reason)| Problem {
+                extension: source.name.to_string(),
+                message: format!("{reason}. It is off until one of its files changes"),
+            }));
+
+            if let Some(current) = state.current.clone().filter(|current| current.sources == sources) {
+                if current.node.answers().await {
+                    problems.extend(current.node.problems.iter().cloned());
+                    return Ok((current, problems));
+                }
+                if state.put_out_the_suspect() {
+                    continue;
+                }
+            }
+
+            // Calls that still run keep the former one.
+            state.current = None;
+            match Node::start(&self.runner, &self.reach, &sources).await {
+                Ok(node) => state.current = Some(Running { sources, node: Arc::new(node) }),
+                Err(end) if state.put_out(&sources, &end) => {}
+                Err(end) => return Err(end),
+            }
+        }
+    }
+
+    fn broken(&self, command: &Command, end: End) -> Outcome {
+        match end.suspect {
+            Some(name) if name == command.extension.to_string() => {
+                let message = format!("the extension {name} ended Node.js: {}", end.message);
+                let folder = self.extensions.display();
+                Outcome::failed(
+                    "extension_failed",
+                    message,
+                    format!("it is off until you change its files in {folder}"),
+                )
+            }
+            Some(name) => {
+                let message = format!("the extension {name} ended Node.js, and this command with it: {}", end.message);
+                Outcome::failed("unavailable", message, "run the command again")
+            }
+            None => {
+                let message = format!("Node.js ended before the command did: {}", end.message);
+                Outcome::failed("unavailable", message, "run the command again")
+            }
+        }
+    }
+}
+
+impl State {
+    /// The one that ended the current Node.js, if it ended. A built-in one loaded well, so it can work again.
+    fn put_out_the_suspect(&mut self) -> bool {
+        let Some(Running { sources, node }) = self.current.clone() else { return false };
+        let ours: Vec<_> = sources.into_iter().filter(|source| !source.is_built_in).collect();
+        node.end().is_some_and(|end| self.put_out(&ours, end))
+    }
+
+    /// Whether the end has a suspect that Node.js can start without.
+    fn put_out(&mut self, sources: &[Source], end: &End) -> bool {
+        let suspect =
+            sources.iter().find(|source| end.suspect.as_ref().is_some_and(|name| *name == source.name.to_string()));
+        let Some(source) = suspect else { return false };
+        self.out.insert(source.name.clone(), (source.clone(), format!("it ended Node.js: {}", end.message)));
+        true
+    }
+}
+
+/// The commands that begin with these words, for someone who does not know the rest.
+fn group(commands: &[Command], argv: &[String]) -> Option<Outcome> {
+    let words: Vec<_> = argv.iter().filter(|word| !NEEDS_NO_COMMAND.contains(&word.as_str())).collect();
+    let is_in = |command: &&Command| {
+        command.words.iter().zip(&words).filter(|(have, want)| have == *want).count() == words.len()
+    };
+    let rows: Vec<_> = commands
+        .iter()
+        .filter(is_in)
+        .map(|command| format!("  hc {}  {}", command.usage, command.description))
+        .collect();
+    (!words.is_empty() && !rows.is_empty()).then(|| Outcome::help(format!("Commands:\n{}\n", rows.join("\n"))))
+}
+
+impl Outcome {
+    fn failed(kind: &str, message: impl Into<String>, hint: impl Into<String>) -> Self {
+        Self::Failed { kind: kind.to_owned(), message: message.into(), hint: hint.into() }
+    }
+
+    fn help(text: String) -> Self {
+        Self::Done { json: serde_json::json!({ "help": text }), text }
+    }
+}
