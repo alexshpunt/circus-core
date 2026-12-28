@@ -181,6 +181,11 @@ impl Keepers {
         Some(Chat { agent: start.program.agent, session, title: start.title })
     }
 
+    /// The terminal that the agent of this session had last. Nothing if the session has none.
+    pub fn address_of(&self, session: &str) -> Option<String> {
+        self.files(session).start().ok()?.terminal
+    }
+
     /// Remembers who started the session. `owner` is a terminal, because the session in it can change.
     pub fn set_owner(&self, session: &str, owner: Option<&str>) -> Result<()> {
         self.files(session).write_owner(owner.unwrap_or_default()).context("write the owner of the helper")
