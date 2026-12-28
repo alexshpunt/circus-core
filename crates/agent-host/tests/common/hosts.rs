@@ -25,7 +25,7 @@ pub const GO: &str = "\x1b[200~Go\x1b[201~\r";
 pub const ESCAPE: &str = "\x1b";
 pub const PATIENCE: Duration = Duration::from_secs(15);
 
-const CORE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-core.mjs");
+pub const CORE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-core.mjs");
 /// The files of all sessions together.
 const SHARED: [&str; 2] = ["circus-host", "host.sock"];
 
@@ -126,6 +126,21 @@ impl Hosts {
     pub fn core(&self, command: &str) {
         let status = Command::new(CORE).args([command, &self.terminal()]).status().unwrap();
         assert!(status.success(), "{command}");
+    }
+
+    /// Kills the keeper before it can say anything. The terminal then has this state, or it is gone.
+    pub fn end_silently(&self, state: Option<&str>) {
+        let terminal = self.terminal();
+        let mut facts: Value = serde_json::from_str(&self.recovery()).unwrap();
+        match state {
+            Some(state) => {
+                facts["state"] = state.into();
+                fs::write(&terminal, facts.to_string()).unwrap();
+            }
+            None => fs::remove_file(&terminal).unwrap(),
+        }
+        let pid = fs::read_to_string(format!("{terminal}.pid")).unwrap();
+        assert!(Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status().unwrap().success());
     }
 
     /// Whether the fake Core has a command to start the terminal again.

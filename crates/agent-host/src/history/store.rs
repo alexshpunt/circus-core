@@ -46,6 +46,16 @@ const MARKS_TABLE: &str = "
         PRIMARY KEY (agent, session)
     ) STRICT;
 ";
+/// The helpers that their owners closed. A window can be away for a long time, but not forever.
+const CLOSED_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS closed (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        time TEXT NOT NULL,
+        PRIMARY KEY (agent, session)
+    ) STRICT;
+";
+const KEEP_CLOSED: &str = "-1 year";
 /// Another host can write for a moment while one ends and the next one starts.
 const WAIT_FOR_LOCK: Duration = Duration::from_secs(5);
 
@@ -118,6 +128,9 @@ impl Store {
     pub fn save(&self, of: Conversation, items: &[Item]) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if is_closed(&change, of)? {
+            return Ok(());
+        }
         for item in items {
             change
                 .prepare_cached(
@@ -137,6 +150,9 @@ impl Store {
     pub fn merge(&self, of: Conversation, mut told: Vec<Item>, now: Option<&str>) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if is_closed(&change, of)? {
+            return Ok(());
+        }
         let settled: Vec<_> = told[..settled_part(&told)].iter().map(|item| item.key.clone()).collect();
         let mut start = 1;
         if now.is_some()
@@ -183,6 +199,9 @@ impl Store {
     pub fn keep_entries(&self, of: Conversation, entries: &[Value]) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if is_closed(&change, of)? {
+            return Ok(());
+        }
         for entry in entries {
             change
                 .prepare_cached(
@@ -192,6 +211,40 @@ impl Store {
                 .execute(params![of.agent, of.session, entry["id"].as_str().unwrap_or_default(), entry.to_string()])?;
         }
         Ok(change.commit()?)
+    }
+
+    /// Deletes the conversation and remembers that it is closed. What its agent still tells is not written any more.
+    pub fn close(&self, of: Conversation) -> Result<()> {
+        let mut database = self.database();
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for table in ["items", "entries", "marks"] {
+            change.execute(
+                &format!("DELETE FROM {table} WHERE agent = ? AND session = ?"),
+                params![of.agent, of.session],
+            )?;
+        }
+        change.execute("DELETE FROM closed WHERE time < datetime('now', ?)", [KEEP_CLOSED])?;
+        change.execute(
+            "INSERT OR REPLACE INTO closed (agent, session, time) VALUES (?, ?, datetime('now'))",
+            params![of.agent, of.session],
+        )?;
+        Ok(change.commit()?)
+    }
+
+    /// Returns whether the conversation was closed.
+    pub fn reopen(&self, of: Conversation) -> Result<bool> {
+        let changed = self
+            .database()
+            .execute("DELETE FROM closed WHERE agent = ? AND session = ?", params![of.agent, of.session])?;
+        Ok(changed > 0)
+    }
+
+    /// The agents and sessions of the closed conversations.
+    pub fn closed(&self) -> Result<Vec<(String, String)>> {
+        let database = self.database();
+        let mut query = database.prepare_cached("SELECT agent, session FROM closed ORDER BY time")?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The items before the one with this key, or the last ones.
@@ -288,6 +341,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     }
     database.execute_batch(ENTRIES_TABLE)?;
     database.execute_batch(MARKS_TABLE)?;
+    database.execute_batch(CLOSED_TABLE)?;
     Ok(database)
 }
 
@@ -325,6 +379,11 @@ fn entries_of(database: &Connection, of: Conversation) -> Result<Vec<Value>> {
         database.prepare_cached("SELECT entry FROM entries WHERE agent = ? AND session = ? ORDER BY rowid")?;
     let texts = query.query_map(params![of.agent, of.session], |row| row.get(0))?;
     texts.map(|text| Ok(serde_json::from_str(&text.map(|text: String| text)?)?)).collect()
+}
+
+fn is_closed(change: &Transaction, of: Conversation) -> Result<bool> {
+    let mut query = change.prepare_cached("SELECT 1 FROM closed WHERE agent = ? AND session = ?")?;
+    Ok(query.exists(params![of.agent, of.session])?)
 }
 
 /// How many of the first items the agent does not change any more. It did not store an item without a time yet. A call
