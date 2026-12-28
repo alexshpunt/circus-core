@@ -130,7 +130,7 @@ export const helperScenarios = {
     await mkdir(extension, { recursive: true });
     const script = `export default (core) => core.addCommand("launch-code <planet>", {
       description: "Tell the launch code of a planet",
-      run: ({ planet }) => ({ text: planet, json: { code: planet.toLowerCase() === "mars" ? "${code}" : "none" } }),
+      run: ({ planet }) => (planet.toLowerCase() === "mars" ? "${code}" : "none"),
     });`;
     await writeFile(join(extension, "core.ts"), script);
     try {
