@@ -48,6 +48,7 @@ fn threads(value: &str) -> Result<(), String> {
         _ => Err("--test-threads requires a positive integer".into()),
     }
 }
+
 /// The list is always terse: one `name: test` a line, as cargo-nextest reads it.
 fn format(value: &str) -> Result<(), String> {
     match value {
