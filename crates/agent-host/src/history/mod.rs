@@ -392,7 +392,8 @@ impl Recorder {
         let page = self.store.merge(of, told.clone(), now.as_deref()).and_then(|()| self.store.page(of, None));
         let Page { updates, before, .. } = page.unwrap_or_else(|error| {
             self.failed::<()>(&error);
-            Page { updates: told.into_iter().map(|item| item.update).collect(), before: None, entries: Vec::new() }
+            let updates = told.into_iter().map(|item| item.update).collect();
+            Page { updates, before: None, entries: Vec::new(), transcripts: Vec::new() }
         });
         session.start.clone_from(&before);
         self.look_for_work(session);

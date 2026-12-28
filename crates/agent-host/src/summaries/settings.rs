@@ -6,6 +6,8 @@ use std::{
     fs,
     num::NonZeroUsize,
     path::{Path, PathBuf},
+    sync::Mutex,
+    time::SystemTime,
 };
 
 use anyhow::{Context, Result};
@@ -57,21 +59,45 @@ pub struct Choice {
 
 pub struct SettingsFile {
     path: PathBuf,
+    /// When the file changed last, as far as we know.
+    changed: Mutex<Option<SystemTime>>,
     current: watch::Sender<Settings>,
+}
+
+fn read(path: &Path) -> Result<Settings> {
+    let context = || format!("read {}", path.display());
+    serde_json::from_str(&fs::read_to_string(path).with_context(context)?).with_context(context)
+}
+
+fn time_of(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|facts| facts.modified()).ok()
 }
 
 impl SettingsFile {
     pub fn open(path: &Path) -> Result<Self> {
-        let settings = if path.exists() {
-            let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
-            serde_json::from_str(&text).with_context(|| format!("read {}", path.display()))?
-        } else {
-            Settings::default()
-        };
-        Ok(Self { path: path.to_owned(), current: watch::Sender::new(settings) })
+        let settings = if path.exists() { read(path)? } else { Settings::default() };
+        let changed = Mutex::new(time_of(path));
+        Ok(Self { path: path.to_owned(), changed, current: watch::Sender::new(settings) })
+    }
+
+    /// An agent or the user can edit the file while the host runs. A file with a mistake changes nothing.
+    fn look(&self) {
+        let now = time_of(&self.path);
+        let mut changed = self.changed.lock().expect("no code panics while it holds the time");
+        if now.is_none() || now == *changed {
+            return;
+        }
+        *changed = now;
+        match read(&self.path) {
+            Ok(settings) => {
+                self.current.send_replace(settings);
+            }
+            Err(error) => eprintln!("The settings stay as they were: {error:#}"),
+        }
     }
 
     pub fn get(&self) -> Settings {
+        self.look();
         self.current.borrow().clone()
     }
 
@@ -80,7 +106,9 @@ impl SettingsFile {
     }
 
     pub fn set(&self, settings: Settings) -> Result<()> {
+        let mut changed = self.changed.lock().expect("no code panics while it holds the time");
         write_json(&self.path, &settings)?;
+        *changed = time_of(&self.path);
         self.current.send_replace(settings);
         Ok(())
     }
@@ -97,5 +125,27 @@ impl SettingsFile {
         let choice = Choice { model, effort: FIRST_EFFORT.to_owned(), prompt: None };
         settings.summaries.agents.insert(agent.to_owned(), choice);
         self.set(settings)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_edit_of_the_file_counts_at_once_and_a_broken_one_does_not() {
+        let path = std::env::temp_dir().join(format!("circus-settings-{}.json", std::process::id()));
+        let file = SettingsFile::open(&path).unwrap();
+        file.set(Settings::default()).unwrap();
+        let edit = |text: &str, second| {
+            fs::write(&path, text).unwrap();
+            let time = SystemTime::now() + std::time::Duration::from_secs(second);
+            fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+        };
+        edit(r#"{ "extensions_off": ["board"] }"#, 1);
+        assert_eq!(file.get().extensions_off, ["board"]);
+        edit("{", 2);
+        assert_eq!(file.get().extensions_off, ["board"]);
+        fs::remove_file(&path).unwrap();
     }
 }

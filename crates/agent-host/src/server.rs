@@ -6,6 +6,7 @@ pub mod commands;
 mod done;
 mod files;
 mod helpers;
+pub mod recordings;
 mod terminals;
 mod titles;
 
