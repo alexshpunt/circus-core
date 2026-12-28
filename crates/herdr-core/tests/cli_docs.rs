@@ -51,7 +51,8 @@ fn reference() -> Reference {
 fn built_in() -> Reference {
     let commands = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-host/src/extensions/commands");
     let folders = std::fs::read_dir(commands.join("built-in")).unwrap().map(|folder| folder.unwrap());
-    let extensions = folders.map(|folder| json!({ "name": folder.file_name().to_str(), "main": folder.path().join("core.ts") }));
+    let extensions =
+        folders.map(|folder| json!({ "name": folder.file_name().to_str(), "main": folder.path().join("core.ts") }));
     let start = json!({ "extensions": extensions.collect::<Vec<_>>() });
     let mut node = Command::new("node")
         .arg(commands.join("runner.mjs"))
