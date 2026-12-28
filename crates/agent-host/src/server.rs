@@ -25,7 +25,7 @@ use axum::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use futures_util::{future, stream};
 use serde::{Deserialize, Serialize};
@@ -186,6 +186,8 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/search", post(search))
         .route("/profiles", get(helpers::list_profiles))
         .route("/settings", get(tell_settings).put(change_settings))
+        .route("/shells", get(terminals::list_shells).post(terminals::start_shell))
+        .route("/shells/{id}", delete(terminals::end_shell))
         .route("/terminals/{id}/attach", post(terminals::attach))
         .route("/terminals/{id}/chat", get(terminals::chat))
         .route("/terminals/{id}/output", get(terminals::output))
