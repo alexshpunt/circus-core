@@ -19,6 +19,9 @@ pub const WORK_PART: &str = "app.circus/workPart";
 /// Where the agent works now. It can move to another folder and keep its session.
 pub const FOLDER: &str = "app.circus/folder";
 
+/// What ACP does not tell about a terminal in the background. Its presence tells it from the terminal of a call.
+pub const BACKGROUND: &str = "app.circus/background";
+
 /// Adds one of our own fields to an update.
 pub fn add_meta(update: &mut Value, key: &str, value: &Value) {
     if value.is_null() {

@@ -46,7 +46,7 @@ The same [scenarios](../README.md#scenarios) ran on 2026-12-25 with `codex-acp` 
 | Question to the user | Only in the plan mode | Yes | Dialogs of extensions. One that needs the terminal interface fails | Yes. No field is required |
 | `requires_action` | Yes | Yes | No, only the open request | No, only the open request |
 | Subagents | `subagent_update`, `session_message` | The same | Pi has none. Extensions add them as plain tools | `subagent_update`, only while a prompt runs |
-| Work in the background | Listed in `state_update`. The agent stays idle at its end | Listed. The agent starts to work again by itself | Not listed. An extension can start the work again | Not listed. The agent writes its answer while its state is `idle` |
+| Work in the background | Listed in `state_update`. The agent stays idle at its end | Listed. The agent starts to work again by itself | Pi does not tell it. The host lists the background terminals of Pi that Herdr Core knows. An extension can start the work again | Not listed. The agent writes its answer while its state is `idle` |
 | User message | `user_message_chunk` live | `user_message` | `user_message` | `user_message`. Its ID is different in the replay |
 | Tokens | `token_usage` for each model call | `usage` when it gets idle | `token_usage` for each model call | `token_usage` once for each prompt |
 | Fork | Default model and a new title | Settings of the parent, title with "(fork)" | Settings of the parent | The model of the parent, title with "(fork #1)" |
@@ -131,6 +131,7 @@ The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/
 | Time of an old message | A replay comes at once, without the original times | `_meta` key `app.circus/time` of each update in a replay |
 | Folder of a session that moves, such as with Teleport | ACP has one `cwd` for the life of a session | `_meta` key `app.circus/folder` of the answer that opens the session, and of `session_info_update` after each move. The converter finds it in the header of a new session file |
 | Sessions on disk | The RPC mode of Pi has no list | `session/list` with `cwd` asks the session manager of Pi. Without `cwd` it has only the open sessions, because Pi reads each file for a list |
+| Terminal in the background | ACP does not tell its name, its machine and its times, or which call started it | `_meta` key `app.circus/background` of `terminal_update`: `name`, `machine` (`null` for the one of the host), `program` (what runs in it now), `toolCallId`, `startedAt` and `endedAt`. The key also says that the terminal is not a part of the conversation. The output is not in the updates, because a server can print for days: `GET /terminals/<id>/output` returns its end as plain text |
 | `bash` command of the user | A terminal in ACP belongs to the agent | Request `_app.circus/session/shell`. The output uses `terminal_update` |
 
 ### Not converted

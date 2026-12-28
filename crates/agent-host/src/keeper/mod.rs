@@ -13,6 +13,7 @@ mod recovery;
 mod relations;
 mod reports;
 mod serve;
+mod terminals;
 mod transcript;
 mod watch;
 
@@ -32,6 +33,7 @@ pub use client::{Keepers, KeptProcess, Past};
 pub use door::{Door, Knock};
 pub use mail::Letter;
 pub use serve::serve;
+pub use terminals::{CommandTerminal, Terminals, background_of};
 
 /// The newest program that has the `keep` command. The path stays when a build goes away. Herdr Core is this program
 /// too, under this name.
