@@ -1,13 +1,14 @@
 //! The files of the journal. The oldest ones go away, so that they do not fill the disk.
 
 use std::{
+    cmp::Reverse,
     fs::{self, File},
     io,
     path::Path,
     sync::Arc,
 };
 
-use jiff::{Timestamp, ToSpan, civil::DateTime};
+use jiff::{Timestamp, ToSpan, civil::DateTime, tz::TimeZone};
 
 use super::lines::Position;
 
@@ -26,17 +27,16 @@ pub struct Segment {
 }
 
 impl Segment {
-    /// `last` is the time of the file before this one. The clock can go back, but the names must not.
-    pub fn create(folder: &Path, start: Position, last: Option<Timestamp>) -> io::Result<Self> {
-        let next_after = |time: Timestamp| time.saturating_add(1.millisecond()).map_err(io::Error::other);
-        let mut time = Timestamp::now();
-        if let Some(last) = last {
-            time = time.max(next_after(last)?);
-        }
+    /// The clock can go back, but the names of new files must not: the oldest ones go away.
+    pub fn create(folder: &Path, start: Position) -> io::Result<Self> {
         loop {
+            let newest = journals(folder)?.into_iter().map(|(time, _)| time).max();
+            let next = newest.map(|time| time.checked_add(1.millisecond())).transpose().map_err(io::Error::other)?;
+            let time = next.map_or_else(Timestamp::now, |next| next.max(Timestamp::now()));
             match File::options().read(true).write(true).create_new(true).open(folder.join(name_of(time))) {
                 Ok(file) => return Ok(Self { file: Arc::new(file), time, start, marks: Vec::new() }),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => time = next_after(time)?,
+                // Another host was faster.
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
             }
         }
@@ -47,32 +47,37 @@ impl Segment {
     }
 }
 
+/// The time and the size of each file in the folder. The user chooses the folder, so it can have other files.
+fn journals(folder: &Path) -> io::Result<Vec<(Timestamp, u64)>> {
+    let mut journals = Vec::new();
+    for file in fs::read_dir(folder)? {
+        let file = file?;
+        let time = file.file_name().to_str().and_then(|name| DateTime::strptime(NAME_FORMAT, name).ok());
+        if let Some(time) = time.and_then(|time| time.to_zoned(TimeZone::UTC).ok()) {
+            journals.push((time.timestamp(), file.metadata()?.len()));
+        }
+    }
+    Ok(journals)
+}
+
 fn name_of(time: Timestamp) -> String {
     time.strftime(NAME_FORMAT).to_string()
 }
 
 /// Keeps the newest files that together have at most `limit` bytes, and the last one in any case: the reason for a
-/// restart is there. Returns the name of the oldest one that stays.
-pub fn remove_old_files(folder: &Path, limit: u64) -> io::Result<Option<String>> {
-    let mut journals = Vec::new();
-    for file in fs::read_dir(folder)? {
-        let file = file?;
-        // The user chooses the folder, so it can have other files.
-        let name = file.file_name().into_string().ok();
-        if let Some(name) = name.filter(|name| DateTime::strptime(NAME_FORMAT, name).is_ok()) {
-            journals.push((name, file.metadata()?.len()));
-        }
-    }
-    journals.sort_unstable_by(|(a, _), (b, _)| b.cmp(a));
+/// restart is there. Returns the time of the oldest one that stays.
+pub fn remove_old_files(folder: &Path, limit: u64) -> io::Result<Option<Timestamp>> {
+    let mut journals = journals(folder)?;
+    journals.sort_unstable_by_key(|(time, _)| Reverse(*time));
 
     let mut kept = 0;
     let mut oldest = None;
-    for (name, size) in journals {
+    for (time, size) in journals {
         kept += size;
         if oldest.is_some() && kept > limit {
-            fs::remove_file(folder.join(name))?;
+            fs::remove_file(folder.join(name_of(time)))?;
         } else {
-            oldest = Some(name);
+            oldest = Some(time);
         }
     }
     Ok(oldest)
@@ -113,6 +118,16 @@ mod tests {
         );
         remove_old_files(&folder, 100).unwrap();
         assert_eq!(names(&folder), ["2026-01-03T00-00-00.000Z.jsonl", "2026-01-04T00-00-00.000Z.jsonl"]);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn new_file_is_the_newest_after_the_clock_went_back() {
+        let folder = folder_with("clock", &[("2999-01-01T00-00-00.000Z.jsonl", 500)]);
+        let segment = Segment::create(&folder, Position::default()).unwrap();
+        assert_eq!(segment.name(), "2999-01-01T00-00-00.001Z.jsonl");
+        assert_eq!(remove_old_files(&folder, 100).unwrap(), Some(segment.time));
+        assert_eq!(names(&folder), [segment.name()]);
         fs::remove_dir_all(folder).unwrap();
     }
 

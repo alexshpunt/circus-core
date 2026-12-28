@@ -69,7 +69,9 @@ impl Window {
 
     /// Which run of the host this window has.
     async fn journal_name(&mut self) -> String {
-        self.ask("GET", "/journal", None).await.0[JOURNAL].to_str().unwrap().to_owned()
+        let headers = self.ask("GET", "/journal", None).await.0;
+        assert_eq!(headers["circus-journal-first"], "1", "the file is far from its limit");
+        headers[JOURNAL].to_str().unwrap().to_owned()
     }
 
     async fn journal(&mut self) -> Journal {

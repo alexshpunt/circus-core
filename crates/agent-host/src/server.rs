@@ -367,8 +367,8 @@ async fn stream_journal(
 ) -> impl IntoResponse {
     let last_seen = headers.get(LAST_EVENT_HEADER).and_then(|value| value.to_str().ok()?.parse().ok()).unwrap_or(0);
 
-    let first = host.journal.first();
     let reader = host.journal.read_after(last_seen);
+    let first = reader.first();
     let reader = if native { reader } else { reader.without_native() };
     // An error ends the stream, and its reader connects again.
     let events = stream::try_unfold((reader, true), async |(mut reader, is_past)| {

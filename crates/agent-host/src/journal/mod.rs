@@ -119,7 +119,7 @@ impl Journal {
         if let Err(error) = remove_old_files(folder, limits.old_files()) {
             eprintln!("Old journals stay in {}: {error}", folder.display());
         }
-        let first = Segment::create(folder, Position::default(), None)
+        let first = Segment::create(folder, Position::default())
             .with_context(|| format!("create a journal in {}", folder.display()))?;
         let path = folder.join(first.name());
 
@@ -139,11 +139,6 @@ impl Journal {
     pub fn name(&self) -> String {
         let name = self.path.file_name().expect("the journal is a file");
         name.to_string_lossy().into_owned()
-    }
-
-    /// The first number from which the journal has all lines. Before it, a reader gets only the ones that still count.
-    pub fn first(&self) -> usize {
-        self.lines.first()
     }
 
     /// Adds the entry and returns its number. The readers get it at once. The file gets it as soon as the disk can.

@@ -148,15 +148,17 @@ async fn files_of_a_long_run_stay_below_the_limit() {
     assert!(all <= SMALL.all_files + line, "{sizes:?}");
     assert!(all > SMALL.all_files / 2, "{sizes:?}");
 
+    let first = journal.read_after(0).first();
     // Each of them has a place in a file that is gone, or at the end of one.
     let last = FILLER_LINES + 1;
-    for last_seen in [0, 1, last / 2, journal.first() - 2, journal.first() - 1, journal.first(), last - 1] {
+    for last_seen in [0, 1, last / 2, first - 2, first - 1, first, last - 1] {
         let mut reader = journal.read_after(last_seen);
-        for seq in journal.first().max(last_seen + 1)..=last {
+        for seq in first.max(last_seen + 1)..=last {
             assert_eq!(next(&mut reader).await.0, seq);
         }
     }
-    assert_eq!(next(&mut slow).await.0, journal.first());
+    // It would not know that it missed lines.
+    assert!(slow.next().await.is_err());
     fs::remove_dir_all(folder).unwrap();
 }
 
@@ -179,13 +181,14 @@ async fn late_window_learns_what_still_counts() {
     fill(&journal);
     write(&journal, json!("last"));
 
-    assert!(journal.first() > 3);
     let mut window = journal.read_after(0).without_native();
+    let first = window.first();
+    assert!(first > 3);
     assert_eq!(next(&mut window).await, (2, open));
     let mut seen = 0;
     while let Some(line) = window.next_past().await.unwrap() {
         if seen == 0 {
-            assert_eq!(line.seq, journal.first());
+            assert_eq!(line.seq, first);
         }
         seen = line.seq;
     }

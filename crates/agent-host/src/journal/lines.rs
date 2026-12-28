@@ -212,14 +212,13 @@ impl Lines {
 
     /// Starts the next file and removes the oldest ones, also those of former runs.
     fn start_segment(&self, start: Position) -> io::Result<Arc<File>> {
-        let last = self.queue().segments.back().map(|segment| segment.time);
-        let next = Segment::create(&self.folder, start, last)?;
+        let next = Segment::create(&self.folder, start)?;
         let file = next.file.clone();
         self.queue().segments.push_back(next);
 
         match remove_old_files(&self.folder, self.limits.old_files()) {
             // A reader that is in one of them has it open and reads on.
-            Ok(Some(oldest)) => self.queue().segments.retain(|segment| segment.name() >= oldest),
+            Ok(Some(oldest)) => self.queue().segments.retain(|segment| segment.time >= oldest),
             Ok(None) => {}
             Err(error) => eprintln!("Old journals stay in {}: {error}", self.folder.display()),
         }
