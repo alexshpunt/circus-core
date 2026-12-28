@@ -1,0 +1,61 @@
+# Extensions
+
+An extension adds commands to `hc`. It is a TypeScript file, so it needs no build. All agents and people on the machine can run its commands, and `hc --skill` and `hc --help` list them.
+
+It needs [Node.js](https://nodejs.org) 22.18 or later. Extensions do not work on Windows without WSL.
+
+## Write one
+
+Put this into `~/.circus/extensions/notes/core.ts`:
+
+```ts
+import { appendFile } from "node:fs/promises";
+import { join } from "node:path";
+
+export default function (core) {
+  core.addCommand("notes add <text>", {
+    description: "Write a line to notes.md in this folder",
+    options: {
+      tag: { value: "TAG", multiple: true, description: "A word to find the note by" },
+      urgent: { description: "Put a mark before the note" },
+    },
+    async run({ text, tag = [], urgent }, { folder }) {
+      const line = [urgent ? "!" : "-", text, ...tag.map((name) => `#${name}`)].join(" ");
+      await appendFile(join(folder, "notes.md"), `${line}\n`);
+      return { text: `Noted: ${text}`, json: { line } };
+    },
+  });
+}
+```
+
+Then run it:
+
+```bash
+hc notes add "Buy milk" --tag shop
+```
+
+A saved change works in the next call. A command that runs already finishes with the old code. What the extension had only in memory is lost.
+
+The name of the folder is the name of the extension. It has only small letters, digits and `-`. A `package.json` can name another script or another name: `{ "circus": { "name": "notes", "core": "./src/core.ts" } }`. Node.js does not run TypeScript inside `node_modules`, so a package there must contain JavaScript.
+
+## The interface
+
+`core.addCommand(usage, command)` adds a command.
+
+- `usage` has the words of the command and then its arguments: `<name>` is required, `[name]` is optional, and `[name...]` or `<name...>` takes all the rest as a list.
+- `options` are by their name. One with a `value` takes a text, and one without is a switch. With `multiple` it can come several times, and `run` gets a list.
+- `run(args, context)` gets the arguments and options by their names. `context` has the `folder` of the caller, its `terminal` if it has one, and `caller`, the name that the core knows it by.
+- `run` returns a text, or `{ text, json }`. A person sees the text, and a program or an agent gets the JSON.
+- An error that `run` throws becomes the error of the command, with exit code 1. Give it a `kind` and a `hint` if the caller can do something about it: `Object.assign(new Error("no such note"), { kind: "not_found", hint: "see hc notes ls" })`.
+
+`core.call(method, params)` calls the API of the core, such as `core.call("terminal.list", {})`. `hc schema` shows all methods.
+
+`core.host(method, path, body)` asks the [agent host](../crates/agent-host/README.md#requests), such as `core.host("GET", "/helpers")`.
+
+## Rules
+
+- A command of `hc` itself always wins. An extension cannot replace `hc send`.
+- An extension of yours replaces a built-in one with the same name. [Helpers](../crates/agent-host/src/extensions/commands/built-in/helpers/core.ts), which has `hc agents start`, is built in.
+- All extensions run in one Node.js and can do everything that you can. Install only code that you trust.
+- One that ends Node.js or blocks it for 5 seconds stays off until one of its files changes. Commands of other extensions that ran at that moment fail, and work again in the next call. Terminals and chats do not notice it.
+- What an extension prints goes to the log of the host, `agents.log` in the state folder of the core.

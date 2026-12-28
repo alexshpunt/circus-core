@@ -64,6 +64,16 @@ For all extensions:
 - An extension of Pi can write a message in the name of the user, such as Plannotator after an approval. Directly before such a message, the bridge stores a `custom` entry `circus:extension-message` with the time of the message. The message gets `_meta["app.circus/fromExtension"]`. A message without it counts as one of the user.
 - `_app.circus/entries` gives the interface the `custom` entries of the session whose type is in `circus.entries`. The host keeps a copy of them, and the last page of the history has it as `entries`. So the interface has them while the agent sleeps.
 
+#### Commands of `hc`
+
+An extension can also add commands to `hc`, for all agents and without a window ([how to write one](../../docs/extensions.md)). [commands](./src/extensions/commands/mod.rs) runs them.
+
+- One Node.js runs all of them, because one for each takes about 25 MB. It starts with the first command and runs [runner.mjs](./src/extensions/commands/runner.mjs), which the host talks to in lines of JSON.
+- Before each command the host compares the names, sizes and times of the files of all extensions, without `node_modules`. After a change it starts a new Node.js, because Node.js cannot unload a module. The former one ends after its last command.
+- While a command runs, the host asks Node.js each second whether it still answers. After 5 seconds without an answer it is over.
+- When Node.js ends, the host takes the extension that caused it out until its files change. It knows the extension from the error, from what was loading, or else it takes the command that started last. This guess can be wrong. Then the right one follows with the next crash.
+- [Helpers](./src/extensions/commands/built-in/helpers/core.ts) is built in and never goes out because of a command, so `hc agents start` stays.
+
 ### History
 
 The host writes each message, call and compaction to a SQLite file as the agent tells it. It never reads the session files of the agents.
@@ -206,6 +216,8 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /folders?within=dev` | `{home, folders}`: the home of the user, and the names of the folders in this folder of it |
 | `GET /helpers` | The chats that agents started with `hc agents start`: `[{agent, session, folder, title, owner, with_user}]`. `owner` is `{agent, session}` or `null`. `with_user` tells that the user wrote to the helper, so its owner hears nothing from it. After each start and each change of the owner or of `with_user`, also by a command of an agent, the journal has the note `_circus/helpers_changed` |
 | `POST /helpers` | Starts a helper: `{owner, agent, folder, fork, model, options}` |
+| `GET /commands` | The commands of the extensions that are on, and the extensions that do not work: `{commands: [{extension, words, usage, description, help}], problems: [{extension, message}]}` |
+| `POST /commands` | Runs one: `{argv, folder, terminal, caller}`, with the words after `hc`. The answer is `{done: {text, json}}`, `{failed: {kind, message, hint}}` or `{unknown: {problems}}`. Status 200 in all three cases, because the failure is for the caller of `hc` |
 | `GET /helpers/closed` | The helpers that their owners closed in the last year: `[{agent, session}]`. A window takes these chats away, also one that was closed meanwhile. After each change the journal has the note `_circus/helpers_changed`. A `session/resume` takes the session out of the list |
 | `POST /helpers/closed` | Closes a helper with all helpers under it and deletes their conversations: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |

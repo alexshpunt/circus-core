@@ -143,12 +143,12 @@ impl Commands {
     }
 
     pub async fn list(&self) -> Result<Listed, End> {
-        let (node, problems) = self.ready().await?;
+        let (Running { node, .. }, problems) = self.ready().await?;
         Ok(Listed { commands: node.commands.clone(), problems })
     }
 
     pub async fn run(&self, Request { argv, context }: Request) -> Outcome {
-        let (node, problems) = match self.ready().await {
+        let (Running { sources, node }, problems) = match self.ready().await {
             Ok(ready) => ready,
             Err(end) => return Outcome::failed("unavailable", end.message, ""),
         };
@@ -164,14 +164,16 @@ impl Commands {
         if rest.iter().take_while(|word| *word != "--").any(|word| NEEDS_NO_COMMAND.contains(&word.as_str())) {
             return Outcome::help(command.help.clone());
         }
-        match node.run(command, Some(command.extension.clone()), rest, &context).await {
+        let is_ours = |source: &&Source| source.name == command.extension && !source.is_built_in;
+        let suspect = sources.iter().find(is_ours).map(|source| source.name.clone());
+        match node.run(command, suspect, rest, &context).await {
             Ok(outcome) => outcome,
             Err(end) => self.broken(command, end),
         }
     }
 
     /// The Node.js with the extensions as they are now, and the extensions that are not in it.
-    async fn ready(&self) -> Result<(Arc<Node>, Vec<Problem>), End> {
+    async fn ready(&self) -> Result<(Running, Vec<Problem>), End> {
         let mut state = self.state.lock().await;
         loop {
             let (user, built_in) = (self.extensions.clone(), self.built_in.clone());
@@ -191,10 +193,10 @@ impl Commands {
                 message: format!("{reason}. It is off until one of its files changes"),
             }));
 
-            if let Some(Running { node, .. }) = state.current.clone().filter(|current| current.sources == sources) {
-                if node.answers().await {
-                    problems.extend(node.problems.iter().cloned());
-                    return Ok((node, problems));
+            if let Some(current) = state.current.clone().filter(|current| current.sources == sources) {
+                if current.node.answers().await {
+                    problems.extend(current.node.problems.iter().cloned());
+                    return Ok((current, problems));
                 }
                 if state.put_out_the_suspect() {
                     continue;
