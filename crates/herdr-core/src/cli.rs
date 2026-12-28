@@ -264,8 +264,12 @@ pub fn main() -> i32 {
     if is_unknown && let Some(result) = extensions::run(&args) {
         let json = piped || args.iter().take_while(|a| *a != "--").any(|a| a == "--json");
         return match result {
-            Ok(out) => {
+            Ok(extensions::Answer::Done(out)) => {
                 print(&out, json);
+                0
+            }
+            Ok(extensions::Answer::Help(text)) => {
+                print!("{text}");
                 0
             }
             Err(err) => fail(&err, json),
