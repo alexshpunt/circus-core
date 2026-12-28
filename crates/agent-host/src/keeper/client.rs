@@ -11,6 +11,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use serde::Serialize;
 use serde_json::Value;
 use tokio::{
     io::AsyncWriteExt,
@@ -89,6 +90,14 @@ pub struct Helper {
     pub with_user: bool,
 }
 
+/// The chat behind an address of the core.
+#[derive(Serialize)]
+pub struct Chat {
+    pub agent: String,
+    pub session: String,
+    pub title: Option<String>,
+}
+
 /// An agent behind its keeper. It works on when this value drops.
 pub struct KeptProcess {
     lines: mpsc::UnboundedSender<String>,
@@ -153,6 +162,12 @@ impl Keepers {
     pub fn session_in(&self, terminal: &str) -> Option<Knock> {
         let (session, start) = session_in(&self.folder, terminal)?;
         Some(Knock::new(&session, &start))
+    }
+
+    /// The chat of the agent in this terminal, with the title that it had last.
+    pub fn chat_in(&self, terminal: &str) -> Option<Chat> {
+        let (session, start) = session_in(&self.folder, terminal)?;
+        Some(Chat { agent: start.program.agent, session, title: start.title })
     }
 
     /// Remembers who started the session. `owner` is a terminal, because the session in it can change.

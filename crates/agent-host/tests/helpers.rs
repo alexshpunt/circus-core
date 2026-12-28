@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 
 use common::{
-    ask, empty_history,
+    ask, empty_history, exchange,
     hosts::{Folder, Hosts, until},
     records, serve,
 };
@@ -115,6 +115,22 @@ async fn an_agent_renames_its_own_chat() {
     };
     until("the title", || !told().is_empty()).await;
     assert_eq!(told(), [json!([chat["session"], "Fix the login"])]);
+
+    // A message of this agent to another one has only the address of its terminal.
+    let path = |terminal: &str| format!("/terminals/{}/chat", terminal.replace('/', "%2F"));
+    let mut found = Value::Null;
+    // The keeper stores the title just after the windows hear it.
+    for _ in 0..100 {
+        let answer = ask(address, "GET", &path(chat["terminal"].as_str().unwrap()), "").await;
+        found = serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer}"));
+        if found["title"] == "Fix the login" {
+            break;
+        }
+        sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(found, json!({ "agent": "fake", "session": chat["session"], "title": "Fix the login" }));
+    let unknown = exchange(address, "GET", &path("none"), "", "").await;
+    assert!(unknown.starts_with("HTTP/1.1 404"), "{unknown}");
 
     let before = records(&journal).len();
     for refused in
