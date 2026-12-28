@@ -267,24 +267,18 @@ fn connect_carries_the_protocol_over_stdio() {
 }
 
 #[test]
-fn help_is_for_people_and_points_agents_to_their_own() {
+fn help_leads_to_the_one_manual() {
     let s = Session::new();
     let out = |args: &[&str]| String::from_utf8(s.hc(args).stdout).unwrap();
     let help = out(&["--help"]);
-    assert!(help.trim_end().ends_with("Agent? Run: hc --skill"), "{help}");
+    assert_eq!(help.lines().count(), 1, "{help}");
+    assert!(help.contains("hc --skill") && help.contains("hc <command> --help"), "{help}");
     assert_eq!(out(&["help"]), help);
     assert_eq!(out(&["-h"]), help);
     let agent = out(&["--skill"]);
     assert!(agent.lines().count() < 500, "skill must stay under 500 lines");
     // The manual is read, not installed: only its embedded stub is a skill.
     assert!(!agent.starts_with("---"), "manual has no skill frontmatter");
-    let names =
-        |text: &str, name: &str| text.split(|c: char| !c.is_ascii_alphanumeric() && c != '-').any(|word| word == name);
-    let for_people = ["events", "connect", "server", "schema", "update"];
-    for name in herdr_core::cli::command_names() {
-        assert!(names(&help, &name), "help misses `{name}`");
-        assert!(for_people.contains(&name.as_str()) || names(&agent, &name), "skill misses `{name}`");
-    }
     // Per-command help is still there.
     assert!(String::from_utf8(s.hc(&["run", "--help"]).stdout).unwrap().contains("--outlive-parent"));
 }

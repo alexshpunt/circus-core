@@ -1,6 +1,6 @@
 # Reference for the hc command line
 
-Details that the short agent manual (`hc --skill`) leaves out. They describe this fork,
+Details that the manual (`hc --skill`) leaves out. They describe this fork,
 [docs/FORK.md](./FORK.md) lists what it changes. Exact flags: `hc <command> --help`.
 
 ## Agents with helpers
