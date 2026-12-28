@@ -3,10 +3,14 @@
 
 mod common;
 
-use std::{env, fs, path::PathBuf, process::Command, sync::Arc};
+use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command, sync::Arc};
 
 use agent_host::{
-    extensions::commands::{Commands, Context, Outcome, Reach, Request},
+    extensions::{
+        Extensions,
+        brought::Brought,
+        commands::{Commands, Context, Outcome, Reach, Request},
+    },
     summaries::{Settings, SettingsFile},
 };
 use axum::{Json, Router, http::StatusCode, routing::get};
@@ -38,7 +42,7 @@ impl Home {
         let folder = env::temp_dir().join(format!("circus-commands-{name}-{}", std::process::id()));
         fs::create_dir_all(folder.join("extensions")).unwrap();
         let settings = Arc::new(SettingsFile::open(&folder.join("settings.json")).unwrap());
-        let reach = Reach { core: "hc".into(), host: folder.join("host.sock") };
+        let reach = Reach { core: folder.join("hc"), host: folder.join("host.sock") };
         let commands =
             Commands::open_in(folder.join("extensions"), &folder.join("host"), settings.clone(), reach).unwrap();
         Self { folder, settings, commands: Arc::new(commands) }
@@ -56,8 +60,19 @@ impl Home {
         self.write(extension, &format!("export default (core) => core.addCommand('{extension}', {run});"));
     }
 
+    /// The interface brings these extensions.
+    fn bring(&self, brought: Value) {
+        let extensions = Extensions::open_in(self.folder.clone(), self.folder.join("host/extensions.json"));
+        extensions.bring(&serde_json::from_value::<Vec<Brought>>(brought).unwrap()).unwrap();
+    }
+
     async fn run(&self, line: &str) -> Outcome {
-        let context = Context { folder: self.folder.clone(), terminal: None, caller: "ppid:1".into() };
+        self.run_in(None, line).await
+    }
+
+    async fn run_in(&self, terminal: Option<&str>, line: &str) -> Outcome {
+        let terminal = terminal.map(str::to_owned);
+        let context = Context { folder: self.folder.clone(), terminal, caller: "ppid:1".into() };
         let argv = line.split(' ').map(str::to_owned).collect();
         self.commands.run(Request { argv, context }).await
     }
@@ -268,6 +283,110 @@ async fn an_extension_of_the_user_stands_in_place_of_a_built_in_one() {
     home.add("helpers", "return 'mine';");
     others.insert(0, "helpers".to_owned());
     assert_eq!(owner().await, others);
+}
+
+#[tokio::test]
+async fn an_extension_of_the_interface_has_its_commands_without_a_window() {
+    let home = Home::new("brought");
+    let bring = |word: &str| {
+        let main = "import { word } from './words/one.ts';
+            export default (core) => core.addCommand('smile', { description: 'A test', run: () => word });";
+        let package = r#"{ "circus": { "name": "smile", "core": "./main.ts" } }"#;
+        let word = format!("export const word: string = '{word}';");
+        let files = json!({ "package.json": package, "main.ts": main, "words/one.ts": word });
+        home.bring(json!([{ "name": "smile", "files": files }, { "name": "quiet" }]));
+    };
+    bring("one");
+    assert_eq!(home.text("smile").await, "one");
+    bring("two");
+    assert_eq!(home.text("smile").await, "two");
+
+    home.turn_off(&["smile"]);
+    assert!(home.broken("smile").await.is_empty());
+    home.turn_off(&[]);
+    home.add("smile", "return 'mine';");
+    assert_eq!(home.text("smile").await, "mine");
+    fs::remove_dir_all(home.folder.join("extensions/smile")).unwrap();
+    assert_eq!(home.text("smile").await, "two");
+
+    // Each new window brings them again, and Node.js goes on.
+    let file = home.folder.join("host/brought/smile/main.ts");
+    let changed = || fs::metadata(&file).unwrap().modified().unwrap();
+    let before = changed();
+    bring("two");
+    assert_eq!(changed(), before);
+    home.bring(json!([{ "name": "smile" }]));
+    assert!(home.broken("smile").await.is_empty());
+}
+
+#[tokio::test]
+async fn one_of_the_interface_that_kills_node_is_out_until_it_changes() {
+    let home = Home::new("brought-kills");
+    let bring = |code: &str| {
+        let main = format!(
+            "export default (core) => core.addCommand('smile', {{ description: 'A test', run: async () => {{ {code} }} }});"
+        );
+        home.bring(json!([{ "name": "smile", "files": { "core.ts": main } }]));
+    };
+    bring("process.kill(process.pid, 'SIGKILL'); await new Promise(() => {});");
+    assert_eq!(home.failure("smile").await.0, "extension_failed");
+    assert_eq!(home.broken("smile").await, ["smile"]);
+    bring("return 'good';");
+    assert_eq!(home.text("smile").await, "good");
+}
+
+#[test]
+fn a_file_stays_in_the_folder_of_its_extension() {
+    for path in ["../other/core.ts", "/tmp/core.ts", "a/../../core.ts", ""] {
+        let brought = json!({ "name": "smile", "files": { path: "" } });
+        assert!(serde_json::from_value::<Brought>(brought).is_err(), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn an_extension_knows_the_chat_of_the_agent_that_calls_it() {
+    let home = Home::new("chat");
+    // An agent runs in t1 and in t3, and its command runs in t2. The host knows only the agent in t1.
+    let core = r#"#!/usr/bin/env node
+        let line = "";
+        process.stdin.on("data", (part) => (line += part)).on("end", () => {
+          const { terminal } = JSON.parse(line).params;
+          const result = terminal === "t2" ? { parent: "t1" } : { status: "working" };
+          console.log(JSON.stringify({ id: 1, result }));
+        });"#;
+    let program = home.folder.join("hc");
+    fs::write(&program, core).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let host = UnixListener::bind(home.folder.join("host.sock")).unwrap();
+    let chat = json!({ "agent": "claude", "session": "s1", "title": "A title" });
+    let answers = Router::new().route("/terminals/t1/chat", get(async || Json(chat)));
+    tokio::spawn(async move { axum::serve(host, answers).await });
+    home.add("where", "return { text: 'here', json: { chat: await core.ownChat(context) } };");
+
+    let own = json!({ "agent": "claude", "session": "s1" });
+    for (terminal, expected) in [(Some("t2"), own), (Some("t3"), Value::Null), (None, Value::Null)] {
+        let Outcome::Done { json, .. } = home.run_in(terminal, "where").await else { panic!("{terminal:?} failed") };
+        assert_eq!(json["chat"], expected, "{terminal:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_extension_keeps_a_key_that_only_the_user_can_read() {
+    let home = Home::new("keys");
+    let code = "
+        process.env.HOME = context.folder;
+        const before = await core.keys.get('gifs');
+        await core.keys.set('gifs', 'secret');
+        const kept = await core.keys.get('gifs');
+        await core.keys.set('other', 'more');
+        await core.keys.set('other', undefined);
+        return `${before} ${kept} ${await core.keys.get('other')}`;";
+    home.add("keep", code);
+    assert_eq!(home.text("keep").await, "undefined secret undefined");
+    let file = home.folder.join(".circus/keep-keys.json");
+    let kept: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(kept.as_object().unwrap().keys().collect::<Vec<_>>(), ["gifs"]);
+    assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
 }
 
 /// The extension itself is TypeScript.

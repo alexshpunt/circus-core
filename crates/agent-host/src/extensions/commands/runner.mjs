@@ -8,6 +8,9 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { refusal } from "./json-files.mjs";
+import { keysOf } from "./keys.mjs";
+
 const exit = process.exit.bind(process);
 const print = process.stdout.write.bind(process.stdout);
 const tell = (message) => print(`${JSON.stringify(message)}\n`);
@@ -24,9 +27,6 @@ const commands = [];
 let extensions = [];
 
 const textOf = (error) => (error instanceof Error ? error.message || error.name : String(error));
-
-/** An error with a kind and a hint, as the API of Herdr Core has them. */
-const refusal = (kind, message, hint = "") => Object.assign(new Error(message), { kind, hint });
 
 /** Nobody waits for the code that failed, so the state of the process is unknown now. */
 process.on("uncaughtException", (error) => {
@@ -180,11 +180,27 @@ async function ask(socketPath, method, path, body) {
     asked.on("error", reject);
     asked.end(body === undefined ? undefined : JSON.stringify(body));
   });
-  if (status >= 300) throw refusal(status < 500 ? "invalid_params" : "unavailable", text);
+  if (status >= 300) {
+    throw Object.assign(refusal(status < 500 ? "invalid_params" : "unavailable", text), { status });
+  }
   return type?.startsWith("application/json") ? JSON.parse(text) : text;
 }
 
-async function load({ name, main }, { core: program, host }) {
+/** The chat of the agent that runs a command. An agent that somebody started by hand has none. */
+async function ownChat({ core, host }, terminal) {
+  const own = await ownAgent(core, terminal);
+  if (!own) return null;
+  try {
+    const { agent, session } = await ask(host, "GET", `/terminals/${encodeURIComponent(own)}/chat`);
+    return { agent, session };
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+}
+
+async function load({ name, main }, reach) {
+  const { core: program, host } = reach;
   tell({ loading: name });
   try {
     await running.run(name, async () => {
@@ -195,6 +211,8 @@ async function load({ name, main }, { core: program, host }) {
         call: (method, params) => call(program, method, params),
         host: (method, path, body) => ask(host, method, path, body),
         ownAgent: ({ terminal }) => ownAgent(program, terminal),
+        ownChat: ({ terminal }) => ownChat(reach, terminal),
+        keys: keysOf(name),
       });
     });
   } catch (error) {

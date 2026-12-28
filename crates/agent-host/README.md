@@ -29,6 +29,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | `settings.json` | The settings of the interface. An edit of the file counts too |
 | `recordings/` | The voice messages, with their words in a `.txt` next to each one |
 | `extensions.json` | The [extensions](#extensions) that the interface brings with it |
+| `brought/` | The files of their commands for `hc` |
 | `lock` | One host at a time has the folder. The host of a new core waits here for the end of the former one |
 
 The journal and the history hold your real messages. The errors of the host are in `agents.log` next to the folder.
@@ -55,7 +56,7 @@ The journal and the history hold your real messages. The errors of the host are 
 
 At its start and each time a window asks for `GET /agents`, the host looks for packages of Pi that have an extension of Circus ([installed.rs](./src/extensions/installed.rs)). It reads `circus.name`, `circus.entries` and `circus.instructions` from the `package.json` of each one ([extensions](./src/extensions)).
 
-An interface can have extensions of its own, which are not packages of Pi. It sends all of them with `PUT /extensions`. The host keeps them in a file, so an agent that starts without a window knows them too. They come before the packages, and the first extension with a name wins.
+An interface can have extensions of its own, which are not packages of Pi. It sends all of them with `PUT /extensions`. The host keeps them in a file, so an agent that starts without a window knows them too. They come before the packages, and the first extension with a name wins. With `files`, such an extension also has [commands of `hc`](#commands-of-hc): these are the texts of all files of its folder for the core. The host writes them into `brought/<name>/` and changes nothing there while they are the same.
 
 For all extensions:
 
@@ -66,6 +67,7 @@ For all extensions:
 - While no extension takes voice messages, the bridge puts the words from `recording.txt` in the place of this line, in each request to the model. The session keeps the line. So after a change of the model the new one gets the words or the sound, as it can.
 - An extension of Pi can write a message in the name of the user, such as Plannotator after an approval. Directly before such a message, the bridge stores a `custom` entry `circus:extension-message` with the time of the message. The message gets `_meta["app.circus/fromExtension"]`. A message without it counts as one of the user.
 - `_app.circus/entries` gives the interface the `custom` entries of the session whose type is in `circus.entries`. The host keeps a copy of them, and the last page of the history has it as `entries`. So the interface has them while the agent sleeps.
+- An extension can also store data in a chat without the agent, so this works for each kind of agent: `POST /entries`. Such an entry has the form of a `custom` entry of Pi, and the interface gets it in the same way. Entries are only added, and they go away when the chat is closed.
 
 #### Commands of `hc`
 
@@ -73,6 +75,8 @@ An extension can also add commands to `hc`, for all agents and without a window 
 
 - One Node.js runs all of them, because one for each takes about 25 MB. It starts with the first command and runs [runner.mjs](./src/extensions/commands/runner.mjs), which the host talks to in lines of JSON.
 - Before each command the host compares the names, sizes and times of the files of all extensions, without `node_modules`. After a change it starts a new Node.js, because Node.js cannot unload a module. The former one ends after its last command.
+- The folders come in this order, and the first extension with a name wins: `~/.circus/extensions` of the user, the ones that the interface brings, and the built-in ones.
+- [keys.mjs](./src/extensions/commands/keys.mjs) keeps the keys of services for all extensions, also for Voice.
 - While a command runs, the host asks Node.js each second whether it still answers. After 5 seconds without an answer it is over.
 - When Node.js ends, the host takes the extension that caused it out until its files change. It knows the extension from the error, from what was loading, or else it takes the command that started last. This guess can be wrong. Then the right one follows with the next crash.
 - [Helpers](./src/extensions/commands/built-in/helpers/core.ts) is built in and never goes out because of a command, so `hc agents start` stays. It also chooses the profile and the fallback. `POST /helpers` knows no profiles.
@@ -229,7 +233,9 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /blocks` | The messages with a code block of one language in many chats, see [History](#history). Status 422 if the language has other characters than small letters, digits and `-` |
 | `GET /chats/done` | The chats whose agents finished the task of their user: `[{agent, session, time}]`. A chat leaves the list with the next `session/prompt` from an interface. After each change the journal has the note `_circus/done_changed` |
 | `POST /chats/done` | The agent finished its task: `{terminal}`, with its own terminal. The answer has the chat: `{agent, session}`. Another call gives it a new `time` |
-| `PUT /extensions` | Replaces the [extensions](#extensions) of the interface: `[{name, entries, instructions}]`. Status 422 if a name has other characters than small letters, digits and `-` |
+| `GET /entries?agent=…&session=…&type=…` | The data of this type that [extensions](#extensions) stored in the chat, in its order: `[{type: "custom", customType, id, timestamp, data}]` |
+| `POST /entries` | Stores data of an extension in a chat: `{agent, session, type, data}`. The answer is the new entry, and the journal has the note `_app.circus/entries` with `{sessionId, entries}`. Status 400 if the chat is closed |
+| `PUT /extensions` | Replaces the [extensions](#extensions) of the interface: `[{name, entries, instructions, files}]`. `files` has the text of each file for the commands of `hc`, by its path. Status 422 if a name has other characters than small letters, digits and `-`, or if a path leaves the folder |
 | `GET /files?path=src&within=~/dev/shop` | What is at the path: `{kind: "folder", path, entries: [{name, folder}]}` or `{kind: "file", path, size, modified}`. `path` is absolute, starts with `~`, or starts in `within`. Status 404 if nothing is there |
 | `GET /files/content?path=…&within=…` | The bytes of a file. The header `range` asks for a part |
 | `GET /files/names?path=~/dev/shop` | `{names, cut}`: the files in a folder and in all its folders, for a search. What Git ignores is left out. `cut` tells that there are more than 100,000 |

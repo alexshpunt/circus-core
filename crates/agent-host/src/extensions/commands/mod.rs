@@ -20,9 +20,15 @@ use self::{
     find::{MAIN, Source, find},
     node::{End, Node},
 };
+use super::brought;
 use crate::{name::Name, summaries::SettingsFile};
 
-const RUNNER: &str = include_str!("runner.mjs");
+/// The script that runs the extensions, and what it shares with the built-in ones.
+const RUNNER: [(&str, &str); 3] = [
+    ("extensions.mjs", include_str!("runner.mjs")),
+    ("json-files.mjs", include_str!("json-files.mjs")),
+    ("keys.mjs", include_str!("keys.mjs")),
+];
 /// In the home of the user, with a folder for each extension.
 const FOLDER: &str = ".circus/extensions";
 /// They come with `hc`. An extension of the user with the same name stands in place of one.
@@ -118,6 +124,8 @@ pub struct Reach {
 pub struct Commands {
     /// The folder with the extensions of the user.
     extensions: PathBuf,
+    /// The folder with the ones that the interface brings.
+    brought: PathBuf,
     built_in: PathBuf,
     settings: Arc<SettingsFile>,
     runner: PathBuf,
@@ -146,10 +154,12 @@ impl Commands {
     }
 
     pub fn open_in(extensions: PathBuf, folder: &Path, settings: Arc<SettingsFile>, reach: Reach) -> Result<Self> {
-        let runner = folder.join("extensions.mjs");
+        let runner = folder.join(RUNNER[0].0);
         let context = || format!("write {}", runner.display());
         fs::create_dir_all(folder).with_context(context)?;
-        fs::write(&runner, RUNNER).with_context(context)?;
+        for (file, text) in RUNNER {
+            fs::write(folder.join(file), text).with_context(context)?;
+        }
         let built_in = folder.join("built-in");
         for (name, files) in BUILT_IN {
             let folder = built_in.join(name);
@@ -158,7 +168,8 @@ impl Commands {
                 fs::write(folder.join(file), text).with_context(context)?;
             }
         }
-        Ok(Self { extensions, built_in, settings, runner, reach, state: Mutex::default() })
+        let brought = folder.join(brought::FOLDER);
+        Ok(Self { extensions, brought, built_in, settings, runner, reach, state: Mutex::default() })
     }
 
     pub async fn list(&self) -> Result<Listed, End> {
@@ -184,10 +195,10 @@ impl Commands {
             return Outcome::Help(command.help.clone());
         }
         let is_ours = |source: &&Source| source.name == command.extension && !source.is_built_in;
-        let suspect = sources.iter().find(is_ours).map(|source| source.name.clone());
-        match node.run(command, suspect, rest, &context).await {
+        let suspect = sources.iter().find(is_ours);
+        match node.run(command, suspect.map(|source| source.name.clone()), rest, &context).await {
             Ok(outcome) => outcome,
-            Err(end) => self.broken(command, end),
+            Err(end) => broken(command, suspect, end),
         }
     }
 
@@ -195,10 +206,13 @@ impl Commands {
     async fn ready(&self) -> Result<(Running, Vec<Problem>), End> {
         let mut state = self.state.lock().await;
         loop {
-            let (user, built_in) = (self.extensions.clone(), self.built_in.clone());
-            let found = spawn_blocking(move || (find(&user, false), find(&built_in, true).0)).await;
-            let ((mut sources, mut problems), built_in) = found.expect("no code panics while it looks for extensions");
-            sources.extend(built_in);
+            let (user, brought, built_in) = (self.extensions.clone(), self.brought.clone(), self.built_in.clone());
+            let found = spawn_blocking(move || [find(&user, false), find(&brought, false), find(&built_in, true)]);
+            let (mut sources, mut problems) = (Vec::new(), Vec::new());
+            for (found, broken) in found.await.expect("no code panics while it looks for extensions") {
+                sources.extend(found);
+                problems.extend(broken);
+            }
             let off = self.settings.get().extensions_off;
             let mut names = HashSet::new();
             sources.retain(|source| !off.contains(&source.name.to_string()) && names.insert(source.name.clone()));
@@ -231,28 +245,6 @@ impl Commands {
             }
         }
     }
-
-    fn broken(&self, command: &Command, end: End) -> Outcome {
-        match end.suspect {
-            Some(name) if name == command.extension.to_string() => {
-                let message = format!("the extension {name} ended Node.js: {}", end.message);
-                let folder = self.extensions.display();
-                Outcome::failed(
-                    "extension_failed",
-                    message,
-                    format!("it is off until you change its files in {folder}"),
-                )
-            }
-            Some(name) => {
-                let message = format!("the extension {name} ended Node.js, and this command with it: {}", end.message);
-                Outcome::failed("unavailable", message, "run the command again")
-            }
-            None => {
-                let message = format!("Node.js ended before the command did: {}", end.message);
-                Outcome::failed("unavailable", message, "run the command again")
-            }
-        }
-    }
 }
 
 impl State {
@@ -270,6 +262,25 @@ impl State {
         let Some(source) = suspect else { return false };
         self.out.insert(source.name.clone(), (source.clone(), format!("it ended Node.js: {}", end.message)));
         true
+    }
+}
+
+/// What the caller of a command learns when Node.js ended. `source`: its extension, if that is not a built-in one.
+fn broken(command: &Command, source: Option<&Source>, end: End) -> Outcome {
+    match end.suspect {
+        Some(name) if name == command.extension.to_string() => {
+            let message = format!("the extension {name} ended Node.js: {}", end.message);
+            let folder = source.map(|source| format!(" in {}", source.folder.display())).unwrap_or_default();
+            Outcome::failed("extension_failed", message, format!("it is off until its files{folder} change"))
+        }
+        Some(name) => {
+            let message = format!("the extension {name} ended Node.js, and this command with it: {}", end.message);
+            Outcome::failed("unavailable", message, "run the command again")
+        }
+        None => {
+            let message = format!("Node.js ended before the command did: {}", end.message);
+            Outcome::failed("unavailable", message, "run the command again")
+        }
     }
 }
 

@@ -4,6 +4,7 @@ mod branch;
 mod closing;
 pub mod commands;
 mod done;
+mod entries;
 mod files;
 mod helpers;
 pub mod recordings;
@@ -39,7 +40,7 @@ use uuid::Uuid;
 use crate::{
     agents::AgentSpec,
     connection::{Connection, OWN_REQUEST},
-    extensions::{Extension, Extensions},
+    extensions::{Extensions, brought::Brought},
     history::{Conversation, Found, Message, Page, Search, Store},
     journal::{Journal, Line},
     keeper::{Door, Knock},
@@ -180,6 +181,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/branch", get(branch::tell))
         .route("/chats/done", get(done::list).post(done::mark))
         .route("/blocks", post(tell_blocks))
+        .route("/entries", get(entries::list).post(entries::add))
         .route("/extensions", put(bring_extensions))
         .route("/files", get(files::describe))
         .route("/files/content", get(files::read))
@@ -311,9 +313,9 @@ async fn search(State(host): State<Arc<Host>>, Json(search): Json<Search>) -> Re
 /// An interface with extensions of its own sends all of them after it connects.
 async fn bring_extensions(
     State(host): State<Arc<Host>>,
-    Json(extensions): Json<Vec<Extension>>,
+    Json(brought): Json<Vec<Brought>>,
 ) -> Result<StatusCode, Failure> {
-    host.extensions.bring(&extensions)?;
+    host.extensions.bring(&brought)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
