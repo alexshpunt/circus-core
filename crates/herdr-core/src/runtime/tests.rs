@@ -937,7 +937,7 @@ fn on_fake_holder(root: &std::path::Path, answers: &[&str]) -> (Arc<Core>, u32, 
     let mut welcome = proto::json_frame(proto::WELCOME, 0, &welcome);
     welcome.extend(proto::frame(proto::TAIL, id, b""));
     let socket = root.join("run/core.holder.fake.sock");
-    let listener = platform::listen(&socket).unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     let dies = answers.last() == Some(&"dies");
     let answers: Vec<Vec<u8>> = answers
         .iter()
