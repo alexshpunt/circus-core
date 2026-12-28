@@ -228,7 +228,7 @@ impl Keepers {
 
     /// What the terminal of a command or of the user shows. Nothing if the core has no such terminal any more.
     pub async fn terminal_output(&self, id: &str) -> Result<Option<String>> {
-        match self.address_of(id).await? {
+        match self.find_terminal(id).await? {
             Some(address) => Ok(Some(self.core.read(&address).await?)),
             None => Ok(None),
         }
@@ -236,13 +236,13 @@ impl Keepers {
 
     /// Lets a window see such a terminal and type in it. Nothing if the core has no such terminal any more.
     pub async fn attach(&self, id: &str, size: Size) -> Result<Option<View>> {
-        match self.address_of(id).await? {
+        match self.find_terminal(id).await? {
             Some(address) => Ok(Some(View::open(&self.core, &address, size).await?)),
             None => Ok(None),
         }
     }
 
-    async fn address_of(&self, id: &str) -> Result<Option<String>> {
+    async fn find_terminal(&self, id: &str) -> Result<Option<String>> {
         // Right after the start of the host no terminal is known, and none of them is gone.
         self.relations_known().await?;
         let command = self.terminals.find(id).map(|terminal| terminal.address);
