@@ -9,10 +9,6 @@ const COPY =
   "Your task: ";
 /** The extension of the interface that edits the profiles. While it is off, the agents have none. */
 const WORKFLOW = "workflow";
-/** An agent can run its commands in terminals of their own, below its terminal. */
-const MAX_DEPTH = 8;
-/** The address of a terminal on this machine. */
-const LOCAL = /^t[0-9a-z]+$/;
 
 type Context = { folder: string; terminal: string | null; caller: string };
 type Option = { value?: string; multiple?: boolean; description: string };
@@ -25,9 +21,8 @@ type Core = {
   addCommand<Args>(usage: string, command: Command<Args>): void;
   call<Result>(method: string, params: object): Promise<Result>;
   host<Result>(method: string, path: string, body?: object): Promise<Result>;
+  ownAgent(context: Context): Promise<string | null>;
 };
-/** A terminal has a status if an agent runs in it. */
-type Terminal = { status?: object | null; parent?: string | null };
 type Helper = { terminal: string; agent: string; fallback_because?: string };
 type Choice = { agent: string; model?: string; effort?: string };
 /** A kind of helper that the user described. An agent chooses one by its description. */
@@ -85,10 +80,12 @@ export default function helpers(core: Core) {
   });
 }
 
-async function start(core: Core, args: Start, { folder, terminal, caller }: Context) {
+async function start(core: Core, args: Start, context: Context) {
+  const { folder, caller } = context;
   const options = Object.fromEntries((args.set ?? []).map(readOption));
   if (args.effort) options.effort = args.effort;
-  const owner = await ownAgent(core, terminal);
+  // A person at a shell needs no messages about a helper.
+  const owner = (await core.ownAgent(context)) ?? undefined;
   const wanted = {
     owner,
     agent: args.agent,
@@ -188,24 +185,6 @@ async function startChat(core: Core, wanted: Wanted): Promise<Helper> {
     if ((error as Refusal).kind === "invalid_params") (error as Refusal).hint = "see `hc agents start --help`";
     throw error;
   }
-}
-
-/** The agent that runs this command. A person at a shell needs no messages about a helper. */
-async function ownAgent(core: Core, terminal: string | null): Promise<string | undefined> {
-  let next = terminal;
-  for (let depth = 0; next && depth < MAX_DEPTH; depth += 1) {
-    let found: Terminal;
-    try {
-      found = await core.call<Terminal>("terminal.get", { terminal: next });
-    } catch (error) {
-      if ((error as Refusal).kind === "not_found") return undefined;
-      throw error;
-    }
-    if (found.status) return next;
-    // An agent on another machine cannot own a helper on this one.
-    next = found.parent && LOCAL.test(found.parent) ? found.parent : null;
-  }
-  return undefined;
 }
 
 function refusal(kind: string, message: string, hint: string): Refusal {

@@ -471,6 +471,18 @@ async fn helpers_and_terminals_work_on_while_an_extension_ends_node() {
 }
 
 #[test]
+fn an_agent_finishes_its_task_from_a_terminal_below_its_own() {
+    let s = Session::new();
+    install_fake_pi(&s);
+    let chat = s.json(&["agents", "start", "--agent", "pi", "Go"])["terminal"].as_str().unwrap().to_owned();
+    let below = as_parent(&s, &chat, &["run", "--bg", "sh", "-c", "sleep 100"])["address"].as_str().unwrap().to_owned();
+    let done = as_parent(&s, &chat, &["agents", "done"]);
+    assert_eq!(done["agent"], "pi", "{done}");
+    assert_eq!(as_parent(&s, &below, &["agents", "done"]), done);
+    assert_eq!(refusal(&s, &["agents", "done"])["kind"], "invalid_params");
+}
+
+#[test]
 fn a_helper_with_a_wrong_option_does_not_start() {
     let s = Session::new();
     install_fake_pi(&s);

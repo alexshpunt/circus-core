@@ -143,6 +143,30 @@ async function call(program, method, params = {}) {
   return result;
 }
 
+/** An agent can run its commands in terminals of their own, below its terminal. */
+const MAX_DEPTH = 8;
+/** The address of a terminal on this machine. */
+const LOCAL = /^t[0-9a-z]+$/;
+
+/** The terminal of the agent that runs a command: the terminal of the command itself, or one above it. */
+async function ownAgent(program, terminal) {
+  let next = terminal;
+  for (let depth = 0; next && depth < MAX_DEPTH; depth += 1) {
+    let found;
+    try {
+      found = await call(program, "terminal.get", { terminal: next });
+    } catch (error) {
+      if (error.kind === "not_found") return null;
+      throw error;
+    }
+    // A terminal has a status if an agent runs in it.
+    if (found.status) return next;
+    // An agent on another machine has its chat there.
+    next = found.parent && LOCAL.test(found.parent) ? found.parent : null;
+  }
+  return null;
+}
+
 /** Asks the agent host over HTTP. The README of the host lists the paths. */
 async function ask(socketPath, method, path, body) {
   const { status, type, text } = await new Promise((resolve, reject) => {
@@ -170,6 +194,7 @@ async function load({ name, main }, { core: program, host }) {
         addCommand: (usage, command) => addCommand(name, usage, command),
         call: (method, params) => call(program, method, params),
         host: (method, path, body) => ask(host, method, path, body),
+        ownAgent: ({ terminal }) => ownAgent(program, terminal),
       });
     });
   } catch (error) {
