@@ -279,6 +279,10 @@ fn help_leads_to_the_one_manual() {
     assert!(agent.lines().count() < 500, "skill must stay under 500 lines");
     // The manual is read, not installed: only its embedded stub is a skill.
     assert!(!agent.starts_with("---"), "manual has no skill frontmatter");
+    let extensions = out(&["--skill", "extensions"]);
+    assert!(extensions.starts_with("# Add your own command to hc\n"), "{extensions}");
+    assert!(extensions.contains("\n# Extensions\n") && extensions.contains("core.addCommand("), "{extensions}");
+    assert!(!extensions.contains("](../"), "a link that works only in the repository: {extensions}");
     // Per-command help is still there.
     assert!(String::from_utf8(s.hc(&["run", "--help"]).stdout).unwrap().contains("--outlive-parent"));
 }

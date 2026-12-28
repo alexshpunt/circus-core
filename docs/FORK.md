@@ -20,7 +20,7 @@ The second half of the first sentence is needed: without it, an agent with a sub
 
 The fork contains the agent host of Circus, [`crates/agent-host`](../crates/agent-host/README.md). It is a part of the `herdr-core` program, but it runs as a child process of the core: a failure there does not touch the terminals. `hc agents connect` starts it when a client needs it ([commands](commands.md)). It works on Linux and macOS, not on Windows. Its code is a crate of its own, so that merges from upstream seldom touch it.
 
-[Extensions](extensions.md) add commands to `hc` in TypeScript. The agent host runs them, and `hc` gives it each command that it does not know itself. `hc agents start` is such a command, so `cli_docs` takes its help from the script and needs Node.js.
+[Extensions](extensions.md) add commands to `hc` in TypeScript. The agent host runs them, and `hc` gives it each command that it does not know itself. `hc --skill extensions` prints how to write one, from [a skill](../skills/hc-extensions/SKILL.md) and that page. `hc agents start` is such a command, so `cli_docs` takes its help from the script and needs Node.js.
 
 ## Isolated test environments
 

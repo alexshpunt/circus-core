@@ -97,9 +97,13 @@ async fn find(wanted: Wanted) -> Result<Found, Failure> {
 
 impl Wanted {
     pub fn whole_path(&self, home: &Path) -> PathBuf {
-        let from_home = |path: &Path| path.strip_prefix("~").map_or_else(|_| path.to_owned(), |rest| home.join(rest));
-        without_dots(&home.join(from_home(&self.within)).join(from_home(&self.path)))
+        without_dots(&home.join(from_home(&self.within, home)).join(from_home(&self.path, home)))
     }
+}
+
+/// The path with the home in place of `~`.
+pub fn from_home(path: &Path, home: &Path) -> PathBuf {
+    path.strip_prefix("~").map_or_else(|_| path.to_owned(), |rest| home.join(rest))
 }
 
 /// One file gets one name. A link keeps its own, because the user knows the file by it.

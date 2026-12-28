@@ -246,5 +246,5 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc server start`, `hc server stop`, `hc server status`, `hc server restart` | The core. A stop parks the kept terminals |
 | `hc update` | Installs the latest release, `--version` at least this one, or a build with `--from` |
 | `hc connect`, `hc schema` | The API over stdin and stdout, and its JSON Schema, for programs |
-| Your own command | [Write it in TypeScript](https://github.com/alexshpunt/circus-core/blob/develop/docs/extensions.md) in `~/.circus/extensions`. It works at once, without a build |
+| `hc --skill extensions` | How to add your own command: a TypeScript file in `~/.circus/extensions` that works at once, without a build. Read it before you write or change one |
 | `hc --version`, `hc --licenses` | The version, and the licenses of what hc includes |

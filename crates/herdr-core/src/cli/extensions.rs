@@ -12,6 +12,10 @@ use std::ffi::OsString;
 const FOLDER: &str = ".circus/extensions";
 /// The commands of the built-in extensions are in this group.
 const BUILT_IN_GROUP: &str = "agents";
+/// Also a skill that can be installed, so it begins with the header of one.
+const GUIDE: &str = include_str!("../../../../skills/hc-extensions/SKILL.md");
+const INTERFACE: &str = include_str!("../../../../docs/extensions.md");
+const REPOSITORY: &str = "https://github.com/alexshpunt/circus-core/blob/develop";
 
 pub(super) enum Answer {
     Done(Out),
@@ -71,6 +75,13 @@ pub(super) fn help() -> String {
     let rows = listed().into_iter().map(|(usage, description)| format!("  hc {usage}  {description}\n"));
     let rows: String = rows.collect();
     if rows.is_empty() { HELP.to_owned() } else { format!("{HELP}\nCommands of extensions:\n{rows}") }
+}
+
+/// What `hc --skill extensions` prints: how to add a command, and the interface for it.
+pub(super) fn guide() -> String {
+    let steps = GUIDE.splitn(3, "---").last().unwrap_or_default().trim_start();
+    // Outside the repository only full addresses lead to its files.
+    format!("{steps}\n{}", INTERFACE.replace("](../", &format!("]({REPOSITORY}/")))
 }
 
 /// What `hc --skill` prints.

@@ -71,7 +71,7 @@ impl Hosts {
     }
 
     /// The files of the terminals in the fake Core.
-    fn terminals(&self) -> PathBuf {
+    pub fn terminals(&self) -> PathBuf {
         self.sockets.with_file_name(format!("{}-terminals", self.sockets.file_name().unwrap().display()))
     }
 

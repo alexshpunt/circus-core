@@ -1,0 +1,173 @@
+//! The terminals that the user starts, with a fake Herdr Core.
+#![cfg(unix)]
+
+mod common;
+
+use std::{fs, net::SocketAddr, sync::Arc, time::Duration};
+
+use agent_host::{
+    agents::Protocol, extensions::Extensions, journal::Journal, schema::Schema, server::Host, summaries::SettingsFile,
+};
+use jiff::{SignedDuration, Timestamp};
+use serde_json::{Value, json};
+use tokio::time::{sleep, timeout};
+use uuid::Uuid;
+
+use common::{
+    ask, empty_history, exchange,
+    hosts::{Folder, Hosts, PATIENCE, until},
+    records, serve,
+};
+
+struct Window<'a> {
+    hosts: &'a Hosts,
+    folder: &'a Folder,
+    journal: Arc<Journal>,
+    address: SocketAddr,
+}
+
+impl<'a> Window<'a> {
+    async fn open(hosts: &'a Hosts, folder: &'a Folder) -> Self {
+        fs::create_dir_all(hosts.terminals()).unwrap();
+        fs::write(folder.0.join("core"), hosts.terminals().to_str().unwrap()).unwrap();
+        let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
+        let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
+        let schema = Arc::new(Schema::pinned());
+        let agents = vec![hosts.agent()];
+        let host =
+            Arc::new(Host::new(agents, Extensions::default(), journal.clone(), schema, empty_history(), settings));
+        let (listens, watches) = (host.clone(), host.clone());
+        tokio::spawn(async move { listens.follow_helpers().await });
+        tokio::spawn(async move { watches.follow_shells().await });
+        Self { hosts, folder, journal, address: serve(host).await }
+    }
+
+    async fn start(&self, chat: &str) -> Value {
+        self.start_as(Uuid::now_v7(), chat).await
+    }
+
+    async fn start_as(&self, id: Uuid, chat: &str) -> Value {
+        let wanted = json!({ "id": id, "chat": chat, "folder": self.folder.0 }).to_string();
+        serde_json::from_str(&ask(self.address, "POST", "/shells", &wanted).await).unwrap()
+    }
+
+    /// The chat and the number of each terminal of this test. The fake Core tells every host about all of them.
+    async fn listed(&self) -> Vec<(String, u64)> {
+        // Right after the start of the host there is no list yet.
+        let listed: Option<Vec<Value>> = serde_json::from_str(&ask(self.address, "GET", "/shells", "").await).unwrap();
+        let own =
+            listed.iter().flatten().filter(|shell| self.hosts.terminals().join(shell["id"].as_str().unwrap()).exists());
+        own.map(|shell| (shell["chat"].as_str().unwrap().to_owned(), shell["number"].as_u64().unwrap())).collect()
+    }
+
+    /// The program in the terminal ends by itself some seconds after its start.
+    fn end(&self, shell: &Value, exit_code: Value, seconds: i64) {
+        let started: Timestamp = shell["started_at"].as_str().unwrap().parse().unwrap();
+        let ended = started + SignedDuration::from_secs(seconds);
+        let address = self.hosts.terminals().join(shell["id"].as_str().unwrap());
+        self.hosts.tell(&json!({ "method": "event", "params": { "terminal": address, "type": "finished", "data": {
+            "reason": "exited", "exit_code": exit_code, "finished_ms": ended.as_millisecond(),
+        } } }));
+    }
+
+    /// Waits for the list. The core tells about an end a moment later.
+    async fn shows(&self, shells: &[(&str, u64)]) {
+        let wanted: Vec<_> = shells.iter().map(|(chat, number)| ((*chat).to_owned(), *number)).collect();
+        let looks = async {
+            while self.listed().await != wanted {
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let come = timeout(PATIENCE, looks).await;
+        assert!(come.is_ok(), "{:?} is not {wanted:?}", self.listed().await);
+    }
+
+    async fn stop(&self, shell: &Value) -> String {
+        let path = format!("/shells/{}", shell["id"].as_str().unwrap());
+        let answer = exchange(self.address, "DELETE", &path, "", "").await;
+        answer.lines().next().unwrap().to_owned()
+    }
+
+    /// How often the windows heard that the list is another one.
+    fn notes(&self) -> usize {
+        let is_note = |record: &&Value| record["message"]["method"] == "_circus/shells_changed";
+        records(&self.journal).iter().filter(is_note).count()
+    }
+}
+
+// The fake Core tells every host about the terminals of all tests, so each test has a chat of its own.
+#[tokio::test]
+async fn the_user_starts_and_stops_terminals_in_a_chat() {
+    let (hosts, folder) = (Hosts::new("shells", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells"));
+    let window = Window::open(&hosts, &folder).await;
+
+    let first = window.start("shop").await;
+    // Two presses at once.
+    let (second, third) = tokio::join!(window.start("shop"), window.start("shop"));
+    window.start("blog").await;
+    let mut numbers = [&first, &second, &third].map(|shell| shell["number"].as_u64().unwrap());
+    numbers.sort_unstable();
+    assert_eq!(numbers, [1, 2, 3]);
+    let id = first["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(window.start_as(id, "shop").await, first);
+    assert_eq!((&first["ended_at"], &first["exit_code"]), (&Value::Null, &Value::Null));
+    let output = format!("/terminals/{}/output", first["id"].as_str().unwrap());
+    assert_eq!(ask(window.address, "GET", &output, "").await, "$");
+    let last = window.listed().await;
+    assert_eq!((last.len(), &last[3]), (4, &("blog".to_owned(), 1)));
+
+    let told = window.notes();
+    assert_eq!(window.stop(&first).await, "HTTP/1.1 204 No Content");
+    window.shows(&[("shop", 2), ("shop", 3), ("blog", 1)]).await;
+    until("the note", || window.notes() > told).await;
+    // The free number goes to the next one, and the others keep theirs.
+    assert_eq!(window.start("shop").await["number"], 1);
+    let unknown = json!({ "id": "none" });
+    assert_eq!(window.stop(&unknown).await, "HTTP/1.1 404 Not Found");
+}
+
+#[tokio::test]
+async fn a_shell_that_failed_stays_and_one_that_the_user_left_goes() {
+    let (hosts, folder) = (Hosts::new("shells-end", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-end"));
+    let window = Window::open(&hosts, &folder).await;
+    let start = async || window.start("left").await;
+    let [left, after_error, broken, crashed] = [start().await, start().await, start().await, start().await];
+
+    window.end(&left, json!(0), 1);
+    // The last command of the user failed, and then came `exit`.
+    window.end(&after_error, json!(1), 60);
+    window.end(&broken, json!(127), 1);
+    window.end(&crashed, Value::Null, 60);
+    window.shows(&[("left", 3), ("left", 4)]).await;
+
+    assert_eq!(window.stop(&broken).await, "HTTP/1.1 204 No Content");
+    window.shows(&[("left", 4)]).await;
+}
+
+#[tokio::test]
+async fn the_next_host_knows_the_terminals_and_no_agent_does() {
+    let (hosts, folder) = (Hosts::new("shells-again", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-again"));
+    let started = Window::open(&hosts, &folder).await.start("kept").await;
+
+    let next = Window::open(&hosts, &folder).await;
+    until("the first list", || next.notes() > 0).await;
+    next.shows(&[("kept", 1)]).await;
+    let wanted = json!({ "folder": folder.0, "agent": "fake" }).to_string();
+    let helper: Value = serde_json::from_str(&ask(next.address, "POST", "/helpers", &wanted).await).unwrap();
+    assert!(helper["session"].is_string());
+    let of_agents = records(&next.journal).into_iter().filter(|record| record["agent"] != "");
+    let id = started["id"].as_str().unwrap();
+    assert!(of_agents.into_iter().all(|record| !record.to_string().contains(id)));
+    ask(next.address, "POST", "/agents/fake/stop", "").await;
+}
+
+#[tokio::test]
+async fn a_start_that_fails_tells_the_reason() {
+    let (hosts, folder) = (Hosts::new("shells-fail", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-fail"));
+    let window = Window::open(&hosts, &folder).await;
+    let wanted = json!({ "id": Uuid::now_v7(), "chat": "refused", "folder": "/no/such/folder" }).to_string();
+    let answer = exchange(window.address, "POST", "/shells", "", &wanted).await;
+    assert!(answer.starts_with("HTTP/1.1 502") && answer.contains("no folder /no/such/folder"), "{answer}");
+    assert_eq!(window.listed().await, Vec::new());
+    assert_eq!(window.start("refused").await["number"], 1);
+}

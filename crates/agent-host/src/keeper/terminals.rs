@@ -1,35 +1,46 @@
-//! The terminals that agents start for their commands, as Herdr Core knows them.
+//! The terminals that Herdr Core has for the chats: the commands of the agents, and the [shells](super::shells) of the
+//! user. A label of each terminal tells what it is for.
 
 use std::{collections::HashMap, sync::Arc};
 
 use jiff::Timestamp;
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use crate::convert::meta::BACKGROUND;
 
-/// The terminal tools of Pi describe a terminal with this label.
-const LABEL: &str = "pi.shell";
+/// What a label tells about a terminal.
+pub trait About: Clone + PartialEq + DeserializeOwned {
+    const LABEL: &str;
 
-/// The known terminals by their address. It follows the events of the core.
-#[derive(Clone, Debug, Default)]
-pub struct Terminals(Arc<watch::Sender<HashMap<String, CommandTerminal>>>);
+    /// The address of an old terminal can go to another one, but this ID cannot.
+    fn id(&self) -> &str;
 
-/// The terminal of one command. The address of an old terminal can go to another one, but its ID cannot.
-#[derive(Clone, Debug, PartialEq)]
-pub struct CommandTerminal {
-    pub address: String,
-    about: About,
-    /// The command line of the program that runs in it now.
-    program: Option<String>,
-    end: Option<End>,
+    /// Whether the chats show it, so that each change of it is news.
+    fn is_shown(&self) -> bool;
 }
 
-/// What the agent says about its terminal.
+/// The known terminals of one kind by their address. It follows the events of the core.
+#[derive(Clone, Debug)]
+pub struct Terminals<A>(Arc<watch::Sender<HashMap<String, Terminal<A>>>>);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Terminal<A> {
+    pub address: String,
+    pub(super) about: A,
+    /// The command line of the program that runs in it now.
+    program: Option<String>,
+    pub(super) end: Option<End>,
+}
+
+/// The terminal of one command of an agent.
+pub type CommandTerminal = Terminal<Command>;
+
+/// What the terminal tools of Pi say about their terminal.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct About {
+pub struct Command {
     #[serde(rename = "session")]
     id: String,
     /// The session of the agent.
@@ -42,24 +53,45 @@ struct About {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct End {
-    exit_code: Value,
-    time: Option<Timestamp>,
+pub(super) struct End {
+    /// Nothing if a signal ended the program.
+    pub exit_code: Value,
+    pub time: Option<Timestamp>,
+    /// Somebody ended it with a command of the core.
+    pub was_killed: bool,
 }
 
-impl Terminals {
-    /// Tells about each change of a terminal in the background.
-    pub fn follow(&self) -> watch::Receiver<HashMap<String, CommandTerminal>> {
+impl About for Command {
+    const LABEL: &str = "pi.shell";
+
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn is_shown(&self) -> bool {
+        self.background
+    }
+}
+
+impl<A> Default for Terminals<A> {
+    fn default() -> Self {
+        Self(Arc::default())
+    }
+}
+
+impl<A: About> Terminals<A> {
+    /// Tells about each change of a terminal that the chats show.
+    pub fn follow(&self) -> watch::Receiver<HashMap<String, Terminal<A>>> {
         self.0.subscribe()
     }
 
-    pub fn find(&self, id: &str) -> Option<CommandTerminal> {
-        self.0.borrow().values().find(|terminal| terminal.about.id == id).cloned()
+    pub fn find(&self, id: &str) -> Option<Terminal<A>> {
+        self.0.borrow().values().find(|terminal| terminal.about.id() == id).cloned()
     }
 
     /// Everything that the core knows now.
     pub(super) fn replace(&self, terminals: &[Value]) {
-        let known = terminals.iter().filter_map(CommandTerminal::read).map(|found| (found.address.clone(), found));
+        let known = terminals.iter().filter_map(Terminal::read).map(|found| (found.address.clone(), found));
         self.0.send_replace(known.collect());
     }
 
@@ -71,24 +103,24 @@ impl Terminals {
             let before = known.remove(address);
             let after = change(before.clone(), &event["type"], &event["data"]);
             let is_news =
-                before != after && [&before, &after].into_iter().flatten().any(|found| found.about.background);
+                before != after && [&before, &after].into_iter().flatten().any(|found| found.about.is_shown());
             known.extend(after.map(|after| (address.to_owned(), after)));
             is_news
         });
     }
 }
 
-/// The terminal after the event. Nothing if it is gone or has no command of an agent.
-fn change(before: Option<CommandTerminal>, kind: &Value, data: &Value) -> Option<CommandTerminal> {
+/// The terminal after the event. Nothing if it is gone or is not of this kind.
+fn change<A: About>(before: Option<Terminal<A>>, kind: &Value, data: &Value) -> Option<Terminal<A>> {
     match kind.as_str()? {
-        "created" | "restarted" => return CommandTerminal::read(data),
-        "labels" if before.is_none() => return CommandTerminal::read(&data["record"]),
+        "created" | "restarted" => return Terminal::read(data),
+        "labels" if before.is_none() => return Terminal::read(&data["record"]),
         "removed" => return None,
         _ => {}
     }
     let mut terminal = before?;
     match kind.as_str()? {
-        "labels" => terminal.about = About::read(&data["labels"])?,
+        "labels" => terminal.about = read(&data["labels"])?,
         "foreground" => terminal.program = command_line(data),
         "finished" => {
             terminal.program = None;
@@ -107,22 +139,24 @@ pub fn background_of(known: &HashMap<String, CommandTerminal>, session: &str) ->
     own
 }
 
-impl CommandTerminal {
+impl<A: About> Terminal<A> {
     fn read(terminal: &Value) -> Option<Self> {
         Some(Self {
             address: terminal["address"].as_str()?.to_owned(),
-            about: About::read(&terminal["labels"])?,
+            about: read(&terminal["labels"])?,
             program: command_line(&terminal["foreground"]),
             end: (terminal["state"] == "finished").then(|| End::read(terminal)),
         })
     }
 
-    pub fn id(&self) -> &str {
-        &self.about.id
-    }
-
     pub fn is_running(&self) -> bool {
         self.end.is_none()
+    }
+}
+
+impl CommandTerminal {
+    pub fn id(&self) -> &str {
+        &self.about.id
     }
 
     /// Whether the agent of the session runs it in the background now.
@@ -154,17 +188,15 @@ impl CommandTerminal {
     }
 }
 
-impl About {
-    fn read(labels: &Value) -> Option<Self> {
-        // A newer Pi can write the label in another way. Its terminals are not in the list then.
-        serde_json::from_str(labels[LABEL].as_str()?).ok()
-    }
+/// A newer program can write its label in another way. Its terminals are not in the list then.
+fn read<A: About>(labels: &Value) -> Option<A> {
+    serde_json::from_str(labels[A::LABEL].as_str()?).ok()
 }
 
 impl End {
     fn read(terminal: &Value) -> Self {
         let time = terminal["finished_ms"].as_i64().and_then(|time| Timestamp::from_millisecond(time).ok());
-        Self { exit_code: terminal["exit_code"].clone(), time }
+        Self { exit_code: terminal["exit_code"].clone(), time, was_killed: terminal["reason"] == "killed" }
     }
 }
 
