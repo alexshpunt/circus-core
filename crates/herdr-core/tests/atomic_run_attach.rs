@@ -207,6 +207,9 @@ fn stalled_viewer_is_told_before_repaint(on: Option<&str>, local: &Session, proc
                 assert!(String::from_utf8_lossy(&live).contains("LIVE_AFTER_LOSS"));
                 break;
             }
+            // The burst overflows the queue more than once. If the first
+            // repaint was sent before the next overflow, more losses follow.
+            wire::PAINT_END | 8 => assert!(payload.is_empty()),
             _ => panic!("unexpected frame kind {kind}"),
         }
     }
