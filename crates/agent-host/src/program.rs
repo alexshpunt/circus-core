@@ -15,7 +15,11 @@ use tokio::{net::UnixListener, sync::oneshot, time::sleep};
 
 use crate::{
     agents::{AgentSpec, known_agents},
-    extensions::{Extensions, write_bridge},
+    extensions::{
+        Extensions,
+        commands::{Commands, Reach},
+        write_bridge,
+    },
     history::Store,
     journal::Journal,
     keeper::{self, Door, Keepers},
@@ -74,13 +78,17 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let extend =
         |agent: AgentSpec| agent.extended_by(extensions.clone(), &bridge).recording_to(folder.join("recordings"));
 
+    let settings = Arc::new(SettingsFile::open(&folder.join("settings.json"))?);
+    let reach = Reach { core: core.to_owned(), host: socket.to_owned() };
+    let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
+
     let host = Arc::new(Host::new(
         known_agents(Some(keepers)).into_iter().map(extend).collect(),
         extensions,
         journal,
         Arc::new(Schema::pinned()),
         Arc::new(Store::open(&folder.join("history.sqlite"))?),
-        Arc::new(SettingsFile::open(&folder.join("settings.json"))?),
+        settings,
     ));
     let answers = host.clone();
     tokio::spawn(async move { answers.answer_door(door).await });
@@ -89,8 +97,9 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
 
     // Herdr Core takes a connection as the sign that the host is ready, so this comes last.
     let listener = listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
+    let router = server::router(host.clone()).merge(server::commands::router(commands));
     tokio::select! {
-        result = axum::serve(listener, server::router(host.clone())) => result?,
+        result = axum::serve(listener, router) => result?,
         _ = core_ends => {}
     }
     host.leave_all().await;

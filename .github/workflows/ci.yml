@@ -10,9 +10,8 @@ on:
     branches: [master, develop]
   # No paths-ignore here: CI is required to merge, so every PR needs it.
   pull_request:
-  # Every night on develop. The nightly report of circus-app reads the result and opens an issue there.
-  schedule:
-    - cron: '17 1 * * *'
+  # nightly.yml runs it every night.
+  workflow_call:
   workflow_dispatch:
 
 permissions:

@@ -65,6 +65,16 @@ For all extensions:
 - An extension of Pi can write a message in the name of the user, such as Plannotator after an approval. Directly before such a message, the bridge stores a `custom` entry `circus:extension-message` with the time of the message. The message gets `_meta["app.circus/fromExtension"]`. A message without it counts as one of the user.
 - `_app.circus/entries` gives the interface the `custom` entries of the session whose type is in `circus.entries`. The host keeps a copy of them, and the last page of the history has it as `entries`. So the interface has them while the agent sleeps.
 
+#### Commands of `hc`
+
+An extension can also add commands to `hc`, for all agents and without a window ([how to write one](../../docs/extensions.md)). [commands](./src/extensions/commands/mod.rs) runs them.
+
+- One Node.js runs all of them, because one for each takes about 25 MB. It starts with the first command and runs [runner.mjs](./src/extensions/commands/runner.mjs), which the host talks to in lines of JSON.
+- Before each command the host compares the names, sizes and times of the files of all extensions, without `node_modules`. After a change it starts a new Node.js, because Node.js cannot unload a module. The former one ends after its last command.
+- While a command runs, the host asks Node.js each second whether it still answers. After 5 seconds without an answer it is over.
+- When Node.js ends, the host takes the extension that caused it out until its files change. It knows the extension from the error, from what was loading, or else it takes the command that started last. This guess can be wrong. Then the right one follows with the next crash.
+- [Helpers](./src/extensions/commands/built-in/helpers/core.ts) is built in and never goes out because of a command, so `hc agents start` stays. It also chooses the profile and the fallback. `POST /helpers` knows no profiles.
+
 ### History
 
 The host writes each message, call and compaction to a SQLite file as the agent tells it. It never reads the session files of the agents.
@@ -208,14 +218,16 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /files/names?path=~/dev/shop` | `{names, cut}`: the files in a folder and in all its folders, for a search. What Git ignores is left out. `cut` tells that there are more than 100,000 |
 | `GET /folders?within=dev` | `{home, folders}`: the home of the user, and the names of the folders in this folder of it |
 | `GET /helpers` | The chats that agents started with `hc agents start`: `[{agent, session, folder, title, owner, with_user}]`. `owner` is `{agent, session}` or `null`. `with_user` tells that the user wrote to the helper, so its owner hears nothing from it. After each start and each change of the owner or of `with_user`, also by a command of an agent, the journal has the note `_circus/helpers_changed` |
-| `POST /helpers` | Starts a helper: `{owner, profile, agent, folder, fork, model, options}`. The answer has its `terminal`. With a `profile` it also has the `instructions` for the first message, and `fallback_because` if the fallback started |
+| `POST /helpers` | Starts a helper: `{owner, agent, folder, fork, model, options}` |
+| `GET /commands` | The commands of the extensions that are on, and the extensions that do not work: `{commands: [{extension, words, usage, description, help}], problems: [{extension, message}]}` |
+| `POST /commands` | Runs one: `{argv, folder, terminal, caller}`, with the words after `hc`. The answer is `{done: {text, json}}`, `{help}`, `{failed: {kind, message, hint}}` or `{unknown: {problems}}`. Status 200 in all cases, because the failure is for the caller of `hc` |
 | `GET /helpers/closed` | The helpers that their owners closed in the last year: `[{agent, session}]`. A window takes these chats away, also one that was closed meanwhile. After each change the journal has the note `_circus/helpers_changed`. A `session/resume` takes the session out of the list |
 | `POST /helpers/closed` | Closes a helper with all helpers under it and deletes their conversations: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `POST /search` | The messages and steps with some words in many chats, see [History](#history) |
-| `GET /profiles` | The [kinds of helpers](./src/profiles.rs) of the user: `[{name, description, agent, model, effort, fallback: {agent, model, effort}, instructions}]`. They are `profiles` in the settings. Empty while the extension `workflow` is off |
-| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work |
+| `GET /sessions/{session}/terminal` | `{terminal}`: the address of the agent of this session, for `hc send` and the other commands. Status 404 if the session has no agent |
+| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |
 | `PUT /settings` | Replaces the settings |
 | `POST /terminals/{id}/attach?cols=100&rows=30` | The terminal itself, for a window that shows it. The answer goes on with the output, and the body of the request goes on with the keys. Both are [frames of the core](../../schema/README.md#framed-mode) without the channel: DATA, CREDIT, CLOSE, RESIZE, FOCUS and AUTOMATIC_INPUT from the window, and SIZE_CONTROL, DATA and CLOSE to it. The core paints the screen and its history first, so a window that lost its connection clears its screen and asks again. An answer that ends without CLOSE is such a loss. Of a program that ended the core keeps only the text, so the window gets it without colors, and CLOSE. The window that types or changes its size decides on the size of the terminal |
 | `GET /terminals/{id}/chat` | `{agent, session, title}`: the chat of the agent in this terminal. `title` can be `null`. Status 404 if no chat had the terminal |

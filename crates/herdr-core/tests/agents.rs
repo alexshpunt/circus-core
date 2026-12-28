@@ -394,3 +394,140 @@ async fn an_unknown_machine_is_an_error_of_the_command() {
     let (_, error) = s.err(&["agents", "connect", "--on", "nowhere"]);
     assert_eq!(error["error"]["kind"], "machine_unknown", "{error}");
 }
+
+fn extend(s: &Session, name: &str, code: &str) {
+    let folder = s.root.join(".circus/extensions").join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    let command = format!("{{ description: 'Is {name}', run: async (args: object) => {{ {code} }} }}");
+    let script = format!("export default (core: any) => core.addCommand('{name} [word]', {command});");
+    std::fs::write(folder.join("core.ts"), script).unwrap();
+}
+
+/// The error of a command, as an agent reads it.
+fn refusal(s: &Session, args: &[&str]) -> Value {
+    let output = s.cmd().args(args).output().unwrap();
+    let error = serde_json::from_slice::<Value>(&output.stderr).unwrap()["error"].take();
+    let expected = match error["kind"].as_str().unwrap() {
+        "usage" => 2,
+        "invalid_params" => 6,
+        _ => 1,
+    };
+    assert_eq!(output.status.code(), Some(expected), "{error}");
+    error
+}
+
+fn shown(s: &Session, option: &str) -> String {
+    String::from_utf8(s.cmd().arg(option).output().unwrap().stdout).unwrap()
+}
+
+#[test]
+fn an_extension_adds_a_command_to_hc_and_to_its_manual() {
+    let s = Session::new();
+    extend(&s, "greet", "return { text: 'Hi', json: args };");
+    extend(&s, "ls", "return 'mine';");
+    assert!(!shown(&s, "--skill").contains("hc greet"), "the manual starts no core");
+
+    assert_eq!(s.json(&["greet", "you"]), json!({ "word": "you" }));
+    assert!(s.json(&["ls"])["terminals"].is_array(), "a command of hc itself wins");
+    assert!(shown(&s, "--skill").contains("`hc greet [word]`"));
+    assert!(shown(&s, "--help").contains("hc greet [word]"));
+
+    extend(&s, "greet", "throw new Error('no voice');");
+    assert_eq!(refusal(&s, &["greet"])["kind"], "extension_failed");
+    assert_eq!(refusal(&s, &["gret"])["kind"], "usage");
+    for args in [["help", "agents", "start"], ["agents", "start", "--help"]] {
+        let help = String::from_utf8(s.cmd().args(args).output().unwrap().stdout).unwrap();
+        assert!(help.contains("\nUsage: hc agents start [OPTIONS] <message>\n"), "a text also in a pipe: {help}");
+    }
+}
+
+#[tokio::test]
+async fn helpers_and_terminals_work_on_while_an_extension_ends_node() {
+    let mut s = Session::new();
+    s.env.push(("HC_QUIET_MS".into(), "100".into()));
+    install_fake_pi(&s);
+    extend(&s, "bad", "process.kill(process.pid, 'SIGKILL');");
+    let show = script(&s, "stty -echo; r state=idle; while read -r l; do echo \"got:$l\"; done");
+    let owner = s.json(&["run", "--bg", "sh", "-c", &show])["address"].as_str().unwrap().to_owned();
+    wait_until("the owner reports", || get(&s, &owner)["status"]["state"] == "idle");
+
+    let helper = as_parent(&s, &owner, &["agents", "start", "--agent", "pi", "Go"]);
+    assert_eq!((&helper["agent"], &helper["followed"]), (&json!("pi"), &json!(true)), "{helper}");
+    let host = hosts(&s);
+    let mut window = Window::open(&s).await;
+    let asks = |message: &Value| message["method"] == "elicitation/create";
+    let asked = window.journal().await.until(asks).await["id"].clone();
+    assert_eq!(refusal(&s, &["bad"])["kind"], "extension_failed");
+
+    let answer = json!({"action": "accept", "content": {"answer": true}});
+    window.send(json!({"id": asked, "result": answer})).await;
+    wait_until("the owner hears about its helper", || text(&s, &owner).contains("<hc>"));
+    assert_eq!(hosts(&s), host);
+    assert_eq!(get(&s, helper["terminal"].as_str().unwrap())["state"], "live");
+    let next = as_parent(&s, &owner, &["agents", "start", "--agent", "pi", "Go"]);
+    assert_ne!(next["terminal"], helper["terminal"]);
+}
+
+#[test]
+fn a_helper_with_a_wrong_option_does_not_start() {
+    let s = Session::new();
+    install_fake_pi(&s);
+    assert_eq!(refusal(&s, &["agents", "start"])["kind"], "usage");
+    assert_eq!(refusal(&s, &["agents", "start", "--set", "effort", "Go"])["kind"], "usage");
+    assert_eq!(refusal(&s, &["agents", "start", "Go"])["kind"], "invalid_params");
+}
+
+#[tokio::test]
+async fn a_helper_starts_by_a_profile_of_the_user() {
+    let s = Session::new();
+    install_fake_pi(&s);
+    let start = |args: &[&str]| s.json(&[&["agents", "start", "Go", "--profile"], args].concat());
+    let refused = |args: &[&str]| {
+        let error = refusal(&s, &[&["agents", "start", "Go", "--profile"], args].concat());
+        assert_eq!(error["kind"], "invalid_params");
+        error["message"].as_str().unwrap().to_owned()
+    };
+    assert_eq!(refused(&["Coder"]), "There is no profile Coder. Your user has none");
+
+    let coder = json!({
+        "name": "Coder", "description": "Writes code", "agent": "pi", "model": "fake/large", "effort": "low",
+        // The fake Pi repeats a message that begins with "just".
+        "instructions": "just write tests first.",
+    });
+    let scout = json!({
+        "name": "Scout", "description": "", "agent": "missing", "model": "tiny",
+        "fallback": { "agent": "pi", "model": "fake/small" },
+    });
+    let lost = json!({ "name": "Lost", "description": "", "agent": "missing", "fallback": { "agent": "gone" } });
+    let mut settings = json!({ "profiles": [coder, scout, lost] });
+    let mut window = Window::open(&s).await;
+    let _ = window.ask("PUT", "/settings", Some(settings.clone())).await;
+    assert_eq!(s.json(&["agents", "profiles"])["profiles"], settings["profiles"]);
+
+    let mut journal = window.journal().await;
+    let mut chosen = async || {
+        let sets = |message: &Value| message["method"] == "session/set_config_option";
+        journal.until(sets).await["params"]["value"].as_str().unwrap().to_owned()
+    };
+    start(&["coder"]);
+    assert_eq!([chosen().await, chosen().await], ["fake/large", "low"]);
+    let is_task = |message: &Value| message["params"]["update"]["sessionUpdate"] == "user_message";
+    let task = window.journal().await.until(is_task).await["params"]["update"].to_string();
+    assert!(task.contains(r"just write tests first.\n\nGo"), "{task}");
+    start(&["Coder", "--model", "small", "--effort", "off"]);
+    assert_eq!([chosen().await, chosen().await], ["fake/small", "off"], "what the agent names wins");
+
+    assert_eq!(start(&["Scout"])["fallback_because"], "There is no agent missing");
+    assert_eq!(chosen().await, "fake/small");
+    let refusal = refused(&["Scout", "--model", "large"]);
+    assert_eq!(refusal, "There is no agent missing", "the fallback is not what the agent named");
+    let both = "There is no agent missing\nThe fallback did not start either: There is no agent gone";
+    assert_eq!(refused(&["Lost"]), both);
+    assert_eq!(refused(&["Tester"]), "There is no profile Tester. Choose one of: Coder, Scout, Lost");
+
+    settings["extensions_off"] = json!(["workflow"]);
+    let _ = window.ask("PUT", "/settings", Some(settings)).await;
+    assert_eq!(s.json(&["agents", "profiles"]), json!({ "profiles": [] }));
+    let kept = window.get("/settings").await;
+    assert_eq!(kept["settings"]["profiles"][0]["name"], "Coder", "the user keeps the profiles");
+}
