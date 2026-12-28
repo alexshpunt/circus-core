@@ -179,7 +179,7 @@ fn take_all(converted: &mut mpsc::UnboundedReceiver<Told>) -> Vec<Converted> {
     told.filter_map(|told| match told {
         Told::Message(converted) => Some(converted),
         // The member tells these itself.
-        Told::SessionEnded(_) | Told::Typed { .. } => None,
+        Told::SessionEnded(_) | Told::Typed { .. } | Told::Room(_) => None,
     })
     .collect()
 }
