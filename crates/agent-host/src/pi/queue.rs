@@ -134,6 +134,13 @@ impl Queue {
         Accepted::MessageFollows
     }
 
+    /// Pi cannot take the submitted prompt now. It stays the next one.
+    pub fn postponed(&mut self) {
+        if let Some(prompt) = self.refused() {
+            self.waiting.push_front(prompt);
+        }
+    }
+
     pub fn refused(&mut self) -> Option<Prompt> {
         self.submitted.take()?.prompt
     }
@@ -304,6 +311,19 @@ mod tests {
         assert_eq!(queue.next(), None, "Pi gets one prompt at a time");
         queue.accepted("started");
         assert_eq!(queue.message_started().unwrap().request, 1);
+    }
+
+    #[test]
+    fn postponed_prompt_stays_the_next_one() {
+        let mut queue = Queue::default();
+        for request in [1, 2] {
+            queue.push(prompt(request, Delivery::Steer));
+        }
+        let first = queue.next().unwrap();
+        queue.submitted("c1".to_owned(), first);
+        queue.postponed();
+        assert_eq!(queue.next().unwrap().request, 1);
+        assert_eq!(queue.next().unwrap().request, 2);
     }
 
     #[test]
