@@ -121,12 +121,19 @@ async function installBrowser(folder, command) {
   await tryBrowser(folder, command);
 }
 
-/** agent-browser takes a half-unpacked Chrome for a complete one, so a mark stays until the end of the install. */
+/**
+ * agent-browser takes a half-unpacked Chrome for a complete one, so a mark stays until the end of the install. It lists
+ * what the user had there before, because only the rest is ours to remove.
+ */
 export async function installChrome(program, folder) {
   const begun = path.join(folder, "chrome-begun");
-  if (existsSync(begun)) await rm(CHROME_FOLDER, { recursive: true, force: true });
+  if (existsSync(begun)) {
+    const before = (await readFile(begun, "utf8")).split("\n");
+    const ours = (await browsers()).filter((name) => !before.includes(name));
+    for (const name of ours) await rm(path.join(CHROME_FOLDER, name), { recursive: true, force: true });
+  }
   if (!(await findChrome())) {
-    await writeFile(begun, "");
+    await writeFile(begun, (await browsers()).join("\n"));
     await run(program, ["install"], { timeout: 20 * MINUTE });
     await rm(begun);
   }
@@ -149,9 +156,12 @@ async function tryBrowser(folder, command) {
   }
 }
 
+async function browsers() {
+  return readdir(CHROME_FOLDER).catch(() => []);
+}
+
 async function findChrome() {
-  const versions = await readdir(CHROME_FOLDER).catch(() => []);
-  return versions.map((version) => path.join(CHROME_FOLDER, version, "chrome")).find((file) => existsSync(file));
+  return (await browsers()).map((version) => path.join(CHROME_FOLDER, version, "chrome")).find((file) => existsSync(file));
 }
 
 async function missingLibraries(program, folders = "") {

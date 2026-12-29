@@ -66,8 +66,11 @@ test("a Chrome that an interrupted install left is replaced, and one of the user
   assert.equal(readFileSync(chrome, "utf8"), "own");
 
   unpack("half");
-  writeFileSync(join(home, "chrome-begun"), "");
+  const other = join(home, ".agent-browser/browsers/other");
+  mkdirSync(other);
+  writeFileSync(join(home, "chrome-begun"), "other");
   await installChrome(program, home);
   assert.equal(readFileSync(chrome, "utf8"), "new");
   assert.equal(existsSync(join(home, "chrome-begun")), false);
+  assert.equal(existsSync(other), true);
 });

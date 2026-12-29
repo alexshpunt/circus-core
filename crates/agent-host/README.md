@@ -96,7 +96,7 @@ Agents can use two programs without an install by the user: [agent-browser](http
 - **Downloads** have a fixed version and a checksum. They need Node.js 22 or later and about 1 GB, mostly for Chrome and the driver of desktop-axi. After a failure the host tries again, first after 10 minutes and later once a day. `agents.log` has the reason.
 - **Chrome** needs libraries and fonts that a small Linux does not have. The installer takes them with `apt-get` from the servers of the distribution and unpacks them into its own folder. This needs no password and does not change the system. On a Linux without `apt-get`, agent-browser is there only if the system has these libraries.
 - **Each terminal has a browser of its own**, which ends after 30 minutes without a command. `AGENT_BROWSER_SESSION` and `AGENT_BROWSER_IDLE_TIMEOUT_MS` change this.
-- **The text for the agents** is an extension with the name `programs`. It names only programs that are there and that worked.
+- **The text for the agents** is an extension with the name `programs`. It names only programs that are there and that start.
 - The host installs only on Linux x86_64. `programs` in `extensions_off` turns off the text and, from the next start, the install. `HC_NO_PROGRAMS=1` in the environment of the core turns off only the install.
 
 ### History
