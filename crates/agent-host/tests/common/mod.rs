@@ -19,7 +19,7 @@ use agent_host::{
     history::Store,
     journal::Journal,
     schema::Schema,
-    server::{Host, router},
+    server::{Host, router, service},
     summaries::SettingsFile,
 };
 use serde_json::{Value, json};
@@ -161,7 +161,7 @@ pub async fn serve(host: impl Into<Arc<Host>>) -> SocketAddr {
     let host = host.into();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, router(host)).await });
+    tokio::spawn(async move { axum::serve(listener, service(router(host))).await });
     address
 }
 

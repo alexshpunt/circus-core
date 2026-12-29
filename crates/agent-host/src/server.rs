@@ -7,6 +7,7 @@ mod done;
 mod entries;
 mod files;
 mod helpers;
+pub mod list;
 pub mod recordings;
 mod terminals;
 mod titles;
@@ -23,24 +24,32 @@ use std::{
 use anyhow::Result;
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, Query, State},
+    extract::{
+        ConnectInfo, DefaultBodyLimit, Path, Query, State,
+        connect_info::{Connected, IntoMakeServiceWithConnectInfo},
+    },
     http::{HeaderMap, StatusCode},
     response::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
     routing::{delete, get, post, put},
+    serve::IncomingStream,
 };
 use futures_util::{future, stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::{sync::Mutex, task::spawn_blocking};
+use tokio::{
+    net::{TcpListener, UnixListener},
+    sync::Mutex,
+    task::spawn_blocking,
+};
 use uuid::Uuid;
 
 use crate::{
     agents::AgentSpec,
     connection::{Connection, OWN_REQUEST},
-    extensions::{Extensions, brought::Brought},
+    extensions::{Extensions, Interface, brought::Brought},
     history::{Conversation, Found, Message, Page, Search, Store},
     journal::{Journal, Line},
     keeper::{Door, Knock},
@@ -204,6 +213,24 @@ pub fn router(host: Arc<Host>) -> Router {
         .with_state(host)
 }
 
+impl Connected<IncomingStream<'_, UnixListener>> for Interface {
+    fn connect_info(_: IncomingStream<'_, UnixListener>) -> Self {
+        Self::default()
+    }
+}
+
+/// The tests reach the host over TCP.
+impl Connected<IncomingStream<'_, TcpListener>> for Interface {
+    fn connect_info(_: IncomingStream<'_, TcpListener>) -> Self {
+        Self::default()
+    }
+}
+
+/// Makes the routes know from which connection a request comes.
+pub fn service(router: Router) -> IntoMakeServiceWithConnectInfo<Router, Interface> {
+    router.into_make_service_with_connect_info()
+}
+
 /// Each window asks for this at its start, when it loads its halves of the extensions.
 async fn list_agents(State(host): State<Arc<Host>>) -> Response {
     host.extensions.read_again();
@@ -310,12 +337,21 @@ async fn search(State(host): State<Arc<Host>>, Json(search): Json<Search>) -> Re
     Ok(Json(found.await.expect("no code panics while it searches")?))
 }
 
+#[derive(Deserialize)]
+struct Version {
+    /// An interface from before the versions names none, so it counts as the oldest.
+    #[serde(default)]
+    version: u64,
+}
+
 /// An interface with extensions of its own sends all of them after it connects.
 async fn bring_extensions(
     State(host): State<Arc<Host>>,
+    ConnectInfo(interface): ConnectInfo<Interface>,
+    Query(Version { version }): Query<Version>,
     Json(brought): Json<Vec<Brought>>,
 ) -> Result<StatusCode, Failure> {
-    host.extensions.bring(&brought)?;
+    host.extensions.bring(&brought, &interface, version)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
