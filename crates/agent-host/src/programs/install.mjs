@@ -45,7 +45,7 @@ const FILES = {
   },
   linear: {
     url: "https://github.com/alexshpunt/linear-axi/releases/download/v0.4.4/hc-linear.tgz",
-    sha256: "TODO",
+    sha256: "0a5f48869be94f6a80c10db3b0e4178455300213ec58736a1b2bd28246fbb7b4",
   },
 };
 
