@@ -143,7 +143,7 @@ core, must not be sent again: it can start the program twice. Give each such run
 the label `hc.run` with a random value, and after the restart call
 `terminal.run_wait` with that value as `run` and the seconds that are left as
 `timeout`. It returns what the run would have returned. The core keeps the
-result of a `--rm` run for 30 s after its start. A `terminal.wait` can be sent
+result of a `--rm` run for 30 s after the restart. A `terminal.wait` can be sent
 again. With `resumed: true` its `output` also matches what the terminal printed
 since the restart.
 
