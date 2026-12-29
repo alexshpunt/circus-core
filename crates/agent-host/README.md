@@ -102,7 +102,7 @@ Agents can use four programs without an install by the user, as commands of `hc`
 | `hc linear` | [linear-axi](https://github.com/alexshpunt/linear-axi) | Linear |
 
 - **Each program has only one name.** The programs are not in `PATH`, and `hc` always starts its own fixed version. Another version that the user installed stays as it is. Our three programs name the commands of `hc` in their texts, and the text for the agents explains this for agent-browser.
-- **Downloads** have a fixed version and a checksum. They need Node.js 24 or later and about 1 GB, mostly for Chrome and the driver of desktop-axi. After a failure the host tries again, first after 10 minutes and later once a day. The command tells the reason to the agent, and `agents.log` has it too.
+- **Downloads** have a fixed version and a checksum. They need Node.js 24 or later and about 1 GB, mostly for Chrome and the driver of desktop-axi. After a failure the host tries again, first after a minute and later once a day. The command tells the reason to the agent, and `agents.log` has it too.
 - **Chrome** needs libraries and fonts that a small Linux does not have. The installer takes them with `apt-get` from the servers of the distribution and unpacks them into its own folder. This needs no password and does not change the system. On a Linux without `apt-get`, `hc browser` is there only if the system has these libraries.
 - **Each chat has a browser and windows of its own.** An agent without a chat has them for its terminal. The browser ends after 30 minutes without a command. `AGENT_BROWSER_SESSION`, `AGENT_BROWSER_IDLE_TIMEOUT_MS` and `DESKTOP_AXI_SESSION` change this.
 - **The text for the agents** is an extension with the name `programs`. It names only programs that are there.

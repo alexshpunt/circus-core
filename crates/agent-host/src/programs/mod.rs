@@ -32,7 +32,7 @@ const FORMER_COMMANDS: [&str; 2] = ["first", "last"];
 
 /// Three downloads of 20 minutes each, and the packages.
 const INSTALL_LIMIT: Duration = Duration::from_secs(90 * 60);
-const FIRST_PAUSE: Duration = Duration::from_secs(10 * 60);
+const FIRST_PAUSE: Duration = Duration::from_secs(60);
 const LONGEST_PAUSE: Duration = Duration::from_secs(24 * 60 * 60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
