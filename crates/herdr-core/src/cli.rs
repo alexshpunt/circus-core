@@ -278,6 +278,7 @@ pub fn main() -> i32 {
                 print!("{text}");
                 0
             }
+            Ok(extensions::Answer::Ended(code)) => code,
             Err(err) => fail(&err, json),
         };
     }

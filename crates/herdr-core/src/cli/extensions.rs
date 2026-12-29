@@ -4,41 +4,51 @@
 use super::agents::ask_host;
 use super::{HELP, Out, caller, client, manual};
 use crate::paths::Paths;
+use crate::platform;
 use crate::rpc::RpcError;
+use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
+use std::path::PathBuf;
+use std::process::Command;
 
 /// In the home of the user.
 const FOLDER: &str = ".circus/extensions";
-/// The commands of the built-in extensions are in these groups.
-const BUILT_IN_GROUPS: [&str; 1] = ["agents"];
+/// The commands of the built-in extensions begin with these words.
+const BUILT_IN_WORDS: [&str; 5] = ["agents", "browser", "desktop", "github", "linear"];
 const REPOSITORY: &str = "https://github.com/alexshpunt/circus-core/blob/develop";
 
 pub(super) enum Answer {
     Done(Out),
     /// A text for programs too, as the help of the other commands.
     Help(String),
+    /// A program ran in this terminal and ended with this code.
+    Ended(i32),
 }
 
 /// Runs the command. Nothing if no extension has it.
 pub(super) fn run(args: &[OsString]) -> Option<Result<Answer, RpcError>> {
+    let mut args: Vec<_> = args.iter().skip_while(|word| *word == "--json").cloned().collect();
+    if args.first().is_some_and(|word| word == "help") {
+        args.remove(0);
+        args.push("--help".into());
+    }
     let mut argv: Vec<_> = args.iter().map(|word| word.to_string_lossy()).collect();
+    // A wrong word must not start the core for nothing.
+    if argv.first().is_none_or(|word| !BUILT_IN_WORDS.contains(&&**word)) && !has_added_some() {
+        return None;
+    }
     let end = argv.iter().position(|word| word == "--").unwrap_or(argv.len());
     let rest = argv.split_off(end);
     argv.retain(|word| word != "--json");
-    if argv.first().is_some_and(|word| word == "help") {
-        argv.remove(0);
-        argv.push("--help".into());
-    }
-    // A wrong word must not start the core for nothing.
-    if argv.first().is_none_or(|word| !BUILT_IN_GROUPS.contains(&&**word)) && !has_added_some() {
-        return None;
-    }
     argv.extend(rest);
-    ask(&json!(argv)).transpose()
+    let argv = json!(argv);
+    ask(&argv, &args).transpose()
 }
 
-fn ask(argv: &Value) -> Result<Option<Answer>, RpcError> {
+/// `args` are the words as the caller wrote them. A program gets them without a change, also `--json` and `--help`.
+fn ask(argv: &Value, args: &[OsString]) -> Result<Option<Answer>, RpcError> {
     let paths = Paths::from_env()?;
     let folder = std::env::current_dir()
         .map_err(|error| RpcError::new("unavailable", format!("cannot find this folder: {error}"), ""))?;
@@ -48,6 +58,9 @@ fn ask(argv: &Value) -> Result<Option<Answer>, RpcError> {
     if let Some(done) = outcome.get_mut("done") {
         let human = done["text"].as_str().unwrap_or_default().trim_end().to_owned();
         return Ok(Some(Answer::Done(Out { human, json: done["json"].take() })));
+    }
+    if let Some(program) = outcome.get_mut("program") {
+        return start(program.take(), args).map(|code| Some(Answer::Ended(code)));
     }
     if let Some(help) = outcome["help"].as_str() {
         return Ok(Some(Answer::Help(help.to_owned())));
@@ -65,6 +78,26 @@ fn ask(argv: &Value) -> Result<Option<Answer>, RpcError> {
     let message =
         format!("no command has this name. These extensions do not work: {}", list.collect::<Vec<_>>().join("; "));
     Err(RpcError::new("usage", message, "see `hc --skill`"))
+}
+
+#[derive(Deserialize)]
+struct Program {
+    /// How many words the command has.
+    words: usize,
+    file: PathBuf,
+    args: Vec<String>,
+    env: BTreeMap<String, String>,
+}
+
+/// Starts the program in this terminal, in place of `hc` where the system can do that. Gives its exit code.
+fn start(program: Value, args: &[OsString]) -> Result<i32, RpcError> {
+    let failed = |message: String| RpcError::new("unavailable", message, "");
+    let Program { words, file, args: first, env } =
+        serde_json::from_value(program).map_err(|error| failed(format!("cannot read what to start: {error}")))?;
+    let mut command = Command::new(&file);
+    command.args(first).args(args.iter().skip(words));
+    command.envs(env.into_iter().filter(|(name, _)| std::env::var_os(name).is_none()));
+    platform::run_in_place(&mut command).map_err(|error| failed(format!("cannot start {}: {error}", file.display())))
 }
 
 /// What `hc --help` prints.
@@ -128,19 +161,20 @@ fn has_added_some() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::BUILT_IN_GROUPS;
+    use super::BUILT_IN_WORDS;
     use std::{fs, path::Path};
 
-    /// A group that is not in the list works only where the user or the interface added an extension.
+    /// A command with another word works only where the user or the interface added an extension.
     #[test]
-    fn every_built_in_command_is_in_a_known_group() {
+    fn every_built_in_command_begins_with_a_known_word() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../agent-host/src/extensions/commands/built-in");
         for extension in fs::read_dir(folder).unwrap() {
             let code = fs::read_to_string(extension.unwrap().path().join("core.ts")).unwrap();
-            for command in code.split("core.addCommand(").skip(1) {
+            let after = |call| code.split(call).skip(1);
+            for command in after("core.addCommand(").chain(after("core.addProgram(")) {
                 let name = command.trim_start().trim_start_matches('"');
-                let group = name.split_whitespace().next().unwrap();
-                assert!(BUILT_IN_GROUPS.contains(&group), "{group}");
+                let word = name.split([' ', '"']).next().unwrap();
+                assert!(BUILT_IN_WORDS.contains(&word), "{word}");
             }
         }
     }

@@ -26,7 +26,7 @@ pub(super) async fn terminal_exit_fallback(core: Ctx<'_>, p: Params) -> Result<P
     }
     let id = resolve(core, &p.terminal)?;
     let base = if p.exit_fallback.as_ref().is_some_and(Option::is_some) {
-        Some(crate::agents::program_env(&core.paths).await)
+        Some(crate::platform::program_env().await)
     } else {
         None
     };

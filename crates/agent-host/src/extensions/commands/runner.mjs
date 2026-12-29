@@ -3,7 +3,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { request } from "node:http";
-import { dirname, sep } from "node:path";
+import { dirname, isAbsolute, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -92,6 +92,14 @@ function addCommand(extension, usage, { description, options = {}, run }) {
   commands.push({ extension, usage: usage.trim(), words, description, help, positionals, options, run });
 }
 
+function addProgram(extension, usage, { description, start }) {
+  if (typeof start !== "function") throw new Error(`"${usage}" has no function start`);
+  if (parseUsage(usage).positionals.length) throw new Error(`"${usage}" has arguments, but its program reads them`);
+  addCommand(extension, usage, { description, run: start });
+  const help = `${description}\n\nUsage: hc ${usage} [ARGS]...\n\nThe program reads its arguments itself.\n`;
+  Object.assign(commands.at(-1), { isProgram: true, help });
+}
+
 /** The arguments and options of a call by their names. */
 function readArguments({ words, positionals, options }, argv) {
   const wanted = Object.entries(options).map(([name, { value, multiple = false }]) => [
@@ -123,6 +131,14 @@ function readResult(result) {
   if (typeof result === "string") return { text: result, json: { text: result } };
   if (typeof result?.text !== "string") throw new Error("run must return a text or an object with a text");
   return { text: result.text, json: result.json ?? { text: result.text } };
+}
+
+/** What `hc` needs to start a program. */
+function readProgram({ file, args = [], env = {} } = {}) {
+  if (typeof file !== "string" || !isAbsolute(file)) throw new Error("start must return a file with its full path");
+  const texts = [...args, ...Object.values(env)];
+  if (!texts.every((text) => typeof text === "string")) throw new Error("args and env of a program must be texts");
+  return { file, args, env };
 }
 
 /** Calls a method of Herdr Core. `hc schema` lists them. */
@@ -208,6 +224,7 @@ async function load({ name, main }, reach) {
       if (typeof module.default !== "function") throw new Error("it has no default export that is a function");
       await module.default({
         addCommand: (usage, command) => addCommand(name, usage, command),
+        addProgram: (usage, program) => addProgram(name, usage, program),
         call: (method, params) => call(program, method, params),
         host: (method, path, body) => ask(host, method, path, body),
         ownAgent: ({ terminal }) => ownAgent(program, terminal),
@@ -230,7 +247,10 @@ async function start({ extensions: wanted, ...reach }) {
   extensions = wanted;
   // One after the other, so that the host knows which one hangs.
   for (const extension of extensions) await load(extension, reach);
-  const facts = ({ extension, words, usage, description, help }) => ({ extension, words, usage, description, help });
+  const facts = ({ extension, words, usage, description, help, isProgram = false }) => ({
+    ...{ extension, words, usage, description, help },
+    is_program: isProgram,
+  });
   tell({ ready: commands.map(facts) });
 }
 
@@ -239,8 +259,12 @@ async function answer({ id, command: words, argv, context }) {
   if (!words) return tell({ answer: { id, done: { text: "", json: null } } });
   const command = commands.find((known) => known.words.join(" ") === words.join(" "));
   try {
-    const result = await running.run(command.extension, async () => command.run(readArguments(command, argv), context));
-    tell({ answer: { id, done: readResult(result) } });
+    const outcome = await running.run(command.extension, async () =>
+      command.isProgram
+        ? { program: readProgram(await command.run(context)) }
+        : { done: readResult(await command.run(readArguments(command, argv), context)) },
+    );
+    tell({ answer: { id, ...outcome } });
   } catch (error) {
     if (typeof error?.kind === "string") {
       return tell({ answer: { id, failed: { kind: error.kind, message: textOf(error), hint: error.hint ?? "" } } });

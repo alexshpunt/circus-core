@@ -251,6 +251,10 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents close <t>` | Ends a helper with its own helpers, and takes their chats away |
 | `hc agents rename <title>` | Names your own chat |
 | `hc agents done` | Tells your user that the task is finished |
+| `hc browser <args>` | Uses web pages in a browser of your own. `hc browser skills get core` is its guide |
+| `hc desktop <args>` | Uses the windows of programs on the Windows desktop of your user, see `hc desktop --help` |
+| `hc github <args>` | Works with GitHub, see `hc github --help` |
+| `hc linear <args>` | Works with Linear, see `hc linear --help` |
 | `hc agents connect` | The connection for windows that show chats. Not for you |
 | `hc exec <command>` | Runs a command without a terminal |
 | `hc file read <path>`, `hc file write <path>`, `hc file edit <path>` | A file here or on a machine |

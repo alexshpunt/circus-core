@@ -402,3 +402,38 @@ async fn an_extension_keeps_a_key_that_only_the_user_can_read() {
     assert_eq!(kept.as_object().unwrap().keys().collect::<Vec<_>>(), ["gifs"]);
     assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
 }
+
+#[tokio::test]
+async fn a_program_reads_its_words_itself_and_starts_in_the_terminal_of_the_caller() {
+    let home = Home::new("program");
+    let start = "async ({ folder }) => ({ file: '/bin/echo', args: ['-n'], env: { FOLDER: folder } })";
+    let program = format!("{{ description: 'Repeat', start: {start} }}");
+    home.write("repeat", &format!("export default (core) => core.addProgram('say again', {program});"));
+    for line in ["say again", "say again --help", "say again --unknown word"] {
+        let Outcome::Program { words, file, args, env } = home.run(line).await else { panic!("{line}") };
+        assert_eq!((words, file, args), (2, PathBuf::from("/bin/echo"), vec!["-n".to_owned()]));
+        assert_eq!(env["FOLDER"], home.folder.to_str().unwrap());
+    }
+
+    home.write(
+        "broken",
+        "export default (core) => core.addProgram('broken', { description: 'B', start: () => ({}) });",
+    );
+    assert_eq!(home.failure("broken").await.0, "extension_failed");
+}
+
+#[tokio::test]
+async fn a_program_of_circus_that_is_not_installed_tells_why() {
+    let home = Home::new("not-installed");
+    let (kind, _) = home.failure("linear issues list").await;
+    assert_eq!(kind, "unavailable");
+
+    let bin = home.folder.join("host/programs/bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join("linear.failed"), "no space").unwrap();
+    assert!(home.failure("linear").await.1.contains("no space"));
+
+    fs::write(bin.join("linear"), "").unwrap();
+    let Outcome::Program { file, .. } = home.run("linear").await else { panic!("it is there") };
+    assert_eq!(file, bin.join("linear"));
+}
