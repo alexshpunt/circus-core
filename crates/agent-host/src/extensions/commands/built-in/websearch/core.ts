@@ -16,6 +16,7 @@ type Service = {
   id: string;
   name: string;
   about: string;
+  hasPictures?: boolean;
   /** Where the user gets a key, and where the account shows its money. */
   keyPage: string;
   billing: string;
@@ -37,6 +38,7 @@ const SERVICES: Service[] = [
     id: "serper",
     name: "Serper",
     about: "The results of Google. Pages, pictures and pictures that look alike.",
+    hasPictures: true,
     keyPage: "https://serper.dev/api-keys",
     billing: "https://serper.dev/billing",
     check: { url: "https://google.serper.dev/account", header: "x-api-key" },
@@ -46,6 +48,7 @@ const SERVICES: Service[] = [
     id: "brave",
     name: "Brave",
     about: "An index of its own. Pages and pictures.",
+    hasPictures: true,
     keyPage: "https://api-dashboard.search.brave.com/app/keys",
     billing: "https://api-dashboard.search.brave.com",
     check: { url: "https://api.search.brave.com/res/v1/web/search", header: "x-subscription-token" },
@@ -119,8 +122,8 @@ export default function websearch(core: Core) {
   async function show() {
     const there = await ready();
     const used = there[0]?.service;
-    const services = SERVICES.map(({ id, name, about, keyPage }) => {
-      return { id, name, about, keyPage, isReady: there.some(({ service }) => service.id === id) };
+    const services = SERVICES.map(({ id, name, about, keyPage, hasPictures = false }) => {
+      return { id, name, about, keyPage, hasPictures, isReady: there.some(({ service }) => service.id === id) };
     });
     const rows = services.map(({ id, about, isReady }) => {
       return `${id === used?.id ? "*" : " "} ${id.padEnd(9)} ${isReady ? "ready " : "no key"}  ${about}`;
