@@ -110,6 +110,7 @@ const CORE_INPUTS: &[&str] = &[
     "HC_INSTALL_DIR",
     "HC_NO_REGISTRY_ENV",
     "HC_NO_AUTOSTART",
+    "HC_NO_PROGRAMS",
     "HERDR_RELEASES_URL",
     "XDG_CONFIG_HOME",
     "XDG_DATA_HOME",

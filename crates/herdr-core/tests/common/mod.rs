@@ -93,6 +93,7 @@ impl Session {
             // Without it the core falls back to the account's login shell; zsh in an empty HOME waits in its new-user menu.
             .env("SHELL", "/bin/sh")
             .env("HC_SESSION", "test")
+            .env("HC_NO_PROGRAMS", "1")
             .env("HC_TEST_ISOLATED", "1")
             .env("XDG_RUNTIME_DIR", self.root.join("run"))
             .env("XDG_STATE_HOME", self.root.join("state"))
