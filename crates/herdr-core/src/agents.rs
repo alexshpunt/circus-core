@@ -27,6 +27,11 @@ fn folder(paths: &Paths) -> PathBuf {
     paths.state.join("agents")
 }
 
+/// The commands of the extensions that the interface brings. The host makes this folder.
+pub fn brought(paths: &Paths) -> PathBuf {
+    folder(paths).join("brought")
+}
+
 /// Shorter than the socket of a holder, which `Paths` checked.
 #[cfg(unix)]
 fn socket(paths: &Paths) -> PathBuf {
