@@ -1,7 +1,6 @@
 //! The two programs of this crate: the host, a child of Herdr Core, and the keeper of one session.
 
 use std::{
-    env,
     fs::{self, DirBuilder, File, TryLockError},
     io,
     os::unix::fs::DirBuilderExt,
