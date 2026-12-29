@@ -360,7 +360,7 @@ async fn spawn_tree(
     slot: Slot,
     allowed: impl FnOnce() -> bool,
 ) -> Result<Tree, RpcError> {
-    let base = crate::platform::program_env().await;
+    let base = crate::agents::program_env(&core.paths).await;
     if !allowed() {
         return Err(RpcError::new("denied", "stream access lost", ""));
     }

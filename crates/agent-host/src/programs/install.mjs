@@ -1,0 +1,230 @@
+// Installs one program for the agents: `node install.mjs <folder> <program> <first|last>`.
+// A program gets into the `PATH` of the agents only after it worked here. A second run continues after a failure.
+
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createWriteStream, existsSync } from "node:fs";
+import { chmod, mkdir, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+const MINUTE = 60_000;
+
+/** For a new version, change the address, the checksum and the name of the folder. */
+const PROGRAMS = {
+  "agent-browser": { folder: "agent-browser-0.45.1", install: installBrowser },
+  "desktop-axi": { folder: "desktop-axi-0.1.0", install: installDesktop },
+};
+const FILES = {
+  browser: {
+    url: "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-x64",
+    sha256: "02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603",
+  },
+  browserPackage: {
+    url: "https://registry.npmjs.org/agent-browser/-/agent-browser-0.45.1.tgz",
+    sha256: "a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526",
+  },
+  desktop: {
+    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.0/desktop-axi.tgz",
+    sha256: "7aa57aac3a12fb66cba6c384c9ef2a246ea2609cc8d3ffb1db50141a5901785c",
+  },
+};
+
+/** What Chrome needs and a small Linux does not have. `apt-get` adds what these packages need. */
+const CHROME_PACKAGES = [
+  "libasound2", "libatk-bridge2.0-0", "libatk1.0-0", "libatspi2.0-0", "libcairo2", "libcups2", "libdbus-1-3",
+  "libexpat1", "libgbm1", "libglib2.0-0", "libnspr4", "libnss3", "libpango-1.0-0", "libx11-6", "libxcb1",
+  "libxcomposite1", "libxdamage1", "libxext6", "libxfixes3", "libxkbcommon0", "libxrandr2",
+];
+const FONT_PACKAGES = ["fontconfig-config", "fonts-liberation"];
+const FONT_FOLDERS = ["/usr/share/fonts", "/usr/local/share/fonts", "~/.fonts", "~/.local/share/fonts"];
+
+export async function install(root, name, place) {
+  const program = PROGRAMS[name];
+  const folder = path.join(root, program.folder);
+  const complete = path.join(folder, "complete");
+  const command = path.join(folder, name);
+  if (!existsSync(complete)) {
+    await mkdir(folder, { recursive: true });
+    await program.install(folder, command);
+    await writeFile(complete, "");
+  }
+  await offer(root, name, place, command);
+  await removeOthers(root, name, program.folder);
+}
+
+/** Puts the command into one of the two folders of `PATH`. */
+async function offer(root, name, place, command) {
+  await writeCommand(path.join(root, place, name), [`exec ${quoted(command)} "$@"`]);
+  await rm(path.join(root, place === "first" ? "last" : "first", name), { force: true });
+}
+
+async function removeOthers(root, name, current) {
+  const others = (await readdir(root)).filter((folder) => folder.startsWith(`${name}-`) && folder !== current);
+  for (const folder of others) await rm(path.join(root, folder), { recursive: true, force: true });
+}
+
+async function installDesktop(folder, command) {
+  await unpack(await download(FILES.desktop, folder), folder);
+  await writeCommand(command, [`exec node ${quoted(path.join(folder, "package/bin/desktop-axi"))} "$@"`]);
+  // The first command downloads the driver of 159 MB. Later it would let an agent wait. Without a desktop, such as
+  // before the user logs in, it fails, and the next command of an agent downloads the driver.
+  await run(command, [], { timeout: 20 * MINUTE, env: { ...process.env, DESKTOP_AXI_SESSION: "circus-install" } }).catch(
+    (error) => console.error(`desktop-axi has no driver yet: ${reason(error)}`),
+  );
+}
+
+async function installBrowser(folder, command) {
+  const program = await download(FILES.browser, folder);
+  await chmod(program, 0o755);
+  await unpack(await download(FILES.browserPackage, folder), folder);
+  if (!(await findChrome())) await run(program, ["install"], { timeout: 20 * MINUTE });
+  const chrome = await findChrome();
+  if (!chrome) throw new Error("agent-browser installed no Chrome");
+
+  const libraries = path.join(folder, "libraries");
+  const lines = [
+    `export AGENT_BROWSER_SKILLS_DIR=${quoted(path.join(folder, "package/skill-data"))}`,
+    // The user cannot update this copy.
+    "export AGENT_BROWSER_NO_VERSION_CHECK=1",
+    // By default all agents share one browser, and it never ends.
+    'export AGENT_BROWSER_SESSION="${AGENT_BROWSER_SESSION:-${HC_TERMINAL_ID:-default}}"',
+    'export AGENT_BROWSER_IDLE_TIMEOUT_MS="${AGENT_BROWSER_IDLE_TIMEOUT_MS:-1800000}"',
+  ];
+  const lacksLibraries = (await missingLibraries(chrome)).length > 0;
+  const lacksFonts = !existsSync("/etc/fonts/fonts.conf") || !(await hasFonts());
+  if (lacksLibraries || lacksFonts) {
+    await unpackPackages(
+      [...(lacksLibraries ? CHROME_PACKAGES : []), ...(lacksFonts ? FONT_PACKAGES : [])],
+      libraries,
+    );
+  }
+  if (lacksLibraries) {
+    const folders = ["usr/lib/x86_64-linux-gnu", "lib/x86_64-linux-gnu"].map((name) => path.join(libraries, name));
+    const missing = await missingLibraries(chrome, folders.join(":"));
+    if (missing.length > 0) throw new Error(`Chrome needs ${missing.join(", ")}`);
+    lines.push(`export LD_LIBRARY_PATH=${quoted(folders.join(":"))}"\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"`);
+  }
+  if (lacksFonts) {
+    const settings = path.join(libraries, "etc/fonts/fonts.conf");
+    const own = `<dir>${path.join(libraries, "usr/share/fonts")}</dir>`;
+    const text = await readFile(settings, "utf8");
+    if (!text.includes(own)) await writeFile(settings, text.replace("<dir>", `${own}\n\t<dir>`));
+    lines.push(`export FONTCONFIG_FILE=${quoted(settings)}`);
+  }
+  await writeCommand(command, [...lines, `exec ${quoted(program)} "$@"`]);
+  await tryBrowser(folder, command);
+}
+
+/** Chrome can start and then end at the first text, for example without fonts. */
+async function tryBrowser(folder, command) {
+  const options = { timeout: MINUTE, env: { ...process.env, AGENT_BROWSER_SESSION: "circus-install" } };
+  const picture = path.join(folder, "try.png");
+  try {
+    await run(command, ["open", "data:text/html,<h1>Circus</h1>"], options);
+    await run(command, ["screenshot", picture], options);
+  } finally {
+    await run(command, ["close"], options).catch(() => {});
+    await rm(picture, { force: true });
+  }
+}
+
+async function findChrome() {
+  const folder = path.join(homedir(), ".agent-browser/browsers");
+  const versions = await readdir(folder).catch(() => []);
+  return versions.map((version) => path.join(folder, version, "chrome")).find((file) => existsSync(file));
+}
+
+async function missingLibraries(program, folders = "") {
+  const { stdout } = await run("ldd", [program], { env: { ...process.env, LD_LIBRARY_PATH: folders } });
+  return [...stdout.matchAll(/^\s*(\S+) => not found/gm)].map(([, library]) => library);
+}
+
+async function hasFonts() {
+  for (const folder of FONT_FOLDERS) {
+    const files = await readdir(folder.replace("~", homedir()), { recursive: true }).catch(() => []);
+    if (files.some((file) => /\.(ttf|otf|ttc)$/i.test(file))) return true;
+  }
+  return false;
+}
+
+/**
+ * Unpacks packages of this Debian or Ubuntu into a folder. This needs no password and changes nothing in the system.
+ * `apt-get` checks the signatures, and leaves out the packages that the system has.
+ */
+async function unpackPackages(packages, folder) {
+  if (!existsSync("/usr/bin/apt-get"))
+    throw new Error("Chrome needs libraries or fonts that this Linux does not have, and only apt-get can bring them");
+  const apt = `${folder}-apt`;
+  await rm(folder, { recursive: true, force: true });
+  await mkdir(folder, { recursive: true });
+  await mkdir(path.join(apt, "lists/partial"), { recursive: true });
+  await mkdir(path.join(apt, "cache/archives/partial"), { recursive: true });
+  const settings = [
+    `Dir::State::lists=${apt}/lists`, `Dir::Cache=${apt}/cache`, "Debug::NoLocking=1", "APT::Sandbox::User=",
+  ].flatMap((setting) => ["-o", setting]);
+  const options = { timeout: 10 * MINUTE, maxBuffer: 64 * 1024 * 1024 };
+  await run("apt-get", [...settings, "update"], options);
+  // Since 2024, some packages have a new name.
+  const { stdout } = await run("apt-cache", [...settings, "pkgnames"], options);
+  const known = new Set(stdout.split("\n"));
+  const names = packages.map((name) => (known.has(`${name}t64`) ? `${name}t64` : name));
+  const download = ["install", "--yes", "--no-install-recommends", "--download-only"];
+  await run("apt-get", [...settings, ...download, ...names], options);
+  const archives = path.join(apt, "cache/archives");
+  for (const file of (await readdir(archives)).filter((file) => file.endsWith(".deb")))
+    await run("dpkg-deb", ["--extract", path.join(archives, file), folder], options);
+  await rm(apt, { recursive: true, force: true });
+}
+
+/** A file with the correct checksum stays after a failure. */
+export async function download({ url, sha256 }, folder) {
+  const target = path.join(folder, path.basename(url));
+  if (existsSync(target) && (await sha256Of(target)) === sha256) return target;
+  const response = await fetch(url, { signal: AbortSignal.timeout(20 * MINUTE) });
+  if (!response.ok) throw new Error(`${url} answered with HTTP ${response.status}`);
+  await pipeline(Readable.fromWeb(response.body), createWriteStream(target));
+  if ((await sha256Of(target)) === sha256) return target;
+  await rm(target);
+  throw new Error(`The checksum of ${url} is wrong`);
+}
+
+async function sha256Of(file) {
+  const hash = createHash("sha256");
+  const handle = await open(file);
+  await pipeline(handle.createReadStream(), hash);
+  return hash.digest("hex");
+}
+
+async function unpack(archive, folder) {
+  await run("tar", ["--extract", "--gzip", "--file", archive, "--directory", folder]);
+}
+
+/** An agent can start the command at the same moment, so the file changes at once. */
+async function writeCommand(file, lines) {
+  await mkdir(path.dirname(file), { recursive: true });
+  const next = `${file}.next`;
+  await writeFile(next, ["#!/bin/sh", ...lines, ""].join("\n"), { mode: 0o755 });
+  await rename(next, file);
+}
+
+function quoted(text) {
+  return `'${text.replaceAll("'", `'\\''`)}'`;
+}
+
+function reason(error) {
+  return [error.message, error.stderr, error.stdout].filter(Boolean).join("\n").slice(0, 2_000);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const [root, name, place] = process.argv.slice(2);
+  await install(root, name, place).catch((error) => {
+    console.error(reason(error));
+    process.exitCode = 1;
+  });
+}
