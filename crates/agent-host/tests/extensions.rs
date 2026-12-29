@@ -4,6 +4,7 @@
 mod common;
 
 use std::{
+    collections::BTreeMap,
     fs,
     net::SocketAddr,
     path::Path,
@@ -14,7 +15,7 @@ use std::{
 
 use agent_host::{
     agents::{AgentSpec, Protocol},
-    extensions::{Extension, Extensions, Switches},
+    extensions::{Extension, Extensions, Switches, packages},
     history::Store,
     journal::Journal,
     schema::Schema,
@@ -41,6 +42,7 @@ fn extended(agent: AgentSpec) -> AgentSpec {
         name: NAME.to_owned().try_into().unwrap(),
         entries: vec!["test:got".to_owned()],
         instructions: vec!["Move".to_owned(), "the cards".to_owned()],
+        packages: BTreeMap::new(),
     };
     let recordings = std::env::temp_dir().join(format!("circus-recordings-{}", std::process::id()));
     agent.extended_by(vec![board].into(), Path::new("bridge.js")).recording_to(recordings)
@@ -192,6 +194,77 @@ async fn extensions_of_the_interface_reach_the_agents_and_stay_without_a_window(
     assert_eq!(instructions(machine.extensions.clone()), expected);
     assert_eq!(bring(json!([])).await, "204");
     assert_eq!(instructions(machine.extensions.clone()), Some("Move\nthe cards".to_owned()));
+    machine.stop().await;
+}
+
+/// An archive with `text` in the file `guide.md`, and the package that names it.
+fn archive(home: &Folder, text: &str) -> Value {
+    let inner = home.0.join("made/studio-1/guide.md");
+    fs::create_dir_all(inner.parent().unwrap()).unwrap();
+    fs::write(&inner, text).unwrap();
+    let archive = home.0.join(format!("{text}.tar.gz"));
+    let made =
+        Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(home.0.join("made")).arg("studio-1").status();
+    assert!(made.unwrap().success());
+    let hash = "if command -v sha256sum >/dev/null; then sha256sum \"$0\"; else shasum -a 256 \"$0\"; fi";
+    let hash = Command::new("sh").arg("-c").arg(hash).arg(&archive).output().unwrap().stdout;
+    let hash = String::from_utf8(hash).unwrap().split_whitespace().next().unwrap().to_owned();
+    json!({ "url": format!("file://{}", archive.display()), "sha256": hash })
+}
+
+#[tokio::test]
+async fn an_extension_tells_the_agents_of_its_package_when_it_is_there() {
+    let machine = Machine::start("extensions-packages").await;
+    let folder = machine.home.0.join("packages/studio/tools/current");
+    let bring = async |package: &Value| {
+        let studio =
+            json!({ "name": "studio", "instructions": ["Read {tools}/guide.md"], "packages": { "tools": package } });
+        exchange(machine.address, "PUT", "/extensions", "", &json!([studio]).to_string()).await;
+    };
+    let told = async || {
+        let answer = ask(machine.address, "GET", "/extensions", "").await;
+        serde_json::from_str::<Value>(&answer).unwrap()[0]["packages"]["tools"].clone()
+    };
+    let guide = || fs::read_to_string(folder.join("guide.md")).unwrap_or_default();
+    let turn = |off: &[&str]| {
+        let mut settings = machine.settings.get();
+        settings.extensions_off = off.iter().map(|&name| name.to_owned()).collect();
+        machine.settings.set(settings).unwrap();
+    };
+    let switches = Switches::new(machine.extensions.clone(), machine.settings.clone());
+    turn(&["studio"]);
+    let first = archive(&machine.home, "first");
+    let mut damaged = first.clone();
+    damaged["sha256"] = "0".repeat(64).into();
+    bring(&damaged).await;
+    tokio::spawn(packages::keep(switches.clone()));
+
+    // Nothing comes to the machine while the extension is off.
+    sleep(Duration::from_millis(200)).await;
+    assert_eq!(told().await, json!({ "folder": null, "problem": null }));
+    turn(&[]);
+    let limit = Instant::now() + PATIENCE;
+    while told().await["problem"].is_null() && Instant::now() < limit {
+        sleep(Duration::from_millis(10)).await;
+    }
+    let problem = told().await["problem"].to_string();
+    assert!(problem.contains("another SHA-256"), "{problem}");
+    assert_eq!(switches.instructions(), None);
+
+    bring(&first).await;
+    let instructions = format!("Read {}/guide.md", folder.display());
+    let switch = json!({ "name": "studio", "on": true, "instructions": instructions });
+    until("Pi learns the folder", || machine.pi_knows(&switch)).await;
+    assert_eq!(guide(), "first");
+    assert_eq!(told().await, json!({ "folder": folder, "problem": null }));
+
+    // The path of the next version is the same, and the former one stays for the programs that run.
+    for text in ["second", "third"] {
+        bring(&archive(&machine.home, text)).await;
+        until("the next version is there", || guide() == text).await;
+    }
+    until("the first version is gone", || fs::read_dir(folder.parent().unwrap()).unwrap().count() == 3).await;
+    assert_eq!(switches.instructions(), Some(instructions));
     machine.stop().await;
 }
 

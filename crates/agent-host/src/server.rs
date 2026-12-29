@@ -49,7 +49,7 @@ use uuid::Uuid;
 use crate::{
     agents::AgentSpec,
     connection::{Connection, OWN_REQUEST},
-    extensions::{Extensions, Interface, brought::Brought},
+    extensions::{Extensions, Interface, Told, brought::Brought},
     history::{Conversation, Found, Message, Page, Search, Store},
     journal::{Journal, Line},
     keeper::{Door, Knock},
@@ -191,7 +191,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/chats/done", get(done::list).post(done::mark))
         .route("/blocks", post(tell_blocks))
         .route("/entries", get(entries::list).post(entries::add))
-        .route("/extensions", put(bring_extensions))
+        .route("/extensions", get(tell_extensions).put(bring_extensions))
         .route("/files", get(files::describe))
         .route("/files/content", get(files::read))
         .route("/files/names", get(files::names))
@@ -342,6 +342,10 @@ struct Version {
     /// An interface from before the versions names none, so it counts as the oldest.
     #[serde(default)]
     version: u64,
+}
+
+async fn tell_extensions(State(host): State<Arc<Host>>) -> Json<Vec<Told>> {
+    Json(host.extensions.tell())
 }
 
 /// An interface with extensions of its own sends all of them after it connects.

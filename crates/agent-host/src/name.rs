@@ -6,7 +6,7 @@ use anyhow::{Error, bail};
 use serde::{Deserialize, Serialize};
 
 /// Small letters, digits and `-`, so it can stand in a command and in SQL as it is.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String")]
 pub struct Name(String);
 
