@@ -5,7 +5,7 @@ mod find;
 mod node;
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -32,8 +32,11 @@ const RUNNER: [(&str, &str); 3] = [
 /// In the home of the user, with a folder for each extension.
 const FOLDER: &str = ".circus/extensions";
 /// They come with `hc`. An extension of the user with the same name stands in place of one.
-const BUILT_IN: [(&str, &str); 2] =
-    [("done", include_str!("built-in/done/core.ts")), ("helpers", include_str!("built-in/helpers/core.ts"))];
+const BUILT_IN: [(&str, &str); 3] = [
+    ("done", include_str!("built-in/done/core.ts")),
+    ("helpers", include_str!("built-in/helpers/core.ts")),
+    ("programs", include_str!("built-in/programs/core.ts")),
+];
 const NEEDS_NO_COMMAND: [&str; 2] = ["--help", "-h"];
 
 /// A command as people and agents see it.
@@ -45,6 +48,8 @@ pub struct Command {
     pub usage: String,
     pub description: String,
     pub help: String,
+    /// It starts a program, which reads all the words after the command itself.
+    pub is_program: bool,
 }
 
 /// An extension without commands, and why.
@@ -78,6 +83,15 @@ pub enum Outcome {
     Done {
         text: String,
         json: Value,
+    },
+    /// `hc` starts it in the terminal of the caller, with the words after the `words` of the command.
+    Program {
+        #[serde(default)]
+        words: usize,
+        file: PathBuf,
+        args: Vec<String>,
+        /// What the program finds in its environment if the caller does not set it.
+        env: BTreeMap<String, String>,
     },
     /// Always a text, because `hc` prints its own help so for programs too.
     Help(String),
@@ -179,12 +193,17 @@ impl Commands {
             return group(&node.commands, &argv).unwrap_or(Outcome::Unknown { problems });
         };
         let rest = &argv[command.words.len()..];
-        if rest.iter().take_while(|word| *word != "--").any(|word| NEEDS_NO_COMMAND.contains(&word.as_str())) {
+        if !command.is_program
+            && rest.iter().take_while(|word| *word != "--").any(|word| NEEDS_NO_COMMAND.contains(&word.as_str()))
+        {
             return Outcome::Help(command.help.clone());
         }
         let is_ours = |source: &&Source| source.name == command.extension && !source.is_built_in;
         let suspect = sources.iter().find(is_ours);
         match node.run(command, suspect.map(|source| source.name.clone()), rest, &context).await {
+            Ok(Outcome::Program { file, args, env, .. }) => {
+                Outcome::Program { words: command.words.len(), file, args, env }
+            }
             Ok(outcome) => outcome,
             Err(end) => broken(command, suspect, end),
         }

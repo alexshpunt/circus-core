@@ -1,5 +1,5 @@
-// Installs one program for the agents: `node install.mjs <folder> <program> <first|last>`.
-// A program gets into the `PATH` of the agents only after it worked here. A second run continues after a failure.
+// Installs one program for the agents: `node install.mjs <folder> <command>`, where the command is the word after `hc`.
+// `hc` finds a program in the folder `bin` only after it worked here. A second run continues after a failure.
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
@@ -17,8 +18,10 @@ const MINUTE = 60_000;
 
 /** For a new version, change the address, the checksum and the name of the folder. */
 const PROGRAMS = {
-  "agent-browser": { folder: "agent-browser-0.45.1", install: installBrowser },
-  "desktop-axi": { folder: "desktop-axi-0.1.2", install: installDesktop },
+  browser: { folder: "agent-browser-0.45.1", install: installBrowser },
+  desktop: { folder: "desktop-axi-0.1.3", install: installDesktop },
+  github: { folder: "gh-axi-0.2.0", install: installGitHub },
+  linear: { folder: "linear-axi-0.4.4", install: installLinear },
 };
 const FILES = {
   browser: {
@@ -30,8 +33,20 @@ const FILES = {
     sha256: "a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526",
   },
   desktop: {
-    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.2/desktop-axi.tgz",
-    sha256: "f388db8f15bb963ed321f209844136da6040b07561fa8cab1ec1db06084a9ec8",
+    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.3/hc-desktop.tgz",
+    sha256: "32bf7dc20537d6d059e3e53243e5634b87bdb967f00f26aca661b29c1605d22d",
+  },
+  github: {
+    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.2.0/hc-github.tgz",
+    sha256: "e3db332fc8a861ab362198d496a0c81166fb80ed7dfcf9ec6a4d79766f3cf18b",
+  },
+  gh: {
+    url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
+    sha256: "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
+  },
+  linear: {
+    url: "https://github.com/alexshpunt/linear-axi/releases/download/v0.4.4/hc-linear.tgz",
+    sha256: "0a5f48869be94f6a80c10db3b0e4178455300213ec58736a1b2bd28246fbb7b4",
   },
 };
 
@@ -46,28 +61,25 @@ const CHROME_PACKAGES = [
 const FONT_PACKAGES = ["fontconfig-config", "fonts-liberation"];
 const FONT_FOLDERS = ["/usr/share/fonts", "/usr/local/share/fonts", "~/.fonts", "~/.local/share/fonts"];
 
-export async function install(root, name, place) {
+export async function install(root, name) {
   const program = PROGRAMS[name];
   const folder = path.join(root, program.folder);
   const complete = path.join(folder, "complete");
   const command = path.join(folder, name);
-  if (!existsSync(complete)) {
+  // An older Circus installed the same version with another name of the command.
+  if (!existsSync(complete) || !existsSync(command)) {
     await mkdir(folder, { recursive: true });
     await program.install(folder, command);
     await writeFile(complete, "");
   }
-  await offer(root, name, place, command);
-  await removeOthers(root, name, program.folder);
+  await writeCommand(path.join(root, "bin", name), [`exec ${quoted(command)} "$@"`]);
+  await removeOthers(root, program.folder);
 }
 
-/** Puts the command into one of the two folders of `PATH`. */
-async function offer(root, name, place, command) {
-  await writeCommand(path.join(root, place, name), [`exec ${quoted(command)} "$@"`]);
-  await rm(path.join(root, place === "first" ? "last" : "first", name), { force: true });
-}
-
-async function removeOthers(root, name, current) {
-  const others = (await readdir(root)).filter((folder) => folder.startsWith(`${name}-`) && folder !== current);
+/** Removes the other versions of the program. */
+async function removeOthers(root, current) {
+  const name = current.slice(0, current.lastIndexOf("-") + 1);
+  const others = (await readdir(root)).filter((folder) => folder.startsWith(name) && folder !== current);
   for (const folder of others) await rm(path.join(root, folder), { recursive: true, force: true });
 }
 
@@ -79,6 +91,25 @@ async function installDesktop(folder, command) {
   await run(command, [], { timeout: 20 * MINUTE, env: { ...process.env, DESKTOP_AXI_SESSION: "circus-install" } }).catch(
     (error) => console.error(`desktop-axi has no driver yet: ${reason(error)}`),
   );
+}
+
+async function installGitHub(folder, command) {
+  await unpack(await download(FILES.github, folder), folder);
+  const archive = await download(FILES.gh, folder);
+  await unpack(archive, folder);
+  const gh = path.join(folder, path.basename(archive, ".tar.gz"), "bin");
+  await writeCommand(command, [
+    // A `gh` of the user comes first.
+    `export PATH="$PATH:"${quoted(gh)}`,
+    `exec node ${quoted(path.join(folder, "package/dist/bin.js"))} "$@"`,
+  ]);
+  await run(command, ["--help"], { timeout: MINUTE });
+}
+
+async function installLinear(folder, command) {
+  await unpack(await download(FILES.linear, folder), folder);
+  await writeCommand(command, [`exec node ${quoted(path.join(folder, "package/dist/bin.js"))} "$@"`]);
+  await run(command, ["--help"], { timeout: MINUTE });
 }
 
 async function installBrowser(folder, command) {
@@ -207,15 +238,29 @@ async function unpackPackages(packages, folder) {
 }
 
 /** A file with the correct checksum stays after a failure. */
-export async function download({ url, sha256 }, folder) {
+export async function download({ url, sha256 }, folder, pause = 2_000) {
   const target = path.join(folder, path.basename(url));
   if (existsSync(target) && (await sha256Of(target)) === sha256) return target;
-  const response = await fetch(url, { signal: AbortSignal.timeout(20 * MINUTE) });
-  if (!response.ok) throw new Error(`${url} answered with HTTP ${response.status}`);
-  await pipeline(Readable.fromWeb(response.body), createWriteStream(target));
+  await fetchInto(target, url, pause);
   if ((await sha256Of(target)) === sha256) return target;
   await rm(target);
   throw new Error(`The checksum of ${url} is wrong`);
+}
+
+/** A server fails for a moment more often than an install, so it gets four attempts with longer and longer pauses. */
+async function fetchInto(target, url, pause, attempts = 4) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(20 * MINUTE) });
+    if (!response.ok) {
+      const error = new Error(`${url} answered with HTTP ${response.status}`);
+      throw Object.assign(error, { isFinal: response.status < 500 });
+    }
+    await pipeline(Readable.fromWeb(response.body), createWriteStream(target));
+  } catch (error) {
+    if (error.isFinal || attempts === 1) throw error;
+    await setTimeout(pause);
+    await fetchInto(target, url, pause * 2, attempts - 1);
+  }
 }
 
 async function sha256Of(file) {
@@ -248,13 +293,13 @@ function quoted(text) {
 }
 
 function reason(error) {
-  return [error.message, error.stderr, error.stdout].filter(Boolean).join("\n").slice(0, 2_000);
+  return [error.message, error.cause?.message, error.stderr, error.stdout].filter(Boolean).join("\n").slice(0, 2_000);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   endWithHost();
-  const [root, name, place] = process.argv.slice(2);
-  await install(root, name, place).catch((error) => {
+  const [root, name] = process.argv.slice(2);
+  await install(root, name).catch((error) => {
     console.error(reason(error));
     process.exitCode = 1;
   });

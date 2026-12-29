@@ -37,6 +37,27 @@ test("a file with another checksum does not stay, and a good one is not download
   assert.equal(requests, 2);
 });
 
+test("a server that fails for a moment does not stop an install, and a missing file does at once", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "circus-install-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const seen = [];
+  const server = createServer((request, response) => {
+    seen.push(request.url);
+    if (request.url === "/missing") return response.writeHead(404).end();
+    if (seen.length === 1) return response.writeHead(503).end();
+    if (seen.length === 2) return request.socket.destroy();
+    response.end("program");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const sha256 = createHash("sha256").update("program").digest("hex");
+  const file = (name) => ({ url: `http://127.0.0.1:${server.address().port}/${name}`, sha256 });
+
+  assert.equal(readFileSync(await download(file("program"), folder, 1), "utf8"), "program");
+  await assert.rejects(download(file("missing"), folder, 1), /HTTP 404/);
+  assert.deepEqual(seen, ["/program", "/program", "/program", "/missing"]);
+});
+
 test("the installer and what it started end with the host", async () => {
   const installer = JSON.stringify(new URL("../src/programs/install.mjs", import.meta.url).href);
   const code = `import { endWithHost } from ${installer};

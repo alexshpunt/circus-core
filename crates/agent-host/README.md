@@ -92,14 +92,21 @@ Circus brings the extension `voice`, which turns a recording into text and makes
 
 ### Programs for the agents
 
-Agents can use two programs without an install by the user: [agent-browser](https://github.com/vercel-labs/agent-browser) for web pages, and in WSL also [desktop-axi](https://github.com/alexshpunt/desktop-axi) for the windows of Windows. After its start, the host installs the ones that are missing, in the background ([programs](./src/programs/mod.rs), [install.mjs](./src/programs/install.mjs)).
+Agents can use four programs without an install by the user, as commands of `hc`. After its start, the host installs them in the background ([programs](./src/programs/mod.rs), [install.mjs](./src/programs/install.mjs)), and the built-in extension [programs](./src/extensions/commands/built-in/programs/core.ts) adds the commands.
 
-- **The program of the user wins.** The host looks in the `PATH` of your login shell and installs only what is not there. `programs/last` is the last folder in the `PATH` of the agents and of the terminals of the core. If a program of the user does not answer `--version`, ours stands in for it in `programs/first`. In WSL, this occurs with an agent-browser for Windows.
-- **Downloads** have a fixed version and a checksum. They need Node.js 22 or later and about 1 GB, mostly for Chrome and the driver of desktop-axi. After a failure the host tries again, first after 10 minutes and later once a day. `agents.log` has the reason.
-- **Chrome** needs libraries and fonts that a small Linux does not have. The installer takes them with `apt-get` from the servers of the distribution and unpacks them into its own folder. This needs no password and does not change the system. On a Linux without `apt-get`, agent-browser is there only if the system has these libraries.
-- **Each terminal has a browser of its own**, which ends after 30 minutes without a command. `AGENT_BROWSER_SESSION` and `AGENT_BROWSER_IDLE_TIMEOUT_MS` change this.
-- **The text for the agents** is an extension with the name `programs`. It names only programs that are there and that start.
-- The host installs only on Linux x86_64. `programs` in `extensions_off` turns off the text and, from the next start, the install. `HC_NO_PROGRAMS=1` in the environment of the core turns off only the install.
+| Command | Program | For |
+| --- | --- | --- |
+| `hc browser` | [agent-browser](https://github.com/vercel-labs/agent-browser) | web pages |
+| `hc desktop` | [desktop-axi](https://github.com/alexshpunt/desktop-axi) | the windows of Windows, only in WSL |
+| `hc github` | [gh-axi](https://github.com/alexshpunt/gh-axi), with [gh](https://cli.github.com) | GitHub |
+| `hc linear` | [linear-axi](https://github.com/alexshpunt/linear-axi) | Linear |
+
+- **Each program has only one name.** The programs are not in `PATH`, and `hc` always starts its own fixed version. Another version that the user installed stays as it is. Our three programs name the commands of `hc` in their texts, and the text for the agents explains this for agent-browser.
+- **Downloads** have a fixed version and a checksum. They need Node.js 24 or later and about 1 GB, mostly for Chrome and the driver of desktop-axi. After a failure the host tries again, first after a minute and later once a day. The command tells the reason to the agent, and `agents.log` has it too.
+- **Chrome** needs libraries and fonts that a small Linux does not have. The installer takes them with `apt-get` from the servers of the distribution and unpacks them into its own folder. This needs no password and does not change the system. On a Linux without `apt-get`, `hc browser` is there only if the system has these libraries.
+- **Each chat has a browser and windows of its own.** An agent without a chat has them for its terminal. The browser ends after 30 minutes without a command. `AGENT_BROWSER_SESSION`, `AGENT_BROWSER_IDLE_TIMEOUT_MS` and `DESKTOP_AXI_SESSION` change this.
+- **The text for the agents** is an extension with the name `programs`. It names only programs that are there.
+- The host installs only on Linux x86_64. `programs` in `extensions_off` turns off the commands and the text and, from the next start, the install. `HC_NO_PROGRAMS=1` in the environment of the core turns off only the install.
 
 ### History
 

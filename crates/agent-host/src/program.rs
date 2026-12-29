@@ -1,7 +1,6 @@
 //! The two programs of this crate: the host, a child of Herdr Core, and the keeper of one session.
 
 use std::{
-    env,
     fs::{self, DirBuilder, File, TryLockError},
     io,
     os::unix::fs::DirBuilderExt,
@@ -43,17 +42,7 @@ const LAST_LINES_LIMIT: Duration = Duration::from_secs(5);
 pub fn main(arguments: Vec<String>) -> Result<()> {
     share_one_heap();
     let arguments: Vec<_> = arguments.iter().map(String::as_str).collect();
-    if let ["host", _, folder, _] = arguments[..] {
-        offer_programs(Path::new(folder));
-    }
     run(&arguments)
-}
-
-/// Everything that the host starts finds the programs of Circus.
-fn offer_programs(folder: &Path) {
-    let path = env::var("PATH").unwrap_or_default();
-    // SAFETY: no other thread runs yet.
-    unsafe { env::set_var("PATH", programs::add_to_path(&path, folder)) };
 }
 
 /// By default, glibc gives each thread a heap of its own. A chat needs much memory for a moment when it opens,
@@ -91,8 +80,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let journal = Arc::new(Journal::create(&folder.join("journal"))?);
     println!("Journal: {}", journal.path().display());
 
-    let path = env::var("PATH").unwrap_or_default();
-    let programs = Arc::new(Programs::new(folder, &path, System::here()));
+    let programs = Arc::new(Programs::new(folder, System::here()));
     let extensions = Extensions::open(folder.join("extensions.json"), programs.clone());
     let bridge = write_bridge(folder)?;
     let recordings = folder.join("recordings");

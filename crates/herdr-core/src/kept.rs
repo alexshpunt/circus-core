@@ -132,7 +132,7 @@ impl Core {
         };
         let pass = Pass {
             startup,
-            base_env: crate::agents::program_env(&self.paths).await,
+            base_env: crate::platform::program_env().await,
             shell,
             restore_screen: settings.restore_screen.unwrap_or(false),
             stable_after_ms: settings.stable_after_ms(),

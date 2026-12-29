@@ -646,6 +646,11 @@ fn wait_until_exited(pid: u32) -> io::Result<()> {
     }
 }
 
+/// Replaces this process with the program, so it returns only when that fails. On Windows it gives the exit code.
+pub fn run_in_place(cmd: &mut Command) -> io::Result<i32> {
+    Err(cmd.exec())
+}
+
 /// An exec starts its own process group.
 pub fn exec_group(cmd: &mut tokio::process::Command) {
     cmd.process_group(0);

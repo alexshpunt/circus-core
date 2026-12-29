@@ -238,6 +238,16 @@ Options:
   -h, --help               Print help
 ```
 
+## hc browser
+
+```text
+Use web pages in a browser of your own
+
+Usage: hc browser [ARGS]...
+
+The program reads its arguments itself.
+```
+
 ## hc connect
 
 ```text
@@ -249,6 +259,16 @@ Options:
       --json               JSON output even in a terminal
       --session <SESSION>  The hc session to reach, like HC_SESSION (one command that reads the same in sh, cmd and PowerShell)
   -h, --help               Print help
+```
+
+## hc desktop
+
+```text
+Use the windows of the programs on the Windows desktop of the user
+
+Usage: hc desktop [ARGS]...
+
+The program reads its arguments itself.
 ```
 
 ## hc events
@@ -391,6 +411,16 @@ Options:
   -h, --help  Print help
 ```
 
+## hc github
+
+```text
+Work with GitHub under the account that the user selected
+
+Usage: hc github [ARGS]...
+
+The program reads its arguments itself.
+```
+
 ## hc interrupt
 
 ```text
@@ -470,6 +500,16 @@ Arguments:
 Options:
       --json  JSON output even in a terminal
   -h, --help  Print help
+```
+
+## hc linear
+
+```text
+Work with the tasks and documents of Linear
+
+Usage: hc linear [ARGS]...
+
+The program reads its arguments itself.
 ```
 
 ## hc ls

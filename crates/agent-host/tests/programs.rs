@@ -1,11 +1,11 @@
-//! Which program an agent runs, and which ones it hears about.
+//! Which programs `hc` has for the agents, and which ones the agents hear about.
 // Circus has programs only for this system.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 mod common;
 
 use std::{
-    fs,
+    env, fs,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
@@ -13,113 +13,60 @@ use std::{
     time::Duration,
 };
 
-use agent_host::programs::{Programs, System, add_to_path};
+use agent_host::programs::{Programs, System};
 use tokio::time::timeout;
 
 use common::hosts::Folder;
 
-const BROWSER: &str = "agent-browser";
-const DESKTOP: &str = "desktop-axi";
-/// Installs a program that says "circus", as the real installer puts one: into the folder of its last argument.
-const NODE: &str = r#"mkdir -p "$2/$4" && printf '#!/bin/sh\necho circus\n' > "$2/$4/$3" && chmod +x "$2/$4/$3""#;
+/// Stands in for the real installer, which needs the network. It fails for the browser.
+const NODE: &str = r#"#!/bin/sh
+[ "$3" = browser ] && { echo "no space" >&2; exit 1; }
+mkdir -p "$2/bin" && printf '#!/bin/sh\n' > "$2/bin/$3" && chmod +x "$2/bin/$3"
+"#;
 
-struct Machine {
-    folder: Folder,
+fn add(file: &Path, script: &str) {
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, script).unwrap();
+    fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-impl Machine {
-    fn new(name: &str) -> Self {
-        let folder = Folder::new(name);
-        let machine = Self { folder };
-        machine.add("node", NODE);
-        machine
-    }
-
-    fn own(&self) -> PathBuf {
-        self.folder.0.join("own")
-    }
-
-    /// The user has this program.
-    fn add(&self, name: &str, script: &str) {
-        fs::create_dir_all(self.own()).unwrap();
-        let file = self.own().join(name);
-        fs::write(&file, format!("#!/bin/sh\n{script}\n")).unwrap();
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    fn path(&self) -> String {
-        format!("{}:/usr/bin:/bin", self.own().display())
-    }
-
-    fn programs(&self, system: System) -> Arc<Programs> {
-        Arc::new(Programs::new(&self.folder.0, &self.path(), system))
-    }
-
-    /// What a command in the shell of an agent prints.
-    fn run(&self, program: &str) -> String {
-        let path = add_to_path(&self.path(), &self.folder.0);
-        let output = Command::new("/bin/sh").args(["-c", program]).env("PATH", path).output().unwrap();
-        String::from_utf8(output.stdout).unwrap().trim().to_owned()
-    }
-}
-
-fn text(programs: &Programs) -> String {
-    programs.extension().map(|extension| extension.instructions.join("\n")).unwrap_or_default()
-}
-
-async fn install(programs: &Arc<Programs>) {
-    let install = programs.clone().keep_installed(|| {});
-    timeout(Duration::from_secs(30), install).await.expect("the fake installer is fast");
-}
-
-#[tokio::test]
-async fn an_agent_runs_the_program_of_the_user_and_ours_only_without_one() {
-    let machine = Machine::new("programs-own");
-    machine.add(BROWSER, "echo mine");
-    let programs = machine.programs(System::Wsl);
-    install(&programs).await;
-    assert_eq!(machine.run(BROWSER), "mine");
-    assert_eq!(machine.run(DESKTOP), "circus");
-    assert!(text(&programs).contains(BROWSER) && text(&programs).contains(DESKTOP));
-
-    // The user installs the other one too, after ours.
-    machine.add(DESKTOP, "echo mine");
-    assert_eq!(machine.run(DESKTOP), "mine");
-}
-
-#[tokio::test]
-async fn ours_stands_in_for_a_program_of_the_user_that_does_not_start_until_it_does() {
-    let machine = Machine::new("programs-broken");
-    machine.add(BROWSER, "exit 1");
-    install(&machine.programs(System::Other)).await;
-    assert_eq!(machine.run(BROWSER), "circus");
-
-    machine.add(BROWSER, "echo mine");
-    // The next start of the host.
-    install(&machine.programs(System::Other)).await;
-    assert_eq!(machine.run(BROWSER), "mine");
+fn text(folder: &Path, system: System) -> String {
+    let extension = Programs::new(folder, system).extension();
+    extension.map(|extension| extension.instructions.join("\n")).unwrap_or_default()
 }
 
 #[test]
 fn the_text_names_only_programs_that_are_there_and_work_on_this_system() {
-    let machine = Machine::new("programs-text");
-    assert_eq!(machine.programs(System::Wsl).extension(), None);
+    let folder = Folder::new("programs-text");
+    assert_eq!(text(&folder.0, System::Wsl), "");
 
-    machine.add(DESKTOP, "");
-    assert_eq!(machine.programs(System::Other).extension(), None);
-    assert!(!text(&machine.programs(System::Wsl)).contains(BROWSER));
+    let command = |name| folder.0.join("programs/bin").join(name);
+    add(&command("desktop"), "");
+    assert_eq!(text(&folder.0, System::Other), "");
+    assert!(text(&folder.0, System::Wsl).contains("hc desktop"));
+    assert!(!text(&folder.0, System::Wsl).contains("hc linear"));
 
-    machine.add(BROWSER, "");
-    assert!(!text(&machine.programs(System::Other)).contains(DESKTOP));
-    assert!(text(&machine.programs(System::Wsl)).contains(DESKTOP));
+    add(&command("linear"), "");
+    assert!(text(&folder.0, System::Other).contains("hc linear"));
 }
 
-#[test]
-fn the_folders_come_into_the_path_only_once() {
-    let folder = Path::new("/state");
-    let path = add_to_path("/usr/bin:/bin", folder);
-    assert_eq!(path, "/state/programs/first:/usr/bin:/bin:/state/programs/last");
-    assert_eq!(add_to_path(&path, folder), path);
+#[tokio::test]
+async fn one_failed_install_leaves_its_reason_and_does_not_stop_the_others() {
+    let folder = Folder::new("programs-install");
+    let own = folder.0.join("own");
+    add(&own.join("node"), NODE);
+    let path = format!("{}:{}", own.display(), env::var("PATH").unwrap());
+    // SAFETY: nextest gives each test a process of its own, and no other thread reads the environment now.
+    unsafe { env::set_var("PATH", path) };
+    let bin: PathBuf = folder.0.join("programs/bin");
+    let programs = Arc::new(Programs::new(&folder.0, System::Wsl));
+
+    // It tries the browser again later, so it does not end.
+    assert!(timeout(Duration::from_secs(5), programs.keep_installed(|| {})).await.is_err());
+    for name in ["desktop", "github", "linear"] {
+        assert!(bin.join(name).is_file(), "{name}");
+    }
+    assert_eq!(fs::read_to_string(bin.join("browser.failed")).unwrap(), "no space");
 }
 
 #[test]

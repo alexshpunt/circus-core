@@ -48,6 +48,12 @@ The name of the folder is the name of the extension. It has only small letters, 
 - `run` returns a text, or `{ text, json }`. A person sees the text, and a program or an agent gets the JSON.
 - An error that `run` throws becomes the error of the command, with exit code 1. Give it a `kind` and a `hint` if the caller can do something about it: `Object.assign(new Error("no such note"), { kind: "not_found", hint: "see hc notes ls" })`. A kind that `hc` itself uses has its own exit code, such as 3 for `not_found`.
 
+`core.addProgram(words, program)` adds a command that starts a program, such as `core.addProgram("board", { description: "The board", start })`. Use it for a program that reads its arguments itself, needs input or shows its output while it runs.
+
+- `start(context)` returns `{ file, args, env }`: the full path of the program, its first arguments, and variables for its environment. A variable that the caller sets wins. `args` and `env` are optional.
+- `hc` starts the program in the terminal of the caller, in its own place. All words after the command go to the program without a change, also `--help` and `--json`. Its output and its exit code are those of the command.
+- An error that `start` throws becomes the error of the command, as with `run`.
+
 `core.call(method, params)` calls the API of the core, such as `core.call("terminal.list", {})`. `hc schema` shows all methods.
 
 `core.host(method, path, body)` asks the [agent host](../crates/agent-host/README.md#requests), such as `core.host("GET", "/helpers")`. It gives the value of a JSON answer, and any other answer as text.

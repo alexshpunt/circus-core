@@ -249,7 +249,7 @@ async fn start<'a>(
     // A caller on another machine has no folder here: home, then.
     let from_afar = p.caller.as_deref().is_some_and(|c| c.contains('/'));
     let cwd = crate::exec::folder(p.cwd.as_deref(), from_afar);
-    let base = crate::agents::program_env(&core.paths).await;
+    let base = crate::platform::program_env().await;
     let fallback_env = p.exit_fallback.as_ref().map(|_| base.clone());
     let env = child_env_with_policy(base, p.env.clone(), p.env_replace);
     let identity = terminal_identity(&env);

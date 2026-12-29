@@ -7,6 +7,7 @@ use common::*;
 use h2::{RecvStream, client::SendRequest};
 use http::{HeaderMap, Request};
 use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -441,6 +442,37 @@ fn an_extension_adds_a_command_to_hc_and_to_its_manual() {
         let help = String::from_utf8(s.cmd().args(args).output().unwrap().stdout).unwrap();
         assert!(help.contains("\nUsage: hc agents start [OPTIONS] <message>\n"), "a text also in a pipe: {help}");
     }
+}
+
+/// The program gets the input, the words and the terminal of the caller, and the caller gets its output and exit code.
+#[test]
+fn hc_starts_the_program_of_an_extension_in_its_own_place() {
+    let s = Session::new();
+    let folder = s.root.join(".circus/extensions/tool");
+    std::fs::create_dir_all(&folder).unwrap();
+    let script =
+        r#"printf 'first\n'; read line; printf '%s|%s|%s|%s\n' "$line" "$*" "$MINE" "$GIVEN"; echo bad >&2; exit 7"#;
+    let start = json!({ "file": "/bin/sh", "args": ["-c", script, "tool"], "env": { "MINE": "a", "GIVEN": "b" } });
+    let code = format!(
+        "export default (core: any) => core.addProgram('tool', {{ description: 'A tool', start: () => ({start}) }});"
+    );
+    std::fs::write(folder.join("core.ts"), code).unwrap();
+
+    let mut tool = s
+        .cmd()
+        .args(["tool", "--json", "--help", "a b", "--", "-x"])
+        .env("GIVEN", "caller")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(tool.stdout.take().unwrap()).lines();
+    assert_eq!(lines.next().unwrap().unwrap(), "first", "the output comes while the program runs");
+    writeln!(tool.stdin.take().unwrap(), "typed").unwrap();
+    assert_eq!(lines.next().unwrap().unwrap(), "typed|--json --help a b -- -x|a|caller");
+    let output = tool.wait_with_output().unwrap();
+    assert_eq!((output.status.code(), output.stderr.as_slice()), (Some(7), b"bad\n".as_slice()));
 }
 
 #[tokio::test]
