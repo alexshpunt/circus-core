@@ -43,11 +43,10 @@ impl ProcessIdentity {
     }
 }
 
-pub(super) use super::windows_pty::resolve;
 use super::windows_pty::{env_block, quote};
 
 pub use windows_support::private_dir;
-pub(super) use windows_support::{check, dir_security, pipe_security, wide};
+pub(super) use windows_support::{check, dir_security, pipe_security, resolve, wide};
 
 fn event() -> io::Result<OwnedHandle> {
     let handle = unsafe { CreateEventW(null(), 1, 0, null()) };

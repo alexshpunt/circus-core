@@ -1,4 +1,5 @@
-//! Who may use the pipes and the folders of Circus Core on Windows. The core and the agent host share this.
+//! Who may use the pipes and the folders of Circus Core on Windows, and which file a program is. The core and the agent
+//! host share this.
 #![cfg(windows)]
 
 use std::ffi::OsStr;
@@ -6,7 +7,7 @@ use std::io;
 use std::mem::{size_of, zeroed};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, HANDLE, LocalFree};
 use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
@@ -20,6 +21,24 @@ pub fn wide(s: &OsStr) -> Vec<u16> {
 
 pub fn check(ok: BOOL) -> io::Result<()> {
     if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// The file that Windows starts for this name: `path` is PATH, and `exts` is PATHEXT. npm installs programs as `.cmd`.
+pub fn resolve(program: &str, path: &str, exts: &str) -> Option<PathBuf> {
+    let with_exts = |base: PathBuf| -> Option<PathBuf> {
+        if base.extension().is_some() && base.is_file() {
+            return Some(base);
+        }
+        exts.split(';')
+            .filter(|e| !e.is_empty())
+            .map(|e| PathBuf::from(format!("{}{e}", base.display())))
+            .find(|p| p.is_file())
+    };
+    let p = Path::new(program);
+    if p.components().count() > 1 || p.is_absolute() {
+        return with_exts(p.to_path_buf());
+    }
+    std::env::split_paths(path).find_map(|dir| with_exts(dir.join(program)))
 }
 
 fn owner_sid_and_level() -> io::Result<(String, &'static str)> {

@@ -29,6 +29,8 @@ pub const PATIENCE: Duration = Duration::from_secs(15);
 pub const CORE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-core.mjs");
 #[cfg(windows)]
 pub const CORE: &str = env!("CARGO_BIN_EXE_fake-core");
+/// Names the test process whose files another process uses.
+pub const OWNER: &str = "CIRCUS_TEST_OWNER";
 /// The files of all sessions together.
 const SHARED: [&str; 3] = ["circus-host", "circus-host.exe", "host.sock"];
 
@@ -42,8 +44,13 @@ pub struct Hosts {
 
 impl Hosts {
     pub fn new(name: &'static str, protocol: Protocol, script: &'static str) -> Self {
-        let sockets = std::env::temp_dir().join(format!("circus-{name}-{}", std::process::id()));
+        let owner = std::env::var(OWNER).unwrap_or_else(|_| std::process::id().to_string());
+        let sockets = std::env::temp_dir().join(format!("circus-{name}-{owner}"));
         Self { name, protocol, script, sockets }
+    }
+
+    pub fn name(&self) -> &str {
+        self.name
     }
 
     /// The agent of the script, with the keepers.

@@ -1,6 +1,8 @@
 //! Links, files, the console and the start of programs on Windows.
 
 mod pipe;
+#[cfg(test)]
+mod tests;
 
 use std::{
     env,
@@ -11,7 +13,7 @@ use std::{
         fs::{FileExt, MetadataExt},
         io::AsRawHandle,
     },
-    path::Path,
+    path::{Path, PathBuf},
     ptr::null_mut,
 };
 
@@ -20,6 +22,7 @@ use tokio::{
     signal::windows::{CtrlClose, CtrlShutdown, ctrl_close, ctrl_shutdown},
 };
 use uuid::Uuid;
+use windows_support::resolve;
 use windows_sys::{
     Win32::{
         Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, GetFileInformationByHandle},
@@ -155,11 +158,56 @@ pub fn is_program(file: &Path) -> bool {
     file.is_file()
 }
 
-/// The host has no console. Without this flag each program would open a window.
+/// Finds a program as cmd does, also one that npm installed. The host has no console: without the flag each program would
+/// open a window.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
-    let mut command = Command::new(program);
+    let program = program.as_ref();
+    let found = program.to_str().and_then(find).unwrap_or_else(|| program.into());
+    let mut command = match behind_npm_script(&found) {
+        Some(Behind::Program(program)) => Command::new(program),
+        Some(Behind::Node { node, script }) => {
+            let mut command = Command::new(node);
+            command.arg(script);
+            command
+        }
+        None => Command::new(found),
+    };
     command.creation_flags(CREATE_NO_WINDOW);
     command
+}
+
+/// By itself, Windows finds only `.exe` files.
+fn find(name: &str) -> Option<PathBuf> {
+    let variable = |name| env::var(name).unwrap_or_default();
+    resolve(name, &variable("PATH"), &variable("PATHEXT"))
+}
+
+/// What a script of npm starts.
+#[derive(Debug, PartialEq)]
+enum Behind {
+    Program(PathBuf),
+    Node { node: PathBuf, script: PathBuf },
+}
+
+/// npm installs a script for cmd in place of a program. Cmd takes no line break in an argument, and when somebody ends
+/// it, the program below it stays. So the host starts that program itself. Any other script goes to cmd.
+fn behind_npm_script(script: &Path) -> Option<Behind> {
+    if !script.extension()?.eq_ignore_ascii_case("cmd") {
+        return None;
+    }
+    let text = fs::read_to_string(script).ok()?;
+    let start = text.lines().rev().find_map(|line| line.trim_end().strip_suffix("%*"))?;
+    let (before, inner) = start.trim_end().strip_suffix('"')?.rsplit_once("\"%dp0%\\")?;
+    let folder = script.parent()?;
+    let program = folder.join(inner);
+    let words_before = before.rsplit('&').next()?.trim();
+    if words_before.is_empty() && program.extension().is_some_and(|kind| kind.eq_ignore_ascii_case("exe")) {
+        return Some(Behind::Program(program));
+    }
+    let is_for_node = words_before == r#""%_prog%""# && text.contains(r#""_prog=node""#);
+    let own_node = folder.join("node.exe");
+    let node = || if own_node.is_file() { Some(own_node.clone()) } else { find("node") };
+    if is_for_node { Some(Behind::Node { node: node()?, script: program }) } else { None }
 }
 
 /// One of the programs that Windows brings. The one of Git for Windows takes the drive in a path for a computer.

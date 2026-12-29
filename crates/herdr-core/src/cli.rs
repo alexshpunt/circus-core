@@ -212,7 +212,6 @@ const HELP: &str = "Read the manual: hc --skill. The options of one command: hc 
 
 pub fn main() -> i32 {
     // First, while this process has one thread and nothing of hc runs yet.
-    #[cfg(unix)]
     if let Some(args) = crate::agents::arguments(std::env::args_os().map(|arg| arg.to_string_lossy().into_owned())) {
         return match agent_host::main(args) {
             Ok(()) => 0,

@@ -1098,8 +1098,12 @@ fn interrupt_is_ctrl_c_the_program_takes() {
     wait_until("ping stopped", || s.json(&["get", &t])["state"] == "finished");
 }
 
+#[path = "windows/agents.rs"]
+mod agents;
 #[path = "windows/restart.rs"]
 mod restart;
+#[path = "common/window.rs"]
+mod window;
 
 #[test]
 fn what_a_shell_runs_is_in_front_until_it_ends() {
