@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use tokio::{
     runtime::Handle,
     sync::{mpsc, oneshot},
-    time::timeout,
+    time::{sleep, timeout},
 };
 use uuid::Uuid;
 
@@ -20,14 +20,15 @@ use crate::{
     acp::AcpAgent,
     agents::{AgentSpec, Protocol},
     convert::{
-        DELIVERY, LETTER,
-        meta::FROM_CORE,
+        DELIVERY, LETTER, WITHDRAW,
+        meta::{FROM_CORE, add_meta},
         sink::{Converted, Told},
         text_block,
     },
-    history::{Page, Recorder, Store},
+    history::{Conversation, Page, Recorder, Store},
     journal::{AgentLog, Direction, Entry, Journal},
     keeper::{Letter, Typed},
+    outbox::{KEEP_WAITING, OUTBOX, Outbox, Step, machine_start},
     pi::PiAgent,
     schema::{Handler, Part, Schema},
     summaries::{self, SettingsFile},
@@ -40,6 +41,8 @@ pub const OWN_REQUEST: &str = "circus-host/";
 const HANDSHAKE_LIMIT: Duration = Duration::from_secs(30);
 /// A model that does not work must not start a process for each block of a long conversation.
 const MAX_FAILED_LINES: usize = 3;
+/// An agent that got a message says within this time that it works.
+const WORK_BEGINS: Duration = Duration::from_secs(1);
 
 pub struct Connection {
     agent: AgentSpec,
@@ -48,6 +51,13 @@ pub struct Connection {
     peer: Peer,
     recorder: Arc<Recorder>,
     settings: Arc<SettingsFile>,
+    store: Arc<Store>,
+    /// The lock keeps the messages to the agent in their order.
+    outbox: Mutex<Outbox>,
+    /// Leads to the thread that may wait for the disk. The agent holds the way open.
+    told: mpsc::WeakUnboundedSender<Told>,
+    runtime: Handle,
+    itself: Weak<Self>,
     open_requests: Mutex<OpenRequests>,
     /// The requests of the host itself without an answer, by their ID.
     own_requests: Mutex<HashMap<String, oneshot::Sender<Value>>>,
@@ -102,8 +112,13 @@ impl Connection {
     ) -> Result<Arc<Self>> {
         let log = AgentLog::new(&agent.id, journal);
         let has_dated_replays = agent.protocol == Protocol::PiRpc;
-        let recorder = Arc::new(Recorder::new(&agent.id, store, log.clone(), has_dated_replays));
+        let recorder = Arc::new(Recorder::new(&agent.id, store.clone(), log.clone(), has_dated_replays));
         let (sender, told) = mpsc::unbounded_channel();
+        let weak_sender = sender.downgrade();
+        let saved = {
+            let (store, id) = (store.clone(), agent.id.clone());
+            waiting(move || store.waiting(&id)).await.context("read the messages that wait")?
+        };
         let peer = match agent.protocol {
             Protocol::AcpV2 | Protocol::AcpV1 => {
                 let started = AcpAgent::start(&agent, log.clone(), sender, settings.clone());
@@ -114,14 +129,23 @@ impl Connection {
                 Peer::Pi(PiAgent::new(&agent, log.clone(), sender, settings))
             }
         };
-        let connection = Arc::new(Self {
+        let outbox = Outbox::new(saved);
+        // The former host got these requests, and this one answers them.
+        let kept = outbox.requests().map(|id| (id.to_string(), "session/prompt".to_owned()));
+        let open_requests = OpenRequests { to_agent: kept.collect(), ..OpenRequests::default() };
+        let connection = Arc::new_cyclic(|itself| Self {
             agent,
             log,
             schema,
             peer,
             recorder,
             settings,
-            open_requests: Mutex::default(),
+            store,
+            outbox: Mutex::new(outbox),
+            told: weak_sender,
+            runtime: Handle::current(),
+            itself: itself.clone(),
+            open_requests: Mutex::new(open_requests),
             own_requests: Mutex::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
@@ -166,11 +190,56 @@ impl Connection {
 
         self.recorder.sent(&message);
 
-        match &self.peer {
-            Peer::Acp(agent) => agent.receive(message, seq),
-            Peer::Pi(pi) => pi.receive(message, seq),
-        }
+        let mut outbox = self.outbox();
+        let steps = outbox.send(&message, seq).unwrap_or_else(|| vec![Step::Give { message, cause: seq }]);
+        self.perform(outbox.in_turn(steps));
         Ok(())
+    }
+
+    fn give(&self, message: Value, cause: Option<usize>) {
+        match &self.peer {
+            Peer::Acp(agent) => agent.receive(message, cause),
+            Peer::Pi(pi) => pi.receive(message, cause),
+        }
+    }
+
+    /// Whoever calls this holds the lock of the outbox, so that the steps stay in their order.
+    fn perform(&self, steps: Vec<Step>) {
+        for step in steps {
+            match step {
+                Step::Give { message, cause } => self.give(message, cause),
+                Step::Tell(message) => self.deliver(message, None),
+                Step::Save { session, content } => match self.told.upgrade() {
+                    Some(told) => {
+                        // The receiver is gone only when the whole connection is.
+                        let _ = told.send(Told::Waiting { session, content });
+                    }
+                    None => self.keep_waiting(&session, content.as_ref()),
+                },
+                Step::Look(session) => {
+                    let connection = self.itself.clone();
+                    self.runtime.spawn(async move {
+                        sleep(WORK_BEGINS).await;
+                        if let Some(connection) = connection.upgrade() {
+                            let mut outbox = connection.outbox();
+                            let steps = outbox.rested(&session);
+                            connection.perform(outbox.in_turn(steps));
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    fn keep_waiting(&self, session: &str, content: Option<&Value>) {
+        let of = Conversation { agent: &self.agent.id, session };
+        if let Err(error) = self.store.keep_waiting(of, content, &machine_start()) {
+            self.log.note(format!("The next host cannot get the waiting messages of {session}: {error:#}"));
+        }
+    }
+
+    fn outbox(&self) -> MutexGuard<'_, Outbox> {
+        self.outbox.lock().expect("no code panics while it holds the messages")
     }
 
     /// A part of the stored conversation, with everything that the agent told until now.
@@ -247,15 +316,27 @@ impl Connection {
     fn read_told(&self, mut told: mpsc::UnboundedReceiver<Told>) {
         while let Some(told) = told.blocking_recv() {
             match told {
-                Told::Message(Converted { message, cause, is_past }) => {
+                Told::Message(Converted { mut message, cause, is_past }) => {
+                    self.offer_outbox(&mut message);
+                    // The outbox hears the message first: the interface can answer it at once.
+                    let is_kept = self.outbox().hear(&message);
                     if is_past {
                         self.recorder.take_past(&message);
-                    } else {
+                    } else if !is_kept {
+                        // It waits for the disk, so nobody holds the outbox meanwhile.
                         self.receive(message, cause);
                     }
+                    let mut outbox = self.outbox();
+                    self.perform(outbox.interface_knows());
                 }
                 Told::Typed { session, typed } => self.pass_typed(&session, typed),
-                Told::SessionEnded(session) => self.recorder.session_ended(&session),
+                Told::SessionEnded(session) => {
+                    self.recorder.session_ended(&session);
+                    let mut outbox = self.outbox();
+                    let steps = outbox.ended(&session);
+                    self.perform(outbox.in_turn(steps));
+                }
+                Told::Waiting { session, content } => self.keep_waiting(&session, content.as_ref()),
                 Told::Room(room) => self.log.release(room),
             }
         }
@@ -281,7 +362,7 @@ impl Connection {
             Typed::Interrupt => json!({
                 "jsonrpc": "2.0",
                 "method": "session/cancel",
-                "params": { "sessionId": session },
+                "params": { "sessionId": session, "_meta": { KEEP_WAITING: true } },
             }),
         };
         if let Err(error) = self.send(message) {
@@ -303,6 +384,16 @@ impl Connection {
         for message in messages {
             self.deliver(message, cause);
         }
+    }
+
+    /// The interface learns from the answer to `initialize` that messages can wait here.
+    fn offer_outbox(&self, message: &mut Value) {
+        let Some(session) = message.pointer_mut("/result/capabilities/session").filter(|session| session.is_object())
+        else {
+            return;
+        };
+        self.outbox().set_gives_back(session["_meta"][WITHDRAW].is_object());
+        add_meta(session, OUTBOX, &json!({}));
     }
 
     fn learn_models(&self, options: &Value) {

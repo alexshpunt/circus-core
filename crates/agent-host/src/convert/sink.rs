@@ -23,6 +23,11 @@ pub enum Told {
     /// The process of this session is gone, or the host lost it. Whoever opens the session next tells its work
     /// from the beginning.
     SessionEnded(String),
+    /// The messages of this session that wait in the host changed. Without content nothing waits.
+    Waiting {
+        session: String,
+        content: Option<Value>,
+    },
     /// The lines of an agent until here are converted. See `Output::Room`.
     Room(OwnedSemaphorePermit),
 }
@@ -84,6 +89,11 @@ impl Failure {
         Self::new(code.unwrap_or(INTERNAL_ERROR), message)
     }
 
+    /// The whole answer to the request with this ID.
+    pub fn to_answer(&self, request: &Value) -> Value {
+        json!({ "jsonrpc": "2.0", "id": request, "error": { "code": self.code, "message": self.message } })
+    }
+
     pub fn caused_by(self, cause: Option<usize>) -> Self {
         Self { cause, ..self }
     }
@@ -136,8 +146,7 @@ impl Sink {
             Ok(Outcome { result, cause }) => {
                 self.send(json!({ "jsonrpc": "2.0", "id": request, "result": result }), cause)
             }
-            Err(Failure { code, message, cause }) => self
-                .send(json!({ "jsonrpc": "2.0", "id": request, "error": { "code": code, "message": message } }), cause),
+            Err(failure) => self.send(failure.to_answer(request), failure.cause),
         }
     }
 }

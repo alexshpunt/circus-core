@@ -120,6 +120,7 @@ The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/
 | --- | --- | --- |
 | Steering or follow-up | ACP lets the agent choose when a waiting message goes in. In Pi the user chooses | `_meta` key `app.circus/delivery` of `session/prompt`: `steer` or `follow_up` |
 | Take back one waiting message | `$/cancel_request` is best effort in ACP | Capability `app.circus/withdraw`: the agent promises to honor it. Pi can only clear the whole queue, so the converter clears it and sends the other messages again |
+| Message after the work, for each agent | Only Pi has a queue for it, and no agent lets the user change a message that waits | The host keeps the message itself, see [Messages that wait in the host](#messages-that-wait-in-the-host) |
 | Waiting messages from an extension or a terminal | Only the sender of a request sees it | Notification `_app.circus/queue` with the complete queue |
 | Session tree with abandoned branches | A replay contains only the active branch | Request `_app.circus/session/tree` |
 | Extension `setStatus`, `setWidget` | A notice is one event, not a line that stays and changes | Notifications `_app.circus/status`, `_app.circus/widget` |
@@ -136,6 +137,24 @@ The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/
 | Voice messages | `session.prompt.audio` stands for all sessions of an agent. In Pi an extension gives the sound to the model, so it depends on the session and its model | `_meta` key `app.circus/audio` of the answer that opens the session, and of `session_info_update` after each change: `true` or `false`. It counts more than `session.prompt.audio`. The converter keeps the recording as a file, and the message shows it as a `resource_link` |
 | Terminal in the background | ACP does not tell its name, its machine and its times, or which call started it | `_meta` key `app.circus/background` of `terminal_update`: `name`, `machine` (`null` for the one of the host), `program` (what runs in it now), `toolCallId`, `startedAt` and `endedAt`. The key also says that the terminal is not a part of the conversation. The output is not in the updates, because a server can print for days: `GET /terminals/<id>/output` returns its end as plain text |
 | `bash` command of the user | A terminal in ACP belongs to the agent | Request `_app.circus/session/shell`. The output uses `terminal_update` |
+
+### Messages that wait in the host
+
+The capability `app.circus/outbox` of the session in the answer to `initialize` says that the host can do this. It works for all agents in the same way.
+
+| Message | What it does |
+| --- | --- |
+| `session/prompt` with the `_meta` key `app.circus/delivery`: `queue` | The host keeps the message until the work ends. Messages go one by one, and the answer comes when the agent has the message. With the key `app.circus/before`, the message takes the place before the one with this request ID |
+| Notification `_app.circus/outbox` | The complete list of what waits in the host: `sessionId`, `isPaused` and `prompts` with `requestId`, `prompt`, `delivery` (`steer` or `queue`) and `isHeld`. A message for the next step that the agent has already is not in it. The host sends the list after each change and after each `session/resume` |
+| Request `_app.circus/outbox/send_now` | Interrupts the work and gives the agent this message first. The others go on to wait |
+| Request `_app.circus/outbox/hold` | The user edits the message. It waits with all messages behind it |
+| Request `_app.circus/outbox/release` | The end of the edit. `prompt` has the new content, if there is one |
+| `$/cancel_request` | Takes the message out. Its request gets the error `-32800` |
+| `session/cancel` with the `_meta` key `app.circus/keepWaiting`: `true` | Stops the work and keeps the messages. `isPaused` stays `true` until the user sends a message. Without the key, each message that waits gets the error `-32800` |
+
+The three requests have `sessionId` and `requestId`. They fail if the agent took the message already. Codex and Claude Code do not give a message back, so `hold` works there only for messages that wait in the host.
+
+The next host goes on with the messages. After a new start of the machine they are paused, so that no work starts by itself.
 
 ### Not converted
 
