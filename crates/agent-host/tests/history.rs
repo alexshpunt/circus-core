@@ -176,7 +176,8 @@ async fn conversation_that_the_agent_forgot_is_still_there() {
     assert_eq!(complete["_meta"], json!({ "app.circus/history": { "before": null } }));
 
     let older = second.agent.page(SESSION, Some("messageId/a400/0")).unwrap();
-    assert_eq!(older.updates.len(), 3);
+    // The message, the thought, the call and the place before the message.
+    assert_eq!(older.updates.len(), 4);
     assert_eq!(older.before, None);
 
     second.check_causes();
