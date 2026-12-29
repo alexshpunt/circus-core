@@ -37,6 +37,10 @@ export default function programs(core: Core) {
     description: "Work with the tasks and documents of Linear",
     start: async () => ({ file: await installed("linear") }),
   });
+  core.addProgram("websearch", {
+    description: "Search the web and pictures",
+    start: async () => ({ file: await installed("websearch") }),
+  });
 }
 
 /** Agents do not share a browser or the windows that they use. */

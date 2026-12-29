@@ -16,7 +16,7 @@ use std::process::Command;
 /// In the home of the user.
 const FOLDER: &str = ".circus/extensions";
 /// The commands of the built-in extensions begin with these words.
-const BUILT_IN_WORDS: [&str; 5] = ["agents", "browser", "desktop", "github", "linear"];
+const BUILT_IN_WORDS: [&str; 6] = ["agents", "browser", "desktop", "github", "linear", "websearch"];
 const REPOSITORY: &str = "https://github.com/alexshpunt/circus-core/blob/develop";
 
 pub(super) enum Answer {

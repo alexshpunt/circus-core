@@ -1,6 +1,6 @@
 //! The programs that each agent of Circus can use without an install, as commands of `hc`: `hc browser`, `hc desktop`,
-//! `hc github` and `hc linear`. The host installs them after its start, in the background, and always runs its own
-//! versions. The built-in extension `programs` adds the commands.
+//! `hc github`, `hc linear` and `hc websearch`. The host installs them after its start, in the background, and always
+//! runs its own versions. The built-in extension `programs` adds the commands.
 
 use std::{
     collections::BTreeMap,
@@ -41,6 +41,7 @@ enum Program {
     Desktop,
     GitHub,
     Linear,
+    Websearch,
 }
 
 /// Where the host runs. WSL is a Linux that can start the programs of Windows.
@@ -64,6 +65,7 @@ impl Program {
             Self::Desktop => "desktop",
             Self::GitHub => "github",
             Self::Linear => "linear",
+            Self::Websearch => "websearch",
         }
     }
 
@@ -81,6 +83,9 @@ impl Program {
             Self::Linear => {
                 "- `hc linear` is for the tasks, projects and documents of the user in Linear. Before the first use, run `hc linear --help`."
             }
+            Self::Websearch => {
+                "- `hc websearch` searches the web and pictures. Before the first use, run `hc websearch --help`."
+            }
         }
     }
 }
@@ -94,8 +99,8 @@ impl System {
     /// The large downloads of the browser come last.
     const fn programs(self) -> &'static [Program] {
         match self {
-            Self::Wsl => &[Program::GitHub, Program::Linear, Program::Desktop, Program::Browser],
-            Self::Other => &[Program::GitHub, Program::Linear, Program::Browser],
+            Self::Wsl => &[Program::GitHub, Program::Linear, Program::Websearch, Program::Desktop, Program::Browser],
+            Self::Other => &[Program::GitHub, Program::Linear, Program::Websearch, Program::Browser],
         }
     }
 }

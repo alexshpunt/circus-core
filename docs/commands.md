@@ -958,3 +958,13 @@ Options:
       --json  JSON output even in a terminal
   -h, --help  Print help
 ```
+
+## hc websearch
+
+```text
+Search the web and pictures
+
+Usage: hc websearch [ARGS]...
+
+The program reads its arguments itself.
+```
