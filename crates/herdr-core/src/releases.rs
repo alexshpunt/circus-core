@@ -105,17 +105,20 @@ fn validate_manifest(m: &Manifest, version: Option<&str>, fork: bool) -> Result<
 }
 
 fn curl(url: &str, to: &Path) -> Result<(), RpcError> {
-    // Quiet: our error says what failed, and piped stderr is one JSON error.
-    let ok = Command::new("curl")
-        .args(["-fsL", "--retry", "2", "--connect-timeout", "10", "-o"])
+    // A site can accept the connection and then send nothing. Such a try ends
+    // after ten seconds, and `--retry` starts the download again.
+    let run = Command::new("curl")
+        .args(["-fsSL", "--retry", "3", "--connect-timeout", "10", "--speed-limit", "1000", "--speed-time", "10", "-o"])
         .arg(to)
         .arg(url)
-        .stderr(std::process::Stdio::null())
-        .status();
-    match ok {
-        Ok(s) if s.success() => Ok(()),
-        _ => Err(unavailable(format!("cannot download {url}"))),
-    }
+        .output();
+    // Not printed as it is: piped stderr is one JSON error.
+    let why = match run {
+        Ok(o) if o.status.success() => return Ok(()),
+        Ok(o) => String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("curl failed").to_owned(),
+        Err(e) => format!("curl: {e}"),
+    };
+    Err(unavailable(format!("cannot download {url}: {why}")))
 }
 
 /// The latest release's list, or one version's.

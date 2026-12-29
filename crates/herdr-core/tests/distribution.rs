@@ -641,6 +641,30 @@ fn hc_update_downloads_checks_and_swaps() {
 }
 
 #[test]
+fn hc_update_repeats_a_download_that_hangs() {
+    let mut s = Session::new();
+    let r = Releases::new(&s, NEWER, &[&here()]);
+    let dir = s.root.join(".local/bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(BIN, dir.join("herdr-core")).unwrap();
+    s.bin = dir.join("herdr-core");
+    s.env.push(("PATH".into(), "/usr/bin:/bin".into()));
+    s.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
+    let faults = r.root.join("faults");
+
+    // The list gets no answer once, then the build stops in the middle once.
+    std::fs::write(&faults, "silent ok half").unwrap();
+    let up = s.json(&["update"]);
+    assert_eq!(up["release"], NEWER, "{up}");
+    assert_eq!(std::fs::read_to_string(&faults).unwrap(), "", "not every fault happened: {up}");
+
+    std::fs::remove_file(r.root.join("core/latest.json")).unwrap();
+    let (_, e) = s.err(&["--json", "update"]);
+    let message = e["error"]["message"].as_str().unwrap();
+    assert!(message.contains("cannot download") && message.contains("404"), "the error has no reason: {e}");
+}
+
+#[test]
 fn local_feed_resolves_relative_artifacts_and_holds_reject_a_wrong_binary() {
     let mut s = Session::new();
     let r = Releases::new(&s, "0.0.1", &[&here()]);
