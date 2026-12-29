@@ -4436,6 +4436,102 @@
       }
     },
     {
+      "description": "Wait on for a run with `wait` whose reply was lost, such as in a restart of the core. The run needs the label `hc.run`, and `run` is its value. Starts nothing.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32602,
+          "data": {
+            "kind": "invalid_params"
+          },
+          "message": "invalid_params"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "machine_unknown"
+          },
+          "message": "machine_unknown"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.run_wait",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "description": "See `terminal.send`.",
+          "name": "caller",
+          "required": false,
+          "schema": {
+            "description": "See `terminal.send`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "description": "The machine of the run, as in `terminal.run`.",
+          "name": "on",
+          "required": false,
+          "schema": {
+            "description": "The machine of the run, as in `terminal.run`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        {
+          "description": "The value of the label `hc.run` that the run was started with.",
+          "name": "run",
+          "required": true,
+          "schema": {
+            "description": "The value of the label `hc.run` that the run was started with.",
+            "type": "string"
+          }
+        },
+        {
+          "description": "Seconds before it checks in (default: config `wait_timeout`, else 180).",
+          "name": "timeout",
+          "required": false,
+          "schema": {
+            "description": "Seconds before it checks in (default: config `wait_timeout`, else 180).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/RunResult"
+        }
+      }
+    },
+    {
       "description": "Templates by name and description, so you can pick a role without knowing its command.",
       "errors": [],
       "name": "templates.list",
@@ -6312,6 +6408,15 @@
               "string",
               "null"
             ]
+          }
+        },
+        {
+          "description": "This wait goes on for one that a restart of the core cut off: `output` also\nmatches what was printed since the restart.",
+          "name": "resumed",
+          "required": false,
+          "schema": {
+            "description": "This wait goes on for one that a restart of the core cut off: `output` also\nmatches what was printed since the restart.",
+            "type": "boolean"
           }
         },
         {
