@@ -217,7 +217,8 @@ async fn work_that_a_lost_host_heard_already_is_not_told_or_stored_twice() {
 
     let of = Conversation { agent: "fake", session };
     let stored = store.page(of, None).unwrap().updates;
-    let stored: Vec<_> = stored.iter().map(text_of).collect();
+    let stored: Vec<_> =
+        stored.iter().filter(|update| update["sessionUpdate"] != "cursor_update").map(text_of).collect();
     assert_eq!(stored, expected.map(|(_, text)| text));
     first.request(4, "session/close", json!({ "sessionId": session })).await;
 }

@@ -12,7 +12,7 @@ const sessionId = flag("--session-id");
 
 // The bridge of Circus registers its commands. The rest of an entry repeats what the bridge got.
 const isExtended = process.argv.includes("--extension");
-const bridge = ["circus-switch", "circus-send"].map((name) => ({ name, source: "extension" }));
+const bridge = ["circus-switch", "circus-send", "circus-fork"].map((name) => ({ name, source: "extension" }));
 
 const model = { provider: "fake", id: "small", name: "Small" };
 const large = { provider: "fake", id: "large", name: "Large" };
@@ -132,6 +132,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     print({ type: "queue_update", steering: [rest.message], followUp: [] });
     respond({ disposition: "queued" });
     return setTimeout(startRun, 100, false);
+  }
+  if (type === "prompt" && rest.message.startsWith("/circus-fork ")) {
+    // The answer of Pi does not tell whether its extension failed.
+    if (!rest.message.includes("gone")) answers.get_state = { ...answers.get_state, sessionId: `${flag("--session")}-fork` };
+    return respond({ disposition: "handled" });
   }
   if (type === "prompt" && rest.message.startsWith("/circus-")) {
     respond({ disposition: "handled" });

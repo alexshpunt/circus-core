@@ -97,6 +97,45 @@ async fn replay_has_the_ids_of_the_live_messages() {
     run.agent.stop().await;
 }
 
+/// The cursors that lie after an answer: the message, the ID.
+fn cursors_after_answers(records: &[Value]) -> Vec<(String, String)> {
+    let updates = records.iter().map(update).filter(|update| update["sessionUpdate"] == "cursor_update");
+    updates
+        .filter(|update| update["anchor"]["position"] == "after")
+        .map(|update| (text(&update["anchor"]["messageId"]), text(&update["cursorId"])))
+        .collect()
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_owned()
+}
+
+#[tokio::test]
+async fn session_can_be_forked_after_its_answer_live_and_after_a_replay() {
+    let (run, session, question) = until_question("pi-fork").await;
+    answer(&run, &question, true);
+    run.wait_until_idle().await;
+    run.wait_for(|record| update(record)["anchor"]["position"] == "after").await;
+    let live = run.records();
+    let cursors = cursors_after_answers(&live);
+    let [(message, cursor)] = &cursors[..] else { panic!("{cursors:?}") };
+    let is_answer =
+        |record: &Value| update(record)["messageId"] == *message && update(record)["content"]["text"] == "Done";
+    assert!(live.iter().any(is_answer), "{message}");
+
+    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    run.request(3, "session/resume", params).await;
+    assert_eq!(cursors_after_answers(&run.records()[live.len()..]), cursors);
+
+    let fork = |cursor: &str| json!({ "sessionId": session, "cwd": "/tmp", "mcpServers": [], "cursorId": cursor });
+    let forked = run.request(4, "session/fork", fork(cursor)).await;
+    assert_eq!(forked["sessionId"], format!("{session}-fork"), "{forked}");
+    run.send(5, "session/fork", fork("after:gone"));
+    let refused = run.answer_to(5).await;
+    assert!(text(&refused["error"]["message"]).contains("did not make the fork"), "{refused}");
+    run.agent.stop().await;
+}
+
 #[tokio::test]
 async fn message_of_an_extension_is_marked_live_and_in_a_replay() {
     let (run, session, question) = until_question_after("pi-extension-message", "Go, then more").await;

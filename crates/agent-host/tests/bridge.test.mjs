@@ -32,6 +32,7 @@ function createPi() {
     write: (source, text) => listeners.get("input")({ source, text }),
     startMessage: (role, text, timestamp) =>
       listeners.get("message_start")({ message: { role, content: [{ type: "text", text }], timestamp } }),
+    fork: (entry, ctx) => commands.get("circus-fork")(JSON.stringify({ entry }), ctx),
     turn: (name, on, instructions) => commands.get("circus-switch")(JSON.stringify({ name, on, instructions })),
     toModel: (messages) => listeners.get("context")({ messages })?.messages ?? messages,
     sectionsAfter(sections) {
@@ -51,6 +52,12 @@ test("the agent has the instructions of the extensions that are on, also after a
   assert.deepEqual(pi.sectionsAfter(), { circus_board: "Move the cards." });
   await pi.turn("board", false, "Move the cards.");
   assert.deepEqual(pi.sectionsAfter({ circus_board: "Move the cards." }), {});
+});
+
+test("a fork from an answer keeps the answer", async () => {
+  const forks = [];
+  await createPi().fork("e7", { fork: async (...fork) => forks.push(fork) });
+  assert.deepEqual(forks, [["e7", { position: "at" }]]);
 });
 
 test("the session says which messages an extension wrote", () => {

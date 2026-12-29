@@ -10,6 +10,7 @@ use crate::{
 
 const SWITCH_COMMAND: &str = "circus-switch";
 const SEND_COMMAND: &str = "circus-send";
+const FORK_COMMAND: &str = "circus-fork";
 
 /// What this Pi knows of the switches.
 #[derive(Default)]
@@ -76,7 +77,13 @@ impl Session {
 pub fn is_for_bridge(prompt: &Value) -> bool {
     let message = prompt["message"].as_str().unwrap_or_default();
     let name = message.split(' ').next().unwrap_or_default();
-    matches!(name.strip_prefix('/'), Some(SWITCH_COMMAND | SEND_COMMAND))
+    matches!(name.strip_prefix('/'), Some(SWITCH_COMMAND | SEND_COMMAND | FORK_COMMAND))
+}
+
+/// Changes this Pi to a copy of its session that ends with the entry. Only for a Pi that this host started, because an
+/// older one does not know the command and would give it to the model.
+pub fn fork_after(entry: &str) -> Value {
+    command(FORK_COMMAND, &json!({ "entry": entry }))
 }
 
 fn command(name: &str, data: &Value) -> Value {
