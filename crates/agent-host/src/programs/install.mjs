@@ -37,7 +37,7 @@ const FILES = {
   },
   github: {
     url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.2.0/hc-github.tgz",
-    sha256: "TODO",
+    sha256: "e3db332fc8a861ab362198d496a0c81166fb80ed7dfcf9ec6a4d79766f3cf18b",
   },
   gh: {
     url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
