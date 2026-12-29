@@ -11,7 +11,8 @@ use super::{Direction, Entry, lines::Line};
 /// Updates about the session. All others belong to the conversation, or the agent tells them after each replay.
 const SESSION_UPDATES: [&str; 4] =
     ["available_commands_update", "config_option_update", "session_info_update", "usage_update"];
-const SESSION_NOTES: [&str; 3] = ["_app.circus/queue", "_app.circus/status", "_app.circus/widget"];
+const SESSION_NOTES: [&str; 4] =
+    ["_app.circus/outbox", "_app.circus/queue", "_app.circus/status", "_app.circus/widget"];
 /// How the notes about the end of a session begin.
 const ENDS: [&str; 2] = ["Exited", "Lost the connection"];
 
@@ -205,6 +206,16 @@ mod tests {
             told(&json!({ "sessionUpdate": "usage_update", "used": 2 })),
         ];
         assert_eq!(left_of(entries), [2, 4, 5, 7]);
+    }
+
+    #[test]
+    fn last_list_of_waiting_messages_stays() {
+        let waiting = |prompts: Value| {
+            let params = json!({ "sessionId": "s", "prompts": prompts });
+            message(Direction::FromAgent, json!({ "method": "_app.circus/outbox", "params": params }))
+        };
+        assert_eq!(left_of(vec![waiting(json!([{ "requestId": 1 }])), waiting(json!([]))]), [2]);
+        assert_eq!(left_of(vec![note("Exited: 0 (session s)"), waiting(json!([]))]), [1, 2]);
     }
 
     #[test]

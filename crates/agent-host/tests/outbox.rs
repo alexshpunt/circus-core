@@ -126,5 +126,6 @@ async fn message_survives_the_stop_and_the_host() {
 
     next.request(5, "_app.circus/outbox/send_now", json!({ "sessionId": session, "requestId": 3 })).await;
     assert!(next.answer_to(3).await["result"].is_object());
+    assert_eq!(next.problems(), Vec::<Value>::new());
     next.agent.stop().await;
 }

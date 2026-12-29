@@ -129,6 +129,10 @@ impl Connection {
                 Peer::Pi(PiAgent::new(&agent, log.clone(), sender, settings))
             }
         };
+        let outbox = Outbox::new(saved);
+        // The former host got these requests, and this one answers them.
+        let kept = outbox.requests().map(|id| (id.to_string(), "session/prompt".to_owned()));
+        let open_requests = OpenRequests { to_agent: kept.collect(), ..OpenRequests::default() };
         let connection = Arc::new_cyclic(|itself| Self {
             agent,
             log,
@@ -137,11 +141,11 @@ impl Connection {
             recorder,
             settings,
             store,
-            outbox: Mutex::new(Outbox::new(saved)),
+            outbox: Mutex::new(outbox),
             told: weak_sender,
             runtime: Handle::current(),
             itself: itself.clone(),
-            open_requests: Mutex::default(),
+            open_requests: Mutex::new(open_requests),
             own_requests: Mutex::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());

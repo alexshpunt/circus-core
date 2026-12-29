@@ -92,6 +92,10 @@ impl Session {
         }
     }
 
+    pub fn requests(&self) -> impl Iterator<Item = &Value> {
+        self.prompts.iter().map(|prompt| &prompt.message["id"])
+    }
+
     /// What the next host needs.
     pub fn to_save(&self) -> Option<Value> {
         let kept = self.prompts.iter().filter(|prompt| prompt.waits_here());

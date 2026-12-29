@@ -66,6 +66,11 @@ impl Outbox {
         Self { sessions: sessions.collect(), ..Self::default() }
     }
 
+    /// The IDs of the prompts that wait here for an answer.
+    pub fn requests(&self) -> impl Iterator<Item = &Value> {
+        self.sessions.values().flat_map(Session::requests)
+    }
+
     pub fn set_gives_back(&mut self, gives_back: bool) {
         self.gives_back = gives_back;
     }
