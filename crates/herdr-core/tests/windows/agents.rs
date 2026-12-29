@@ -43,13 +43,14 @@ fn asks(message: &Value) -> bool {
     message["method"] == "elicitation/create"
 }
 
-/// Waits for the question of the agent after a new host started, and gives its ID.
-async fn asked_again(exe: &Path, s: &Session, session: &Value) -> Value {
+/// Waits for the question of the agent in a new host. Gives its ID and the name of the journal of this host.
+async fn asked_again(exe: &Path, s: &Session, session: &Value) -> (Value, String) {
     let mut window = open(exe, s).await;
+    let host = window.journal_name().await;
     let mut journal = window.journal().await;
     let resume = json!({"sessionId": session, "cwd": s.root, "replayFrom": {"type": "start"}});
     window.request(&mut journal, "session/resume", resume).await;
-    window.journal().await.until(asks).await["id"].clone()
+    (window.journal().await.until(asks).await["id"].clone(), host)
 }
 
 #[tokio::test]
@@ -62,25 +63,34 @@ async fn an_agent_works_on_through_a_restart_a_crash_and_an_update_of_the_core()
     let keeper = hc(&exe, &s, &["get", terminal])["pid"].as_u64().unwrap();
 
     let mut window = open(&exe, &s).await;
+    let mut hosts = vec![window.journal_name().await];
     let question = window.journal().await.until(asks).await;
     let (asked, session) = (question["id"].clone(), question["params"]["sessionId"].clone());
 
     hc(&exe, &s, &["server", "restart"]);
-    assert_eq!(asked_again(&exe, &s, &session).await, asked, "after a restart: {}", log(&s));
+    let (again, host) = asked_again(&exe, &s, &session).await;
+    assert_eq!(again, asked, "after a restart");
+    hosts.push(host);
 
     let core = hc(&exe, &s, &["server", "status"])["pid"].as_u64().unwrap();
     Command::new("taskkill").args(["/F", "/PID", &core.to_string()]).output().unwrap();
     wait_until("the next core", || {
         !alive(core) && at(&exe, &s).args(["server", "status"]).output().unwrap().status.success()
     });
-    assert_eq!(asked_again(&exe, &s, &session).await, asked, "after a crash: {}", log(&s));
+    let (again, host) = asked_again(&exe, &s, &session).await;
+    assert_eq!(again, asked, "after a crash");
+    hosts.push(host);
 
     let new = release(&s.root.join("new"), "new-build");
     let update = at(&exe, &s).args(["update", "--from", new.to_str().unwrap()]).output().unwrap();
     assert!(update.status.success(), "{update:?}");
     assert!(marked(&exe, "new-build"));
-    assert_eq!(asked_again(&exe, &s, &session).await, asked, "after an update: {}", log(&s));
+    let (again, host) = asked_again(&exe, &s, &session).await;
+    assert_eq!(again, asked, "after an update");
+    hosts.push(host);
 
+    hosts.dedup();
+    assert_eq!(hosts.len(), 4, "a new host after each step");
     assert_eq!(hc(&exe, &s, &["get", terminal])["pid"], keeper, "the same keeper all the time");
     let mut window = open(&exe, &s).await;
     let mut journal = window.journal().await;
