@@ -71,7 +71,7 @@ impl Program {
                 "- `agent-browser` is for web pages, also those of a local server: it opens a page in a browser of its own, reads it, clicks, types and takes screenshots. Before the first use, run `agent-browser skills get core`."
             }
             Self::DesktopAxi => {
-                "- `desktop-axi` is for the windows of all other programs on the Windows desktop of the user: it starts a program, reads its window, clicks, types and takes screenshots. Before the first use, run `desktop-axi --help`."
+                "- `desktop-axi` is for the windows of all other programs on the Windows desktop of the user: it starts a program, reads its window, clicks, types and takes screenshots. It also records the screen and the sound. Before the first use, run `desktop-axi --help`."
             }
         }
     }
