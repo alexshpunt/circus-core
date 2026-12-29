@@ -90,7 +90,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     let change = database.transaction()?;
     change.execute_batch(TABLES)?;
     // The numbers begin with the time, so that those of a lost list are lower.
-    let about = params![Uuid::new_v4().to_string(), Uuid::new_v4().to_string(), Timestamp::now().as_microsecond()];
+    let about = params![Uuid::now_v7().to_string(), Uuid::now_v7().to_string(), Timestamp::now().as_microsecond()];
     change.execute("INSERT INTO about (list, generation, rev) VALUES (?, ?, ?)", about)?;
     change.commit()?;
     Ok(database)
@@ -147,7 +147,7 @@ fn restore(path: &Path, backup: &Path) -> Result<Connection> {
     fs::copy(backup, &new)?;
     let database = connect(&new)?;
     database.execute_batch("UPDATE rows SET old_rev = rev; UPDATE parts SET old_rev = rev;")?;
-    let next = params![Uuid::new_v4().to_string(), LOST_CHANGES, Timestamp::now().as_microsecond()];
+    let next = params![Uuid::now_v7().to_string(), LOST_CHANGES, Timestamp::now().as_microsecond()];
     database.execute("UPDATE about SET generation = ?, rev = max(rev + ?, ?)", next)?;
     drop(database);
     fs::rename(&new, path)?;

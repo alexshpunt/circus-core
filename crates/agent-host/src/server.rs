@@ -34,12 +34,16 @@ use axum::{
         sse::{Event, KeepAlive},
     },
     routing::{delete, get, post, put},
-    serve::{IncomingStream, Listener},
+    serve::IncomingStream,
 };
 use futures_util::{future, stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::{sync::Mutex, task::spawn_blocking};
+use tokio::{
+    net::{TcpListener, UnixListener},
+    sync::Mutex,
+    task::spawn_blocking,
+};
 use uuid::Uuid;
 
 use crate::{
@@ -209,8 +213,15 @@ pub fn router(host: Arc<Host>) -> Router {
         .with_state(host)
 }
 
-impl<L: Listener> Connected<IncomingStream<'_, L>> for Interface {
-    fn connect_info(_: IncomingStream<'_, L>) -> Self {
+impl Connected<IncomingStream<'_, UnixListener>> for Interface {
+    fn connect_info(_: IncomingStream<'_, UnixListener>) -> Self {
+        Self::default()
+    }
+}
+
+/// The tests reach the host over TCP.
+impl Connected<IncomingStream<'_, TcpListener>> for Interface {
+    fn connect_info(_: IncomingStream<'_, TcpListener>) -> Self {
         Self::default()
     }
 }

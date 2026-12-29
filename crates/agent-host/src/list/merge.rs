@@ -58,13 +58,13 @@ impl List {
     /// chat already had with another value.
     pub fn import(&self, import: Import) -> Result<Answer> {
         self.with(|database| file::back_up(database, &self.path))?;
-        let id = Uuid::new_v4().to_string();
+        let id = Uuid::now_v7().to_string();
         self.edit(&id, None, "import", |edit| edit.import(import))
     }
 
     /// Takes back the last import. Nothing happens if something changed since then.
     pub fn take_back(&self, import: &str) -> Result<Option<Answer>> {
-        let id = Uuid::new_v4().to_string();
+        let id = Uuid::now_v7().to_string();
         match self.edit(&id, None, "take back an import", |edit| edit.take_back(import)) {
             Err(error) if error.is::<NotLast>() => Ok(None),
             answer => answer.map(Some),
@@ -74,7 +74,7 @@ impl List {
     /// Adds what is missing and takes what is newer. Removes nothing.
     pub fn restore(&self, copy: Copy) -> Result<Answer> {
         self.with(|database| file::back_up(database, &self.path))?;
-        let id = Uuid::new_v4().to_string();
+        let id = Uuid::now_v7().to_string();
         self.edit(&id, None, "restore", |edit| edit.restore(copy))
     }
 }
@@ -92,7 +92,7 @@ impl Edit<'_> {
             let row = match self.owner_of(identity.as_deref())? {
                 Some(owner) => owner,
                 None => {
-                    let id = if self.is_taken(&old)? { Uuid::new_v4().to_string() } else { old.clone() };
+                    let id = if self.is_taken(&old)? { Uuid::now_v7().to_string() } else { old.clone() };
                     let parent = parent.and_then(|parent| ids.get(&parent).cloned());
                     self.add(&id, &kind, parent, None, &fields, identity.as_deref())?;
                     id
