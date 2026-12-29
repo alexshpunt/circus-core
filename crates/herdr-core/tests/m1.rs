@@ -587,10 +587,12 @@ fn an_update_rolls_new_terminals_onto_a_new_holder_while_the_old_one_drains() {
 
     s.json(&["kill", &old]);
     wait_until("old holder drains and exits", || !pid_alive(old_holder));
-    let drain =
-        format!("core: holder pid={old_holder} instance={instance}: EOF, live terminals lost=0, expected drain");
+    // The cause between them is EOF, or a reset if the holder left a request unread.
+    let holder = format!("core: holder pid={old_holder} instance={instance}: ");
+    let drain = ", live terminals lost=0, expected drain";
     wait_until("old holder drain is logged", || {
-        std::fs::read_to_string(&log_path).unwrap().lines().any(|line| line == drain)
+        let log = std::fs::read_to_string(&log_path).unwrap();
+        log.lines().any(|line| line.starts_with(&holder) && line.ends_with(drain))
     });
     assert_eq!(get(&s, &new)["state"], "live");
     assert_eq!(status(&s)["holders"].as_array().unwrap().len(), 1);

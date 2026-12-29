@@ -366,8 +366,9 @@ fn a_run_while_stopping_is_refused() {
 #[test]
 fn a_program_that_starts_after_its_run_gave_up_is_ended() {
     let mut s = Session::new();
-    s.env.push(("HC_SPAWN_MS".into(), "500".into()));
-    s.json(&["run", "--bg", "true"]); // a holder now runs
+    // The limit also covers this first run, which starts the holder.
+    s.env.push(("HC_SPAWN_MS".into(), "3000".into()));
+    s.json(&["run", "--bg", "true"]);
     let holder = s.json(&["server", "status"])["holder"]["pid"].as_i64().unwrap();
     unsafe { libc::kill(holder as i32, libc::SIGSTOP) };
     let (_, err) =

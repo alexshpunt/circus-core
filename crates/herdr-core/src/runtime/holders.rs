@@ -274,8 +274,13 @@ impl Core {
             .filter(|t| (t.is_live() || t.state == "waking") && t.holder.as_deref() == Some(instance.as_str()))
             .map(|t| t.id())
             .collect();
-        let expectation =
-            if !current && theirs.is_empty() && matches!(ended, Ok(Ok(_))) { "expected drain" } else { "unexpected" };
+        // A holder that ends with a request of ours unread resets the link instead of closing it.
+        let closed = match &ended {
+            Ok(Ok(_)) => true,
+            Ok(Err(error)) => error.kind() == io::ErrorKind::ConnectionReset,
+            Err(_) => false,
+        };
+        let expectation = if !current && theirs.is_empty() && closed { "expected drain" } else { "unexpected" };
         holder_log::ended(Some(pid), Some(&instance), cause, theirs.len(), expectation);
         st.reg.holder_pids.remove(&instance);
         // Its programs may have outlived it (closing the PTY is only a hangup).
