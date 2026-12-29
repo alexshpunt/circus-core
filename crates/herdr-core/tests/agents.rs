@@ -16,11 +16,11 @@ use std::process::{Command, Stdio};
 use tokio::time::timeout;
 use window::{Body, PATIENCE, Window, next};
 
-async fn window(s: &Session) -> Window {
-    window_with(s, &[]).await
+async fn open_window(s: &Session) -> Window {
+    open_window_with(s, &[]).await
 }
 
-async fn window_with(s: &Session, on: &[&str]) -> Window {
+async fn open_window_with(s: &Session, on: &[&str]) -> Window {
     let mut connect = s.cmd();
     connect.args(["agents", "connect"]).args(on);
     Window::open(connect).await
@@ -107,7 +107,7 @@ fn run_as_agent(s: &Session, id: &str, script: &str) -> String {
 async fn a_window_works_in_the_terminal_of_an_agent_and_loses_nothing_with_its_connection() {
     let s = Session::new();
     let terminal = run_as_agent(&s, "server", "echo ready; while read line; do echo \"got <$line>\"; done; exit 3");
-    let window = window(&s).await;
+    let window = open_window(&s).await;
 
     let mut screen = Screen::open(&window, "server", (100, 30)).await;
     assert_eq!(screen.size().await, (100, 30));
@@ -122,7 +122,7 @@ async fn a_window_works_in_the_terminal_of_an_agent_and_loses_nothing_with_its_c
     s.json(&["send", &terminal, "second"]);
     wait_until("the answer without a window", || text(&s, &terminal).contains("got <second>"));
 
-    let window = window(&s).await;
+    let window = open_window(&s).await;
     let mut screen = Screen::open(&window, "server", (90, 20)).await;
     let mut painted = screen.until("got <second>").await;
     screen.send(DATA, b"third\r");
@@ -176,11 +176,11 @@ async fn the_host_starts_for_the_first_window_and_ends_with_the_core() {
     s.json(&["server", "start"]);
     assert!(hosts(&s).is_empty(), "nobody asked for it");
 
-    let mut first = window(&s).await;
+    let mut first = open_window(&s).await;
     let agents = first.get("/agents").await;
     let ids: Vec<_> = agents.as_array().unwrap().iter().map(|agent| agent["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["codex", "claude", "pi", "opencode"]);
-    let mut second = window(&s).await;
+    let mut second = open_window(&s).await;
     assert_eq!(first.journal_name().await, second.journal_name().await, "one host for all windows");
     assert_eq!(hosts(&s).len(), 1);
 
@@ -191,7 +191,7 @@ async fn the_host_starts_for_the_first_window_and_ends_with_the_core() {
 #[tokio::test]
 async fn a_killed_core_takes_its_host_along() {
     let s = Session::new();
-    window(&s).await.journal_name().await;
+    open_window(&s).await.journal_name().await;
     let host = hosts(&s)[0];
     // SAFETY: a signal to a process of this test.
     unsafe { libc::kill(core_pid(&s) as i32, libc::SIGKILL) };
@@ -202,7 +202,7 @@ async fn a_killed_core_takes_its_host_along() {
 async fn a_crash_of_the_host_reaches_neither_the_core_nor_a_terminal() {
     let s = Session::new();
     let terminal = run(&s, &["sh", "-c", "echo before; read line; echo got $line; exec sleep 300"]);
-    let mut window = window(&s).await;
+    let mut window = open_window(&s).await;
     let (core, former) = (core_pid(&s), window.journal_name().await);
 
     // SAFETY: a signal to a process of this test.
@@ -214,7 +214,7 @@ async fn a_crash_of_the_host_reaches_neither_the_core_nor_a_terminal() {
         assert!(timeout(PATIENCE, answer).await.expect("the window learns it").is_err());
     }
 
-    let next = window(&s).await.journal_name().await;
+    let next = open_window(&s).await.journal_name().await;
     assert_ne!(next, former, "another run of the host");
     assert_eq!(core_pid(&s), core);
     s.json(&["send", &terminal, "hello"]);
@@ -225,7 +225,7 @@ async fn a_crash_of_the_host_reaches_neither_the_core_nor_a_terminal() {
 async fn an_agent_works_on_while_the_core_restarts() {
     let s = Session::new();
     install_fake_pi(&s);
-    let mut window = window(&s).await;
+    let mut window = open_window(&s).await;
     let mut journal = window.journal().await;
     let session = window.request(&mut journal, "session/new", json!({"cwd": "/tmp"})).await["sessionId"].clone();
     let prompt = json!([{"type": "text", "text": "Go"}]);
@@ -239,7 +239,7 @@ async fn an_agent_works_on_while_the_core_restarts() {
     // Somebody used the host before, so it comes with the core.
     wait_until("the next host", || hosts(&s).len() == 1);
 
-    let mut window = window(&s).await;
+    let mut window = open_window(&s).await;
     assert_ne!(window.journal_name().await, former);
     let mut journal = window.journal().await;
     let resume = json!({"sessionId": session, "cwd": "/tmp", "replayFrom": {"type": "start"}});
@@ -260,8 +260,8 @@ async fn a_window_reaches_the_host_of_another_machine() {
     s.env.push(fake_ssh(&s, &[("rohan", &rohan)]));
     s.json(&["machine", "add", "rohan"]);
 
-    let mut far = window_with(&s, &["--on", "rohan"]).await;
-    let mut near = window(&rohan).await;
+    let mut far = open_window_with(&s, &["--on", "rohan"]).await;
+    let mut near = open_window(&rohan).await;
     assert_eq!(far.journal_name().await, near.journal_name().await);
     assert!(hosts(&s).is_empty(), "this machine needs no host for it");
 
@@ -287,7 +287,7 @@ async fn a_window_learns_the_projects_of_the_machine() {
     std::fs::write(s.root.join("dev/notes.md"), "").unwrap();
     std::os::unix::fs::symlink(s.root.join("dev/api"), s.root.join("dev/linked")).unwrap();
 
-    let mut window = window(&s).await;
+    let mut window = open_window(&s).await;
     let projects = json!({ "home": s.root, "folders": ["api", "linked", "shop"] });
     assert_eq!(window.get("/folders?within=dev").await, projects);
     assert_eq!(window.get("/folders?within=none").await["folders"], json!([]));
@@ -383,7 +383,7 @@ async fn hc_runs_the_commands_that_the_interface_brings_also_without_a_window() 
     assert_eq!(refusal(&s, &["wave"])["kind"], "usage");
     assert!(hosts(&s).is_empty(), "a wrong word starts no host");
 
-    let mut window = window(&s).await;
+    let mut window = open_window(&s).await;
     let command = "{ description: 'Waves', run: async () => ({ text: 'Hi', json: { waved: true } }) }";
     let code = format!("export default (core: any) => core.addCommand('wave', {command});");
     let list = json!([{ "name": "wave", "title": "Wave", "files": { "core.ts": code } }]);
@@ -410,7 +410,7 @@ async fn helpers_and_terminals_work_on_while_an_extension_ends_node() {
     let helper = as_parent(&s, &owner, &["agents", "start", "--agent", "pi", "Go"]);
     assert_eq!((&helper["agent"], &helper["followed"]), (&json!("pi"), &json!(true)), "{helper}");
     let host = hosts(&s);
-    let mut window = window(&s).await;
+    let mut window = open_window(&s).await;
     let asks = |message: &Value| message["method"] == "elicitation/create";
     let asked = window.journal().await.until(asks).await["id"].clone();
     assert_eq!(refusal(&s, &["bad"])["kind"], "extension_failed");
@@ -468,7 +468,7 @@ async fn a_helper_starts_by_a_profile_of_the_user() {
     });
     let lost = json!({ "name": "Lost", "description": "", "agent": "missing", "fallback": { "agent": "gone" } });
     let mut settings = json!({ "profiles": [coder, scout, lost] });
-    let mut window = window(&s).await;
+    let mut window = open_window(&s).await;
     let _ = window.ask("PUT", "/settings", Some(settings.clone())).await;
     assert_eq!(s.json(&["agents", "profiles"])["profiles"], settings["profiles"]);
 
