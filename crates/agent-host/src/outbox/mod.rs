@@ -55,6 +55,8 @@ pub struct Outbox {
     opening: HashMap<String, String>,
     /// The agent gives a message back that it did not take yet.
     gives_back: bool,
+    /// The steps that wait while the interface gets a message of the agent.
+    delayed: Option<Vec<Step>>,
 }
 
 impl Outbox {
@@ -125,16 +127,30 @@ impl Outbox {
         Some(steps)
     }
 
-    /// Whether the interface does not get this message: the agent gives a message back, and it goes on to wait here.
-    pub fn keeps(&self, message: &Value) -> bool {
-        message["method"].is_null() && self.sessions.values().any(|session| session.keeps(message))
-    }
-
-    /// Hears a message of the agent. `is_kept`: the interface did not get it, see [`Self::keeps`].
-    pub fn hear(&mut self, message: &Value, is_kept: bool) -> Vec<Step> {
+    /// Hears a message of the agent, before the interface gets it. Returns whether the interface must not get it: the agent
+    /// gives a message back, and it goes on to wait here. All steps wait until [`Self::interface_knows`].
+    pub fn hear(&mut self, message: &Value) -> bool {
+        let is_kept = message["method"].is_null() && self.sessions.values().any(|session| session.keeps(message));
         let mut steps = Vec::new();
         self.notice(message, is_kept, &mut steps);
-        steps
+        self.delayed.get_or_insert_default().extend(steps);
+        is_kept
+    }
+
+    /// The interface got the last message of the agent. Returns the steps that waited for that, in their order.
+    pub fn interface_knows(&mut self) -> Vec<Step> {
+        self.delayed.take().unwrap_or_default()
+    }
+
+    /// Returns these steps, or nothing if they have to wait behind others.
+    pub fn in_turn(&mut self, steps: Vec<Step>) -> Vec<Step> {
+        match &mut self.delayed {
+            Some(delayed) => {
+                delayed.extend(steps);
+                Vec::new()
+            }
+            None => steps,
+        }
     }
 
     fn notice(&mut self, message: &Value, is_kept: bool, steps: &mut Vec<Step>) {

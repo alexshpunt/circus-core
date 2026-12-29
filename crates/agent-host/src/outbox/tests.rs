@@ -86,11 +86,11 @@ impl Talk {
     }
 
     fn hear(&mut self, message: Value) {
-        let is_kept = self.outbox.keeps(&message);
+        let is_kept = self.outbox.hear(&message);
         if !is_kept && message["method"].is_null() {
-            self.interface.push(message.clone());
+            self.interface.push(message);
         }
-        let steps = self.outbox.hear(&message, is_kept);
+        let steps = self.outbox.interface_knows();
         self.perform(steps);
     }
 
@@ -162,6 +162,30 @@ fn message_without_work_does_not_stop_the_next_one() {
     let steps = talk.outbox.rested(SESSION);
     talk.perform(steps);
     assert_eq!(talk.heard(), ["2", "3"]);
+}
+
+#[test]
+fn late_end_of_the_work_before_does_not_free_the_queue() {
+    let mut talk = Talk::new(false);
+    talk.prompt(1, "steer");
+    talk.state("idle");
+    talk.takes(1);
+    talk.prompt(2, "queue");
+    assert_eq!((talk.heard(), talk.waiting()), (vec!["1".to_owned()], vec![2]));
+}
+
+#[test]
+fn steps_wait_until_the_interface_has_the_message() {
+    let mut talk = Talk::at_work(false);
+    talk.prompt(2, "queue");
+    let idle = json!({ "sessionUpdate": "state_update", "state": "idle" });
+    talk.outbox.hear(&json!({ "method": "session/update", "params": { "sessionId": SESSION, "update": idle } }));
+    let other = vec![Step::Look("other".to_owned())];
+    assert_eq!(talk.outbox.in_turn(other), []);
+    let steps = talk.outbox.interface_knows();
+    assert!(matches!(steps.last(), Some(Step::Look(id)) if id == "other"), "{steps:?}");
+    talk.perform(steps);
+    assert_eq!(talk.heard(), ["2"]);
 }
 
 #[test]

@@ -191,10 +191,8 @@ impl Connection {
         self.recorder.sent(&message);
 
         let mut outbox = self.outbox();
-        match outbox.send(&message, seq) {
-            Some(steps) => self.perform(steps),
-            None => self.give(message, seq),
-        }
+        let steps = outbox.send(&message, seq).unwrap_or_else(|| vec![Step::Give { message, cause: seq }]);
+        self.perform(outbox.in_turn(steps));
         Ok(())
     }
 
@@ -224,7 +222,8 @@ impl Connection {
                         sleep(WORK_BEGINS).await;
                         if let Some(connection) = connection.upgrade() {
                             let mut outbox = connection.outbox();
-                            connection.perform(outbox.rested(&session));
+                            let steps = outbox.rested(&session);
+                            connection.perform(outbox.in_turn(steps));
                         }
                     });
                 }
@@ -319,21 +318,23 @@ impl Connection {
             match told {
                 Told::Message(Converted { mut message, cause, is_past }) => {
                     self.offer_outbox(&mut message);
-                    let is_kept = self.outbox().keeps(&message);
+                    // The outbox hears the message first: the interface can answer it at once.
+                    let is_kept = self.outbox().hear(&message);
                     if is_past {
                         self.recorder.take_past(&message);
                     } else if !is_kept {
                         // It waits for the disk, so nobody holds the outbox meanwhile.
-                        self.receive(message.clone(), cause);
+                        self.receive(message, cause);
                     }
                     let mut outbox = self.outbox();
-                    self.perform(outbox.hear(&message, is_kept));
+                    self.perform(outbox.interface_knows());
                 }
                 Told::Typed { session, typed } => self.pass_typed(&session, typed),
                 Told::SessionEnded(session) => {
                     self.recorder.session_ended(&session);
                     let mut outbox = self.outbox();
-                    self.perform(outbox.ended(&session));
+                    let steps = outbox.ended(&session);
+                    self.perform(outbox.in_turn(steps));
                 }
                 Told::Waiting { session, content } => self.keep_waiting(&session, content.as_ref()),
                 Told::Room(room) => self.log.release(room),

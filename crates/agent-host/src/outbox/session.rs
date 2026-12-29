@@ -299,8 +299,9 @@ impl Session {
         } else {
             self.remove(&answer["id"]);
         }
-        // Without a message in the conversation there is no work to wait for.
-        self.starts &= answer.get("error").is_none();
+        // The agent begins to work on a message that it took. The end of the work before can come only now, so it does not
+        // count. Without a message in the conversation there is no work to wait for.
+        self.starts = !self.works && answer.get("error").is_none();
     }
 
     pub fn works(&mut self) {
