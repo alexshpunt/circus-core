@@ -10,10 +10,15 @@ use serde_json::{Value, json};
 fn session() -> Session {
     let mut s = Session::new();
     s.env.push(("HC_RECOVERY_DELAY_MS".into(), "20".into()));
+    stable_after(&s, 1);
+    s
+}
+
+/// Seconds until a relaunch is stable. The core reads its settings again each time.
+fn stable_after(s: &Session, secs: u32) {
     let config = s.root.join("config/herdr-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-    std::fs::write(&config, "stable_after = 1\nrecovery_stagger_ms = 50\n").unwrap();
-    s
+    std::fs::write(&config, format!("stable_after = {secs}\nrecovery_stagger_ms = 50\n")).unwrap();
 }
 
 /// `terminal.keep` with a full record; returns the whole reply.
@@ -154,6 +159,8 @@ fn a_slow_program_that_reports_late_is_relaunched_through_a_storm_of_losses() {
 #[test]
 fn a_command_that_exits_at_once_is_retried_forever_with_no_shell_until_it_is_fixed() {
     let s = session();
+    // A loaded core can hear of an exit after more than a second: that must not read as a stable program.
+    stable_after(&s, 60);
     let t = run(&s, &["--keep", "sleep", "100"]);
     let body = format!("echo boom >> {}/starts.log; exit 7", s.root.display());
     set_record(&s, &t, json!({"command": ["sh", "-c", body]}), None);
@@ -181,6 +188,7 @@ fn a_command_that_exits_at_once_is_retried_forever_with_no_shell_until_it_is_fix
     assert_eq!(fixed["result"]["recovery"]["revision"], 2, "{fixed}");
     wait_until_for("it runs", std::time::Duration::from_secs(20), || recovery(&s, &t)["state"] == "running");
     wait_until("noted", || log(&s).contains("start "));
+    stable_after(&s, 1);
     wait_until_for("stable", std::time::Duration::from_secs(10), || recovery(&s, &t)["stable_since_ms"].is_number());
     assert_eq!(recovery(&s, &t)["attempts"], 0);
 }

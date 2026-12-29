@@ -212,14 +212,16 @@ fn startup_done_stays_pending(recovery: Option<&str>) {
         s.env.push(("HC_HOLDER_GRACE_MS".into(), "60000".into()));
         let child_gate = s.root.join("child-report");
         let finish = s.root.join("finish");
+        let received = s.root.join("received");
         template(
             &s,
             "worker",
             &format!(
                 r#"---
-command: sh -c 'stty -echo; printf "\033]7501;state=done\033\\"; read -r task; while [ ! -f "{}" ]; do sleep 0.01; done; printf "\033]7501;state=done:id=sub\033\\"; while [ ! -f "{}" ]; do sleep 0.01; done; printf "\033]7501;state=done\033\\"; sleep 100'
+command: sh -c 'stty -echo; printf "\033]7501;state=done\033\\"; read -r task; touch "{}"; while [ ! -f "{}" ]; do sleep 0.01; done; printf "\033]7501;state=done:id=sub\033\\"; while [ ! -f "{}" ]; do sleep 0.01; done; printf "\033]7501;state=done\033\\"; sleep 100'
 ---
 "#,
+                received.display(),
                 child_gate.display(),
                 finish.display()
             ),
@@ -228,6 +230,8 @@ command: sh -c 'stty -echo; printf "\033]7501;state=done\033\\"; read -r task; w
         let r = s.json(&["run", "--bg", "--parent", &parent, "worker", "first task"]);
         assert_eq!(r["first_message"]["sent"], true, "{r}");
         let child = r["address"].as_str().unwrap();
+        // "sent" means queued for the holder: a core killed now could take the task with it.
+        wait_until("the worker has its task", || received.exists());
         if recovery == Some("restart") {
             s.json(&["server", "restart"]);
         } else if recovery == Some("crash") {
@@ -258,14 +262,16 @@ fn first_task_completed_while_core_was_absent_is_reconciled() {
         s.env.push(("HC_STARTED_MS".into(), "100".into()));
         let gate = s.root.join("finish");
         let finished = s.root.join("finished");
+        let received = s.root.join("received");
         template(
             &s,
             "worker",
             &format!(
                 r#"---
-command: sh -c 'stty -echo; printf "\033]7501;state=idle\033\\"; read -r task; while [ ! -f "{}" ]; do sleep 0.01; done; printf "\033]7501;state=done\033\\"; touch "{}"; sleep 100'
+command: sh -c 'stty -echo; printf "\033]7501;state=idle\033\\"; read -r task; touch "{}"; while [ ! -f "{}" ]; do sleep 0.01; done; printf "\033]7501;state=done\033\\"; touch "{}"; sleep 100'
 ---
 "#,
+                received.display(),
                 gate.display(),
                 finished.display()
             ),
@@ -273,6 +279,7 @@ command: sh -c 'stty -echo; printf "\033]7501;state=idle\033\\"; read -r task; w
         let parent = s.json(&["run", "--bg", "sleep", "100"])["address"].as_str().unwrap().to_string();
         let r = s.json(&["run", "--bg", "--parent", &parent, "worker", "first task"]);
         assert_eq!(r["first_message"]["sent"], true, "{r}");
+        wait_until("the worker has its task", || received.exists());
         let pid = s.json(&["server", "status"])["pid"].as_i64().unwrap() as i32;
         assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
         wait_until("core absent", || !s.connect_ok());

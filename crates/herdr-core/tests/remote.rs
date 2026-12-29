@@ -211,7 +211,8 @@ fn remote_sends_outlive_a_draft_but_not_a_lost_or_frozen_line() {
     use std::time::{Duration, Instant};
     let mut rohan = Session::new();
     rohan.env.extend(
-        [("HC_QUIET_MS", "0"), ("HC_DRAFT_MS", "1600"), ("HC_HEARTBEAT_MS", "100")].map(|(k, v)| (k.into(), v.into())),
+        // The line must break before the draft ends, also on a loaded machine.
+        [("HC_QUIET_MS", "0"), ("HC_DRAFT_MS", "5000"), ("HC_HEARTBEAT_MS", "100")].map(|(k, v)| (k.into(), v.into())),
     );
     let pid = rohan.json(&["server", "status"])["pid"].as_i64().unwrap() as i32;
     let mut s = Session::new();
@@ -228,7 +229,7 @@ fn remote_sends_outlive_a_draft_but_not_a_lost_or_frozen_line() {
     person.typed(b"draft");
     let start = Instant::now();
     s.json(&["send", &remote, "x"]);
-    assert!(start.elapsed() >= Duration::from_millis(1500), "did not wait for the draft");
+    assert!(start.elapsed() >= Duration::from_millis(4000), "did not wait for the draft");
     person.typed(b"draft");
     let mut caller = s.cmd().args(["send", &remote, "^cancelled"]).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(200));

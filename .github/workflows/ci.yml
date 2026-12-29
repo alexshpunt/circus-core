@@ -24,12 +24,12 @@ concurrency:
 
 env:
   RUST_TOOLCHAIN: 1.95.0
+  NEXTEST_VERSION: 0.9.154
   # File/line backtraces without full debug info: smaller target, faster cache.
   CARGO_PROFILE_DEV_DEBUG: "1"
   CARGO_PROFILE_TEST_DEBUG: "1"
   SAVE_CACHES: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop') }}
-  # Each test binary aborts if it runs this long (a hang, not a slow test):
-  # 30 s on our machines; GitHub's runners are slower.
+  # A test aborts if it runs this long (a hang, not a slow test): nextest gives each one a process.
   HC_TEST_WATCHDOG_S: "120"
   # A test that checks hc keeps a fixed timing (50 ms to finish a key
   # sequence) skips that check here: a loaded runner can't keep it.
@@ -74,7 +74,7 @@ jobs:
         include:
           # FORK: windows-2022 (VS2022). The windows-2025 label moved to VS2026, whose
           # MSVC 14.52 STL rejects zig 0.16's clang (STL1000) when ghostty builds simdutf.
-          - { os: windows, runner: windows-2022, target: x86_64-pc-windows-msvc, threads: 2 }
+          - { os: windows, runner: windows-2022, target: x86_64-pc-windows-msvc }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
@@ -98,6 +98,10 @@ jobs:
           cache-workspace-crates: true
           cache-bin: false
           save-if: ${{ env.SAVE_CACHES }}
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
+          fallback: none
       - run: cargo clippy --locked --target ${{ matrix.target }} --all-targets -- -D warnings
       # Windows' own ConPTY swallows answers to programs: hc ships Microsoft's.
       - shell: pwsh
@@ -106,7 +110,9 @@ jobs:
       # and README/docs command/flag checks, with file:line failures.
       - name: Tests (including human docs)
         shell: bash
-        run: cargo test --locked --no-fail-fast --target ${{ matrix.target }} -- --test-threads ${{ matrix.threads }}
+        run: cargo nextest run --locked --no-fail-fast --target ${{ matrix.target }}
+      # nextest runs no doctests.
+      - run: cargo test --locked --doc --target ${{ matrix.target }}
 
   # The agent host and the agent manual exist only here: Windows skips their tests.
   linux:
@@ -129,8 +135,14 @@ jobs:
           cache-workspace-crates: true
           cache-bin: false
           save-if: ${{ env.SAVE_CACHES }}
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
+          fallback: none
       - name: Tests
-        run: cargo test --locked --no-fail-fast -- --test-threads 2
+        run: cargo nextest run --locked --no-fail-fast
+      # nextest runs no doctests.
+      - run: cargo test --locked --doc
 
   # Keep the required check name stable.
   ci-ok:

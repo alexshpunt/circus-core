@@ -543,7 +543,6 @@ fn a_turn_that_starts_and_ends_in_one_burst_survives_losing_the_holder() {
 #[test]
 fn holder_restarts_a_crashed_core_even_after_an_update() {
     let mut s = Session::new();
-    s.env.push(("HC_HOLDER_GRACE_MS".into(), "100".into()));
     s.bin = s.root.join("herdr-core");
     std::fs::copy(BIN, &s.bin).unwrap();
     run(&s, &["sleep", "100"]);
@@ -554,7 +553,7 @@ fn holder_restarts_a_crashed_core_even_after_an_update() {
     std::fs::rename(&staged, &s.bin).unwrap();
     kill9(core);
     // No CLI call here: only the holder can bring a core back.
-    wait_until("holder-started core", || s.socket().exists() && s.connect_ok());
+    wait_until_for("holder-started core", Duration::from_secs(30), || s.socket().exists() && s.connect_ok());
     assert_ne!(status(&s)["pid"].as_i64().unwrap(), core);
     assert_eq!(get(&s, "t1")["state"], "live");
 }
@@ -590,10 +589,12 @@ fn an_update_rolls_new_terminals_onto_a_new_holder_while_the_old_one_drains() {
 
     s.json(&["kill", &old]);
     wait_until("old holder drains and exits", || !pid_alive(old_holder));
-    let drain =
-        format!("core: holder pid={old_holder} instance={instance}: EOF, live terminals lost=0, expected drain");
+    // The cause between them is EOF, or a reset if the holder left a request unread.
+    let holder = format!("core: holder pid={old_holder} instance={instance}: ");
+    let drain = ", live terminals lost=0, expected drain";
     wait_until("old holder drain is logged", || {
-        std::fs::read_to_string(&log_path).unwrap().lines().any(|line| line == drain)
+        let log = std::fs::read_to_string(&log_path).unwrap();
+        log.lines().any(|line| line.starts_with(&holder) && line.ends_with(drain))
     });
     assert_eq!(get(&s, &new)["state"], "live");
     assert_eq!(status(&s)["holders"].as_array().unwrap().len(), 1);

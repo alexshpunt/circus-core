@@ -23,7 +23,14 @@ fn filters_and_exact_work_with_standard_options() {
 
 #[test]
 fn bad_options_do_not_silently_run_the_wrong_tests() {
-    for args in [vec!["--test-threads"], vec!["--test-threads", "0"], vec!["--test-threads", "x"], vec!["--typo"]] {
+    for args in [
+        vec!["--test-threads"],
+        vec!["--test-threads", "0"],
+        vec!["--test-threads", "x"],
+        vec!["--format"],
+        vec!["--format", "json"],
+        vec!["--typo"],
+    ] {
         assert!(options::parse(args).is_err());
     }
 }

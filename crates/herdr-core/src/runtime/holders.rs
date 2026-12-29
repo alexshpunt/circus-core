@@ -57,13 +57,12 @@ impl Core {
                 other => other,
             };
             match connected {
-                Ok(stream) => adopted.extend(self.take_over(stream, false, &socket, None)?.unwrap_or_default()),
-                Err(err)
-                    if matches!(
-                        err.kind(),
-                        io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound | io::ErrorKind::InvalidData
-                    ) =>
-                {
+                Ok(stream) => match self.take_over(stream, false, &socket, None) {
+                    Ok(taken) => adopted.extend(taken.unwrap_or_default()),
+                    Err(_) if holder_is_gone(&socket) => platform::remove_endpoint(&socket), // it died meanwhile
+                    Err(err) => return Err(err),
+                },
+                Err(err) if means_gone(&err) => {
                     platform::remove_endpoint(&socket); // holder is gone or stale port reused
                 }
                 Err(err) => {
@@ -290,8 +289,10 @@ impl Core {
             // writing to us only lets go when our end is gone, not just shut down.
             drop(link);
             drop(reader);
-            if let Ok(stream) = platform::connect(&socket) {
-                return self.relink(stream, &instance, &socket, pid, &cause);
+            if let Ok(stream) = platform::connect(&socket)
+                && !self.relink(stream, &instance, &socket, pid, &cause)
+            {
+                return;
             }
             st = self.lock();
         }
@@ -303,8 +304,13 @@ impl Core {
             .filter(|t| (t.is_live() || t.state == "waking") && t.holder.as_deref() == Some(instance.as_str()))
             .map(|t| t.id())
             .collect();
-        let expectation =
-            if !current && theirs.is_empty() && matches!(ended, Ok(Ok(_))) { "expected drain" } else { "unexpected" };
+        // A holder that ends with a request of ours unread resets the link instead of closing it.
+        let closed = match &ended {
+            Ok(Ok(_)) => true,
+            Ok(Err(error)) => error.kind() == io::ErrorKind::ConnectionReset,
+            Err(_) => false,
+        };
+        let expectation = if !current && theirs.is_empty() && closed { "expected drain" } else { "unexpected" };
         holder_log::ended(Some(pid), Some(&instance), cause, theirs.len(), expectation);
         st.reg.holder_pids.remove(&instance);
         // Its programs may have outlived it (closing the PTY is only a hangup).
@@ -327,8 +333,16 @@ impl Core {
 
     /// Takes over a holder that still answers after our reading of it failed. If
     /// that fails too (a panic replaying its tails), or keeps happening, it is left
-    /// alone: its programs run on, for the next core start to adopt.
-    fn relink(self: &Arc<Self>, stream: UnixStream, instance: &str, socket: &std::path::Path, pid: u32, cause: &str) {
+    /// alone: its programs run on, for the next core start to adopt. Returns whether
+    /// the holder turned out to be gone, so that its terminals are lost.
+    fn relink(
+        self: &Arc<Self>,
+        stream: UnixStream,
+        instance: &str,
+        socket: &std::path::Path,
+        pid: u32,
+        cause: &str,
+    ) -> bool {
         let last = self.lock().relinked.insert(instance.into(), Instant::now());
         let ours = stream.try_clone();
         // A holder that doesn't answer must not keep `holder_start` (runs, stops) waiting:
@@ -354,7 +368,13 @@ impl Core {
             );
         if taken {
             holder_log::ended(Some(pid), Some(instance), format_args!("{cause}; reconnected"), 0, "unexpected");
-            return;
+            return false;
+        }
+        // A killed holder closes its links before its listener. In between, our connect
+        // still succeeds, but nobody will ever answer it.
+        if holder_is_gone(socket) {
+            self.lock().holders.retain(|l| l.instance != instance);
+            return true;
         }
         holder_log::ended(
             Some(pid),
@@ -370,6 +390,7 @@ impl Core {
         let mut st = self.lock();
         st.holders.retain(|l| l.instance != instance);
         st.disconnected.insert(instance.into(), socket.to_path_buf());
+        false
     }
 
     /// Handles the holder's frames until it says goodbye (true) or the link ends (false).
@@ -509,4 +530,14 @@ impl Core {
             let _ = tx.send(result);
         }
     }
+}
+
+/// Nobody listens at a holder's socket any more, so the holder has ended.
+fn holder_is_gone(socket: &std::path::Path) -> bool {
+    platform::connect(socket).is_err_and(|err| means_gone(&err))
+}
+
+/// Why a connect failed: the holder is gone, or another program has its old port.
+fn means_gone(err: &io::Error) -> bool {
+    matches!(err.kind(), io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound | io::ErrorKind::InvalidData)
 }

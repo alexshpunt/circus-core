@@ -111,8 +111,7 @@ impl Core {
         if rec.state == RecoveryState::Running && up.is_some_and(|ms| ms >= settings.stable_after_ms()) {
             rec.stable(now);
         }
-        let early = rec.state == RecoveryState::Launching
-            || (rec.state == RecoveryState::Running && rec.stable_since_ms.is_none());
+        let early = rec.unproven();
         let pair = (exit.code, exit.signal);
         let deliberate = reason == "exited" && exit.code.is_some();
         // An end with neither code nor signal says nothing about why: it counts as a loss.

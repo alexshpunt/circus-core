@@ -4,7 +4,7 @@ mod common;
 
 use common::framed::Viewer;
 use common::holder::{raw_hello, raw_holder, raw_send, raw_spawn};
-use common::{Session, get, pid_alive, text, wait_until};
+use common::{Session, get, pid_alive, text, wait_until, wait_until_for};
 use herdr_core::{holder_proto as proto, wire};
 use serde_json::json;
 use std::os::fd::AsRawFd;
@@ -225,7 +225,8 @@ fn an_echo_keeps_working_while_a_sibling_viewer_stalls_recovers_and_disconnects(
     let drained = flood_view.received;
     flood_view.typed(b"go\n");
     flood_view.until("a full receive window", |viewer| viewer.received - drained >= wire::WINDOW);
-    wait_text(&s, &flood, "recovered");
+    // The whole flood passes first, and a loaded machine takes its time for 12 MB.
+    wait_until_for("the end of the flood", Duration::from_secs(60), || text(&s, &flood).contains("recovered"));
     echo.typed(b"first");
     echo.shows("first");
 

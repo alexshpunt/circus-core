@@ -6,6 +6,7 @@
 mod common;
 
 use common::*;
+use serde_json::Value;
 use std::time::Duration;
 
 /// A Python process that ignores hangup (and with `term`, terminate too),
@@ -181,8 +182,10 @@ else:
 #[test]
 fn detached_programs_survive_a_normal_exit() {
     let s = Session::new();
-    let script = format!("{} {} sleep 0.3", stubborn(&s, "same", false), stubborn(&s, "detached", true));
-    let t = run(&s, &script);
+    // The end of the terminal hangs up a helper that does not ignore that yet, so the script waits for both.
+    let ready = ["same", "detached"].map(|f| format!("[ -s '{}' ]", s.root.join(f).display())).join(" && ");
+    let helpers = format!("{} {}", stubborn(&s, "same", false), stubborn(&s, "detached", true));
+    let t = run(&s, &format!("{helpers} until {ready}; do sleep 0.05; done"));
     let pids = started(&s, &["same", "detached"]);
     let survivors = Survivors(pids);
     wait_until("finished", || s.json(&["get", &t])["state"] == "finished");
@@ -343,24 +346,29 @@ fn a_terminal_that_started_another_hc_session_does_not_take_it_down() {
 fn a_run_while_stopping_is_refused() {
     let s = Session::new();
     // Ends only on KILL, so the stop takes a moment.
-    let t = run(&s, "trap '' HUP TERM; while :; do sleep 1; done");
-    wait_until("running", || s.json(&["get", &t])["pid"].is_number());
+    let ready = s.root.join("ready");
+    run(&s, &format!("trap '' HUP TERM; touch {}; while :; do sleep 1; done", ready.display()));
+    wait_until("running", || ready.exists());
     let stop = {
         let mut cmd = s.cmd();
         cmd.args(["server", "stop"]);
         std::thread::spawn(move || cmd.output().unwrap())
     };
-    std::thread::sleep(Duration::from_millis(300));
-    let (_, err) = s.err(&["run", "--bg", "sleep", "300"]);
-    assert_eq!(err["error"]["kind"], "unavailable", "{err}");
+    // A run that comes before the stop still succeeds.
+    wait_until("a run is refused", || {
+        let out = s.cmd().env("HC_NO_AUTOSTART", "1").args(["run", "--bg", "sleep", "300"]).output().unwrap();
+        let err: Value = serde_json::from_slice(&out.stderr).unwrap_or_default();
+        err["error"]["message"] == "the core is stopping" && err["error"]["kind"] == "unavailable"
+    });
     assert!(stop.join().unwrap().status.success());
 }
 
 #[test]
 fn a_program_that_starts_after_its_run_gave_up_is_ended() {
     let mut s = Session::new();
-    s.env.push(("HC_SPAWN_MS".into(), "500".into()));
-    s.json(&["run", "--bg", "true"]); // a holder now runs
+    // The limit also covers this first run, which starts the holder.
+    s.env.push(("HC_SPAWN_MS".into(), "3000".into()));
+    s.json(&["run", "--bg", "true"]);
     let holder = s.json(&["server", "status"])["holder"]["pid"].as_i64().unwrap();
     unsafe { libc::kill(holder as i32, libc::SIGSTOP) };
     let (_, err) =

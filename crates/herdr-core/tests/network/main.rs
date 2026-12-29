@@ -349,7 +349,8 @@ fn mutual_peer_names_survive_network_restart() {
     wait_connected(&linux, "mac");
     mac.json(&["server", "stop"]);
     assert!(linux.hc(&["server", "restart"]).status.success());
-    assert!(machine_state(&linux, "mac").is_some(), "{}", linux.json(&["machine", "ls"]));
+    // The core answers before its network has started.
+    wait_until("mac is listed while it is away", || machine_state(&linux, "mac").is_some());
     mac.json(&["server", "status"]);
     wait_connected(&mac, "linux");
     wait_connected(&linux, "mac");
@@ -514,6 +515,11 @@ fn hosted_ticket_refresh_and_revoked_403() {
     let inv = a.json(&["invite", "--no-admin"]);
     join_via_stdin(&b, inv["token"].as_str().unwrap(), "worker");
     wait_connected(&b, "admin");
+    // Without relays only a direct address leads to the admin, and the first sync brings it after the line is up.
+    let (hints, admin) = (b.root.join("state/herdr-core/test/network-hints.json"), login["own_key"].as_str().unwrap());
+    wait_until("worker knows the admin's direct address", || {
+        std::fs::read_to_string(&hints).is_ok_and(|saved| saved.contains(admin))
+    });
 
     cloud.set_force_403_not_live(true, 1);
     b.connect().call(1, "network.reload", json!({}));

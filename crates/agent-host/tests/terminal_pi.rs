@@ -214,6 +214,8 @@ async fn session_wakes_without_a_host_and_for_one() {
     let hosts = hosts("wakes");
     let session = open_and_leave(&hosts, "wakes-1").await;
 
+    // The keeper tells the core how to start it again after the session opened, not before the answer.
+    until("the core can start the keeper again", || hosts.recovers()).await;
     hosts.core("sleep");
     assert!(hosts.has_terminal());
     hosts.core("wake");

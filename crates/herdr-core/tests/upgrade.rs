@@ -9,6 +9,7 @@ mod common;
 
 use common::*;
 use serde_json::Value;
+use std::time::Duration;
 
 #[test]
 fn draft_handover_works_with_a_previous_core_in_both_directions() {
@@ -43,7 +44,6 @@ fn an_old_retained_holder_restores_the_new_cores_environment_after_raw_restart()
     };
     let mut s = Session::new();
     s.env.push(("HC_RESTART_VALUE".into(), "old-holder".into()));
-    s.env.push(("HC_HOLDER_GRACE_MS".into(), "100".into()));
     install(&mut s, &old);
     let terminal = start(&s, &["sh", "-c", "echo ready; while read line; do echo got-$line; done"]);
     says(&s, &terminal, "ready");
@@ -60,7 +60,7 @@ fn an_old_retained_holder_restores_the_new_cores_environment_after_raw_restart()
     let reply = s.connect().call(1, "server.restart", serde_json::json!({}));
     assert!(reply.get("error").is_none(), "{reply}");
     // No autostarting CLI: only the released holder can launch the successor.
-    wait_until("old holder launches the new executable", || {
+    wait_until_for("old holder launches the new executable", Duration::from_secs(30), || {
         let Ok(stream) = herdr_core::platform::connect(&s.socket()) else { return false };
         herdr_core::client::call(&stream, "server.status", serde_json::json!({}))
             .is_ok_and(|status| status["pid"] != pid)
@@ -98,7 +98,6 @@ fn says(s: &Session, t: &str, what: &str) {
 fn a_materialized_or_replaced_executable_can_start_its_first_holder() {
     for retain_old in [true, false] {
         let mut s = Session::new();
-        s.env.push(("HC_HOLDER_GRACE_MS".into(), "100".into()));
         install(&mut s, std::path::Path::new(BIN));
         let pid = s.json(&["server", "status"])["pid"].clone();
         if retain_old {
@@ -114,7 +113,7 @@ fn a_materialized_or_replaced_executable_can_start_its_first_holder() {
         unsafe { libc::kill(pid.as_i64().unwrap() as i32, libc::SIGKILL) };
         wait_until("the isolated core exited", || !pid_alive(pid.as_i64().unwrap()));
         // Only the holder may restart it: no CLI autostart during this wait.
-        wait_until("holder recovery from the installed executable", || s.connect_ok());
+        wait_until_for("holder recovery from the installed executable", Duration::from_secs(30), || s.connect_ok());
         let recovered = s.json(&["server", "status"]);
         let recovered_pid = recovered["pid"].as_u64().unwrap();
         assert_ne!(recovered["pid"], pid);

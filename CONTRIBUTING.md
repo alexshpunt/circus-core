@@ -10,7 +10,7 @@ Install Rust (CI pins 1.95.0), Zig 0.16.0, [just](https://just.systems/), and a 
 
 ```sh
 rustup component add rustfmt clippy
-cargo install cargo-deny --locked
+cargo install cargo-deny cargo-nextest --locked
 git submodule update --init --depth 1
 ```
 
@@ -28,7 +28,7 @@ just check
 just docs-check
 ```
 
-`just check` runs formatting, cargo-deny, clippy, and the full test suite. `cargo test --locked` runs just the tests. On Windows, use `just test` to fetch the pinned ConPTY before testing. Tests use isolated sessions; don't point them at a running core.
+`just check` runs formatting, cargo-deny, clippy, and the full test suite. `just test` runs just the tests, with [nextest](https://nexte.st/): each test has its own process, and as many run at once as the machine has CPUs. So a test must not depend on how fast the machine is. On Windows, `just test` also fetches the pinned ConPTY. `cargo test --locked` still works, but it takes much longer. Tests use isolated sessions; don't point them at a running core.
 
 Keep OS-specific code behind `platform/` and its shared interface, without `cfg` branches in shared code. See [AGENTS.md](AGENTS.md) for the project rules.
 

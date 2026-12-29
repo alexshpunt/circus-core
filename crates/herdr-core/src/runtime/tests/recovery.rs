@@ -52,6 +52,29 @@ fn an_exit_before_the_program_was_stable_is_a_failed_attempt_and_after_it_a_deli
 }
 
 #[test]
+fn a_new_command_during_an_unproven_attempt_outlives_the_end_of_the_old_program() {
+    let (core, root) = test_core();
+    let exit = Exit { code: Some(7), signal: None };
+    let change = |id: u32| {
+        assert!(core.lock().reg.terminals.get_mut(&id).unwrap().arm_recovery_command(vec!["fixed".into()]));
+    };
+    for state in [RecoveryState::Launching, RecoveryState::Running] {
+        let id = kept(&core, state, Some(now_ms()));
+        change(id);
+        let ended = end(&core, id, "exited", exit);
+        assert_eq!((ended.reason.as_str(), ended.failed), ("exited_early", true), "{state:?}");
+        let r = record(&core, id).expect("the new record stays");
+        assert_eq!((r.command[0].as_str(), r.state, r.revision), ("fixed", RecoveryState::Backoff, 2));
+    }
+    let stable = kept(&core, RecoveryState::Running, Some(now_ms() - 3_600_000));
+    core.lock().reg.terminals.get_mut(&stable).unwrap().recovery.as_mut().unwrap().stable(now_ms());
+    change(stable);
+    assert!(!end(&core, stable, "exited", exit).failed, "a stable program ends deliberately");
+    assert!(record(&core, stable).is_none());
+    remove_root(root);
+}
+
+#[test]
 fn a_loss_is_a_failure_only_before_the_program_was_stable_and_a_kill_forgets_the_record() {
     let (core, root) = test_core();
     let none = Exit { code: None, signal: None };

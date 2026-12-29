@@ -132,6 +132,7 @@ const CORE_INPUTS: &[&str] = &[
     "HC_SSH",
     "HC_STARTED_MS",
     "HC_STITCH_MS",
+    "HC_STITCH_STEP_MS",
     "HC_TRANSPORT",
     "HTTP_PROXY",
     "http_proxy",

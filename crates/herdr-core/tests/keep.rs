@@ -1,6 +1,7 @@
 #![cfg(unix)]
 mod common;
 use common::*;
+use std::io::Write;
 
 #[test]
 fn kept_terminals_close_only_on_exit_or_kill() {
@@ -264,22 +265,27 @@ fn disabling_keep_during_a_failed_spawn_finishes_the_record() {
 
 #[test]
 fn kill_intent_wins_over_holder_loss() {
-    use std::process::Stdio;
     let s = Session::new();
     let t = run(&s, &["--keep", "sleep", "100"]);
     let holder = s.json(&["server", "status"])["holder"]["pid"].as_i64().unwrap() as i32;
+    // Both connections are served already, so the core reads the kill before the answers that follow it.
+    let (mut killer, mut other) = (s.connect(), s.connect());
+    for conn in [&mut killer, &mut other] {
+        conn.call(1, "server.status", serde_json::json!({}));
+    }
     unsafe {
         libc::kill(holder, libc::SIGSTOP);
     }
-    let kill = s.cmd().args(["--json", "kill", &t]).stdout(Stdio::piped()).spawn().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(150));
+    let request = serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "terminal.kill", "params": {"terminal": t}});
+    writeln!(killer.writer, "{request}").unwrap();
+    for id in 2..4 {
+        other.call(id, "server.status", serde_json::json!({}));
+    }
     unsafe {
         libc::kill(holder, libc::SIGKILL);
     }
-    let out = kill.wait_with_output().unwrap();
-    assert!(out.status.success());
-    let r: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(r["state"], "finished");
+    let r = next_event(&mut killer, |message| message["id"] == 2)["result"].take();
+    assert_eq!(r["state"], "finished", "{r}");
     assert_eq!(r["reason"], "killed");
 }
 
@@ -307,7 +313,7 @@ fn waits_end_when_a_kept_program_is_lost() {
 #[test]
 fn a_kept_run_timeout_retains_the_claim_until_the_holder_answers() {
     let mut s = Session::new();
-    s.env.push(("HC_SPAWN_MS".into(), "50".into()));
+    s.env.push(("HC_SPAWN_MS".into(), "2000".into()));
     run(&s, &["sleep", "100"]);
     let holder = s.json(&["server", "status"])["holder"]["pid"].as_i64().unwrap() as i32;
     unsafe {
@@ -354,7 +360,7 @@ fn children_waits_also_end_on_program_loss() {
 fn late_initial_spawn_failure_is_handled_after_timeout_even_after_keep_off() {
     for keep in [false, true] {
         let mut s = Session::new();
-        s.env.push(("HC_SPAWN_MS".into(), "50".into()));
+        s.env.push(("HC_SPAWN_MS".into(), "2000".into()));
         run(&s, &["sleep", "100"]);
         let holder = s.json(&["server", "status"])["holder"]["pid"].as_i64().unwrap() as i32;
         unsafe {

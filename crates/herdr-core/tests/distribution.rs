@@ -808,7 +808,8 @@ fn a_machine_of_another_cpu_gets_the_released_build_for_it() {
     let t = run(&s, &["sh", "-c", &format!("{BIN} machine add odd; echo added-$?; sleep 100")]);
     wait_until("the offer", || text(&s, &t).contains("[Y/n]"));
     s.json(&["send", &t, "y"]);
-    wait_until("added", || text(&s, &t).contains("added-0"));
+    // Packs, sends and unpacks the whole debug build: long on a busy machine, so the limit only stops a hang.
+    wait_until_for("added", std::time::Duration::from_secs(60), || text(&s, &t).contains("added-0"));
     assert!(odd.root.join(".local/bin/herdr-core").is_file());
     odd.bin = odd.root.join(".local/bin/herdr-core");
     drop(r);

@@ -457,6 +457,8 @@ fn working_status_prevents_sleep_and_idle_status_survives_wake() {
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(get(&s, &t)["state"], "live");
     assert_eq!(s.err(&["sleep", &t]).1["error"]["kind"], "not_eligible");
+    // From here only the command puts it to sleep.
+    rpc.call(2, "server.sleep_settings", json!({"sleep_after": 0}));
     touch(&s, "idle");
     wait_until("idle report", || get(&s, &t)["status"]["state"] == "idle");
     let asleep = s.json(&["sleep", &t]);

@@ -105,6 +105,12 @@ impl Recovery {
         matches!(self.state, RecoveryState::Backoff | RecoveryState::Failed)
     }
 
+    /// A relaunch is on its way, or its program has not been up long enough to be stable.
+    pub fn unproven(&self) -> bool {
+        self.state == RecoveryState::Launching
+            || (self.state == RecoveryState::Running && self.stable_since_ms.is_none())
+    }
+
     /// Whether a lost program may be relaunched now. A plain loss waits out its grace only after a start;
     /// a failed attempt waits out its delay always.
     pub fn due(&self, startup: bool, now: u64) -> bool {
@@ -201,6 +207,8 @@ pub fn early_message(exit: (Option<i32>, Option<i32>), ran_ms: Option<u64>) -> S
 impl Terminal {
     /// Sets command, folder and environment. A change makes a new record (armed, attempts forgotten, revision up);
     /// an identical one changes nothing. Returns whether the record changed.
+    /// An attempt that is still unproven goes on in the new record: its early end is a failed attempt, which brings
+    /// the new command, and not the deliberate exit that ends the terminal.
     pub(crate) fn arm_recovery(
         &mut self,
         command: Vec<String>,
@@ -211,7 +219,12 @@ impl Terminal {
             return false;
         }
         self.recovery_rev += 1;
-        self.recovery = Some(Recovery::new(command, folder, env, self.recovery_rev));
+        let mut new = Recovery::new(command, folder, env, self.recovery_rev);
+        if let Some(old) = self.recovery.as_ref().filter(|r| r.unproven()) {
+            new.state = old.state;
+            new.last_attempt_ms = old.last_attempt_ms;
+        }
+        self.recovery = Some(new);
         true
     }
 

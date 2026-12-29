@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use std::time::Duration;
 
 fn raw_core(s: &Session) -> std::process::Child {
     use std::ffi::CString;
@@ -78,7 +79,6 @@ fn fresh_restart_without_a_running_core_uses_the_caller_environment() {
 fn a_holder_winning_the_restart_race_restores_the_callers_environment() {
     let mut s = Session::new();
     s.env.push(("HC_RESTART_VALUE".into(), "old-holder".into()));
-    s.env.push(("HC_HOLDER_GRACE_MS".into(), "100".into()));
     let t = run(&s, &["sleep", "100"]);
     let pid = get(&s, &t)["pid"].clone();
     let core_pid = s.json(&["server", "status"])["pid"].clone();
@@ -92,7 +92,7 @@ fn a_holder_winning_the_restart_race_restores_the_callers_environment() {
     let reply = s.connect().call(1, "server.restart", serde_json::json!({"environment": environment}));
     assert!(reply.get("error").is_none(), "{reply}");
     // Connect only: the holder must launch the successor, never this test.
-    wait_until("holder starts the replacement core", || {
+    wait_until_for("holder starts the replacement core", Duration::from_secs(30), || {
         let Ok(stream) = herdr_core::platform::connect(&s.socket()) else { return false };
         herdr_core::client::call(&stream, "server.status", serde_json::json!({}))
             .is_ok_and(|status| status["pid"] != core_pid)

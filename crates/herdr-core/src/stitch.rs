@@ -205,14 +205,17 @@ fn bridge(history: &mut Vec<String>, prev_ids: &[String], next_ids: &[String], n
 const NOTCHES: usize = 3;
 /// Output silent this long (and no synchronized frame open) = the redraw is done.
 const SETTLE: Duration = Duration::from_millis(10);
-/// How long one scroll step may take to show.
-const STEP: Duration = Duration::from_millis(120);
 const RESTORE_MAX: Duration = Duration::from_secs(10);
 /// The longest a step may stretch to for a slow app.
 const MAX_PACE: Duration = Duration::from_secs(1);
 
 fn limit() -> Duration {
     Duration::from_millis(std::env::var("HC_STITCH_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(15_000))
+}
+
+/// How long one scroll step may take to show.
+fn step() -> Duration {
+    crate::input::env_ms("HC_STITCH_STEP_MS", 120)
 }
 
 /// A stitched read's text, whether it is complete, and if not, why.
@@ -373,7 +376,7 @@ impl Core {
 
     async fn scroll_and_read(&self, id: u32, lines: usize, cancelled: &AtomicBool) -> Option<Capture> {
         let deadline = Instant::now() + limit();
-        let mut pace = STEP;
+        let mut pace = step();
         let initial = self.settled(id, deadline, cancelled).await?;
         // Already scrolled up by someone? Then we can't know where "back" is.
         // One notch: a view that close to the bottom still moves all of it,

@@ -20,15 +20,18 @@ docs-check:
 docs-check:
     Remove-Item Env:HC_UPDATE_DOCS -ErrorAction SilentlyContinue; cargo test --locked -p herdr-core --test cli_docs
 
+# The whole suite, one process a test, in parallel. nextest runs no doctests, so cargo does.
 [unix]
 test:
-    cargo test --locked
+    cargo nextest run --locked
+    cargo test --locked --doc
 
 # Windows' own ConPTY swallows answers to programs: hc's tests need the one it ships.
 [windows]
 test:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-conpty.ps1 -Dest target/debug
-    cargo test --locked
+    cargo nextest run --locked
+    cargo test --locked --doc
 
 # Format and clippy only (seconds once built). Windows is type-checked with zig stubbed.
 [unix]
