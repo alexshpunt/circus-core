@@ -52,8 +52,8 @@ fn second_request_for_a_replay_keeps_what_the_first_one_got() {
 }
 
 /// A chat that opens without its agent must know its cursors too.
-#[test]
-fn pages_have_the_cursors_of_their_answers() {
+#[tokio::test]
+async fn pages_have_the_cursors_of_their_answers() {
     let recorder = start_recorder("history-cursors", false);
     let cursor = json!({
         "sessionUpdate": "cursor_update",
@@ -114,7 +114,14 @@ async fn conversation_that_the_agent_forgot_is_still_there() {
         .collect();
     assert_eq!(
         told,
-        [("user_message", "Go"), ("agent_thought", "Hm"), ("tool_call_update", ""), ("agent_message", "Done"),]
+        [
+            ("user_message", "Go"),
+            ("agent_thought", "Hm"),
+            ("tool_call_update", ""),
+            ("agent_message", "Done"),
+            ("cursor_update", ""),
+            ("cursor_update", ""),
+        ]
     );
 
     let call = records.iter().map(update).find(|update| update["toolCallId"] == "t1").unwrap();
@@ -161,7 +168,8 @@ async fn page_comes_without_the_agent() {
 
     let known = page(SESSION).await;
     let told: Vec<_> = known["updates"].as_array().unwrap().iter().collect();
-    assert_eq!(told.len(), 4);
+    let is_cursor = |update: &&&Value| update["sessionUpdate"] == "cursor_update";
+    assert_eq!((told.len(), told.iter().filter(is_cursor).count()), (6, 2));
     assert_eq!(told[3]["content"][0]["text"], "Done");
     assert_eq!(known["before"], Value::Null);
 

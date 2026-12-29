@@ -129,8 +129,9 @@ async fn session_can_be_forked_after_its_answer_live_and_after_a_replay() {
 
     let fork = |cursor: &str| json!({ "sessionId": session, "cwd": "/tmp", "mcpServers": [], "cursorId": cursor });
     let forked = run.request(4, "session/fork", fork(cursor)).await;
-    assert_eq!(forked["result"]["sessionId"], format!("{session}-fork"), "{forked}");
-    let refused = run.request(5, "session/fork", fork("after:gone")).await;
+    assert_eq!(forked["sessionId"], format!("{session}-fork"), "{forked}");
+    run.send(5, "session/fork", fork("after:gone"));
+    let refused = run.answer_to(5).await;
     assert!(text(&refused["error"]["message"]).contains("did not make the fork"), "{refused}");
     run.agent.stop().await;
 }

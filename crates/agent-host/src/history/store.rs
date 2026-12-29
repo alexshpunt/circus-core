@@ -43,9 +43,10 @@ const ENTRIES_TABLE: &str = "
 ";
 /// The items up to the mark are the same as the ones of the agent, and the agent does not change them any more. So a
 /// replay needs only the part after it. A host that does not know the table leaves an older mark, which is true too.
-/// A change of how we translate the stored entries of an agent must delete the marks, or old items stay as they are.
+/// A change of how we translate the stored entries of an agent must give the table a new name, or old items stay as they
+/// are. The table `marks` is from the time before the cursors after answers. An older host can still use it.
 const MARKS_TABLE: &str = "
-    CREATE TABLE IF NOT EXISTS marks (
+    CREATE TABLE IF NOT EXISTS cursor_marks (
         agent TEXT NOT NULL,
         session TEXT NOT NULL,
         key TEXT NOT NULL,
@@ -269,7 +270,7 @@ impl Store {
     pub fn close(&self, of: Conversation) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for table in ["items", "entries", "marks", "transcripts", "done"] {
+        for table in ["items", "entries", "cursor_marks", "transcripts", "done"] {
             change.execute(
                 &format!("DELETE FROM {table} WHERE agent = ? AND session = ?"),
                 params![of.agent, of.session],
@@ -520,7 +521,7 @@ fn settled_part(told: &[Item]) -> usize {
 /// The key and the position of the marked item.
 fn mark(change: &Transaction, of: Conversation) -> Result<Option<(String, i64)>> {
     let mut query = change.prepare_cached(
-        "SELECT key, position FROM marks JOIN items USING (agent, session, key) WHERE agent = ? AND session = ?",
+        "SELECT key, position FROM cursor_marks JOIN items USING (agent, session, key) WHERE agent = ? AND session = ?",
     )?;
     Ok(query.query_row(params![of.agent, of.session], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
 }
@@ -529,7 +530,7 @@ fn mark(change: &Transaction, of: Conversation) -> Result<Option<(String, i64)>>
 /// before it gets the mark.
 fn set_mark(change: &Transaction, of: Conversation, settled: &[String]) -> Result<()> {
     let mut query = change.prepare_cached(
-        "INSERT INTO marks (agent, session, key)
+        "INSERT INTO cursor_marks (agent, session, key)
         SELECT agent, session, key FROM items WHERE agent = ? AND session = ? AND key = ?
         ON CONFLICT DO UPDATE SET key = excluded.key",
     )?;
