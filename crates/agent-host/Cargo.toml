@@ -10,8 +10,7 @@ publish.workspace = true
 name = "agent-host"
 path = "src/main.rs"
 
-# The host talks over Unix sockets, so on Windows this crate is empty.
-[target.'cfg(unix)'.dependencies]
+[dependencies]
 anyhow = "1"
 axum = { version = "0.8", features = ["http2"] }
 base64 = "0.22"
@@ -19,16 +18,31 @@ futures-util = "0.3"
 ignore = "0.4"
 jiff = { version = "1", features = ["serde"] }
 jsonschema = { version = "0.67", default-features = false }
-libc = "0.2"
 pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
 rusqlite = { version = "0.44", default-features = false, features = ["backup", "bundled", "cache"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 similar = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.6", features = ["fs"] }
 uuid = { version = "1", features = ["serde", "v7"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+junction = "1"
+windows-support = { path = "../windows-support" }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+] }
 
 [build-dependencies]
 anyhow = "1"

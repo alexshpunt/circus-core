@@ -1,9 +1,8 @@
 //! The two programs of this crate: the host, a child of Herdr Core, and the keeper of one session.
 
 use std::{
-    fs::{self, DirBuilder, File, TryLockError},
+    fs::{File, TryLockError},
     io,
-    os::unix::fs::DirBuilderExt,
     path::Path,
     sync::Arc,
     thread,
@@ -11,7 +10,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use tokio::{net::UnixListener, sync::oneshot, time::sleep};
+use tokio::{sync::oneshot, time::sleep};
 
 use crate::{
     agents::{AgentSpec, known_agents},
@@ -25,6 +24,7 @@ use crate::{
     keeper::{self, Door, Keepers},
     list::List,
     pi::Recordings,
+    platform,
     programs::{self, Programs, System},
     schema::Schema,
     server::{self, Host},
@@ -33,27 +33,15 @@ use crate::{
 };
 
 const USAGE: &str = "usage: host <socket> <folder> <Herdr Core> | keep <folder> <session>";
-const PRIVATE: u32 = 0o700;
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 /// How long the end of the host waits for a slow disk.
 const LAST_LINES_LIMIT: Duration = Duration::from_secs(5);
 
 /// Runs until the program is over. Call it first: it changes how this process uses memory.
 pub fn main(arguments: Vec<String>) -> Result<()> {
-    share_one_heap();
+    platform::share_one_heap();
     let arguments: Vec<_> = arguments.iter().map(String::as_str).collect();
     run(&arguments)
-}
-
-/// By default, glibc gives each thread a heap of its own. A chat needs much memory for a moment when it opens,
-/// each time on another thread, and most of it stays in the heap of that thread. With one heap the next chat uses it
-/// again.
-fn share_one_heap() {
-    #[cfg(target_env = "gnu")]
-    // SAFETY: `mallopt` only sets a number, and no other thread runs yet.
-    unsafe {
-        libc::mallopt(libc::M_ARENA_MAX, 1);
-    }
 }
 
 #[tokio::main]
@@ -112,7 +100,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     tokio::spawn(async move { watches.follow_shells().await });
 
     // Herdr Core takes a connection as the sign that the host is ready, so this comes last.
-    let listener = listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
+    let listener = platform::listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
     let router = server::router(host.clone())
         .merge(server::commands::router(commands))
         .merge(server::list::router(List::new(folder.join("list.sqlite")), journal.clone()))
@@ -135,7 +123,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
 /// can still say goodbye to its agents, so the next one waits for it.
 async fn own(folder: &Path) -> Result<File> {
     let context = || format!("take {}", folder.display());
-    DirBuilder::new().recursive(true).mode(PRIVATE).create(folder).with_context(context)?;
+    platform::create_private_folder(folder).with_context(context)?;
     let lock = File::create(folder.join("lock")).with_context(context)?;
     let mut waits = false;
     loop {
@@ -149,14 +137,6 @@ async fn own(folder: &Path) -> Result<File> {
             Err(TryLockError::Error(error)) => return Err(error).with_context(context),
         }
         sleep(LOOK_AGAIN).await;
-    }
-}
-
-/// A host that was killed left its socket. Only the owner of the folder comes here.
-fn listen(socket: &Path) -> io::Result<UnixListener> {
-    match fs::remove_file(socket) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => UnixListener::bind(socket),
     }
 }
 

@@ -1,7 +1,8 @@
 use serde_json::{Value, json};
 
-use super::{Outbox, Step, machine_start};
+use super::{Outbox, Step};
 use crate::convert::sink::REQUEST_CANCELLED;
+use crate::platform::machine_start;
 
 const SESSION: &str = "s1";
 

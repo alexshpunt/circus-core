@@ -1,0 +1,151 @@
+//! Unix sockets, modes of files, symbolic links, signals and the terminal of a program.
+
+use std::{
+    ffi::OsStr,
+    fs::{self, DirBuilder, File, OpenOptions},
+    io,
+    mem::MaybeUninit,
+    os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt, symlink},
+    path::Path,
+};
+
+pub use tokio::net::{
+    UnixListener as Listener, UnixStream as Connection,
+    unix::{OwnedReadHalf as Reader, OwnedWriteHalf as Writer},
+};
+use tokio::{
+    process::Command,
+    signal::unix::{Signal, SignalKind, signal},
+};
+
+const PRIVATE_FOLDER: u32 = 0o700;
+const PRIVATE_FILE: u32 = 0o600;
+
+/// Takes the place of a program that was killed and left its socket.
+pub fn listen(socket: &Path) -> io::Result<Listener> {
+    match fs::remove_file(socket) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Listener::bind(socket),
+    }
+}
+
+pub async fn connect(socket: &Path) -> io::Result<Connection> {
+    Connection::connect(socket).await
+}
+
+pub fn split(connection: Connection) -> (Reader, Writer) {
+    connection.into_split()
+}
+
+/// Call this before the program ends. Here the system keeps the last words for the other side.
+pub async fn finish(_: &Writer) {}
+
+/// Makes the folder and the ones above it. Only the user can open a new one.
+pub fn create_private_folder(folder: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(PRIVATE_FOLDER).create(folder)
+}
+
+/// Makes the file or empties it. Only the user can read a new one.
+pub fn create_private_file(path: &Path) -> io::Result<File> {
+    OpenOptions::new().write(true).create(true).truncate(true).mode(PRIVATE_FILE).open(path)
+}
+
+pub fn read_exact_at(file: &File, bytes: &mut [u8], position: u64) -> io::Result<()> {
+    file.read_exact_at(bytes, position)
+}
+
+pub fn write_all_at(file: &File, bytes: &[u8], position: u64) -> io::Result<()> {
+    file.write_all_at(bytes, position)
+}
+
+/// Makes the link to the program, or changes it at once.
+pub fn point_to_program(program: &Path, link: &Path) -> io::Result<()> {
+    let new = link.with_extension("new");
+    // A host that was killed here left it.
+    let _ = fs::remove_file(&new);
+    symlink(program, &new)?;
+    fs::rename(new, link)
+}
+
+/// Makes the link to another folder of the same place, or changes it at once.
+pub fn point_to_folder(name: &str, link: &Path) -> io::Result<()> {
+    let next = link.with_file_name("next");
+    match fs::remove_file(&next) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    symlink(name, &next)?;
+    fs::rename(next, link)
+}
+
+/// The name of the folder that the link points to.
+pub fn folder_behind(link: &Path) -> Option<String> {
+    fs::read_link(link).ok()?.into_os_string().into_string().ok()
+}
+
+pub fn is_program(file: &Path) -> bool {
+    file.metadata().is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0)
+}
+
+pub fn command(program: impl AsRef<OsStr>) -> Command {
+    Command::new(program)
+}
+
+/// One of the programs that the system brings.
+pub fn system_command(name: &str) -> Command {
+    command(name)
+}
+
+/// The signals for this program do not reach the command.
+pub fn separate(command: &mut Command) -> &mut Command {
+    command.process_group(0)
+}
+
+/// Names the present start of the machine. Empty where the system does not tell it.
+pub fn machine_start() -> String {
+    let id = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
+    id.trim().to_owned()
+}
+
+/// Tells when the system or Herdr Core ends this program.
+pub struct Stop {
+    terminate: Signal,
+    hang_up: Signal,
+}
+
+impl Stop {
+    pub fn listen() -> io::Result<Self> {
+        Ok(Self { terminate: signal(SignalKind::terminate())?, hang_up: signal(SignalKind::hangup())? })
+    }
+
+    pub async fn wait(&mut self) {
+        tokio::select! {
+            _ = self.terminate.recv() => {}
+            _ = self.hang_up.recv() => {}
+        }
+    }
+}
+
+/// Gives every key to the program at once and shows none by itself. Without a terminal it changes nothing.
+pub fn take_every_key() {
+    let mut settings = MaybeUninit::<libc::termios>::uninit();
+    // SAFETY: `tcgetattr` fills the settings if it returns 0, and the other calls only change and use them.
+    unsafe {
+        if libc::tcgetattr(libc::STDIN_FILENO, settings.as_mut_ptr()) == 0 {
+            let mut settings = settings.assume_init();
+            libc::cfmakeraw(&raw mut settings);
+            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw const settings);
+        }
+    }
+}
+
+/// By default, glibc gives each thread a heap of its own. A chat needs much memory for a moment when it opens,
+/// each time on another thread, and most of it stays in the heap of that thread. With one heap the next chat uses it
+/// again.
+pub fn share_one_heap() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: `mallopt` only sets a number, and no other thread runs yet.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 1);
+    }
+}

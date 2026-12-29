@@ -8,11 +8,11 @@ mod settings;
 use std::{env, process::Stdio, time::Duration};
 
 use anyhow::{Context, Result, ensure};
-use tokio::{io::AsyncWriteExt, process::Command, time::timeout};
+use tokio::{io::AsyncWriteExt, time::timeout};
 
 pub use settings::{Choice, Settings, SettingsFile, Summaries};
 
-use crate::{history::Work, process::agent_environment};
+use crate::{history::Work, platform, process::agent_environment};
 
 pub const DEFAULT_PROMPT: &str = "\
 You write the heading of a finished block of work of a coding agent. You get the last request of the user and the \
@@ -66,7 +66,7 @@ pub async fn write_line(command: &[String], summaries: &Summaries, choice: &Choi
 
 async fn run(command: &[String], input: &str) -> Result<String> {
     let (program, arguments) = command.split_first().expect("only an agent with a command writes lines");
-    let mut child = Command::new(program)
+    let mut child = platform::command(program)
         .args(arguments)
         .env_clear()
         .envs(agent_environment())

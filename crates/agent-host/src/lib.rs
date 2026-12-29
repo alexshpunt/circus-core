@@ -1,6 +1,5 @@
 //! The agent host: it starts agents, passes ACP v2 messages between them and the interface,
 //! and writes every message to a journal. Herdr Core runs it as its child.
-#![cfg(unix)]
 
 pub mod acp;
 mod acp_v1;
@@ -18,6 +17,7 @@ pub mod name;
 mod options;
 mod outbox;
 pub mod pi;
+mod platform;
 pub mod process;
 pub mod profiles;
 mod program;

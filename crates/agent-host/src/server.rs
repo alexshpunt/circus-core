@@ -39,11 +39,7 @@ use axum::{
 use futures_util::{future, stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::{
-    net::{TcpListener, UnixListener},
-    sync::Mutex,
-    task::spawn_blocking,
-};
+use tokio::{net::TcpListener, sync::Mutex, task::spawn_blocking};
 use uuid::Uuid;
 
 use crate::{
@@ -54,6 +50,7 @@ use crate::{
     journal::{Journal, Line},
     keeper::{Door, Knock},
     name::Name,
+    platform,
     schema::Schema,
     summaries::{DEFAULT_PROMPT, Settings, SettingsFile},
 };
@@ -213,8 +210,8 @@ pub fn router(host: Arc<Host>) -> Router {
         .with_state(host)
 }
 
-impl Connected<IncomingStream<'_, UnixListener>> for Interface {
-    fn connect_info(_: IncomingStream<'_, UnixListener>) -> Self {
+impl Connected<IncomingStream<'_, platform::Listener>> for Interface {
+    fn connect_info(_: IncomingStream<'_, platform::Listener>) -> Self {
         Self::default()
     }
 }

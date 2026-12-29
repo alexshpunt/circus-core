@@ -9,7 +9,6 @@ mod text;
 use std::{
     collections::HashMap,
     io::{self, Read, Write},
-    mem::MaybeUninit,
     thread,
     time::Duration,
 };
@@ -269,19 +268,6 @@ impl Screen {
         let end: String = draft.chars().skip(start).collect();
         let cut = if start > 0 { "…" } else { "" };
         format!("{NO_WRAP}{PROMPT}{cut}{end}{WRAP}")
-    }
-}
-
-/// Gives every key to the program at once and shows none by itself. Without a terminal it changes nothing.
-pub fn take_every_key() {
-    let mut settings = MaybeUninit::<libc::termios>::uninit();
-    // SAFETY: `tcgetattr` fills the settings if it returns 0, and the other calls only change and use them.
-    unsafe {
-        if libc::tcgetattr(libc::STDIN_FILENO, settings.as_mut_ptr()) == 0 {
-            let mut settings = settings.assume_init();
-            libc::cfmakeraw(&raw mut settings);
-            libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw const settings);
-        }
     }
 }
 

@@ -1,11 +1,12 @@
 //! Reads the journal: the newest lines from memory and the others from the files, so that no line waits in memory for
 //! a window that may come.
 
-use std::{fs::File, io, os::unix::fs::FileExt, sync::Arc, vec};
+use std::{fs::File, io, sync::Arc, vec};
 
 use tokio::{sync::watch, task};
 
 use super::lines::{Line, Lines, Place, Position};
+use crate::platform;
 
 /// A longer line is read alone.
 const BATCH_BYTES: usize = 256 * 1024;
@@ -123,7 +124,7 @@ fn read_lines(file: &File, start: u64, end: u64) -> io::Result<String> {
         let position = start + known as u64;
         let rest = usize::try_from(end - position).unwrap_or(usize::MAX);
         bytes.resize(known + rest.min(known.max(BATCH_BYTES)), 0);
-        file.read_exact_at(&mut bytes[known..], position)?;
+        platform::read_exact_at(file, &mut bytes[known..], position)?;
 
         if let Some(last) = bytes[known..].iter().rposition(|byte| *byte == b'\n') {
             bytes.truncate(known + last + 1);

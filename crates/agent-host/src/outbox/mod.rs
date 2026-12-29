@@ -8,7 +8,7 @@ mod session;
 #[cfg(test)]
 mod tests;
 
-use std::{collections::HashMap, fs};
+use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
@@ -17,6 +17,7 @@ use crate::convert::{
     meta::FROM_CORE,
     sink::{Failure, INVALID_PARAMS},
 };
+use crate::platform::machine_start;
 use session::{Delivery, Place, Prompt, Session};
 
 /// The capability, and the notification with everything that waits here.
@@ -266,12 +267,6 @@ impl Outbox {
             self.sessions.remove(id);
         }
     }
-}
-
-/// Names the present start of the machine. Empty where the system does not tell it.
-pub fn machine_start() -> String {
-    let id = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
-    id.trim().to_owned()
 }
 
 fn result(id: &Value) -> Step {

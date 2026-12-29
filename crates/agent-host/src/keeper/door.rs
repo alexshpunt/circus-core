@@ -1,17 +1,17 @@
 //! How a keeper reaches a host that did not open its session. The host listens at a socket in the state folder, and
 //! the keeper says there which session has something for it.
 
-use std::{fs, path::Path, time::Duration};
+use std::{path::Path, time::Duration};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::{UnixListener, UnixStream},
     time::sleep,
 };
 
 use super::files::{SessionFiles, Start, sessions_with_mail};
+use crate::platform::{self, Listener};
 
 const SOCKET: &str = "host.sock";
 const TRY_AGAIN: Duration = Duration::from_secs(1);
@@ -35,7 +35,7 @@ impl Knock {
 
     /// Fails if no host runs.
     pub async fn knock(&self, folder: &Path) -> Result<()> {
-        let mut host = UnixStream::connect(folder.join(SOCKET)).await?;
+        let mut host = platform::connect(&folder.join(SOCKET)).await?;
         host.write_all(&serde_json::to_vec(self)?).await?;
         Ok(())
     }
@@ -43,7 +43,7 @@ impl Knock {
 
 /// The side of the host.
 pub struct Door {
-    listener: UnixListener,
+    listener: Listener,
     /// Sessions with messages from the time without a host.
     waiting: Vec<Knock>,
 }
@@ -52,9 +52,7 @@ impl Door {
     /// Takes the place of the host before.
     pub fn open(folder: &Path) -> Result<Self> {
         let socket = folder.join(SOCKET);
-        // Without a former host there is no socket.
-        let _ = fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket).with_context(|| format!("listen on {}", socket.display()))?;
+        let listener = platform::listen(&socket).with_context(|| format!("listen on {}", socket.display()))?;
         // The socket is there first: a message that comes now is in the list or knocks.
         let sessions = sessions_with_mail(folder).context("look for messages")?;
         let waiting = sessions.into_iter().filter_map(|session| {

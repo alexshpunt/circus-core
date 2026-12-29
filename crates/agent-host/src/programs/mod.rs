@@ -5,7 +5,6 @@
 use std::{
     collections::BTreeMap,
     env, fs, io,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Stdio,
     sync::Arc,
@@ -13,12 +12,9 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use tokio::{
-    process::Command,
-    time::{sleep, timeout},
-};
+use tokio::time::{sleep, timeout};
 
-use crate::{extensions::Extension, name::Name, process::agent_environment};
+use crate::{extensions::Extension, name::Name, platform, process::agent_environment};
 
 const INSTALLER: &str = include_str!("install.mjs");
 /// The user turns the programs off with this name in `extensions_off`.
@@ -108,7 +104,7 @@ impl Programs {
 
     /// Tells the agents about the programs that are really there. Nothing if there are none.
     pub fn extension(&self) -> Option<Extension> {
-        let programs = self.system.programs().iter().filter(|program| is_program(&self.command(**program)));
+        let programs = self.system.programs().iter().filter(|program| platform::is_program(&self.command(**program)));
         let lines: Vec<_> = programs.map(|program| program.instructions().to_owned()).collect();
         if lines.is_empty() {
             return None;
@@ -159,7 +155,7 @@ impl Programs {
         fs::create_dir_all(&self.folder).with_context(context)?;
         let script = self.folder.join("install.mjs");
         fs::write(&script, INSTALLER).with_context(context)?;
-        let mut installer = Command::new("node")
+        let mut installer = platform::separate(&mut platform::command("node"))
             .arg(&script)
             .arg(&self.folder)
             .args([program.name()])
@@ -170,7 +166,6 @@ impl Programs {
             .env("NODE_USE_ENV_PROXY", "1")
             // The installer and its programs end with this pipe, also when the host is killed.
             .stdin(Stdio::piped())
-            .process_group(0)
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -199,8 +194,4 @@ impl Programs {
 
 fn can_install() -> bool {
     cfg!(all(target_os = "linux", target_arch = "x86_64")) && env::var_os(OFF).is_none_or(|value| value.is_empty())
-}
-
-fn is_program(file: &Path) -> bool {
-    file.metadata().is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0)
 }
