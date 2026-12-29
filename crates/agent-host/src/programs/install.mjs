@@ -18,7 +18,7 @@ const MINUTE = 60_000;
 /** For a new version, change the address, the checksum and the name of the folder. */
 const PROGRAMS = {
   "agent-browser": { folder: "agent-browser-0.45.1", install: installBrowser },
-  "desktop-axi": { folder: "desktop-axi-0.1.0", install: installDesktop },
+  "desktop-axi": { folder: "desktop-axi-0.1.1", install: installDesktop },
 };
 const FILES = {
   browser: {
