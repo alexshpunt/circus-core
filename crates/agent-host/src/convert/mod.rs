@@ -16,6 +16,9 @@ pub const LETTER: &str = "circus-terminal/";
 /// `_meta` of a prompt: how it reaches a session that works.
 pub const DELIVERY: &str = "app.circus/delivery";
 
+/// The capability of an agent that gives a waiting message back when the interface cancels its request.
+pub const WITHDRAW: &str = "app.circus/withdraw";
+
 /// The folder of a request that opens a session.
 pub fn folder_of(params: &Value) -> Result<PathBuf, Failure> {
     let folder = PathBuf::from(params["cwd"].as_str().unwrap_or_default());

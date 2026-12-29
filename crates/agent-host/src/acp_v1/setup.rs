@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::convert::DELIVERY;
+use crate::convert::{DELIVERY, WITHDRAW};
 
 /// The v1 `initialize` for the parameters of the v2 one.
 pub fn initialize(params: &Value) -> Value {
@@ -44,7 +44,7 @@ pub fn initialized(answer: &Value) -> Value {
         }
     }
     let deliveries: &[&str] = if supports_steering(answer) { &["steer", "follow_up"] } else { &["follow_up"] };
-    capabilities["_meta"] = json!({ DELIVERY: deliveries, "app.circus/queue": {}, "app.circus/withdraw": {} });
+    capabilities["_meta"] = json!({ DELIVERY: deliveries, "app.circus/queue": {}, WITHDRAW: {} });
 
     let methods = answer["authMethods"].as_array().into_iter().flatten();
     json!({

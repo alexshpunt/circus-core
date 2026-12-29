@@ -14,6 +14,7 @@ pub mod journal;
 pub mod keeper;
 pub mod name;
 mod options;
+mod outbox;
 pub mod pi;
 pub mod process;
 pub mod profiles;

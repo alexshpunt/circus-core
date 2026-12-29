@@ -90,6 +90,16 @@ const DONE_TABLE: &str = "
         PRIMARY KEY (agent, session)
     ) STRICT;
 ";
+/// The messages of the user that wait in the host, for the next host. See `crate::outbox`.
+const WAITING_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS waiting (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        machine_start TEXT NOT NULL,
+        content TEXT NOT NULL,
+        PRIMARY KEY (agent, session)
+    ) STRICT;
+";
 /// How long a chat stays in the lists of the closed and of the done ones.
 const KEEP_LISTED: &str = "-1 year";
 /// Another host can write for a moment while one ends and the next one starts.
@@ -400,6 +410,32 @@ impl Store {
         Ok(found.into_iter().map(|(_, item)| Message::from(item)).collect())
     }
 
+    /// Keeps the messages that wait in the host. Without content nothing waits.
+    pub fn keep_waiting(&self, of: Conversation, content: Option<&Value>, machine_start: &str) -> Result<()> {
+        let database = self.database();
+        match content {
+            Some(content) => database.execute(
+                "INSERT OR REPLACE INTO waiting (agent, session, machine_start, content) VALUES (?, ?, ?, ?)",
+                params![of.agent, of.session, machine_start, content.to_string()],
+            )?,
+            None => database
+                .execute("DELETE FROM waiting WHERE agent = ? AND session = ?", params![of.agent, of.session])?,
+        };
+        Ok(())
+    }
+
+    /// The sessions of an agent with messages that wait in the host: the session, the start of the machine, the content.
+    pub fn waiting(&self, agent: &str) -> Result<Vec<(String, String, Value)>> {
+        let database = self.database();
+        let mut query =
+            database.prepare_cached("SELECT session, machine_start, content FROM waiting WHERE agent = ?")?;
+        let rows = query.query_map([agent], |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, String>(2)?)))?;
+        let rows: Vec<(String, String, String)> = rows.collect::<rusqlite::Result<_>>()?;
+        rows.into_iter()
+            .map(|(session, start, content)| Ok((session, start, serde_json::from_str(&content)?)))
+            .collect()
+    }
+
     /// Remembers that Core wrote the message with these words.
     pub fn keep_core_message(&self, of: Conversation, text: &str) -> Result<()> {
         self.database()
@@ -457,6 +493,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(TRANSCRIPTS_TABLE)?;
     database.execute_batch(CLOSED_TABLE)?;
     database.execute_batch(DONE_TABLE)?;
+    database.execute_batch(WAITING_TABLE)?;
     Ok(database)
 }
 

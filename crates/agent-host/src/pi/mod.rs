@@ -38,7 +38,7 @@ use self::{
 use crate::{
     agents::AgentSpec,
     convert::{
-        DELIVERY, LETTER, folder_of,
+        DELIVERY, LETTER, WITHDRAW, folder_of,
         opening::OpeningLocks,
         sink::{Failure, METHOD_NOT_FOUND, Outcome, Sink, Told},
     },
@@ -402,7 +402,7 @@ fn initialized() -> Value {
             "_meta": {
                 DELIVERY: ["steer", "follow_up"],
                 "app.circus/queue": {},
-                "app.circus/withdraw": {},
+                WITHDRAW: {},
                 "app.circus/session-tree": {},
                 "app.circus/shell": {},
                 "app.circus/status": {},
