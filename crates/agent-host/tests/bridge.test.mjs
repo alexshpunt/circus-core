@@ -33,6 +33,7 @@ function createPi() {
     startMessage: (role, text, timestamp) =>
       listeners.get("message_start")({ message: { role, content: [{ type: "text", text }], timestamp } }),
     fork: (entry, ctx) => commands.get("circus-fork")(JSON.stringify({ entry }), ctx),
+    rewind: (entry, ctx) => commands.get("circus-rewind")(JSON.stringify({ entry }), ctx),
     turn: (name, on, instructions) => commands.get("circus-switch")(JSON.stringify({ name, on, instructions })),
     toModel: (messages) => listeners.get("context")({ messages })?.messages ?? messages,
     sectionsAfter(sections) {
@@ -58,6 +59,15 @@ test("a fork from an answer keeps the answer", async () => {
   const forks = [];
   await createPi().fork("e7", { fork: async (...fork) => forks.push(fork) });
   assert.deepEqual(forks, [["e7", { position: "at" }]]);
+});
+
+test("Pi goes back only after its work ended", async () => {
+  const calls = [];
+  await createPi().rewind("e7", {
+    waitForIdle: async () => calls.push("idle"),
+    navigateTree: async (...place) => calls.push(place),
+  });
+  assert.deepEqual(calls, ["idle", ["e7", { summarize: false }]]);
 });
 
 test("the session says which messages an extension wrote", () => {

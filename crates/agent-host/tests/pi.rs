@@ -137,6 +137,36 @@ async fn session_can_be_forked_after_its_answer_live_and_after_a_replay() {
 }
 
 #[tokio::test]
+async fn session_goes_back_before_a_message_during_the_work() {
+    let (run, session, _) = until_question("pi-rewind").await;
+    let is_place = |record: &Value| !update(record)["capabilities"]["rewind"].is_null();
+    run.wait_for(is_place).await;
+    let place =
+        run.records().iter().map(update).find(|update| update["anchor"]["position"] == "before").unwrap().clone();
+    let cursor = &place["cursorId"];
+
+    run.send(3, "session/rewind", json!({ "sessionId": session, "cursorId": "gone" }));
+    assert!(run.answer_to(3).await["error"].is_object());
+    run.request(4, "session/rewind", json!({ "sessionId": session, "cursorId": cursor })).await;
+    let records = run.records();
+    let told = records.iter().position(|record| update(record)["sessionUpdate"] == "session_rewound").unwrap();
+    let answered =
+        records.iter().position(|record| record["message"]["id"] == 4 && record["message"]["result"].is_object());
+    assert_eq!(update(&records[told])["cursorId"], *cursor);
+    assert!(told < answered.unwrap());
+
+    // The place is gone with the message.
+    run.send(5, "session/rewind", json!({ "sessionId": session, "cursorId": cursor }));
+    assert!(run.answer_to(5).await["error"].is_object());
+    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    run.request(6, "session/resume", params).await;
+    let later = &run.records()[records.len()..];
+    let is_message = |record: &&Value| !update(record)["messageId"].is_null() || !update(record)["anchor"].is_null();
+    assert_eq!(later.iter().filter(is_message).count(), 0, "{later:#?}");
+    run.agent.stop().await;
+}
+
+#[tokio::test]
 async fn message_of_an_extension_is_marked_live_and_in_a_replay() {
     let (run, session, question) = until_question_after("pi-extension-message", "Go, then more").await;
     answer(&run, &question, true);

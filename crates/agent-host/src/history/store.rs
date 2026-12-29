@@ -16,6 +16,7 @@ use serde_json::Value;
 use super::{
     item::{Item, Role},
     merge::{Merged, date_new, merge},
+    rewind::{cursor_key, removed},
 };
 use crate::{convert::meta::TIME, name::Name};
 
@@ -203,7 +204,15 @@ impl Store {
             && let Some((key, position)) = mark(&change, of)?
             && let Some(known) = told.iter().position(|item| item.key == key)
         {
-            told.drain(..known);
+            // What the agent offers at a cursor can change at any time.
+            let cursors = told.drain(..known).filter(|item| item.anchor().is_some());
+            for cursor in cursors.collect::<Vec<_>>() {
+                change
+                    .prepare_cached(
+                        "UPDATE items SET item = ?4 WHERE agent = ?1 AND session = ?2 AND key = ?3 AND item != ?4",
+                    )?
+                    .execute(params![of.agent, of.session, cursor.key, cursor.update.to_string()])?;
+            }
             start = position;
         }
         let (stored, positions) = items_from(&change, of, start)?.into_iter().unzip();
@@ -237,6 +246,48 @@ impl Store {
             set_mark(&change, of, &settled)?;
         }
         Ok(change.commit()?)
+    }
+
+    /// Deletes what comes after the cursor. Returns the keys of the deleted items.
+    pub fn rewind(&self, of: Conversation, cursor: &str) -> Result<HashSet<String>> {
+        let mut database = self.database();
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let anchor: Option<String> = change
+            .prepare_cached("SELECT item FROM items WHERE agent = ? AND session = ? AND key = ?")?
+            .query_row(params![of.agent, of.session, cursor_key(cursor)], |row| row.get(0))
+            .optional()?;
+        let Some(anchor) =
+            anchor.map(|text| read(cursor_key(cursor), &text)).transpose()?.and_then(|item| item.anchor())
+        else {
+            return Ok(HashSet::new());
+        };
+        let start: Option<i64> = change
+            .prepare_cached("SELECT MIN(position) FROM items WHERE agent = ? AND session = ? AND key IN (?, ?)")?
+            .query_row(params![of.agent, of.session, anchor.key, cursor_key(cursor)], |row| row.get(0))?;
+        let items: Vec<_> =
+            items_from(&change, of, start.unwrap_or_default())?.into_iter().map(|(item, _)| item).collect();
+        let Some(removed) = removed(&items, cursor) else {
+            return Ok(HashSet::new());
+        };
+        for key in &removed {
+            change
+                .prepare_cached("DELETE FROM items WHERE agent = ? AND session = ? AND key = ?")?
+                .execute(params![of.agent, of.session, key])?;
+        }
+        let first = items.iter().find(|item| item.anchor().is_none() && removed.contains(&item.key));
+        if let Some(time) = first.and_then(Item::time) {
+            for entry in entries_of(&change, of)? {
+                let is_later =
+                    entry["timestamp"].as_str().and_then(|text| text.parse().ok()).is_some_and(|at| time <= at);
+                if is_later {
+                    change
+                        .prepare_cached("DELETE FROM entries WHERE agent = ? AND session = ? AND id = ?")?
+                        .execute(params![of.agent, of.session, entry["id"].as_str().unwrap_or_default()])?;
+                }
+            }
+        }
+        change.commit()?;
+        Ok(removed)
     }
 
     /// Keeps the new ones. An agent can forget old entries, and it never changes one. Returns whether it kept them: a

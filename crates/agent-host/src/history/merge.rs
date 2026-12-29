@@ -6,7 +6,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use jiff::SignedDuration;
 use serde_json::Value;
 
-use super::item::{Item, Likeness};
+use super::{
+    item::{Item, Likeness},
+    rewind::removed,
+};
 use crate::convert::meta::TIME;
 
 /// A stored entry gets its time after the event about it, some moments at most.
@@ -30,6 +33,16 @@ impl Replay {
 
     pub fn has(&self, key: &str) -> bool {
         self.places.contains_key(key)
+    }
+
+    /// Returns whether the cursor is here.
+    pub fn rewind(&mut self, cursor: &str) -> bool {
+        let Some(removed) = removed(&self.items, cursor) else {
+            return false;
+        };
+        self.items.retain(|item| !removed.contains(&item.key));
+        self.places = (0..).zip(&self.items).map(|(place, item)| (item.key.clone(), place)).collect();
+        true
     }
 
     pub fn into_items(self) -> Vec<Item> {

@@ -7,7 +7,7 @@ use std::{path::Path, sync::Arc};
 
 use agent_host::{
     agents::Protocol,
-    extensions::Extensions,
+    extensions::{ENTRIES, Extensions},
     history::Recorder,
     journal::{AgentLog, Journal},
     schema::Schema,
@@ -68,6 +68,47 @@ async fn pages_have_the_cursors_of_their_answers() {
     for (name, value) in cursor.as_object().unwrap() {
         assert_eq!(&stored[name], value);
     }
+}
+
+/// Neither the page of a chat without its agent nor the next replay may show what the agent forgot.
+#[tokio::test]
+async fn rewound_part_leaves_the_history() {
+    let recorder = start_recorder("history-rewind", true);
+    let tell = |update: Value| {
+        recorder.take(&json!({ "method": "session/update", "params": { "sessionId": SESSION, "update": update } }));
+    };
+    let user = |id: &str| tell(json!({ "sessionUpdate": "user_message", "messageId": id, "content": [] }));
+    let place = |id: &str| {
+        tell(json!({
+            "sessionUpdate": "cursor_update",
+            "cursorId": format!("before {id}"),
+            "anchor": { "type": "user_message", "messageId": id, "position": "before" },
+            "capabilities": { "rewind": {} },
+        }));
+    };
+    let entry = |id: &str, timestamp: &str| {
+        let entries = json!([{ "id": id, "customType": "notes", "timestamp": timestamp }]);
+        recorder.take(&json!({ "method": ENTRIES, "params": { "sessionId": SESSION, "entries": entries } }));
+    };
+    let ids = || -> Vec<String> {
+        let updates = recorder.page(SESSION, None).unwrap().updates;
+        updates.iter().map(|update| text(&update["messageId"]).to_owned() + text(&update["cursorId"])).collect()
+    };
+    user("u1");
+    entry("old", "2020-01-01T00:00:00Z");
+    recorder.take(&chunk("One"));
+    user("u2");
+    entry("new", "2100-01-01T00:00:00Z");
+    place("u1");
+    place("u2");
+    tell(json!({ "sessionUpdate": "session_rewound", "cursorId": "before u2" }));
+    assert_eq!(ids(), ["u1", "a1", "before u1"]);
+    let entries = recorder.page(SESSION, None).unwrap().entries;
+    assert_eq!(entries.iter().map(|entry| text(&entry["id"])).collect::<Vec<_>>(), ["old"]);
+
+    // The agent takes the other place back too.
+    tell(json!({ "sessionUpdate": "cursor_update", "cursorId": "before u1", "capabilities": null }));
+    assert_eq!(recorder.page(SESSION, None).unwrap().updates[2]["capabilities"], Value::Null);
 }
 
 /// The host loses the agent during a replay, and the request gets its error only after that.

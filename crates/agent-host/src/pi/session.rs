@@ -169,6 +169,8 @@ impl Session {
         let mut state = self.state();
         let list = commands.result["commands"].as_array();
         state.bridge.find_in(list.map_or(&[], Vec::as_slice));
+        let rewinds = state.bridge.rewinds();
+        state.translator.set_rewinds(rewinds);
         self.tell_switches_with(&mut state);
         state.commands = available_commands(&commands.result["commands"]);
         Ok(Outcome {
@@ -190,7 +192,7 @@ impl Session {
         self.continue_after(entries, leaf);
         self.tell_entries(history::active_entries(entries, leaf), answer.cause);
 
-        let mut stored = Translator::new(self.state().translator.folder().to_owned());
+        let mut stored = self.state().translator.empty();
         if replays {
             for update in history::replay(&mut stored, entries, leaf) {
                 self.update(update, answer.cause);
@@ -419,6 +421,37 @@ impl Session {
         Ok(Outcome { result: history::tree(entries_of(&answer.result), &answer.result["leafId"]), cause: answer.cause })
     }
 
+    /// Goes back to the place before a message of the user, in the same session. The files stay as they are, and so do
+    /// the commands in the background.
+    pub async fn rewind(self: &Arc<Self>, entry: &str, cause: Option<usize>) -> Result<Outcome, Failure> {
+        let has_entry = |stored: &Outcome| {
+            let mut active = history::active_entries(entries_of(&stored.result), &stored.result["leafId"]);
+            active.any(|stored| stored["id"] == entry && stored["message"]["role"] == "user")
+        };
+        if !self.state().bridge.rewinds() || !has_entry(&self.rpc.read_entries(cause).await?) {
+            return Err(Failure::invalid("Pi cannot go back to this place"));
+        }
+        let works = self.state().translator.is_running();
+        if works {
+            self.cancel(cause);
+        }
+        self.call(extensions::rewind_before(entry), cause).await?;
+        // A command of an extension does not tell its failure in the answer.
+        let stored = self.rpc.read_entries(cause).await?;
+        if has_entry(&stored) {
+            return Err(Failure::internal("Pi did not go back. One of its extensions can prevent it"));
+        }
+        {
+            let mut state = self.state();
+            state.translator.rewind();
+            state.last_entry = last_id(entries_of(&stored.result)).map(str::to_owned);
+            self.update(json!({ "sessionUpdate": "session_rewound", "cursorId": entry }), stored.cause);
+        }
+        // The model has less in its context now.
+        tokio::spawn(self.clone().refresh(false));
+        Ok(Outcome { result: json!({}), cause: stored.cause })
+    }
+
     /// Runs a command of the user in the shell of the session.
     pub async fn run_shell(&self, request: Value, params: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         let command = params["command"].as_str().ok_or_else(|| Failure::invalid("The command is missing"))?;
@@ -588,6 +621,7 @@ impl Session {
         if kind == "session_info_changed" {
             state.title = record["name"].as_str().map(str::to_owned);
         }
+        let begins_answer = kind == "message_start" && record["message"]["role"] == "assistant";
 
         let (updates, skipped, unknown) = match translation {
             Translation::Updates(updates) => (updates, None, false),
@@ -612,6 +646,12 @@ impl Session {
             _ if state.backlog.is_some() => {}
             "agent_start" => {
                 tokio::spawn(self.clone().look_for_folder());
+            }
+            // Pi has the message of the user in its file now, so the user can go back to it during the work.
+            "message_start" if begins_answer && state.translator.has_message_without_cursor() => {
+                let session = self.clone();
+                // After a failure, the end of the work asks again.
+                tokio::spawn(async move { session.tell_cursors().await });
             }
             "turn_end" | "compaction_end" => {
                 tokio::spawn(self.clone().refresh(false));
@@ -743,33 +783,41 @@ impl Session {
             return Ok(());
         }
 
-        let mut command = json!({ "type": "get_entries" });
-        if let Some(entry) = &self.state().last_entry {
-            command["since"] = entry.as_str().into();
-        }
-        let answer = self.call(command, None).await?;
-        {
-            let mut state = self.state();
-            let entries = entries_of(&answer.result);
-            for cursor in history::new_cursors(&mut state.translator, entries) {
-                self.update(cursor, answer.cause);
-            }
-            // The next work can begin before the answer of Pi comes. Then this is no end any more.
-            if !state.translator.is_running()
-                && let Some(cursor) = history::end_cursor(&state.translator, &answer.result["leafId"])
-            {
-                self.update(cursor, answer.cause);
-            }
-            if let Some(last) = last_id(entries) {
-                state.last_entry = Some(last.to_owned());
-            }
-        }
+        self.tell_cursors().await?;
 
         let before = self.state().config.options();
         let cause = self.load_config(None).await?;
         let options = self.state().config.options();
         if options != before {
             self.update(config_update(options), cause);
+        }
+        Ok(())
+    }
+
+    /// Asks for the entries that Pi stored since the last time, because their IDs are the cursors.
+    async fn tell_cursors(&self) -> Result<(), Failure> {
+        let mut command = json!({ "type": "get_entries" });
+        if let Some(entry) = &self.state().last_entry {
+            command["since"] = entry.as_str().into();
+        }
+        let answer = self.call(command, None).await?;
+        let mut state = self.state();
+        let mut entries = entries_of(&answer.result);
+        // Another request for them can be faster.
+        if let Some(known) = entries.iter().position(|entry| state.last_entry.as_deref() == entry["id"].as_str()) {
+            entries = &entries[known + 1..];
+        }
+        for cursor in history::new_cursors(&mut state.translator, entries) {
+            self.update(cursor, answer.cause);
+        }
+        // The next work can begin before the answer of Pi comes. Then this is no end any more.
+        if !state.translator.is_running()
+            && let Some(cursor) = history::end_cursor(&state.translator, &answer.result["leafId"])
+        {
+            self.update(cursor, answer.cause);
+        }
+        if let Some(last) = last_id(entries) {
+            state.last_entry = Some(last.to_owned());
         }
         Ok(())
     }
