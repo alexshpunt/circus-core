@@ -18,13 +18,22 @@ fn main() -> std::io::Result<()> {
 
 #[cfg(windows)]
 mod script {
-    use std::{env, io, path::Path, process};
+    use std::{env, io, os::windows::io::AsRawHandle, path::Path, process};
 
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    use windows_sys::Win32::{
+        Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation},
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+        },
     };
 
     pub fn run(arguments: &[String]) -> io::Result<()> {
+        // The script gets copies of them. The first ones would go on to the terminals, and then the caller waits for
+        // the end of the output until the last terminal ends.
+        for handle in [io::stdin().as_raw_handle(), io::stdout().as_raw_handle(), io::stderr().as_raw_handle()] {
+            // SAFETY: the call only changes a flag of the handle.
+            unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
+        }
         let program = env::current_exe()?;
         let own = program.with_extension("mjs");
         let common = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-core.mjs");
