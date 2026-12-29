@@ -65,7 +65,8 @@ export async function install(root, name) {
   const folder = path.join(root, program.folder);
   const complete = path.join(folder, "complete");
   const command = path.join(folder, name);
-  if (!existsSync(complete)) {
+  // An older Circus installed the same version with another name of the command.
+  if (!existsSync(complete) || !existsSync(command)) {
     await mkdir(folder, { recursive: true });
     await program.install(folder, command);
     await writeFile(complete, "");
