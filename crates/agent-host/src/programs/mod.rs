@@ -70,7 +70,7 @@ impl Program {
     const fn instructions(self) -> &'static str {
         match self {
             Self::Browser => {
-                "- `hc browser` is for web pages, also those of a local server: it opens a page in a browser of its own, reads it, clicks, types and takes screenshots. Before the first use, run `hc browser skills get core`. It is the program agent-browser: where its texts say `agent-browser`, write `hc browser`."
+                "- `hc browser` is for web pages, also those of a local server: it opens a page in a browser of its own, reads it, clicks, types and takes screenshots. Before the first use, run `hc browser skills get core`. It is the program agent-browser: where its texts say `agent-browser`, write `hc browser`. Your chat has its own session already, so leave out `--session`, also where its texts want it: a name from `session id` can be the same for two chats."
             }
             Self::Desktop => {
                 "- `hc desktop` is for the windows of all other programs on the Windows desktop of the user: it starts a program, reads its window, clicks, types and takes screenshots. It also records the screen and the sound. Before the first use, run `hc desktop --help`."
