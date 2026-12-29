@@ -157,14 +157,13 @@ export const scenarios = {
   },
 
   rewind: async (talk) => {
-    const placeBefore = async (word) => {
-      const before = talk.host.last;
-      await talk.turn(`Remember the word ${word}. No tools. Reply only: ok.`);
-      const isPlace = (update) => update.anchor?.position === "before" && update.capabilities?.rewind;
-      return updateOf(await talk.update("cursor_update", before, isPlace)).cursorId;
-    };
-    await placeBefore("plum");
-    const cursorId = await placeBefore("fig");
+    const ask = (word) => talk.turn(`Remember the word ${word}. No tools. Reply only: ok.`);
+    // Claude Code and Codex have no place before the first message.
+    await ask("plum");
+    const second = talk.host.last;
+    await ask("fig");
+    const isPlace = (update) => update.anchor?.position === "before" && update.capabilities?.rewind;
+    const { cursorId } = updateOf(await talk.update("cursor_update", second, isPlace));
     const start = talk.host.last;
     const rewound = await talk.call("session/rewind", { sessionId: talk.sessionId, cursorId });
     if (rewound.error) throw new Error(JSON.stringify(rewound.error));

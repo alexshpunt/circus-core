@@ -6,7 +6,7 @@ mod common;
 use agent_host::agents::Protocol;
 use serde_json::{Value, json};
 
-use common::{Run, update};
+use common::{Run, fake_agent, update};
 
 /// Opens a session and lets the agent work until it asks its question. Returns the session and the question.
 async fn until_question(name: &str) -> (Run, String, Value) {
@@ -14,7 +14,10 @@ async fn until_question(name: &str) -> (Run, String, Value) {
 }
 
 async fn until_question_after(name: &str, prompt: &str) -> (Run, String, Value) {
-    let run = Run::start(name, Protocol::PiRpc, "fake-pi.mjs").await;
+    ask_until_question(Run::start(name, Protocol::PiRpc, "fake-pi.mjs").await, prompt).await
+}
+
+async fn ask_until_question(run: Run, prompt: &str) -> (Run, String, Value) {
     let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
     let session = opened["sessionId"].as_str().unwrap().to_owned();
 
@@ -138,7 +141,10 @@ async fn session_can_be_forked_after_its_answer_live_and_after_a_replay() {
 
 #[tokio::test]
 async fn session_goes_back_before_a_message_during_the_work() {
-    let (run, session, _) = until_question("pi-rewind").await;
+    // Only a Pi with the bridge can go back.
+    let mut agent = fake_agent(Protocol::PiRpc, "fake-pi.mjs");
+    agent.command.push("--extension".to_owned());
+    let (run, session, _) = ask_until_question(Run::start_agent("pi-rewind", agent).await, "Go").await;
     let is_place = |record: &Value| !update(record)["capabilities"]["rewind"].is_null();
     run.wait_for(is_place).await;
     let place =

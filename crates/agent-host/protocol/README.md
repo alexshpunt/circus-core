@@ -152,7 +152,7 @@ The state `requires_action` is not sent. An open `elicitation/create` shows that
 
 The host declares `session.rewind`, so the agents tell with `capabilities.rewind` where `session/rewind` works.
 
-- Claude Code and Codex do it themselves. Claude Code does not go back to a place before its newest compaction, and Codex only goes back in threads with a paginated history. OpenCode has no rewind in ACP v1.
+- Claude Code and Codex do it themselves. Claude Code does not go back to a place before its newest compaction, and Codex only goes back in threads with a paginated history. Neither has a place before the first message of a session. OpenCode has no rewind in ACP v1.
 - Pi RPC has no command to move inside the tree of one session. Our bridge extension does it with `navigateTree`, and the file of Pi keeps the old branch. Only the places before a message of the user have the capability. A Pi with an older bridge has none.
 - Pi keeps its new place only in memory until the next message. If its process ends before that, the old branch is back.
 - Files stay as they are. In Pi, commands in the background go on too, although ACP wants the agent to stop them: the user sees them and can stop them.
