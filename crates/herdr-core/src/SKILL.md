@@ -131,7 +131,7 @@ hc wait web --output ready
 ```
 
 - `hc run` without `--bg` waits like a shell. After some minutes it returns, and the program runs on under the address
-  that it prints.
+  that it prints. `hc run` and `hc wait` go on when the core restarts.
 - A program ends with the terminal that started it. `--outlive-parent` keeps it.
 - `hc exec` runs a short command without a terminal and gives exactly its output and its exit code.
 

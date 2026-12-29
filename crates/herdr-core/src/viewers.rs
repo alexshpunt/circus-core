@@ -247,7 +247,7 @@ impl Core {
         // While a read scrolls the app, its frames are ours alone: viewers get one repaint after.
         let scrolling = st.stitching.contains(&id);
         let instance = terminal.as_ref().and_then(|t| t.holder.as_ref());
-        let State { screens, relays, viewers, holders, output_watch, gates, .. } = st;
+        let State { screens, relays, viewers, holders, output_watch, since_restart, gates, .. } = st;
         let holder = holders.iter().find(|l| Some(&l.instance) == instance);
         let Some(screen) = screens.get_mut(&id) else { return };
         let relay = relays.entry(id).or_default();
@@ -264,6 +264,12 @@ impl Core {
         let focus_asked = std::mem::take(&mut relay.focus_asked);
         if let Some(watchers) = output_watch.get_mut(&id).filter(|_| !scrolling) {
             watchers.retain(|w| w.send(out.clone()).is_ok());
+        }
+        if let Some(printed) = since_restart.as_mut().and_then(|all| all.get_mut(&id)).filter(|_| !scrolling) {
+            printed.extend_from_slice(&out);
+            if printed.len() > 2 * crate::wait::SEEN_MAX {
+                printed.drain(..printed.len() - crate::wait::SEEN_MAX);
+            }
         }
         relay.expect_answers(viewers.get_mut(&id).into_iter().flatten().filter(|v| !v.observe).map(|v| &mut v.answers));
         let viewers_here = viewers.get(&id);
