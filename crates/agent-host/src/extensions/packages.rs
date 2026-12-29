@@ -1,0 +1,227 @@
+//! The packages that an extension needs on the machine, such as programs with their guides for the agents.
+
+use std::{
+    collections::HashMap,
+    fs, io,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use anyhow::{Context, Error, Result, bail};
+use serde::{Deserialize, Serialize};
+use tokio::{process::Command, time::sleep};
+
+use super::{Extension, Switches};
+use crate::name::Name;
+
+/// The link to the version in use. Its path stays the same, so an agent that learned it also gets the next version.
+const CURRENT: &str = "current";
+/// The computer can be offline for a while.
+const TRY_AGAIN: Duration = Duration::from_secs(60);
+
+/// An archive for `tar` with one folder at its top.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Package {
+    pub url: String,
+    pub sha256: Sha256,
+}
+
+/// 64 small hexadecimal digits, so it can be the name of a folder.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Sha256(String);
+
+impl TryFrom<String> for Sha256 {
+    type Error = Error;
+
+    fn try_from(text: String) -> Result<Self, Error> {
+        if text.len() != 64 || !text.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
+            bail!("a SHA-256 has 64 small hexadecimal digits, and this one is {text:?}");
+        }
+        Ok(Self(text))
+    }
+}
+
+/// The packages on this machine: `<extension>/<package>/<SHA-256>`.
+#[derive(Clone, Debug)]
+pub struct Packages {
+    folder: PathBuf,
+    /// Why the last try failed, by the folder of the package.
+    problems: Arc<Mutex<HashMap<PathBuf, String>>>,
+}
+
+/// What an interface can know of a package. Without both, it is on its way.
+#[derive(Debug, Serialize)]
+pub struct Installed {
+    folder: Option<PathBuf>,
+    problem: Option<String>,
+}
+
+impl Packages {
+    pub fn new(folder: PathBuf) -> Self {
+        Self { folder, problems: Arc::default() }
+    }
+
+    pub fn tell(&self, extension: &Name, package: &Name) -> Installed {
+        let place = self.place(extension, package);
+        let current = place.join(CURRENT);
+        let problems = self.problems.lock().expect("no code panics while it has the problems");
+        Installed { folder: current.is_dir().then_some(current), problem: problems.get(&place).cloned() }
+    }
+
+    /// The instructions with the folder of each package in place of its name, such as `{studio}`. An agent cannot use
+    /// them before the packages are there, so they are empty until then.
+    pub fn complete(&self, extension: &Extension) -> String {
+        let mut text = extension.instructions.join("\n");
+        for package in extension.packages.keys() {
+            let Some(folder) = self.tell(&extension.name, package).folder else { return String::new() };
+            text = text.replace(&format!("{{{package}}}"), &folder.to_string_lossy());
+        }
+        text
+    }
+
+    fn place(&self, extension: &Name, package: &Name) -> PathBuf {
+        self.folder.join(extension.to_string()).join(package.to_string())
+    }
+
+    /// Whether something is new on the machine.
+    async fn install(&self, extension: &Name, name: &Name, package: &Package) -> bool {
+        let place = self.place(extension, name);
+        let result = install(&place, package).await;
+        let mut problems = self.problems.lock().expect("no code panics while it has the problems");
+        match result {
+            Ok(is_new) => {
+                problems.remove(&place);
+                is_new
+            }
+            Err(error) => {
+                eprintln!("The package {name} of the extension {extension} is missing: {error:#}");
+                problems.insert(place, format!("{error:#}"));
+                false
+            }
+        }
+    }
+}
+
+/// Keeps the packages of all extensions that are on. It works until the host ends.
+pub async fn keep(switches: Switches) {
+    let (mut settings, mut known) = switches.follow();
+    loop {
+        settings.mark_unchanged();
+        known.mark_unchanged();
+        let is_complete = install_all(&switches).await;
+        let changed = tokio::select! {
+            changed = settings.changed() => changed,
+            changed = known.changed() => changed,
+            () = sleep(TRY_AGAIN), if !is_complete => Ok(()),
+        };
+        if changed.is_err() {
+            return;
+        }
+    }
+}
+
+/// Whether all of them are there.
+async fn install_all(switches: &Switches) -> bool {
+    let extensions = &switches.extensions;
+    let Some(packages) = extensions.packages() else { return true };
+    let mut is_complete = true;
+    for extension in switches.on() {
+        for (name, package) in &extension.packages {
+            if packages.install(&extension.name, name, package).await {
+                // The agents get their instructions now.
+                extensions.known.send_modify(|_| ());
+            }
+            is_complete &= packages.tell(&extension.name, name).problem.is_none();
+        }
+    }
+    is_complete
+}
+
+async fn install(place: &Path, package: &Package) -> Result<bool> {
+    let current = place.join(CURRENT);
+    let Sha256(version) = &package.sha256;
+    let former = fs::read_link(&current).ok();
+    let folder = place.join(version);
+    if former.as_deref() == Some(Path::new(version)) && folder.is_dir() {
+        return Ok(false);
+    }
+    let context = || format!("write {}", place.display());
+    fs::create_dir_all(place).with_context(context)?;
+    if !folder.is_dir() {
+        let new = place.join("new");
+        remove(&new).with_context(context)?;
+        let result = fetch(package, &new, &folder).await;
+        remove(&new).with_context(context)?;
+        result?;
+    }
+    let next = place.join("next");
+    remove(&next).with_context(context)?;
+    symlink(version, &next).with_context(context)?;
+    fs::rename(&next, &current).with_context(context)?;
+
+    // A program of the former version can still run.
+    let kept = [Some(current), Some(folder), former.map(|former| place.join(former))];
+    for entry in fs::read_dir(place).with_context(context)? {
+        let path = entry.with_context(context)?.path();
+        if !kept.contains(&Some(path.clone())) {
+            remove(&path).with_context(context)?;
+        }
+    }
+    Ok(true)
+}
+
+/// Makes `folder` in one step from what it did in `new`.
+async fn fetch(package: &Package, new: &Path, folder: &Path) -> Result<()> {
+    let files = new.join("files");
+    let archive = new.join("archive");
+    fs::create_dir_all(&files).with_context(|| format!("write {}", files.display()))?;
+    let Package { url, sha256: Sha256(wanted) } = package;
+
+    let mut curl = Command::new("curl");
+    curl.args(["-fsSL", "--retry", "2", "--connect-timeout", "10", "--speed-limit", "1000", "--speed-time", "30"]);
+    curl.arg("-o").arg(&archive).arg("--url").arg(url);
+    run(&mut curl).await.with_context(|| format!("download {url}"))?;
+    if hash(&archive).await? != *wanted {
+        bail!("the download of {url} has another SHA-256");
+    }
+    let mut tar = Command::new("tar");
+    tar.arg("-xf").arg(&archive).arg("-C").arg(&files).args(["--strip-components", "1", "--no-same-owner"]);
+    run(&mut tar).await.with_context(|| format!("unpack {url}"))?;
+    fs::rename(&files, folder).with_context(|| format!("write {}", folder.display()))
+}
+
+async fn hash(file: &Path) -> Result<String> {
+    let output = match run(Command::new("sha256sum").arg(file)).await {
+        Ok(output) => output,
+        // macOS has only this one.
+        Err(_) => run(Command::new("shasum").args(["-a", "256"]).arg(file)).await?,
+    };
+    Ok(output.split_whitespace().next().unwrap_or_default().to_owned())
+}
+
+async fn run(command: &mut Command) -> Result<String> {
+    let program = command.as_std().get_program().to_string_lossy().into_owned();
+    let output = command.stdin(Stdio::null()).kill_on_drop(true).output();
+    let output = output.await.with_context(|| format!("start {program}"))?;
+    if !output.status.success() {
+        bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Removes a file, a link or a folder, if it is there.
+fn remove(path: &Path) -> io::Result<()> {
+    let removed = match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+        Err(error) => Err(error),
+    };
+    match removed {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}

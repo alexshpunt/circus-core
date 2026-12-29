@@ -133,6 +133,7 @@ async fn command_for_the_bridge_is_no_turn() {
         name: "board".to_owned().try_into().unwrap(),
         entries: vec!["test:got".to_owned()],
         instructions: Vec::new(),
+        packages: std::collections::BTreeMap::new(),
     };
     let agent = hosts.agent().extended_by(vec![board].into(), Path::new("bridge.js"));
     let run = Run::start_agent("bridge", agent).await;

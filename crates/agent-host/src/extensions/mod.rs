@@ -4,9 +4,10 @@
 pub mod brought;
 pub mod commands;
 mod installed;
+pub mod packages;
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     env, fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
@@ -17,7 +18,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::watch;
 
-use self::brought::{Brought, write_files};
+use self::{
+    brought::{Brought, write_files},
+    packages::{Installed, Packages},
+};
 use crate::{
     name::Name,
     programs::Programs,
@@ -42,6 +46,9 @@ pub struct Extension {
     /// The lines of a text that goes to the instructions of each agent while the extension is on.
     #[serde(default)]
     pub instructions: Vec<String>,
+    /// What it needs on each machine. The instructions can name the folder of a package, such as `{studio}`.
+    #[serde(default)]
+    pub packages: BTreeMap<Name, packages::Package>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +93,7 @@ struct Sources {
     brought: PathBuf,
     /// Pi keeps its settings there.
     home: PathBuf,
+    packages: Packages,
     /// The host itself tells the agents about these.
     programs: Option<Arc<Programs>>,
 }
@@ -96,6 +104,13 @@ pub struct Switch {
     pub name: String,
     pub on: bool,
     pub instructions: String,
+}
+
+/// An extension as an interface asks for it.
+#[derive(Debug, Serialize)]
+pub struct Told {
+    name: Name,
+    packages: BTreeMap<Name, Installed>,
 }
 
 /// The known extensions with the choice of the user.
@@ -126,14 +141,16 @@ impl Extensions {
     /// the host.
     pub fn open(brought: PathBuf, programs: Arc<Programs>) -> Self {
         let Some(home) = env::home_dir() else { return Self::default() };
-        Self::from_sources(Sources { brought, home, programs: Some(programs) })
+        Self::from_places(home, brought, Some(programs))
     }
 
     pub fn open_in(home: PathBuf, brought: PathBuf) -> Self {
-        Self::from_sources(Sources { brought, home, programs: None })
+        Self::from_places(home, brought, None)
     }
 
-    fn from_sources(sources: Sources) -> Self {
+    fn from_places(home: PathBuf, brought: PathBuf, programs: Option<Arc<Programs>>) -> Self {
+        let packages = Packages::new(brought.with_file_name("packages"));
+        let sources = Sources { brought, home, packages, programs };
         let extensions = Self { sources: Some(sources), ..Self::default() };
         extensions.read_again();
         extensions
@@ -164,6 +181,20 @@ impl Extensions {
         *holder = Holder { interface: Arc::downgrade(&interface.0), version };
         self.read_again();
         Ok(())
+    }
+
+    pub fn tell(&self) -> Vec<Told> {
+        let Some(packages) = self.packages() else { return Vec::new() };
+        let tell = |extension: &Extension| {
+            let names = extension.packages.keys();
+            let packages = names.map(|name| (name.clone(), packages.tell(&extension.name, name))).collect();
+            Told { name: extension.name.clone(), packages }
+        };
+        self.known.borrow().iter().map(tell).collect()
+    }
+
+    fn packages(&self) -> Option<&Packages> {
+        self.sources.as_ref().map(|sources| &sources.packages)
     }
 }
 
@@ -208,9 +239,23 @@ impl Switches {
             .iter()
             .map(|extension| {
                 let name = extension.name.to_string();
-                Switch { on: !off.contains(&name), name, instructions: extension.instructions.join("\n") }
+                Switch { on: !off.contains(&name), name, instructions: self.instructions_of(extension) }
             })
             .collect()
+    }
+
+    fn on(&self) -> Vec<Extension> {
+        let off = self.settings.get().extensions_off;
+        let mut extensions = self.extensions.known.borrow().clone();
+        extensions.retain(|extension| !off.contains(&extension.name.to_string()));
+        extensions
+    }
+
+    fn instructions_of(&self, extension: &Extension) -> String {
+        match self.extensions.packages() {
+            Some(packages) => packages.complete(extension),
+            None => extension.instructions.join("\n"),
+        }
     }
 
     /// The instructions of all extensions that are on. Nothing if they have none.

@@ -17,9 +17,9 @@ use tokio::{net::UnixListener, sync::oneshot, time::sleep};
 use crate::{
     agents::{AgentSpec, known_agents},
     extensions::{
-        Extensions,
+        Extensions, Switches,
         commands::{Commands, Reach},
-        write_bridge,
+        packages, write_bridge,
     },
     history::Store,
     journal::Journal,
@@ -99,6 +99,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let extend = |agent: AgentSpec| agent.extended_by(extensions.clone(), &bridge).recording_to(recordings.clone());
 
     let settings = Arc::new(SettingsFile::open(&folder.join("settings.json"))?);
+    tokio::spawn(packages::keep(Switches::new(extensions.clone(), settings.clone())));
     if !settings.get().extensions_off.iter().any(|name| name == programs::NAME) {
         let known = extensions.clone();
         tokio::spawn(programs.keep_installed(move || known.read_again()));

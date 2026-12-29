@@ -2,6 +2,7 @@
 //! Windows. A program that the user has wins. The host installs the others after its start, in the background.
 
 use std::{
+    collections::BTreeMap,
     env, fs, io,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -122,7 +123,7 @@ impl Programs {
         let first = "Circus has programs for work that you cannot do in a file or a terminal. Run them in your shell:";
         let instructions = [first.to_owned(), String::new()].into_iter().chain(lines).collect();
         let name = Name::try_from(NAME.to_owned()).expect("it has only small letters");
-        Some(Extension { name, entries: Vec::new(), instructions })
+        Some(Extension { name, entries: Vec::new(), instructions, packages: BTreeMap::new() })
     }
 
     fn has(&self, program: Program) -> bool {
