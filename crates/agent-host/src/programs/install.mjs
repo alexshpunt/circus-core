@@ -22,7 +22,7 @@ const PROGRAMS = {
   desktop: { folder: "desktop-axi-0.1.3", install: installDesktop },
   github: { folder: "gh-axi-0.2.0", install: installGitHub },
   linear: { folder: "linear-axi-0.4.4", install: installLinear },
-  websearch: { folder: "websearch-axi-0.1.1", install: installWebsearch },
+  websearch: { folder: "websearch-axi-0.2.1", install: installWebsearch },
 };
 const FILES = {
   browser: {
@@ -50,8 +50,8 @@ const FILES = {
     sha256: "0a5f48869be94f6a80c10db3b0e4178455300213ec58736a1b2bd28246fbb7b4",
   },
   websearch: {
-    url: "https://github.com/alexshpunt/websearch-axi/releases/download/v0.1.1/websearch-axi.tgz",
-    sha256: "146671eb7b94610f4cdfb291314c01aff17212972897a7e4da10c8a0bf091f4c",
+    url: "https://github.com/alexshpunt/websearch-axi/releases/download/v0.2.1/websearch-axi.tgz",
+    sha256: "7145529fbd932a2231597fae56f12cbf23223b6b95388bf059c0b7d53ddd5219",
   },
 };
 

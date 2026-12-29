@@ -256,6 +256,7 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc github <args>` | Works with GitHub, see `hc github --help` |
 | `hc linear <args>` | Works with Linear, see `hc linear --help` |
 | `hc websearch <args>` | Searches the web and pictures, see `hc websearch --help` |
+| `hc search-services show`, `hc search-services use <service>` | Which service searches the web for `hc websearch`. Your user adds the keys in the settings of Circus |
 | `hc agents connect` | The connection for windows that show chats. Not for you |
 | `hc exec <command>` | Runs a command without a terminal |
 | `hc file read <path>`, `hc file write <path>`, `hc file edit <path>` | A file here or on a machine |

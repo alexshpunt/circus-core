@@ -1,5 +1,5 @@
 // The programs that Circus brings to all agents, as commands of `hc`. The agent host installs them after its start:
-// src/programs of its crate has the list.
+// src/programs of its crate has the list. The extension `websearch` has the one that searches the web.
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -37,10 +37,6 @@ export default function programs(core: Core) {
     description: "Work with the tasks and documents of Linear",
     start: async () => ({ file: await installed("linear") }),
   });
-  core.addProgram("websearch", {
-    description: "Search the web and pictures",
-    start: async () => ({ file: await installed("websearch") }),
-  });
 }
 
 /** Agents do not share a browser or the windows that they use. */
@@ -49,7 +45,8 @@ async function ownSession(core: Core, context: Context, variable: string): Promi
   return chat ? { [variable]: chat.session } : {};
 }
 
-async function installed(name: string) {
+/** The path of a program. It throws the reason if the program is not there. */
+export async function installed(name: string) {
   const file = join(PROGRAMS, name);
   if (existsSync(file)) return file;
   const reason = await readFile(`${file}.failed`, "utf8").catch(() => undefined);
