@@ -72,7 +72,10 @@ async fn messages_reach_pi_one_after_another_when_its_work_ends() {
     assert_eq!(waiting(&run), [vec![3], vec![3, 4], vec![4], vec![]]);
     let texts = told(&run);
     assert_eq!(texts[texts.len() - 2..], ["just one", "just two"]);
-    assert_eq!(run.problems(), Vec::<Value>::new());
+    // The fake sends one event that nobody knows.
+    let problems = run.problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0]["native"]["type"], "made_up_event");
     run.agent.stop().await;
 }
 
