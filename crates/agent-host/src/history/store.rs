@@ -208,6 +208,9 @@ impl Store {
         if is_closed(&change, of)? {
             return Ok(());
         }
+        if now.is_some() {
+            take_back_cursors(&change, of, &told)?;
+        }
         let settled: Vec<_> = told[..settled_part(&told)].iter().map(|item| item.key.clone()).collect();
         let mut start = 1;
         if now.is_some()
@@ -612,6 +615,33 @@ fn mark(change: &Transaction, of: Conversation) -> Result<Option<(String, i64)>>
         "SELECT key, position FROM cursor_marks JOIN items USING (agent, session, key) WHERE agent = ? AND session = ?",
     )?;
     Ok(query.query_row(params![of.agent, of.session], |row| Ok((row.get(0)?, row.get(1)?))).optional()?)
+}
+
+/// Takes back each cursor next to an item where the agent offers nothing any more. The agent told its whole
+/// conversation, and an extension can have moved the part before a compaction out of it.
+fn take_back_cursors(change: &Transaction, of: Conversation, told: &[Item]) -> Result<()> {
+    let offered: HashSet<_> = told.iter().filter_map(|item| Some(item.anchor()?.key)).collect();
+    let stored = {
+        // The keys of the cursors are next to each other in the index.
+        let mut query = change.prepare_cached(
+            "SELECT key, item FROM items
+            WHERE agent = ? AND session = ? AND key >= 'cursorId/' AND key < 'cursorId0'",
+        )?;
+        let rows = query.query_map(params![of.agent, of.session], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect::<rusqlite::Result<Vec<(String, String)>>>()?
+    };
+    for (key, text) in stored {
+        let mut item = read(key, &text)?;
+        let is_offered = item.anchor().is_none_or(|anchor| offered.contains(&anchor.key));
+        if is_offered || item.update["capabilities"].is_null() {
+            continue;
+        }
+        item.update["capabilities"] = Value::Null;
+        change
+            .prepare_cached("UPDATE items SET item = ?4 WHERE agent = ?1 AND session = ?2 AND key = ?3")?
+            .execute(params![of.agent, of.session, item.key, item.update.to_string()])?;
+    }
+    Ok(())
 }
 
 /// Marks the last of the settled items. The file can have an item with another ID than the agent, and then an item

@@ -34,6 +34,7 @@ const thinks = { role: "assistant", content: [{ type: "thinking", thinking: "Hm"
 const result = { role: "toolResult", toolCallId: "t1", toolName: "read", content: [{ type: "text", text: "A" }], isError: false, timestamp: 300 };
 let says = "Done";
 let entries = [];
+let stored = 0;
 let leaf = null;
 let aborts = 0;
 let queued = false;
@@ -44,15 +45,17 @@ let compacts = false;
 
 const stream = (assistantMessageEvent) => print({ type: "message_update", assistantMessageEvent });
 const keep = (entry) => {
-  entries.push({ id: `e${entries.length}`, parentId: leaf, timestamp: new Date().toISOString(), ...entry });
+  entries.push({ id: `e${stored++}`, parentId: leaf, timestamp: new Date().toISOString(), ...entry });
   leaf = entries.at(-1).id;
 };
 const show = (message) => {
   print({ type: "message_start", message });
   keep({ type: "message", message });
 };
-const compact = () => {
+const compact = (archives) => {
   print({ type: "compaction_start", reason: "threshold" });
+  // An extension can move what came before out of the session.
+  if (archives) entries = [];
   print({ type: "compaction_end", reason: "threshold", result: { summary: "Went" }, aborted: false, willRetry: false });
   keep({ type: "compaction", summary: "Went" });
 };
@@ -82,13 +85,13 @@ function jumpTo(folder) {
   answers.get_state = { ...answers.get_state, sessionFile };
 }
 
-function startRun(compacts) {
+function startRun(compacts, archives) {
   print({ type: "agent_start" });
   if (queued) print({ type: "queue_update", steering: [], followUp: [] });
   queued = false;
   show(user);
   print({ type: "message_end", message: user });
-  if (compacts) compact();
+  if (compacts) compact(archives);
   show(thinks);
   stream({ type: "thinking_delta", contentIndex: 0, delta: "Hm" });
   stream({ type: "thinking_end", contentIndex: 0, content: "Hm" });
@@ -207,7 +210,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (folder) jumpTo(folder);
     writesMore = rest.message.includes("more");
     says = rest.message.includes("block") ? "Look:\n\n```notes\nA\n```" : "Done";
-    return startRun(rest.message.includes("compact"));
+    return startRun(rest.message.includes("compact"), rest.message.includes("archive"));
   }
   if (type === "set_session_name") print({ type: "session_info_changed", name: rest.name });
   if (type === "clone") answers.get_state = { ...answers.get_state, sessionId: `${flag("--session")}-fork` };

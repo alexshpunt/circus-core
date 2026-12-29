@@ -111,6 +111,38 @@ async fn rewound_part_leaves_the_history() {
     assert_eq!(recorder.page(SESSION, None).unwrap().updates[2]["capabilities"], Value::Null);
 }
 
+/// An extension moved a part of the conversation out of the session while no host was there.
+#[tokio::test]
+async fn whole_replay_takes_back_the_places_that_it_does_not_name() {
+    let recorder = start_recorder("history-lost-places", true);
+    let tell = |update: Value| {
+        recorder.take(&json!({ "method": "session/update", "params": { "sessionId": SESSION, "update": update } }));
+    };
+    let turn = |id: &str| {
+        let meta = json!({ "app.circus/time": "2026-01-01T00:00:00Z" });
+        tell(json!({ "sessionUpdate": "user_message", "messageId": id, "content": [], "_meta": meta }));
+        tell(json!({
+            "sessionUpdate": "cursor_update",
+            "cursorId": format!("before {id}"),
+            "anchor": { "type": "user_message", "messageId": id, "position": "before" },
+            "capabilities": { "fork": {} },
+            "_meta": meta,
+        }));
+    };
+    turn("u1");
+    turn("u2");
+    recorder.sent(&replay_request(1));
+    turn("u2");
+    recorder.take(&json!({ "id": 1, "result": {} }));
+    let updates = recorder.page(SESSION, None).unwrap().updates;
+    let offers: Vec<_> = updates
+        .iter()
+        .filter(|update| update["sessionUpdate"] == "cursor_update")
+        .map(|update| (text(&update["cursorId"]), !update["capabilities"].is_null()))
+        .collect();
+    assert_eq!(offers, [("before u1", false), ("before u2", true)]);
+}
+
 /// The host loses the agent during a replay, and the request gets its error only after that.
 #[tokio::test]
 async fn text_from_a_broken_replay_is_stored_once() {
