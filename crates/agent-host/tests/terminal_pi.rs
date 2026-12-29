@@ -37,10 +37,10 @@ async fn open_and_leave(hosts: &Hosts, name: &'static str) -> String {
         session
     });
     let session = host.await.unwrap();
-    // Windows tells the runtime about the end of a pipe, and before that the pipe stays open. The end of a real host
-    // closes it at once.
+    // On Windows a pipe closes only while its runtime runs. The end of a real host closes it at once.
     #[cfg(windows)]
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    std::mem::forget(runtime);
+    #[cfg(unix)]
     runtime.shutdown_background();
     session
 }
