@@ -1,13 +1,19 @@
 //! Connections over named pipes. They behave like Unix sockets: a file stands for each listener, so a program finds it
 //! by its path, can give it another name and can remove it. The file has the name of the pipe.
 
+#[cfg(test)]
+mod tests;
+
 use std::{
-    fs, io, mem,
+    fs,
+    io::{self, Read},
+    mem,
     os::windows::io::{AsRawHandle, RawHandle},
     path::{Path, PathBuf},
     pin::Pin,
+    ptr::{null, null_mut},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     task::{Context, Poll, ready},
@@ -24,7 +30,14 @@ use tokio::{
     time::{Instant, sleep, timeout},
 };
 use uuid::Uuid;
-use windows_sys::Win32::{Foundation::ERROR_PIPE_BUSY, Storage::FileSystem::FlushFileBuffers};
+use windows_sys::Win32::{
+    Foundation::{CloseHandle, ERROR_IO_PENDING, ERROR_PIPE_BUSY, GetLastError},
+    Storage::FileSystem::{FlushFileBuffers, ReadFile},
+    System::{
+        IO::{GetOverlappedResult, OVERLAPPED},
+        Threading::CreateEventW,
+    },
+};
 
 const PIPES: &str = r"\\.\pipe\";
 const LOOK_AGAIN: Duration = Duration::from_millis(10);
@@ -78,16 +91,16 @@ impl Listener {
 
     /// Loses no connection if the caller stops to wait.
     pub async fn accept(&mut self) -> io::Result<(Connection, ())> {
-        loop {
-            let connected = self.next.connect().await;
-            // If this fails, the next call finds the same connection.
-            let next = instance(&self.name, false)?;
-            let pipe = mem::replace(&mut self.next, next);
-            // An error means that the other side is gone already.
-            if connected.is_ok() {
-                return Ok((Connection::new(End::Server(pipe)), ()));
-            }
-        }
+        let connected = self.next.connect().await;
+        // If this fails, the next call finds the same connection.
+        let next = instance(&self.name, false)?;
+        let pipe = mem::replace(&mut self.next, next);
+        let end = match connected {
+            Ok(()) => End::Server(pipe),
+            // The other side is gone already, and its words are still there.
+            Err(_) => End::Gone(Mutex::new(io::Cursor::new(words_left_in(&pipe)))),
+        };
+        Ok((Connection::new(end), ()))
     }
 }
 
@@ -97,6 +110,31 @@ fn instance(name: &Path, is_first: bool) -> io::Result<NamedPipeServer> {
     options.first_pipe_instance(is_first).reject_remote_clients(true);
     // SAFETY: the attributes live as long as the program.
     unsafe { options.create_with_security_attributes_raw(name, security.cast_mut().cast()) }
+}
+
+/// Reads a pipe whose other side is gone, so nothing here waits. The runtime cannot do it: it reads only a pipe that
+/// somebody connected to in its presence.
+fn words_left_in(pipe: &NamedPipeServer) -> Vec<u8> {
+    let mut words = Vec::new();
+    let mut part = [0; 4096];
+    // SAFETY: the calls get valid places, and each read is over before the next step. The lowest bit of the event keeps
+    // the end of the read from the runtime.
+    unsafe {
+        let event = CreateEventW(null(), 1, 0, null());
+        loop {
+            let mut read = OVERLAPPED { hEvent: event.map_addr(|address| address | 1), ..Default::default() };
+            let mut length = 0;
+            let handle = pipe.as_raw_handle();
+            let started = ReadFile(handle, part.as_mut_ptr(), part.len() as u32, null_mut(), &raw mut read);
+            let waits = started != 0 || GetLastError() == ERROR_IO_PENDING;
+            if !waits || GetOverlappedResult(handle, &raw const read, &raw mut length, 1) == 0 || length == 0 {
+                break;
+            }
+            words.extend_from_slice(&part[..length as usize]);
+        }
+        CloseHandle(event);
+    }
+    words
 }
 
 impl serve::Listener for Listener {
@@ -121,14 +159,17 @@ impl serve::Listener for Listener {
 enum End {
     Server(NamedPipeServer),
     Client(NamedPipeClient),
+    /// The other side was gone before anybody listened. These are its words.
+    Gone(Mutex<io::Cursor<Vec<u8>>>),
 }
 
-/// Calls the same method of both kinds.
+/// Calls the same method of both kinds, or does the last thing if the other side is gone.
 macro_rules! of {
-    ($end:expr, $pipe:ident => $call:expr) => {
+    ($end:expr, $pipe:ident => $call:expr, $words:ident => $gone:expr) => {
         match $end {
             End::Server($pipe) => $call,
             End::Client($pipe) => $call,
+            End::Gone($words) => $gone,
         }
     };
 }
@@ -147,8 +188,12 @@ impl Pipe {
             if self.is_closed.load(Ordering::Acquire) || buffer.remaining() == 0 {
                 return Poll::Ready(Ok(()));
             }
-            ready!(of!(&self.end, pipe => pipe.poll_read_ready(context)))?;
-            match of!(&self.end, pipe => pipe.try_read(buffer.initialize_unfilled())) {
+            ready!(of!(&self.end, pipe => pipe.poll_read_ready(context), _words => Poll::Ready(Ok(()))))?;
+            let place = buffer.initialize_unfilled();
+            let read = of!(&self.end, pipe => pipe.try_read(place), words => {
+                words.lock().expect("no code panics while it reads").read(place)
+            });
+            match read {
                 Ok(length) => {
                     buffer.advance(length);
                     return Poll::Ready(Ok(()));
@@ -162,8 +207,9 @@ impl Pipe {
 
     fn poll_write(&self, context: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
         loop {
-            ready!(of!(&self.end, pipe => pipe.poll_write_ready(context)))?;
-            match of!(&self.end, pipe => pipe.try_write(bytes)) {
+            let gone = || io::Error::from(io::ErrorKind::BrokenPipe);
+            ready!(of!(&self.end, pipe => pipe.poll_write_ready(context), _words => Poll::Ready(Err(gone()))))?;
+            match of!(&self.end, pipe => pipe.try_write(bytes), _words => Err(gone())) {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
                 written => return Poll::Ready(written),
             }
@@ -176,7 +222,7 @@ impl Pipe {
     }
 
     fn handle(&self) -> RawHandle {
-        of!(&self.end, pipe => pipe.as_raw_handle())
+        of!(&self.end, pipe => pipe.as_raw_handle(), _words => null_mut())
     }
 }
 

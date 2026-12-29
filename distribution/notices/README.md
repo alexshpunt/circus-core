@@ -16,6 +16,7 @@ A crate published without a license file has the text in `crates/<name>.txt`:
 - `jsonschema-graph.txt`, `jsonschema-regex.txt`, `jsonschema-value.txt`: the license of [their repository](https://github.com/Stranger6667/jsonschema), as `jsonschema` 0.67.0 ships it.
 - `uuid-simd.txt`, `vsimd.txt`: the license of [their repository](https://github.com/Nugine/simd).
 - `r-efi.txt`: the file `AUTHORS` of r-efi 7.2.0, which has its license texts.
+- `junction.txt`: the file `COPYRIGHT` of [its repository](https://github.com/tesuji/junction).
 
 Windows archives also carry Microsoft's ConPTY LICENSE and NOTICE from `distribution/windows/`, checked against the pinned package by `scripts/fetch-conpty.ps1`.
 

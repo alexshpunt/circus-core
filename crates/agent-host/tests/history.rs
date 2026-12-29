@@ -173,6 +173,9 @@ async fn conversation_that_the_agent_forgot_is_still_there() {
     let first = start("history-first").await;
     first.resume(SESSION).await;
     first.work(SESSION).await;
+    // Pi tells the place of the answer after the end of the work.
+    let is_place = |record: &Value| update(record)["sessionUpdate"] == "cursor_update";
+    until("the place of the answer", || first.records().into_iter().filter(is_place).count() == 2).await;
     first.agent.stop().await;
 
     let second = start("history-second").await;

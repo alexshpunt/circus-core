@@ -110,8 +110,10 @@ fn remove_former_programs(link: &Path) {
     }
 }
 
+/// Whether they are one file or, on two drives, a copy. Windows gives a copy the time of its original.
 fn is_same_file(one: &Path, other: &Path) -> io::Result<bool> {
-    Ok(file_number(one)? == file_number(other)?)
+    let facts = |path| fs::metadata(path).and_then(|data| Ok((data.len(), data.modified()?)));
+    Ok(file_number(one)? == file_number(other)? || facts(one)? == facts(other)?)
 }
 
 /// The drive and the number of the file on it.
