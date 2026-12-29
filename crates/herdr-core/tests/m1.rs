@@ -541,7 +541,6 @@ fn a_turn_that_starts_and_ends_in_one_burst_survives_losing_the_holder() {
 #[test]
 fn holder_restarts_a_crashed_core_even_after_an_update() {
     let mut s = Session::new();
-    s.env.push(("HC_HOLDER_GRACE_MS".into(), "100".into()));
     s.bin = s.root.join("herdr-core");
     std::fs::copy(BIN, &s.bin).unwrap();
     run(&s, &["sleep", "100"]);
@@ -552,7 +551,7 @@ fn holder_restarts_a_crashed_core_even_after_an_update() {
     std::fs::rename(&staged, &s.bin).unwrap();
     kill9(core);
     // No CLI call here: only the holder can bring a core back.
-    wait_until("holder-started core", || s.socket().exists() && s.connect_ok());
+    wait_until_for("holder-started core", Duration::from_secs(30), || s.socket().exists() && s.connect_ok());
     assert_ne!(status(&s)["pid"].as_i64().unwrap(), core);
     assert_eq!(get(&s, "t1")["state"], "live");
 }

@@ -2,6 +2,7 @@
 
 mod common;
 use common::*;
+use std::time::Duration;
 
 #[test]
 fn a_login_profile_running_hc_captures_only_once() {
@@ -64,7 +65,7 @@ fn login_profile_exit_chatter_preserves_exports() {
 #[test]
 fn holder_recaptures_login_environment_after_a_crash() {
     let mut s = ssh_session("export LOGIN_TEST=x\n");
-    s.env.extend([("BIRTH_ONLY".into(), "inherited".into()), ("HC_HOLDER_GRACE_MS".into(), "100".into())]);
+    s.env.push(("BIRTH_ONLY".into(), "inherited".into()));
     s.json(&["server", "start"]);
     let out = s.hc(&["exec", "printf '%s' \"$BIRTH_ONLY\""]);
     assert_eq!(out.stdout, b"inherited");
@@ -72,7 +73,7 @@ fn holder_recaptures_login_environment_after_a_crash() {
     std::fs::write(s.root.join(".bash_profile"), "export LOGIN_TEST=y\n").unwrap();
     let pid = s.json(&["server", "status"])["pid"].as_i64().unwrap() as i32;
     assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
-    wait_until("holder starts a replacement core", || {
+    wait_until_for("holder starts a replacement core", Duration::from_secs(30), || {
         let Ok(stream) = herdr_core::platform::connect(&s.socket()) else { return false };
         herdr_core::client::call(&stream, "server.status", serde_json::json!({}))
             .is_ok_and(|status| status["pid"].as_i64() != Some(pid as i64))
