@@ -2,15 +2,19 @@
 
 mod common;
 
-use std::path::Path;
+use std::{
+    fs,
+    mem::ManuallyDrop,
+    path::{Path, PathBuf},
+};
 
 use agent_host::{CORE_WRITES, agents::Protocol, extensions::Extension, history::Conversation, keeper::Door};
 use serde_json::{Value, json};
-use tokio::{runtime::Builder, task::spawn_blocking, time::timeout};
+use tokio::{process::Command, time::timeout};
 
 use common::{
     Run, empty_history,
-    hosts::{ESCAPE, GO, Hosts, PATIENCE, until},
+    hosts::{ESCAPE, GO, Hosts, OWNER, PATIENCE, until},
     update,
 };
 
@@ -26,20 +30,40 @@ async fn open(run: &Run) -> String {
     opened["sessionId"].as_str().unwrap().to_owned()
 }
 
-/// Opens a session in a host that ends, with all its connections.
-async fn open_and_leave(hosts: &Hosts, name: &'static str) -> String {
-    let agent = hosts.agent();
-    let host = move || {
-        // It drops all that the host has before it ends itself. So Windows closes the pipe, as at the end of a real host.
-        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
-        runtime.block_on(async move {
-            let run = Run::start_agent(name, agent).await;
-            let session = open(&run).await;
-            run.agent.leave().await;
-            session
-        })
-    };
-    spawn_blocking(host).await.unwrap()
+/// Opens a session in a host that ends. It is a process of its own, because only the end of a process closes all its
+/// connections on Windows.
+async fn open_and_leave(hosts: &Hosts) -> String {
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "host_that_ends", "--ignored"])
+        .env(HOST_THAT_ENDS, hosts.name())
+        .env(OWNER, std::process::id().to_string())
+        .status()
+        .await
+        .unwrap();
+    assert!(status.success());
+    let file = session_file(hosts);
+    let session = fs::read_to_string(&file).unwrap();
+    fs::remove_file(file).unwrap();
+    session
+}
+
+const HOST_THAT_ENDS: &str = "CIRCUS_TEST_HOST_THAT_ENDS";
+
+/// The host that ends leaves the name of its session there.
+fn session_file(hosts: &Hosts) -> PathBuf {
+    hosts.terminals().with_extension("session")
+}
+
+#[tokio::test]
+#[ignore = "other tests start it"]
+async fn host_that_ends() {
+    let Ok(name) = std::env::var(HOST_THAT_ENDS) else { return };
+    // The other process removes the files.
+    let hosts = ManuallyDrop::new(hosts(name.leak()));
+    let run = hosts.start(1).await;
+    let session = open(&run).await;
+    run.agent.leave().await;
+    fs::write(session_file(&hosts), session).unwrap();
 }
 
 /// Says yes to the question that the fake Pi asks in each turn.
@@ -148,7 +172,7 @@ async fn command_for_the_bridge_is_no_turn() {
 #[tokio::test]
 async fn message_without_a_host_waits_for_the_next_one() {
     let hosts = hosts("waits");
-    let session = open_and_leave(&hosts, "waits-1").await;
+    let session = open_and_leave(&hosts).await;
 
     hosts.type_keys(GO);
     until("the message is in a file", || hosts.files() == 4).await;
@@ -177,7 +201,7 @@ async fn message_without_a_host_waits_for_the_next_one() {
 #[tokio::test]
 async fn message_survives_the_end_of_the_agent() {
     let hosts = hosts("survives");
-    let session = open_and_leave(&hosts, "survives-1").await;
+    let session = open_and_leave(&hosts).await;
     until("the core can start the keeper again", || hosts.recovers()).await;
 
     hosts.type_keys(GO);
@@ -200,7 +224,7 @@ async fn message_survives_the_end_of_the_agent() {
 #[tokio::test]
 async fn message_calls_a_host_that_did_not_open_the_session() {
     let hosts = hosts("calls");
-    let session = open_and_leave(&hosts, "calls-1").await;
+    let session = open_and_leave(&hosts).await;
 
     let mut door = Door::open(hosts.folder()).unwrap();
     hosts.type_keys(GO);
@@ -213,7 +237,7 @@ async fn message_calls_a_host_that_did_not_open_the_session() {
 #[tokio::test]
 async fn session_wakes_without_a_host_and_for_one() {
     let hosts = hosts("wakes");
-    let session = open_and_leave(&hosts, "wakes-1").await;
+    let session = open_and_leave(&hosts).await;
 
     // The keeper tells the core how to start it again after the session opened, not before the answer.
     until("the core can start the keeper again", || hosts.recovers()).await;
