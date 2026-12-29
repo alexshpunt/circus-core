@@ -118,6 +118,7 @@ pub fn serve() -> io::Result<()> {
         crate::agents::start_if_used(&core);
         tokio::spawn(core.clone().watch_foreground());
         tokio::spawn(core.clone().save_when_due());
+        tokio::spawn(core.clone().forget_callers());
         tokio::spawn(core.clone().expire_image_answers());
         tokio::spawn(core.clone().auto_sleep());
         let import = core.start_document_import();

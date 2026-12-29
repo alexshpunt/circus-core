@@ -118,24 +118,18 @@ impl Core {
 
     /// Keeps for `CALLERS_RETURN` what a caller needs whose wait the restart cut off: the
     /// `--rm` terminals of its runs, and the output that it missed.
-    fn expect_callers(self: &Arc<Self>) {
+    fn expect_callers(&self) {
         let mut st = self.lock();
         let runs = st.reg.terminals.values().filter(|t| t.rm && t.is_live());
         let runs: HashSet<u32> = runs.filter(|t| t.labels.contains_key(crate::api::RUN_MARK)).map(|t| t.id()).collect();
         st.waited_removals.extend(&runs);
         st.unclaimed_runs = runs;
         st.since_restart = Some(HashMap::new());
-        drop(st);
-        let core = Arc::downgrade(self);
-        std::thread::spawn(move || {
-            std::thread::sleep(CALLERS_RETURN);
-            if let Some(core) = core.upgrade() {
-                core.forget_callers();
-            }
-        });
     }
 
-    fn forget_callers(&self) {
+    /// Ends `expect_callers` after its time.
+    pub(crate) async fn forget_callers(self: Arc<Self>) {
+        tokio::time::sleep(CALLERS_RETURN).await;
         let mut st = self.lock();
         st.since_restart = None;
         for id in std::mem::take(&mut st.unclaimed_runs) {

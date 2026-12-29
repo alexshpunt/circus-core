@@ -482,19 +482,21 @@ fn server_stop_typed_inside_a_terminal_still_stops_the_core() {
 }
 
 #[test]
-fn a_command_cut_off_by_a_restart_says_so() {
+fn a_send_cut_off_by_a_restart_says_to_look_before_it_is_sent_again() {
     let s = Session::new();
     let t = run(&s, &["sleep", "100"]);
     let waiting = {
         let mut cmd = s.cmd();
-        cmd.args(["wait", &t, "--timeout", "30"]);
+        cmd.args(["send", &t, "hello", "--wait", "--timeout", "30"]);
         std::thread::spawn(move || cmd.output().unwrap())
     };
+    wait_until("the text", || text(&s, &t).contains("hello"));
     std::thread::sleep(Duration::from_millis(300));
     s.json(&["server", "restart"]);
     let out = waiting.join().unwrap();
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert!(err["error"]["message"].as_str().unwrap().contains("restarted"), "{err}");
+    assert!(err["error"]["hint"].as_str().unwrap().contains("hc read"), "{err}");
     assert_eq!(get(&s, &t)["state"], "live", "and the program kept running");
 }
 

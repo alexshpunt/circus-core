@@ -1102,6 +1102,7 @@ pub const API_ONLY: &[&str] = &[
     "terminal.recovery_ready",
     "terminal.sleep_options",
     "terminal.follow",
+    "terminal.run_wait",
     "terminal.stopped",
     "machine.exec_stream",
     "agents.start",
