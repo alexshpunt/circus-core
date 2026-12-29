@@ -462,16 +462,16 @@ pub fn explain_closed(paths: &Paths, method: &str, err: RpcError) -> RpcError {
 
 /// One plain-mode call. Returns the result, the core's error, or `unavailable`.
 pub fn call(stream: &Stream, method: &str, params: Value) -> Result<Value, RpcError> {
-    let lost = |e: std::io::Error| unavailable(format!("lost the core: {e}"));
+    use std::io::ErrorKind::{BrokenPipe, ConnectionReset};
+    let lost = |e: std::io::Error| match e.kind() {
+        // A core that goes away with our request unread resets the line.
+        BrokenPipe | ConnectionReset => unavailable(CLOSED.into()),
+        _ => unavailable(format!("lost the core: {e}")),
+    };
     let req = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
     (&*stream).write_all(format!("{req}\n").as_bytes()).map_err(lost)?;
     let mut line = String::new();
-    match BufReader::new(stream).read_line(&mut line) {
-        // It went away with our request unread.
-        Err(e) if e.kind() == std::io::ErrorKind::ConnectionReset => line.clear(),
-        Err(e) => return Err(lost(e)),
-        Ok(_) => {}
-    }
+    BufReader::new(stream).read_line(&mut line).map_err(lost)?;
     if line.is_empty() {
         return Err(unavailable(CLOSED.into()));
     }
