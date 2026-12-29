@@ -20,7 +20,7 @@ const MINUTE = 60_000;
 const PROGRAMS = {
   browser: { folder: "agent-browser-0.45.1", install: installBrowser },
   desktop: { folder: "desktop-axi-0.1.3", install: installDesktop },
-  github: { folder: "gh-axi-0.2.0", install: installGitHub },
+  github: { folder: "gh-axi-0.3.0", install: installGitHub },
   linear: { folder: "linear-axi-0.4.4", install: installLinear },
   websearch: { folder: "websearch-axi-0.2.1", install: installWebsearch },
 };
@@ -38,8 +38,8 @@ const FILES = {
     sha256: "32bf7dc20537d6d059e3e53243e5634b87bdb967f00f26aca661b29c1605d22d",
   },
   github: {
-    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.2.0/hc-github.tgz",
-    sha256: "e3db332fc8a861ab362198d496a0c81166fb80ed7dfcf9ec6a4d79766f3cf18b",
+    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.3.0/hc-github.tgz",
+    sha256: "3039b04be318451bb65765fb75e2e90365ca94a57e3c0736df7c01805af14c0f",
   },
   gh: {
     url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
