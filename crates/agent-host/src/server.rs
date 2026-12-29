@@ -33,7 +33,7 @@ use axum::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
-    routing::{delete, get, post, put},
+    routing::{delete, get, post},
     serve::IncomingStream,
 };
 use futures_util::{future, stream};
