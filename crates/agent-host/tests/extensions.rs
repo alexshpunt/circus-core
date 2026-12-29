@@ -438,7 +438,7 @@ async fn an_agent_without_the_ability_gets_no_instructions() {
 fn the_bridge_hands_the_instructions_to_pi() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bridge.test.mjs");
     let output = Command::new("node").arg(script).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    assert!(output.status.success(), "{output:?}");
 }
 
 /// Pi would give the command to the model as text.

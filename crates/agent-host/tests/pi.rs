@@ -377,5 +377,5 @@ async fn exit_of_pi_ends_the_work_with_an_error() {
 fn the_list_of_the_sessions_has_titles_for_people() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/list-sessions.test.mjs");
     let output = std::process::Command::new("node").arg(script).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    assert!(output.status.success(), "{output:?}");
 }

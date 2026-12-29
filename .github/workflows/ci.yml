@@ -114,7 +114,7 @@ jobs:
       # nextest runs no doctests.
       - run: cargo test --locked --doc --target ${{ matrix.target }}
 
-  # The agent host and the agent manual exist only here: Windows skips their tests.
+  # The tests of the agent manual and of the agents in the core run only here. Those of the agent host run on Windows too.
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 45
