@@ -1,9 +1,12 @@
 //! The commands that extensions add to `hc`, in a real Node.js.
-#![cfg(unix)]
 
 mod common;
 
-use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use agent_host::{
     extensions::{
@@ -11,11 +14,11 @@ use agent_host::{
         brought::Brought,
         commands::{Commands, Context, Outcome, Reach, Request},
     },
+    platform,
     summaries::{Settings, SettingsFile},
 };
 use axum::{Json, Router, http::StatusCode, routing::get};
 use serde_json::{Value, json};
-use tokio::net::UnixListener;
 
 use common::hosts::until;
 
@@ -30,6 +33,14 @@ const BOARD: &str = "
       core.addCommand('board ls', { description: 'List the cards', run: () => 'No cards' });
     };";
 
+/// Herdr Core gives the host a pipe on Windows.
+fn host_socket(folder: &Path) -> PathBuf {
+    if cfg!(windows) {
+        return format!(r"\\.\pipe\{}", folder.file_name().unwrap().display()).into();
+    }
+    folder.join("host.sock")
+}
+
 /// The extensions of one user.
 struct Home {
     folder: PathBuf,
@@ -42,10 +53,16 @@ impl Home {
         let folder = env::temp_dir().join(format!("circus-commands-{name}-{}", std::process::id()));
         fs::create_dir_all(folder.join("extensions")).unwrap();
         let settings = Arc::new(SettingsFile::open(&folder.join("settings.json")).unwrap());
-        let reach = Reach { core: folder.join("hc"), host: folder.join("host.sock") };
+        let reach = Reach { core: folder.join("hc"), host: host_socket(&folder) };
         let commands =
             Commands::open_in(folder.join("extensions"), &folder.join("host"), settings.clone(), reach).unwrap();
         Self { folder, settings, commands: Arc::new(commands) }
+    }
+
+    /// Takes the calls that the extensions make to the host.
+    fn answer_with(&self, answers: Router) {
+        let host = platform::listen(&host_socket(&self.folder)).unwrap();
+        tokio::spawn(async move { axum::serve(host, answers).await });
     }
 
     fn write(&self, extension: &str, script: &str) {
@@ -186,12 +203,11 @@ async fn an_extension_asks_the_host_for_json_and_for_text() {
           run: async ({ path }) => ({ text: 'asked', json: { answer: await core.host('GET', path) } }),
         });";
     home.write("ask", script);
-    let host = UnixListener::bind(home.folder.join("host.sock")).unwrap();
     let answers = Router::new()
         .route("/json", get(async || Json(json!([1]))))
         .route("/text", get(async || "{ plain"))
         .route("/refused", get(async || (StatusCode::BAD_REQUEST, "no")));
-    tokio::spawn(async move { axum::serve(host, answers).await });
+    home.answer_with(answers);
 
     for (path, expected) in [("/json", json!([1])), ("/text", json!("{ plain"))] {
         let Outcome::Done { json, .. } = home.run(&format!("ask {path}")).await else { panic!("{path} failed") };
@@ -357,6 +373,22 @@ fn a_file_stays_in_the_folder_of_its_extension() {
     }
 }
 
+/// Makes the script the program `hc` of the folder.
+fn write_core(folder: &Path, script: &str) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let program = folder.join("hc");
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        fs::write(folder.join("hc.mjs"), script).unwrap();
+        fs::copy(common::hosts::CORE, folder.join("hc.exe")).unwrap();
+    }
+}
+
 #[tokio::test]
 async fn an_extension_knows_the_chat_of_the_agent_that_calls_it() {
     let home = Home::new("chat");
@@ -368,13 +400,9 @@ async fn an_extension_knows_the_chat_of_the_agent_that_calls_it() {
           const result = terminal === "t2" ? { parent: "t1" } : { status: "working" };
           console.log(JSON.stringify({ id: 1, result }));
         });"#;
-    let program = home.folder.join("hc");
-    fs::write(&program, core).unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-    let host = UnixListener::bind(home.folder.join("host.sock")).unwrap();
+    write_core(&home.folder, core);
     let chat = json!({ "agent": "claude", "session": "s1", "title": "A title" });
-    let answers = Router::new().route("/terminals/t1/chat", get(async || Json(chat)));
-    tokio::spawn(async move { axum::serve(host, answers).await });
+    home.answer_with(Router::new().route("/terminals/t1/chat", get(async || Json(chat))));
     home.add("where", "return { text: 'here', json: { chat: await core.ownChat(context) } };");
 
     let own = json!({ "agent": "claude", "session": "s1" });
@@ -400,7 +428,12 @@ async fn an_extension_keeps_a_key_that_only_the_user_can_read() {
     let file = home.folder.join(".circus/keep-keys.json");
     let kept: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(kept.as_object().unwrap().keys().collect::<Vec<_>>(), ["gifs"]);
-    assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    // On Windows the file has the rights of the folder of the user.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
 }
 
 #[tokio::test]

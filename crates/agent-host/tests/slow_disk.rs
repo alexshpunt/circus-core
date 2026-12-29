@@ -88,7 +88,8 @@ async fn start(hosts: &Hosts, folder: &Folder, prompt: &str) -> Run {
     let store = Store::open(&folder.0.join("history.sqlite")).unwrap();
     let run = hosts.start_with_history(1, Arc::new(store)).await;
     for number in 0..SESSIONS {
-        let params = json!({ "sessionId": session(number), "cwd": "/tmp", "replayFrom": { "type": "start" } });
+        let params =
+            json!({ "sessionId": session(number), "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
         run.request(100 + number as u64, "session/resume", params).await;
     }
     for number in 0..SESSIONS {

@@ -1,5 +1,4 @@
 //! Our own history of a conversation, also of one that the agent forgot.
-#![cfg(unix)]
 
 mod common;
 
@@ -279,7 +278,7 @@ async fn blocks_of_all_chats_come_at_once_with_and_without_the_agent() {
         until("the agent tells it", || records(&journal).iter().any(matches)).await;
         records(&journal).into_iter().find(matches).unwrap()
     };
-    let session = json!({ "sessionId": SESSION, "cwd": "/tmp" });
+    let session = json!({ "sessionId": SESSION, "cwd": std::env::temp_dir() });
     send(json!({ "jsonrpc": "2.0", "id": 1, "method": "session/resume", "params": session })).await;
     told(&|record| record["message"]["id"] == 1 && record["message"]["result"].is_object()).await;
     let prompt = json!({ "sessionId": SESSION, "prompt": [{ "type": "text", "text": "Give a block, then more" }] });

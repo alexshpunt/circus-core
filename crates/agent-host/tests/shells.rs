@@ -1,5 +1,4 @@
 //! The terminals that the user starts, with a fake Herdr Core.
-#![cfg(unix)]
 
 mod common;
 

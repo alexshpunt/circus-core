@@ -1,5 +1,4 @@
 //! The switches and the data of the extensions of Circus on their way to Pi and back.
-#![cfg(unix)]
 
 mod common;
 
@@ -23,6 +22,7 @@ use agent_host::{
     summaries::SettingsFile,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -57,7 +57,7 @@ fn switch(on: bool) -> Value {
 }
 
 async fn open_session(run: &Run, id: u64) -> String {
-    let opened = run.request(id, "session/new", json!({ "cwd": "/tmp" })).await;
+    let opened = run.request(id, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
     let commands = opened["availableCommands"].to_string();
     assert!(!commands.contains("circus-"), "{commands}");
     opened["sessionId"].as_str().unwrap().to_owned()
@@ -206,10 +206,10 @@ fn archive(home: &Folder, text: &str) -> Value {
     let made =
         Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(home.0.join("made")).arg("studio-1").status();
     assert!(made.unwrap().success());
-    let hash = "if command -v sha256sum >/dev/null; then sha256sum \"$0\"; else shasum -a 256 \"$0\"; fi";
-    let hash = Command::new("sh").arg("-c").arg(hash).arg(&archive).output().unwrap().stdout;
-    let hash = String::from_utf8(hash).unwrap().split_whitespace().next().unwrap().to_owned();
-    json!({ "url": format!("file://{}", archive.display()), "sha256": hash })
+    let hash = format!("{:x}", Sha256::digest(fs::read(&archive).unwrap()));
+    // A path of Windows begins with its drive.
+    let path = archive.to_str().unwrap().replace('\\', "/");
+    json!({ "url": format!("file:///{}", path.trim_start_matches('/')), "sha256": hash })
 }
 
 #[tokio::test]

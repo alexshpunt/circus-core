@@ -17,7 +17,7 @@ pub mod name;
 mod options;
 mod outbox;
 pub mod pi;
-mod platform;
+pub mod platform;
 pub mod process;
 pub mod profiles;
 mod program;

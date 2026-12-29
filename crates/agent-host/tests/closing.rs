@@ -1,5 +1,4 @@
 //! An agent closes the helpers that it needs no more.
-#![cfg(unix)]
 
 mod common;
 

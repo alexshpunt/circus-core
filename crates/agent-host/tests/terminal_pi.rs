@@ -1,5 +1,4 @@
 //! The terminal of a Pi session, as `hc` uses it: a fake Pi process and a fake Herdr Core.
-#![cfg(unix)]
 
 mod common;
 
@@ -23,7 +22,7 @@ fn hosts(name: &'static str) -> Hosts {
 }
 
 async fn open(run: &Run) -> String {
-    let opened = run.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
+    let opened = run.request(1, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
     opened["sessionId"].as_str().unwrap().to_owned()
 }
 

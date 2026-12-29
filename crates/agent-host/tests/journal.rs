@@ -1,5 +1,4 @@
 //! What a window gets that connects while the host works.
-#![cfg(unix)]
 
 use std::{
     fs::{self, File},

@@ -1,5 +1,4 @@
 //! Sessions of ACP agents that outlive their host, each in its own process.
-#![cfg(unix)]
 
 mod common;
 

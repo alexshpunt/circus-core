@@ -1,5 +1,4 @@
 //! The whole way of a Pi session through the host, with a fake Pi process.
-#![cfg(unix)]
 
 mod common;
 
@@ -38,7 +37,7 @@ fn answer(run: &Run, question: &Value, confirmed: bool) {
 #[tokio::test]
 async fn open_question_comes_again_after_a_replay() {
     let (run, session, question) = until_question("pi-question-again").await;
-    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
     run.request(6, "session/resume", params.clone()).await;
     let asked = |record: &Value| record["message"]["method"] == "elicitation/create";
     let again = run.wait_for(|record| {
@@ -85,7 +84,7 @@ async fn replay_has_the_ids_of_the_live_messages() {
     run.wait_until_idle().await;
     let live = run.records();
 
-    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
     run.request(3, "session/resume", params).await;
 
     let ids = |records: &[Value]| -> std::collections::BTreeSet<String> {
@@ -126,11 +125,11 @@ async fn session_can_be_forked_after_its_answer_live_and_after_a_replay() {
         |record: &Value| update(record)["messageId"] == *message && update(record)["content"]["text"] == "Done";
     assert!(live.iter().any(is_answer), "{message}");
 
-    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
     run.request(3, "session/resume", params).await;
     assert_eq!(cursors_after_answers(&run.records()[live.len()..]), cursors);
 
-    let fork = |cursor: &str| json!({ "sessionId": session, "cwd": "/tmp", "mcpServers": [], "cursorId": cursor });
+    let fork = |cursor: &str| json!({ "sessionId": session, "cwd": std::env::temp_dir(), "mcpServers": [], "cursorId": cursor });
     let forked = run.request(4, "session/fork", fork(cursor)).await;
     assert_eq!(forked["sessionId"], format!("{session}-fork"), "{forked}");
     run.send(5, "session/fork", fork("after:gone"));
@@ -147,7 +146,7 @@ async fn session_with_half_of_an_emoji_opens_again() {
     run.wait_until_idle().await;
     let live = run.records().len();
 
-    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
     run.request(3, "session/resume", params).await;
     let is_answer = |record: &Value| update(record).to_string().contains("Flag \u{fffd}");
     assert!(run.records()[live..].iter().any(is_answer));
@@ -196,7 +195,7 @@ async fn session_goes_back_before_a_message_during_the_work() {
     // The place is gone with the message.
     run.send(5, "session/rewind", json!({ "sessionId": session, "cursorId": cursor }));
     assert!(run.answer_to(5).await["error"].is_object());
-    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
     run.request(6, "session/resume", params).await;
     let later = &run.records()[records.len()..];
     let is_message = |record: &&Value| !update(record)["messageId"].is_null() || !update(record)["anchor"].is_null();
@@ -211,7 +210,7 @@ async fn message_of_an_extension_is_marked_live_and_in_a_replay() {
     run.wait_until_idle().await;
     let live = run.records();
 
-    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
     run.request(3, "session/resume", params).await;
 
     let marks = |records: &[Value]| -> Vec<(String, bool)> {

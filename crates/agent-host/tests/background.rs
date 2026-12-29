@@ -1,5 +1,4 @@
 //! The terminals that Pi runs in the background, with a fake Pi process and a fake Herdr Core.
-#![cfg(unix)]
 
 mod common;
 

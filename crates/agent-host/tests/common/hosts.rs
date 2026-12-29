@@ -25,9 +25,12 @@ pub const GO: &str = "\x1b[200~Go\x1b[201~\r";
 pub const ESCAPE: &str = "\x1b";
 pub const PATIENCE: Duration = Duration::from_secs(15);
 
+#[cfg(unix)]
 pub const CORE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-core.mjs");
+#[cfg(windows)]
+pub const CORE: &str = env!("CARGO_BIN_EXE_fake-core");
 /// The files of all sessions together.
-const SHARED: [&str; 2] = ["circus-host", "host.sock"];
+const SHARED: [&str; 3] = ["circus-host", "circus-host.exe", "host.sock"];
 
 pub struct Hosts {
     name: &'static str,
@@ -140,7 +143,11 @@ impl Hosts {
             None => fs::remove_file(&terminal).unwrap(),
         }
         let pid = fs::read_to_string(format!("{terminal}.pid")).unwrap();
-        assert!(Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status().unwrap().success());
+        #[cfg(unix)]
+        let killed = Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status();
+        #[cfg(windows)]
+        let killed = Command::new("taskkill").args(["/F", "/T", "/PID", &pid]).status();
+        assert!(killed.unwrap().success());
     }
 
     /// Whether the fake Core has a command to start the terminal again.
@@ -156,8 +163,16 @@ impl Hosts {
     /// Ends the agent alone, as a crash does.
     pub fn crash_agent(&self) {
         let keeper = fs::read_to_string(format!("{}.pid", self.terminal())).unwrap();
-        let status = Command::new("pkill").args(["-KILL", "-P", &keeper]).status().unwrap();
-        assert!(status.success());
+        #[cfg(unix)]
+        let killed = Command::new("pkill").args(["-KILL", "-P", &keeper]).status();
+        #[cfg(windows)]
+        let killed = {
+            let children =
+                format!("Get-CimInstance Win32_Process -Filter \"ParentProcessId={keeper} AND Name='node.exe'\"");
+            let kill = format!("{children} | ForEach-Object {{ Stop-Process -Force -Id $_.ProcessId }}");
+            Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &kill]).status()
+        };
+        assert!(killed.unwrap().success());
     }
 
     pub fn has_terminal(&self) -> bool {

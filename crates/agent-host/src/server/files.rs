@@ -142,7 +142,10 @@ impl Names {
         let walk = WalkBuilder::new(folder).hidden(false).filter_entry(move |entry| !is_git(entry.file_name())).build();
         // A folder that nobody may read has no names. The others still count.
         let files = walk.flatten().filter(|entry| entry.file_type().is_some_and(|kind| !kind.is_dir()));
-        let mut names = files.filter_map(|file| Some(file.path().strip_prefix(folder).ok()?.to_str()?.to_owned()));
+        let mut names = files.filter_map(|file| {
+            let parts = file.path().strip_prefix(folder).ok()?.iter().map(OsStr::to_str);
+            Some(parts.collect::<Option<Vec<_>>>()?.join("/"))
+        });
 
         let mut first: Vec<_> = names.by_ref().take(most).collect();
         first.sort();
@@ -200,7 +203,7 @@ mod tests {
     fn a_path_starts_where_its_writer_means() {
         let whole = |path: &str, within: &str| {
             let wanted = Wanted { path: path.into(), within: within.into() };
-            wanted.whole_path(Path::new("/home/ann")).to_str().unwrap().to_owned()
+            wanted.whole_path(Path::new("/home/ann"))
         };
         for (path, within, expected) in [
             ("src/pay.js", "/work/shop", "/work/shop/src/pay.js"),
@@ -213,7 +216,7 @@ mod tests {
             ("", "/work/shop", "/work/shop"),
             ("~draft.md", "/work", "/work/~draft.md"),
         ] {
-            assert_eq!(whole(path, within), expected, "{path} in {within}");
+            assert_eq!(whole(path, within), Path::new(expected), "{path} in {within}");
         }
     }
 }

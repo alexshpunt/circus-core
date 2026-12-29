@@ -26,17 +26,24 @@ const eventsOf = (folder) => `${folder}.events`;
 const linesOf = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
 const read = (terminal) => JSON.parse(readFileSync(terminal, "utf8"));
 
-function pid(terminal) {
-  const number = Number(readFileSync(part(terminal, "pid"), "utf8"));
+const isWindows = process.platform === "win32";
+
+function runs(number) {
   try {
     process.kill(number, 0);
-    return number;
+    return true;
   } catch {
-    return undefined;
+    return false;
   }
 }
 
+function pid(terminal) {
+  const number = Number(readFileSync(part(terminal, "pid"), "utf8"));
+  return runs(number) ? number : undefined;
+}
+
 function start(terminal, [file, ...rest]) {
+  if (isWindows) return startOnWindows(terminal, [file, ...rest]);
   // Open in both directions, so that the program never sees the end of its keys.
   const keys = openSync(part(terminal, "keys"), "r+");
   const screen = openSync(part(terminal, "screen"), "a");
@@ -46,6 +53,28 @@ function start(terminal, [file, ...rest]) {
   const child = spawn(file, rest, { cwd, detached: true, stdio: [keys, screen, screen], env });
   writeFileSync(part(terminal, "pid"), String(child.pid));
   child.unref();
+}
+
+/** A program there gets a console and its keys from `common/windows_core.rs`. */
+function startOnWindows(terminal, program) {
+  const { PATH, PATHEXT, SystemRoot, TEMP, USERPROFILE } = process.env;
+  const env = { PATH, PATHEXT, SystemRoot, TEMP, USERPROFILE, HC_TERMINAL_ID: terminal };
+  rmSync(part(terminal, "pid"), { force: true });
+  const { cwd } = read(terminal);
+  const words = ["--terminal", terminal, ...program];
+  spawn(process.env.FAKE_CORE, words, { cwd, detached: true, stdio: "ignore", env }).unref();
+  waitUntil(() => existsSync(part(terminal, "pid")));
+}
+
+/** Asks the program and everything that it started to end. */
+function stop(terminal, number) {
+  if (isWindows) writeFileSync(part(terminal, "stop"), "");
+  else process.kill(-number, "SIGTERM");
+}
+
+function waitUntil(isTrue) {
+  const clock = new Int32Array(new SharedArrayBuffer(4));
+  while (!isTrue()) Atomics.wait(clock, 0, 0, 10);
 }
 
 function shell() {
@@ -78,7 +107,7 @@ const commands = {
     const [name, value] = after("--label").split("=");
     const labels = { [name]: value };
     writeFileSync(terminal, JSON.stringify({ labels, cwd: after("--cwd"), keep: words.includes("--keep") }));
-    execFileSync("mkfifo", [part(terminal, "keys")]);
+    if (!isWindows) execFileSync("mkfifo", [part(terminal, "keys")]);
     start(terminal, program);
   },
   get() {
@@ -93,10 +122,9 @@ const commands = {
     writeFileSync(address, JSON.stringify({ ...read(address), recovery }));
   },
   sleep() {
-    process.kill(-pid(address), "SIGTERM");
+    stop(address, pid(address));
     // Returns when the program is gone, as the core does.
-    const clock = new Int32Array(new SharedArrayBuffer(4));
-    while (pid(address)) Atomics.wait(clock, 0, 0, 10);
+    waitUntil(() => !pid(address));
   },
   wake() {
     if (!pid(address)) start(address, read(address).recovery);
@@ -116,8 +144,8 @@ const commands = {
       return;
     }
     const running = pid(address);
-    if (running) process.kill(-running, "SIGTERM");
-    for (const name of ["pid", "keys", "screen"]) rmSync(part(address, name));
+    if (running) stop(address, running);
+    for (const name of ["pid", "keys", "screen"]) rmSync(part(address, name), { force: true });
     rmSync(address);
   },
   rm() {
@@ -145,13 +173,15 @@ const commands = {
     console.log(JSON.stringify({ id, ...answer }));
   },
   events() {
-    const test = process.ppid;
+    // On Windows the program that runs this script stands between them.
+    const test = Number(process.env.FAKE_CORE_PARENT ?? process.ppid);
+    const isAlone = () => (isWindows ? !runs(test) || !runs(process.ppid) : process.ppid !== test);
     const isOurs = (name) => name.startsWith("circus-") && name.endsWith(`-${test}-terminals.events`);
     // Each host of the test writes its own file, so a new line is not always the last one of all.
     const told = new Map();
     console.log(JSON.stringify({ terminals: [] }));
     setInterval(() => {
-      if (process.ppid !== test) process.exit();
+      if (isAlone()) process.exit();
       for (const name of readdirSync(tmpdir()).filter(isOurs)) {
         const lines = linesOf(`${tmpdir()}/${name}`);
         for (const line of lines.slice(told.get(name))) console.log(line);
