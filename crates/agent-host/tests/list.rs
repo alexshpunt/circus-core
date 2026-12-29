@@ -45,7 +45,7 @@ impl Core {
 
     /// The result of one change.
     fn change(&self, change: Value) -> Value {
-        let id = uuid::Uuid::new_v4().to_string();
+        let id = uuid::Uuid::now_v7().to_string();
         self.run(&id, json!([change]))["results"][0].clone()
     }
 
