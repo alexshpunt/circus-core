@@ -92,7 +92,7 @@ Circus brings the extension `voice`, which turns a recording into text and makes
 
 ### Programs for the agents
 
-Agents can use four programs without an install by the user, as commands of `hc`. After its start, the host installs them in the background ([programs](./src/programs/mod.rs), [install.mjs](./src/programs/install.mjs)), and the built-in extension [programs](./src/extensions/commands/built-in/programs/core.ts) adds the commands.
+Agents can use five programs without an install by the user, as commands of `hc`. After its start, the host installs them in the background ([programs](./src/programs/mod.rs), [install.mjs](./src/programs/install.mjs)), and the built-in extension [programs](./src/extensions/commands/built-in/programs/core.ts) adds the commands.
 
 | Command | Program | For |
 | --- | --- | --- |
@@ -100,9 +100,11 @@ Agents can use four programs without an install by the user, as commands of `hc`
 | `hc desktop` | [desktop-axi](https://github.com/alexshpunt/desktop-axi) | the windows of Windows, only in WSL |
 | `hc github` | [gh-axi](https://github.com/alexshpunt/gh-axi), with [gh](https://cli.github.com) | GitHub |
 | `hc linear` | [linear-axi](https://github.com/alexshpunt/linear-axi) | Linear |
+| `hc websearch` | [websearch-axi](https://github.com/alexshpunt/websearch-axi), with a key of [Serper](https://serper.dev), Brave, Tavily, Exa or Parallel | the web and pictures |
 
-- **Each program has only one name.** The programs are not in `PATH`, and `hc` always starts its own fixed version. Another version that the user installed stays as it is. Our three programs name the commands of `hc` in their texts, and the text for the agents explains this for agent-browser.
+- **Each program has only one name.** The programs are not in `PATH`, and `hc` always starts its own fixed version. Another version that the user installed stays as it is. Our four programs name the commands of `hc` in their texts, and the text for the agents explains this for agent-browser.
 - **Downloads** have a fixed version and a checksum. They need Node.js 24 or later and about 1 GB, mostly for Chrome and the driver of desktop-axi. After a failure the host tries again, first after a minute and later once a day. The command tells the reason to the agent, and `agents.log` has it too.
+- **The web search** needs a key of one service. The user adds it on the page **Web search** in Settings of Circus or with `hc search-services connect`, and chooses there which service searches. The keys are in `~/.circus/websearch-keys.json`, see [`core.keys`](../../docs/extensions.md). If the chosen service has no pictures, another one with a key finds them.
 - **Chrome** needs libraries and fonts that a small Linux does not have. The installer takes them with `apt-get` from the servers of the distribution and unpacks them into its own folder. This needs no password and does not change the system. On a Linux without `apt-get`, `hc browser` is there only if the system has these libraries.
 - **Each chat has a browser and windows of its own.** An agent without a chat has them for its terminal. The browser ends after 30 minutes without a command. `AGENT_BROWSER_SESSION`, `AGENT_BROWSER_IDLE_TIMEOUT_MS` and `DESKTOP_AXI_SESSION` change this.
 - **The text for the agents** is an extension with the name `programs`. It names only programs that are there.

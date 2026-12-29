@@ -761,6 +761,67 @@ Options:
   -h, --help  Print help
 ```
 
+## hc search-services connect
+
+```text
+Try the key of a service and save it
+
+Usage: hc search-services connect [OPTIONS] <service>
+
+Options:
+  --key <KEY>  The key. The user gets it on the page of the service
+  --json       JSON output even in a terminal
+  --help       Print help
+```
+
+## hc search-services credit
+
+```text
+Show what is left at the services with a key
+
+Usage: hc search-services credit [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc search-services forget
+
+```text
+Delete the key of a service
+
+Usage: hc search-services forget [OPTIONS] <service>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc search-services show
+
+```text
+Show which services can search the web, and which one does it
+
+Usage: hc search-services show [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc search-services use
+
+```text
+Search the web with this service
+
+Usage: hc search-services use [OPTIONS] <service>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
 ## hc send
 
 ```text
@@ -957,4 +1018,14 @@ Arguments:
 Options:
       --json  JSON output even in a terminal
   -h, --help  Print help
+```
+
+## hc websearch
+
+```text
+Search the web and pictures
+
+Usage: hc websearch [ARGS]...
+
+The program reads its arguments itself.
 ```

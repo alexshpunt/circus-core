@@ -22,6 +22,7 @@ const PROGRAMS = {
   desktop: { folder: "desktop-axi-0.1.3", install: installDesktop },
   github: { folder: "gh-axi-0.3.0", install: installGitHub },
   linear: { folder: "linear-axi-0.4.4", install: installLinear },
+  websearch: { folder: "websearch-axi-0.2.1", install: installWebsearch },
 };
 const FILES = {
   browser: {
@@ -47,6 +48,10 @@ const FILES = {
   linear: {
     url: "https://github.com/alexshpunt/linear-axi/releases/download/v0.4.4/hc-linear.tgz",
     sha256: "0a5f48869be94f6a80c10db3b0e4178455300213ec58736a1b2bd28246fbb7b4",
+  },
+  websearch: {
+    url: "https://github.com/alexshpunt/websearch-axi/releases/download/v0.2.1/websearch-axi.tgz",
+    sha256: "7145529fbd932a2231597fae56f12cbf23223b6b95388bf059c0b7d53ddd5219",
   },
 };
 
@@ -109,6 +114,16 @@ async function installGitHub(folder, command) {
 async function installLinear(folder, command) {
   await unpack(await download(FILES.linear, folder), folder);
   await writeCommand(command, [`exec node ${quoted(path.join(folder, "package/dist/bin.js"))} "$@"`]);
+  await run(command, ["--help"], { timeout: MINUTE });
+}
+
+async function installWebsearch(folder, command) {
+  await unpack(await download(FILES.websearch, folder), folder);
+  await writeCommand(command, [
+    // Its texts show this name.
+    "export WEBSEARCH_COMMAND='hc websearch'",
+    `exec node ${quoted(path.join(folder, "package/bin/websearch-axi"))} "$@"`,
+  ]);
   await run(command, ["--help"], { timeout: MINUTE });
 }
 

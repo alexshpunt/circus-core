@@ -437,6 +437,36 @@ async fn an_extension_keeps_a_key_that_only_the_user_can_read() {
 }
 
 #[tokio::test]
+async fn the_user_chooses_who_searches_the_web_among_the_services_with_a_key() {
+    let home = Home::new("search-services");
+    let code = "
+        process.env.HOME = context.folder;
+        globalThis.fetch = async (url, { headers }) => {
+            const isRight = Object.values(headers).some((value) => value.endsWith('right'));
+            // Brave has this status for each answer, also for a wrong key.
+            if (url.includes('brave')) {
+                return Response.json(isRight ? {} : { error: { code: 'SUBSCRIPTION_TOKEN_INVALID' } }, { status: 422 });
+            }
+            return Response.json({ balance: 1200 }, { status: isRight ? 200 : 403 });
+        };";
+    home.add("stand-in", code);
+    home.text("stand-in").await;
+
+    assert_eq!(home.failure("search-services use brave").await.0, "no_key");
+    for service in ["serper", "brave"] {
+        assert_eq!(home.failure(&format!("search-services connect {service} --key wrong")).await.0, "bad_key");
+        home.text(&format!("search-services connect {service} --key right")).await;
+    }
+    let first = async || home.text("search-services show").await.lines().next().unwrap().to_owned();
+    assert!(first().await.starts_with("Serper"), "a second key does not change who searches");
+    home.text("search-services use brave").await;
+    assert!(first().await.starts_with("Brave"));
+    assert!(home.text("search-services credit").await.contains("1,200"));
+    home.text("search-services forget brave").await;
+    assert!(first().await.starts_with("Serper"));
+}
+
+#[tokio::test]
 async fn a_program_reads_its_words_itself_and_starts_in_the_terminal_of_the_caller() {
     let home = Home::new("program");
     let start = "async ({ folder }) => ({ file: '/bin/echo', args: ['-n'], env: { FOLDER: folder } })";
