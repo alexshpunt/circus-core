@@ -92,6 +92,10 @@ pub struct State {
     pub waiting: HashMap<(String, u32), usize>,
     /// Waited runs and kills that hold a `--rm` terminal until they have its result.
     pub waited_removals: HashSet<u32>,
+    /// Of those, the runs whose caller may still come back after the core restarted.
+    pub unclaimed_runs: HashSet<u32>,
+    /// What each terminal printed since the core restarted, while callers may still come back.
+    pub since_restart: Option<HashMap<u32, Vec<u8>>>,
     /// A message was typed into this agent while it worked (so it sits in its
     /// queue) and no wait of its has returned since: who sent it.
     pub messages: HashMap<u32, Option<String>>,
@@ -231,6 +235,9 @@ impl Drop for StateGuard<'_> {
 }
 
 const SAVE_SOON: Duration = Duration::from_secs(2);
+/// How long after a start the callers whose waits the restart cut off may come back. `hc` looks
+/// for the new core for 10 s, and a loaded machine needs more.
+const CALLERS_RETURN: Duration = Duration::from_secs(30);
 /// At most one reconnect per holder in this long: a failure that comes back is not retried.
 const RELINK_GAP: Duration = Duration::from_secs(5);
 /// How long a reconnect waits for the holder's welcome.
