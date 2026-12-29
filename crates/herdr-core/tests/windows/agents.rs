@@ -64,6 +64,7 @@ async fn an_agent_works_on_through_a_restart_a_crash_and_an_update_of_the_core()
 
     let mut window = open(&exe, &s).await;
     let mut hosts = vec![window.journal_name().await];
+    assert_eq!(window.get("/agents").await[2]["id"], "pi");
     let question = window.journal().await.until(asks).await;
     let (asked, session) = (question["id"].clone(), question["params"]["sessionId"].clone());
 
