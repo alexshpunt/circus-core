@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { setTimeout } from "node:timers/promises";
 
 // The installer reads the home folder when it loads.
 const home = mkdtempSync(join(tmpdir(), "circus-home-"));
@@ -45,9 +46,17 @@ test("the installer and what it started end with the host", async () => {
   const child = spawn(process.execPath, ["--input-type=module", "--eval", code], { detached: true });
   const [printed] = await once(child.stdout, "data");
   child.stdin.end();
-  // Also the program closed its output.
   await once(child, "close");
-  assert.throws(() => process.kill(Number(printed), 0));
+  // The program has an output of its own, so it can be there for a moment after the installer.
+  const isThere = () => {
+    try {
+      return process.kill(Number(printed), 0);
+    } catch {
+      return false;
+    }
+  };
+  for (let left = 100; isThere() && left; left--) await setTimeout(50);
+  assert.equal(isThere(), false);
 });
 
 test("a Chrome that an interrupted install left is replaced, and one of the user stays", async () => {
