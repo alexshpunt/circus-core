@@ -123,7 +123,7 @@ async function installBrowser(folder, command) {
 
 /** Chrome can start and then end at the first text, for example without fonts. */
 async function tryBrowser(folder, command) {
-  const options = { timeout: MINUTE, env: { ...process.env, AGENT_BROWSER_SESSION: "circus-install" } };
+  const options = { timeout: MINUTE, env: { ...process.env, AGENT_BROWSER_SESSION: "circus-install", AGENT_BROWSER_IDLE_TIMEOUT_MS: `${MINUTE}` } };
   const picture = path.join(folder, "try.png");
   try {
     await run(command, ["open", "data:text/html,<h1>Circus</h1>"], options);
@@ -213,6 +213,12 @@ async function writeCommand(file, lines) {
   await rename(next, file);
 }
 
+/** The host holds the other end of the input. The installer leads a process group, so its programs end too. */
+export function endWithHost() {
+  process.stdin.on("end", () => process.kill(0, "SIGKILL")).resume();
+  process.stdin.unref();
+}
+
 function quoted(text) {
   return `'${text.replaceAll("'", `'\\''`)}'`;
 }
@@ -222,6 +228,7 @@ function reason(error) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  endWithHost();
   const [root, name, place] = process.argv.slice(2);
   await install(root, name, place).catch((error) => {
     console.error(reason(error));

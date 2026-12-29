@@ -195,10 +195,10 @@ impl Programs {
     async fn install_one(&self, program: Program, place: &str) -> Result<()> {
         let context = || format!("write {}", self.folder.display());
         fs::create_dir_all(&self.folder).with_context(context)?;
-        let installer = self.folder.join("install.mjs");
-        fs::write(&installer, INSTALLER).with_context(context)?;
-        let output = Command::new("node")
-            .arg(&installer)
+        let script = self.folder.join("install.mjs");
+        fs::write(&script, INSTALLER).with_context(context)?;
+        let mut installer = Command::new("node")
+            .arg(&script)
             .arg(&self.folder)
             .args([program.command(), place])
             .current_dir(&self.folder)
@@ -207,10 +207,15 @@ impl Programs {
             .env("PATH", &self.path)
             // Without it, Node.js ignores the proxy of the user.
             .env("NODE_USE_ENV_PROXY", "1")
-            .stdin(Stdio::null())
-            .kill_on_drop(true)
-            .output();
-        let output = timeout(INSTALL_LIMIT, output).await.context("it took too long")?.context("run Node.js")?;
+            // The installer and its programs end with this pipe, also when the host is killed.
+            .stdin(Stdio::piped())
+            .process_group(0)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .context("run Node.js")?;
+        let _pipe = installer.stdin.take();
+        let output = timeout(INSTALL_LIMIT, installer.wait_with_output()).await.context("it took too long")??;
         if !output.status.success() {
             bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
         }
