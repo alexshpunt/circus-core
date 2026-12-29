@@ -30,8 +30,8 @@ const FILES = {
     sha256: "a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526",
   },
   desktop: {
-    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.0/desktop-axi.tgz",
-    sha256: "7aa57aac3a12fb66cba6c384c9ef2a246ea2609cc8d3ffb1db50141a5901785c",
+    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.1/desktop-axi.tgz",
+    sha256: "649098c6e0e504e241b4b0a61208319dbddf75f9a9a228f763d616a762471426",
   },
 };
 
