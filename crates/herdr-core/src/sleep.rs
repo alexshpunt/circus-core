@@ -405,7 +405,7 @@ impl Core {
     async fn launch_wake(self: &Arc<Self>, id: u32, operation: &WakeReceiver) -> Result<(), RpcError> {
         self.flush_saved().await?;
         self.ensure_holder().await.map_err(|e| RpcError::new("unavailable", e.to_string(), "retry wake"))?;
-        let base = crate::platform::program_env().await;
+        let base = crate::agents::program_env(&self.paths).await;
         let spawn = {
             let mut st = self.lock();
             if !st.wake_ops.get(&id).is_some_and(|tx| tx.subscribe().same_channel(operation)) {

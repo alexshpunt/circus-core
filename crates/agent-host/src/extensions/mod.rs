@@ -20,6 +20,7 @@ use tokio::sync::watch;
 use self::brought::{Brought, write_files};
 use crate::{
     name::Name,
+    programs::Programs,
     stored::write_json,
     summaries::{Settings, SettingsFile},
 };
@@ -85,6 +86,8 @@ struct Sources {
     brought: PathBuf,
     /// Pi keeps its settings there.
     home: PathBuf,
+    /// The host itself tells the agents about these.
+    programs: Option<Arc<Programs>>,
 }
 
 /// Whether an extension is on, and what the agent has to know while it is.
@@ -119,13 +122,19 @@ impl From<Vec<Extension>> for Extensions {
 }
 
 impl Extensions {
-    /// The ones that the interface left in the file `brought`, and the ones among the packages of Pi.
-    pub fn open(brought: PathBuf) -> Self {
-        env::home_dir().map(|home| Self::open_in(home, brought)).unwrap_or_default()
+    /// The ones that the interface left in the file `brought`, the ones among the packages of Pi, and the programs of
+    /// the host.
+    pub fn open(brought: PathBuf, programs: Arc<Programs>) -> Self {
+        let Some(home) = env::home_dir() else { return Self::default() };
+        Self::from_sources(Sources { brought, home, programs: Some(programs) })
     }
 
     pub fn open_in(home: PathBuf, brought: PathBuf) -> Self {
-        let extensions = Self { sources: Some(Sources { brought, home }), ..Self::default() };
+        Self::from_sources(Sources { brought, home, programs: None })
+    }
+
+    fn from_sources(sources: Sources) -> Self {
+        let extensions = Self { sources: Some(sources), ..Self::default() };
         extensions.read_again();
         extensions
     }
@@ -166,7 +175,8 @@ impl Sources {
         let brought: Vec<Extension> = serde_json::from_str(&brought).unwrap_or_default();
         let installed = installed::find(&self.home.join(".pi/agent"), &self.home);
         let mut names = HashSet::new();
-        let all = brought.into_iter().chain(installed);
+        let programs = self.programs.as_ref().and_then(|programs| programs.extension());
+        let all = brought.into_iter().chain(installed).chain(programs);
         all.filter(|extension| names.insert(extension.name.clone())).collect()
     }
 }

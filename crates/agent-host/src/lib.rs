@@ -21,6 +21,7 @@ pub mod pi;
 pub mod process;
 pub mod profiles;
 mod program;
+pub mod programs;
 pub mod schema;
 pub mod server;
 mod stored;

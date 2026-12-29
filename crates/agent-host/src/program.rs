@@ -1,6 +1,7 @@
 //! The two programs of this crate: the host, a child of Herdr Core, and the keeper of one session.
 
 use std::{
+    env,
     fs::{self, DirBuilder, File, TryLockError},
     io,
     os::unix::fs::DirBuilderExt,
@@ -25,6 +26,7 @@ use crate::{
     keeper::{self, Door, Keepers},
     list::List,
     pi::Recordings,
+    programs::{self, Programs, System},
     schema::Schema,
     server::{self, Host},
     summaries::SettingsFile,
@@ -40,7 +42,18 @@ const LAST_LINES_LIMIT: Duration = Duration::from_secs(5);
 /// Runs until the program is over. Call it first: it changes how this process uses memory.
 pub fn main(arguments: Vec<String>) -> Result<()> {
     share_one_heap();
-    run(&arguments.iter().map(String::as_str).collect::<Vec<_>>())
+    let arguments: Vec<_> = arguments.iter().map(String::as_str).collect();
+    if let ["host", _, folder, _] = arguments[..] {
+        offer_programs(Path::new(folder));
+    }
+    run(&arguments)
+}
+
+/// Everything that the host starts finds the programs of Circus.
+fn offer_programs(folder: &Path) {
+    let path = env::var("PATH").unwrap_or_default();
+    // SAFETY: no other thread runs yet.
+    unsafe { env::set_var("PATH", programs::add_to_path(&path, folder)) };
 }
 
 /// By default, glibc gives each thread a heap of its own. A chat needs much memory for a moment when it opens,
@@ -78,12 +91,18 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let journal = Arc::new(Journal::create(&folder.join("journal"))?);
     println!("Journal: {}", journal.path().display());
 
-    let extensions = Extensions::open(folder.join("extensions.json"));
+    let path = env::var("PATH").unwrap_or_default();
+    let programs = Arc::new(Programs::new(folder, &path, System::here()));
+    let extensions = Extensions::open(folder.join("extensions.json"), programs.clone());
     let bridge = write_bridge(folder)?;
     let recordings = folder.join("recordings");
     let extend = |agent: AgentSpec| agent.extended_by(extensions.clone(), &bridge).recording_to(recordings.clone());
 
     let settings = Arc::new(SettingsFile::open(&folder.join("settings.json"))?);
+    if !settings.get().extensions_off.iter().any(|name| name == programs::NAME) {
+        let known = extensions.clone();
+        tokio::spawn(programs.keep_installed(move || known.read_again()));
+    }
     let reach = Reach { core: core.to_owned(), host: socket.to_owned() };
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
 

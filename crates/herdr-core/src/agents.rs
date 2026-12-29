@@ -27,6 +27,21 @@ fn folder(paths: &Paths) -> PathBuf {
     paths.state.join("agents")
 }
 
+/// The environment of the core for a program in a terminal, with the programs that the host has for all agents.
+pub async fn program_env(paths: &Paths) -> std::collections::BTreeMap<String, String> {
+    #[allow(unused_mut)]
+    let mut env = crate::platform::program_env().await;
+    #[cfg(unix)]
+    if folder(paths).is_dir()
+        && let Some(path) = env.get_mut("PATH")
+    {
+        *path = agent_host::programs::add_to_path(path, &folder(paths));
+    }
+    #[cfg(not(unix))]
+    let _ = paths;
+    env
+}
+
 /// The commands of the extensions that the interface brings. The host makes this folder.
 pub fn brought(paths: &Paths) -> PathBuf {
     folder(paths).join("brought")
@@ -108,8 +123,8 @@ mod platform {
     const HEALTHY: Duration = Duration::from_secs(60);
     /// Marks of the program that started the core. With them an agent thinks that it runs inside another agent.
     const FOREIGN: [&str; 5] = ["HERDR", "HC_", "PI_", "CLAUDE", "CODEX_THREAD"];
-    /// These lead the commands of the host to this core.
-    const OWN: [&str; 2] = ["HC_SESSION", "HC_SOCKET"];
+    /// These lead the commands of the host to this core. The last one stops the install of programs for the agents.
+    const OWN: [&str; 3] = ["HC_SESSION", "HC_SOCKET", "HC_NO_PROGRAMS"];
 
     static RUNS: AtomicBool = AtomicBool::new(false);
 
