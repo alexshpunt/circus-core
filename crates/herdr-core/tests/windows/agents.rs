@@ -3,9 +3,10 @@
 use super::window::Window;
 use super::*;
 
-/// Starts a core that finds a fake Pi first. Like npm, it is a script for cmd.
+/// Starts a core that finds a fake Pi first. It is a script for cmd in a folder of a
+/// user with a Russian name.
 fn start_with_pi(exe: &Path, s: &Session) {
-    let bin = s.root.join("agents bin");
+    let bin = s.root.join("Мои программы");
     std::fs::create_dir(&bin).unwrap();
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\agent-host\tests\fake-pi.mjs");
     std::fs::write(bin.join("pi.cmd"), format!("@node \"{}\" %*\r\n", script.display())).unwrap();
@@ -58,9 +59,15 @@ async fn an_agent_works_on_through_a_restart_a_crash_and_an_update_of_the_core()
     let s = Session::new();
     let exe = installed(&s);
     start_with_pi(&exe, &s);
-    let started = hc(&exe, &s, &["agents", "start", "--agent", "pi", "Go"]);
+    let project = s.root.join("Мой проект");
+    std::fs::create_dir(&project).unwrap();
+    let start = at(&exe, &s).args(["agents", "start", "--agent", "pi", "Go"]).current_dir(&project).output().unwrap();
+    assert!(start.status.success(), "{start:?}\n{}", log(&s));
+    let started: Value = serde_json::from_slice(&start.stdout).unwrap();
     let terminal = started["terminal"].as_str().unwrap();
-    let keeper = hc(&exe, &s, &["get", terminal])["pid"].as_u64().unwrap();
+    let shown = hc(&exe, &s, &["get", terminal]);
+    assert!(shown["cwd"].as_str().unwrap().ends_with("Мой проект"), "{shown}");
+    let keeper = shown["pid"].as_u64().unwrap();
 
     let mut window = open(&exe, &s).await;
     let mut hosts = vec![window.journal_name().await];
