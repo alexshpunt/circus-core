@@ -877,6 +877,23 @@ pub struct WaitParams {
     /// See `terminal.send`.
     #[arg(skip)]
     pub caller: Option<String>,
+    /// This wait goes on for one that a restart of the core cut off: `output` also
+    /// matches what was printed since the restart.
+    #[arg(skip)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resumed: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct RunWaitParams {
+    /// The value of the label `hc.run` that the run was started with.
+    pub run: String,
+    /// The machine of the run, as in `terminal.run`.
+    pub on: Option<String>,
+    /// Seconds before it checks in (default: config `wait_timeout`, else 180).
+    pub timeout: Option<f64>,
+    /// See `terminal.send`.
+    pub caller: Option<String>,
 }
 
 #[derive(clap::Args, Serialize, Deserialize, JsonSchema)]

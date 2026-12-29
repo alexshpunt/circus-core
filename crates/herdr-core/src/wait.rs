@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// Output kept for `output` matching.
-const SEEN_MAX: usize = 64 * 1024;
+pub(crate) const SEEN_MAX: usize = 64 * 1024;
 
 impl State {
     pub(crate) fn take_message(&mut self, waiter: u32) -> Option<Option<String>> {
@@ -23,6 +23,8 @@ pub struct WaitSpec {
     pub timeout: Duration,
     /// End at once if this turn already ended (a wait right after a send).
     pub after_turn: Option<u64>,
+    /// `output` also matches what was printed since the core restarted.
+    pub resumed: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug)]
@@ -149,7 +151,7 @@ impl Core {
     pub async fn wait(&self, id: u32, spec: WaitSpec, waiter: Option<u32>) -> WaitResult {
         let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
         let (out_tx, mut output) = tokio::sync::mpsc::unbounded_channel();
-        let start = {
+        let (start, printed) = {
             let mut st = self.lock();
             self.subscribe(
                 &mut st,
@@ -159,11 +161,17 @@ impl Core {
             if spec.output.is_some() {
                 st.output_watch.entry(id).or_default().push(out_tx.clone());
             }
-            st.reg.terminals.get(&id).cloned()
+            let printed = st.since_restart.as_ref().filter(|_| spec.resumed).and_then(|all| all.get(&id)).cloned();
+            (st.reg.terminals.get(&id).cloned(), printed.unwrap_or_default())
         };
         let _registered = Registered { core: self, id, events: tx, output: out_tx };
         let result =
             |ended: bool, reason: &str, word: Option<Option<String>>| self.wait_result(id, ended, reason, word);
+        let mut held = Vec::new();
+        let mut seen = text_of(&mut held, &printed);
+        if spec.output.as_deref().is_some_and(|needle| seen.contains(needle)) {
+            return result(true, "output", None);
+        }
         if start.as_ref().is_some_and(|t| matches!(t.state.as_str(), "asleep" | "waking")) {
             return result(false, "asleep", None);
         }
@@ -185,8 +193,6 @@ impl Core {
         }
         let deadline = tokio::time::Instant::now() + spec.timeout;
         let mut prev = crate::status::state(&start).map(String::from);
-        let mut seen = String::new();
-        let mut held = Vec::new();
         loop {
             let changed = self.changed.notified();
             tokio::pin!(changed);

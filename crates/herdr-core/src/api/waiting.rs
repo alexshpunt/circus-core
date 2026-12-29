@@ -25,7 +25,7 @@ pub(super) async fn terminal_wait(core: Ctx<'_>, p: WaitParams) -> Result<WaitRe
     // still waits for it), dropped once a wait ends unless a newer send replaced it.
     let key = p.caller.clone().filter(|_| bare).map(|c| (c, id));
     let after_turn = key.as_ref().and_then(|k| core.lock().last_send.get(k).copied());
-    let spec = WaitSpec { output: p.output, timeout, after_turn };
+    let spec = WaitSpec { output: p.output, timeout, after_turn, resumed: p.resumed };
     let r = watched(core, p.caller.clone(), id, spec).await;
     if r.ended
         && let Some(k) = key
@@ -163,6 +163,7 @@ pub(super) async fn wait_children_everywhere(
         output: None,
         timeout: p.timeout,
         caller: p.caller.clone(),
+        resumed: p.resumed,
     };
     let (c, m) = (core.clone(), mode.to_string());
     let here = (Some(parent), address.clone());

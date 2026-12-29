@@ -36,6 +36,7 @@ impl Core {
     /// At startup: adopt from every holder still running. Live records no holder
     /// runs any more ended with it (a reboot, a killed holder).
     pub(super) fn attach_all(self: &Arc<Self>) -> io::Result<()> {
+        self.expect_callers();
         let prefix = self.holder_prefix();
         let sockets = platform::holder_endpoints(&self.paths.holder_socket, &prefix)?;
         let mut adopted = HashSet::new();
@@ -99,14 +100,43 @@ impl Core {
         self.sweep_in_background(leftovers.filter_map(|t| t.scope.clone()).collect());
         crate::exec::sweep_leftovers(&self.paths.state);
         crate::put::sweep(&self.paths.state);
-        // Waits don't survive a core restart, so nothing can still hold these results.
-        let removed: Vec<_> = st.reg.terminals.values().filter(|t| t.rm && !t.is_live()).map(|t| t.id()).collect();
+        // Only the caller of a run that was live can still come back for its result.
+        let removed: Vec<_> = st
+            .reg
+            .terminals
+            .values()
+            .filter(|t| t.rm && !t.is_live() && !st.unclaimed_runs.contains(&t.id()))
+            .map(|t| t.id())
+            .collect();
         for id in removed {
             self.remove(&mut st, id);
         }
         self.prune(&mut st);
         self.save(&st);
         Ok(())
+    }
+
+    /// Keeps for `CALLERS_RETURN` what a caller needs whose wait the restart cut off: the
+    /// `--rm` terminals of its runs, and the output that it missed.
+    fn expect_callers(&self) {
+        let mut st = self.lock();
+        let runs = st.reg.terminals.values().filter(|t| t.rm && t.is_live());
+        let runs: HashSet<u32> = runs.filter(|t| t.labels.contains_key(crate::api::RUN_MARK)).map(|t| t.id()).collect();
+        st.waited_removals.extend(&runs);
+        st.unclaimed_runs = runs;
+        st.since_restart = Some(HashMap::new());
+    }
+
+    /// Ends `expect_callers` after its time.
+    pub(crate) async fn forget_callers(self: Arc<Self>) {
+        tokio::time::sleep(CALLERS_RETURN).await;
+        let mut st = self.lock();
+        st.since_restart = None;
+        for id in std::mem::take(&mut st.unclaimed_runs) {
+            st.waited_removals.remove(&id);
+            self.remove_if_done(&mut st, id);
+        }
+        self.save(&st);
     }
 
     /// Takes over one holder and adopts what it runs; a core endpoint is skipped.

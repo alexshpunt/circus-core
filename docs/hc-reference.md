@@ -408,6 +408,9 @@ cannot observe them.
   login without ending their programs. Viewing a healthy SSH core does not
   replace it, and lock/unlock does not rotate holders. Cores installed before
   this session metadata need an update or explicit restart once.
+- A waiting `hc run` or `hc wait` goes on after a restart, with the rest of its time, and starts
+  nothing again. `hc wait <machine>/<t> --output X` does not: wait again. After `hc send` or
+  `hc keys`, read the terminal before you send again: the text may have arrived.
 - Updates and `hc server restart` keep the environment the core started with.
   Run `hc server restart --fresh` from a terminal outside Herdr to use that shell's
   environment for new terminals without ending running programs. Existing

@@ -366,6 +366,7 @@ pub fn route(core: &Core, method: &str, params: &Value) -> Result<Option<(To, Va
     let to = if matches!(
         method,
         "terminal.run"
+            | "terminal.run_wait"
             | "terminal.list"
             | "server.sleep_settings"
             | "machine.exec"
@@ -469,8 +470,7 @@ pub(super) fn deadline_for(core: &Core, method: &str, params: &Value) -> Duratio
     if method == "agents.start" {
         return config.machine_timeout() + crate::agents::START_LIMIT;
     }
-    let waits =
-        method == "terminal.wait" || (params["wait"] == true && matches!(method, "terminal.run" | "terminal.send"));
+    let waits = waits(method, params);
     let wait = match params["timeout"].as_f64() {
         Some(secs) => secs,
         None => config.wait_timeout.unwrap_or(180.0),
@@ -483,7 +483,8 @@ pub(super) fn deadline_for(core: &Core, method: &str, params: &Value) -> Duratio
 }
 
 fn waits(method: &str, params: &Value) -> bool {
-    method == "terminal.wait" || (params["wait"] == true && matches!(method, "terminal.run" | "terminal.send"))
+    matches!(method, "terminal.wait" | "terminal.run_wait")
+        || (params["wait"] == true && matches!(method, "terminal.run" | "terminal.send"))
 }
 
 pub(super) fn line_lost(e: &RpcError) -> bool {
@@ -495,9 +496,17 @@ pub(super) fn line_lost(e: &RpcError) -> bool {
 /// started with; its output is read once it is done.
 async fn forward_waiting(core: &Core, m: &Machine, method: &str, mut params: Value) -> Result<Value, RpcError> {
     let deadline = tokio::time::Instant::now() + deadline_for(core, method, &params);
-    let mark = (method == "terminal.run").then(crate::platform::random_hex);
-    if let Some(mark) = &mark {
-        params["labels"]["hc.run"] = mark.clone().into();
+    let mark = match method {
+        // The caller marks it too, to find it after a restart of this core.
+        "terminal.run" => {
+            let given = params["labels"][crate::api::RUN_MARK].as_str().map(String::from);
+            Some(given.unwrap_or_else(crate::platform::random_hex))
+        }
+        "terminal.run_wait" => params["run"].as_str().map(String::from),
+        _ => None,
+    };
+    if method == "terminal.run" {
+        params["labels"][crate::api::RUN_MARK] = mark.clone().into();
     }
     let first = match forward_once(core, m, method, params.clone()).await {
         Err(e) if line_lost(&e) && method != "terminal.send" => e,
@@ -521,7 +530,9 @@ async fn forward_waiting(core: &Core, m: &Machine, method: &str, mut params: Val
         if target.is_none()
             && let Some(mark) = &mark
         {
-            let found = forward_once(core, m, "terminal.list", json!({"all": true, "labels": {"hc.run": mark}})).await;
+            let found =
+                forward_once(core, m, "terminal.list", json!({"all": true, "labels": {(crate::api::RUN_MARK): mark}}))
+                    .await;
             target = found.ok().and_then(|r| r["terminals"][0]["address"].as_str().map(String::from));
             if target.is_none() {
                 return Err(first); // it never started there
@@ -537,7 +548,7 @@ async fn forward_waiting(core: &Core, m: &Machine, method: &str, mut params: Val
             other => other?,
         };
         return Ok(match method {
-            "terminal.run" => {
+            "terminal.run" | "terminal.run_wait" => {
                 let mut record = forward_once(core, m, "terminal.get", json!({"terminal": local})).await?;
                 let read = json!({"terminal": local, "lines": crate::api::FINISHED_LINES});
                 let text =

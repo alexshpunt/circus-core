@@ -2,6 +2,70 @@
 
 use super::*;
 
+/// The label of a run that its caller waits for. When the core restarts, or the line to a machine
+/// drops, the caller finds the terminal of its run by it.
+pub(crate) const RUN_MARK: &str = "hc.run";
+
+/// Waits on for a run of an earlier `terminal.run` whose reply was lost. Starts nothing.
+pub(super) async fn terminal_run_wait(core: Ctx<'_>, p: RunWaitParams) -> Result<RunResult, RpcError> {
+    let timeout = wait_timeout(core, p.timeout)?;
+    let (t, removal) = {
+        let mut st = core.lock();
+        let found = st.reg.terminals.values().find(|t| t.labels.get(RUN_MARK) == Some(&p.run));
+        let t = found.cloned().ok_or_else(|| {
+            RpcError::new("not_found", "no terminal has this run", "it did not start, or its terminal was removed")
+        })?;
+        let was_told = t.turn > 0 || t.first_task_turn.is_some() || t.first_message.is_some();
+        if t.template.is_some() && !was_told {
+            return Err(RpcError::new(
+                "unavailable",
+                format!("the core restarted before {} had its first message", t.address),
+                format!("it runs: hc read {0}, then hc send {0} <task>", t.address),
+            ));
+        }
+        let removal = t.rm.then(|| {
+            st.unclaimed_runs.remove(&t.id());
+            st.waited_removals.insert(t.id());
+            RemoveAfterRun { core, id: t.id() }
+        });
+        (t, removal)
+    };
+    let id = t.id();
+    let spec = WaitSpec { output: None, timeout, after_turn: t.first_task_turn, resumed: true };
+    let (wait, output) = finished_run(core, p.caller, id, spec).await;
+    let terminal = Public(record(core, id)?);
+    drop(removal);
+    core.flush_saved().await?;
+    Ok(RunResult {
+        terminal,
+        first_message: t.first_message,
+        wait: Some(wait),
+        output: Some(output),
+        observer_input: None,
+        input_notifications: None,
+        env_replace: None,
+        channel: None,
+        automatic_input: None,
+        resize_notifications: None,
+        loss_notifications: None,
+        paint_end: None,
+    })
+}
+
+/// Waits for a run, then reads what its terminal shows.
+async fn finished_run(core: Ctx<'_>, caller: Option<String>, id: u32, spec: WaitSpec) -> (WaitResult, String) {
+    let result = watch(core, caller.clone(), id, spec).await;
+    let full_screen = core.lock().screens.get(&id).is_some_and(|s| s.alt_screen());
+    let read = ReadParams {
+        terminal: crate::terminals::address(id),
+        caller: None,
+        lines: if full_screen { 0 } else { FINISHED_LINES },
+    };
+    let text = tail(terminal_read(core, read).await.map(|r| r.text).unwrap_or_default(), id);
+    has_seen(core, caller.as_deref(), id);
+    (result, text)
+}
+
 pub(super) async fn terminal_run(core: Ctx<'_>, mut p: RunParams) -> Result<RunResult, RpcError> {
     let attach = match p.attach.take() {
         Some(req) => {
@@ -76,21 +140,11 @@ pub(super) async fn terminal_run(core: Ctx<'_>, mut p: RunParams) -> Result<RunR
         Some(timeout) => {
             // A template's task: wait for the turn it started, not the idle before it.
             let after_turn = first_message.as_ref().and_then(|f| f.turn);
-            let spec = WaitSpec { output: None, timeout, after_turn };
+            let spec = WaitSpec { output: None, timeout, after_turn, resumed: false };
             tokio::select! {
                 biased;
                 () = crate::server::request_cancelled() => Err(crate::server::cancelled()),
-                r = watch(core, caller.clone(), id, spec) => {
-                    let full_screen = core.lock().screens.get(&id).is_some_and(|s| s.alt_screen());
-                    let read = ReadParams {
-                        terminal: crate::terminals::address(id),
-                        caller: None,
-                        lines: if full_screen { 0 } else { FINISHED_LINES },
-                    };
-                    let text = tail(terminal_read(core, read).await.map(|r| r.text).unwrap_or_default(), id);
-                    has_seen(core, caller.as_deref(), id);
-                    Ok((Some(r), Some(text)))
-                }
+                (wait, output) = finished_run(core, caller.clone(), id, spec) => Ok((Some(wait), Some(output))),
             }
         }
     };
