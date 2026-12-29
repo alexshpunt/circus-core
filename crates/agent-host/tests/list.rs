@@ -408,7 +408,8 @@ fn check_restored(core: &Core, copy: &Value) {
 
 #[test]
 fn a_missing_damaged_or_empty_file_comes_back_from_the_backup() {
-    let damages: [(&str, fn(&PathBuf)); 3] = [
+    type Damage = fn(&PathBuf);
+    let damages: [(&str, Damage); 3] = [
         ("missing", |file| fs::remove_file(file).unwrap()),
         ("damaged", |file| fs::write(file, "This is no database. ".repeat(500)).unwrap()),
         ("empty", |file| fs::write(file, "").unwrap()),
