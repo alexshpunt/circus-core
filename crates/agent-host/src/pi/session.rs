@@ -69,6 +69,8 @@ struct State {
     terminals: HashMap<String, Shell>,
     /// How many prompts were commands that leave no message in Pi.
     handled_commands: usize,
+    /// How many compactions the user asked for that Pi did not end yet.
+    asked_compactions: usize,
     /// How many changes of an option run. Their answers give all options.
     option_changes: usize,
     /// The user closes the session: what Pi does not answer any more is no news.
@@ -118,6 +120,7 @@ impl Session {
             last_entry: None,
             terminals: HashMap::new(),
             handled_commands: 0,
+            asked_compactions: 0,
             option_changes: 0,
             closes: false,
             held: false,
@@ -498,6 +501,7 @@ impl Session {
                 self.sink.answer(&prompt.request, Err(failure));
                 return;
             }
+            state.asked_compactions += 1;
             state.next_handled_command()
         };
         self.show_handled(&prompt, &message, prompt.cause);
@@ -508,6 +512,9 @@ impl Session {
         }
         // The events of the compaction already tell the interface how it ended.
         let _ = self.call(command, prompt.cause).await;
+        let mut state = self.state();
+        state.asked_compactions -= 1;
+        self.send_next(&mut state);
     }
 
     async fn read(self: Arc<Self>, mut output: mpsc::UnboundedReceiver<Output>) {
@@ -661,6 +668,7 @@ impl Session {
             }
             _ => {}
         }
+        self.send_next(&mut state);
     }
 
     fn receive_answer(self: &Arc<Self>, mut record: Value) {
@@ -680,7 +688,10 @@ impl Session {
         let seq = self.rpc.receive_answer(record);
 
         if let Some(error) = error {
-            if let Some(prompt) = state.queue.refused() {
+            // The prompt and the start of the compaction crossed.
+            if state.translator.compacts() {
+                state.queue.postponed();
+            } else if let Some(prompt) = state.queue.refused() {
                 let failure = Failure::internal(error).caused_by(seq);
                 self.sink.answer(&prompt.request, Err(failure));
             }
@@ -875,7 +886,9 @@ impl Session {
     }
 
     fn send_next(&self, state: &mut State) {
-        while let Some(prompt) = state.queue.next() {
+        while state.takes_prompts()
+            && let Some(prompt) = state.queue.next()
+        {
             let id = self.rpc.new_id();
             match self.rpc.send(&id, prompt.command.clone(), prompt.cause) {
                 Ok(()) => state.queue.submitted(id, prompt),
@@ -973,6 +986,10 @@ async fn follow_background(session: Weak<Session>, mut terminals: watch::Receive
 }
 
 impl State {
+    fn takes_prompts(&self) -> bool {
+        self.asked_compactions == 0 && self.translator.takes_prompts()
+    }
+
     /// Pi does not store these prompts, so their messages are missing in a replay.
     fn next_handled_command(&mut self) -> String {
         self.handled_commands += 1;

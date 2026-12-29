@@ -3,8 +3,11 @@
 // "jump <folder>" first moves the session to that folder. After one with "more", an extension and then the user in
 // the terminal write a message each, in the same millisecond. One that starts with "just" is a turn without work.
 // With the bridge, an extension takes voice messages after a change of the model.
+// After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
+// that comes before the end of the run is lost then, and one during a compaction is refused.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { setTimeout as wait } from "node:timers/promises";
 
 const print = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
 const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
@@ -36,6 +39,8 @@ let aborts = 0;
 let queued = false;
 let moreCalls = [];
 let writesMore = false;
+let settles = false;
+let compacts = false;
 
 const stream = (assistantMessageEvent) => print({ type: "message_update", assistantMessageEvent });
 const keep = (entry) => {
@@ -51,6 +56,24 @@ const compact = () => {
   print({ type: "compaction_end", reason: "threshold", result: { summary: "Went" }, aborted: false, willRetry: false });
   keep({ type: "compaction", summary: "Went" });
 };
+
+async function compactSlowly() {
+  compacts = true;
+  print({ type: "compaction_start", reason: "manual" });
+  await wait(100);
+  compacts = false;
+  print({ type: "compaction_end", reason: "manual", result: { summary: "Went" }, aborted: false, willRetry: false });
+}
+
+async function settleSlowly() {
+  settles = true;
+  print({ type: "agent_end", messages: [] });
+  await wait(100);
+  const compaction = compactSlowly();
+  settles = false;
+  print({ type: "agent_settled", aborted: false });
+  await compaction;
+}
 
 // The session gets a new file, and only its first line tells the new folder.
 function jumpTo(folder) {
@@ -133,6 +156,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (isExtended) print({ type: "extension_ui_request", id: "v1", method: "setStatus", statusKey: "circus:voice", statusText: '{"message":true}' });
     return respond(large);
   }
+  if (type === "prompt" && settles) return;
+  if (type === "prompt" && compacts) return print({ type: "response", id, command: type, success: false, error: "Pi compacts" });
+  if (type === "compact") return compactSlowly().then(() => respond({ summary: "Went" }));
   if (type === "prompt" && rest.message.includes("queue")) {
     // The end of a background command wakes Pi. It works already, but tells it later.
     queued = true;
@@ -171,6 +197,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     respond({ disposition: "started" });
     print({ type: "agent_start" });
     show({ ...user, content: rest.message, timestamp: 600 + entries.length });
+    if (rest.message === "just slow") return settleSlowly();
     return print({ type: "agent_settled", aborted: false });
   }
   if (type === "prompt") {

@@ -47,6 +47,8 @@ pub struct Translator {
     rewinds: bool,
     ids: MessageIds,
     agent_works: bool,
+    /// The run ended, but Pi did not settle yet: it can still retry or compact, and its extensions finish their work.
+    settles: bool,
     compacts: bool,
     /// The assistant message that Pi streams now, or the last one.
     current_message: String,
@@ -78,6 +80,7 @@ impl Translator {
             folder,
             ids: MessageIds::default(),
             agent_works: false,
+            settles: false,
             compacts: false,
             current_message: String::new(),
             streamed: HashMap::new(),
@@ -136,7 +139,10 @@ impl Translator {
                 Skipped("The notice about the retry and the end of the compaction say this")
             }
             "turn_start" | "turn_end" => Skipped("ACP has no model turns, only the work of the session"),
-            "agent_end" => Skipped("Pi can still retry or compact: agent_settled ends the work"),
+            "agent_end" => {
+                self.settles = true;
+                Skipped("Pi can still retry or compact: agent_settled ends the work")
+            }
             "entry_appended" => self.append_entry(&event["entry"]),
             _ => Unknown,
         }
@@ -163,6 +169,17 @@ impl Translator {
 
     pub fn is_running(&self) -> bool {
         self.agent_works || self.compacts
+    }
+
+    /// Whether Pi compacts the conversation now. It refuses a prompt then.
+    pub fn compacts(&self) -> bool {
+        self.compacts
+    }
+
+    /// Whether a prompt is safe in Pi now. While Pi settles, it puts a prompt aside without an answer, and loses it if
+    /// an extension starts a compaction in that time.
+    pub fn takes_prompts(&self) -> bool {
+        !self.settles && !self.compacts
     }
 
     /// The state that the interface must know now, with the reason of the last stop if the session is idle.
@@ -313,6 +330,7 @@ impl Translator {
     }
 
     fn start(&mut self) -> Translation {
+        self.settles = false;
         if self.agent_works {
             return Translation::Skipped("The session already runs: Pi continues after a retry");
         }
@@ -323,6 +341,7 @@ impl Translator {
 
     fn settle(&mut self, event: &Value) -> Vec<Value> {
         self.agent_works = false;
+        self.settles = false;
         if event["aborted"] == true {
             self.last_stop = json!({ "stopReason": "cancelled" });
         }

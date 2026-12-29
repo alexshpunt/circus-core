@@ -263,6 +263,57 @@ async fn work_that_pi_starts_by_itself_after_a_stop_is_stopped_until_the_next_pr
     run.agent.stop().await;
 }
 
+/// Opens a session with a fake Pi.
+async fn open(name: &str) -> (Run, String) {
+    let run = Run::start(name, Protocol::PiRpc, "fake-pi.mjs").await;
+    let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
+    let session = text(&opened["sessionId"]);
+    (run, session)
+}
+
+fn prompt(session: &str, message: &str) -> Value {
+    json!({ "sessionId": session, "prompt": [{ "type": "text", "text": message }] })
+}
+
+/// The texts of the user in the conversation.
+fn messages(run: &Run) -> Vec<String> {
+    let records = run.records();
+    let updates = records.iter().map(update).filter(|update| update["sessionUpdate"] == "user_message");
+    updates.map(|update| text(&update["content"][0]["text"])).collect()
+}
+
+#[tokio::test]
+async fn prompts_at_the_end_of_a_run_reach_pi_after_the_compaction_that_starts_there() {
+    let (run, session) = open("pi-settles").await;
+    run.request(2, "session/prompt", prompt(&session, "just slow")).await;
+    run.wait_for(|record| record["native"]["type"] == "agent_end").await;
+
+    run.send(3, "session/prompt", prompt(&session, "just one"));
+    run.send(4, "session/prompt", prompt(&session, "just two"));
+    for request in [3, 4] {
+        let answer = run.answer_to(request).await;
+        assert!(answer["error"].is_null(), "{answer}");
+    }
+    assert_eq!(messages(&run), ["just slow", "just one", "just two"]);
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn prompts_during_a_compaction_wait_for_its_end() {
+    let (run, session) = open("pi-compacts").await;
+    run.send(2, "session/prompt", prompt(&session, "/compact"));
+    run.send(3, "session/prompt", prompt(&session, "just one"));
+    run.wait_for(|record| record["native"]["type"] == "compaction_start").await;
+    run.send(4, "session/prompt", prompt(&session, "just two"));
+
+    for request in [2, 3, 4] {
+        let answer = run.answer_to(request).await;
+        assert!(answer["error"].is_null(), "{answer}");
+    }
+    assert_eq!(messages(&run), ["/compact", "just one", "just two"]);
+    run.agent.stop().await;
+}
+
 #[tokio::test]
 async fn closed_session_has_no_process_and_can_be_closed_again() {
     let (run, session, _) = until_question("pi-close").await;
