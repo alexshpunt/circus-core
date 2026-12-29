@@ -354,7 +354,7 @@ async fn hello(core: Ctx<'_>, p: HelloParams) -> Result<HelloResult, RpcError> {
                     .into_iter()
                     .flatten(),
             )
-            .chain(crate::agents::FEATURE)
+            .chain([crate::agents::FEATURE])
             .map(str::to_owned)
             .collect(),
         login_session: core.login_session,

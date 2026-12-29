@@ -1,6 +1,6 @@
 //! Windows terminals: ConPTY, command-line quoting, and process jobs.
 
-use super::windows::{ProcessIdentity, Stream, check, wide};
+use super::windows::{ProcessIdentity, Stream, check, resolve, wide};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::fs::File;
@@ -72,7 +72,9 @@ struct PseudoConsole(std::sync::Mutex<Option<usize>>);
 
 impl PseudoConsole {
     fn close(&self) {
-        if let Some(hpc) = self.0.lock().unwrap_or_else(|p| p.into_inner()).take() {
+        // Closing can take seconds, and a resize must not wait for it.
+        let hpc = self.0.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(hpc) = hpc {
             // A console exists only if ConPTY loaded.
             if let Ok(api) = conpty() {
                 unsafe { (api.close)(hpc as HPCON) };
@@ -176,23 +178,6 @@ fn batch_line(script: &Path, args: &[String]) -> io::Result<String> {
     }
     line.push('"');
     Ok(line)
-}
-
-pub(super) fn resolve(program: &str, path: &str, exts: &str) -> Option<PathBuf> {
-    let with_exts = |base: PathBuf| -> Option<PathBuf> {
-        if base.extension().is_some() && base.is_file() {
-            return Some(base);
-        }
-        exts.split(';')
-            .filter(|e| !e.is_empty())
-            .map(|e| PathBuf::from(format!("{}{e}", base.display())))
-            .find(|p| p.is_file())
-    };
-    let p = Path::new(program);
-    if p.components().count() > 1 || p.is_absolute() {
-        return with_exts(p.to_path_buf());
-    }
-    std::env::split_paths(path).find_map(|dir| with_exts(dir.join(program)))
 }
 
 /// One argument as Windows' command line parsing reads it back.
@@ -370,19 +355,29 @@ impl Pty {
         if !identity.is_alive() { Some(false) } else { result }
     }
 
-    /// Ctrl+C through the console for an interrupt; anything harder ends the
-    /// whole job (Windows has no hangup or terminate to ask with).
+    /// Ctrl+C through the console for an interrupt. A hangup or terminate closes the console: its programs hear
+    /// CTRL_CLOSE_EVENT and can save their work. Only a kill ends the whole job at once.
     pub fn signal(&self, _pid: u32, signal: i32) {
-        if signal == super::signal::INT {
-            let _ = (&self.input).write_all(b"\x03");
-        } else {
-            unsafe { TerminateJobObject(self.job.as_raw_handle() as HANDLE, 1) };
+        match signal {
+            super::signal::INT => {
+                let _ = (&self.input).write_all(b"\x03");
+            }
+            super::signal::HUP | super::signal::TERM => {
+                let console = self.console.clone();
+                // Before Windows 11 24H2, this returns only after the programs ended.
+                std::thread::spawn(move || console.close());
+            }
+            _ => self.end_job(),
         }
+    }
+
+    fn end_job(&self) {
+        unsafe { TerminateJobObject(self.job.as_raw_handle() as HANDLE, 1) };
     }
 
     pub fn hang_up(&self, _pid: u32, still_open: bool) {
         if still_open {
-            unsafe { TerminateJobObject(self.job.as_raw_handle() as HANDLE, 1) };
+            self.end_job();
         }
     }
 }

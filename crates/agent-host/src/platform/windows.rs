@@ -20,6 +20,7 @@ use tokio::{
     signal::windows::{CtrlClose, CtrlShutdown, ctrl_close, ctrl_shutdown},
 };
 use uuid::Uuid;
+use windows_support::resolve;
 use windows_sys::{
     Win32::{
         Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, GetFileInformationByHandle},
@@ -157,7 +158,11 @@ pub fn is_program(file: &Path) -> bool {
 
 /// The host has no console. Without this flag each program would open a window.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
-    let mut command = Command::new(program);
+    let program = program.as_ref();
+    // By itself, the start of a program finds only `.exe` files.
+    let variable = |name| env::var(name).unwrap_or_default();
+    let found = program.to_str().and_then(|name| resolve(name, &variable("PATH"), &variable("PATHEXT")));
+    let mut command = Command::new(found.as_deref().map_or(program, Path::as_os_str));
     command.creation_flags(CREATE_NO_WINDOW);
     command
 }
