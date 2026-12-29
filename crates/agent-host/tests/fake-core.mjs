@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 
 const [command, ...words] = process.argv.slice(2);
 const [address] = words;
@@ -84,7 +84,7 @@ function shell() {
     process.exit(2);
   }
   const folder = readFileSync(`${cwd}/core`, "utf8");
-  const terminal = `${folder}/${after("--label").match(/"id":"([^"]+)"/)[1]}`;
+  const terminal = join(folder, after("--label").match(/"id":"([^"]+)"/)[1]);
   const [name, value] = after("--label").split(/=(.*)/s);
   const record = { address: terminal, labels: { [name]: value }, state: "live", cwd, output: "$" };
   writeFileSync(terminal, JSON.stringify(record));
@@ -103,7 +103,7 @@ const commands = {
     if (end < 0) return shell();
     const folder = `${program[2]}-terminals`;
     mkdirSync(folder, { recursive: true });
-    const terminal = `${folder}/t${readdirSync(folder).length}`;
+    const terminal = join(folder, `t${readdirSync(folder).length}`);
     const [name, value] = after("--label").split("=");
     const labels = { [name]: value };
     writeFileSync(terminal, JSON.stringify({ labels, cwd: after("--cwd"), keep: words.includes("--keep") }));

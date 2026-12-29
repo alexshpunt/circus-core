@@ -6,7 +6,7 @@ use std::{
     collections::BTreeMap,
     fs,
     net::SocketAddr,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     sync::Arc,
     time::{Duration, Instant},
@@ -215,7 +215,7 @@ fn archive(home: &Folder, text: &str) -> Value {
 #[tokio::test]
 async fn an_extension_tells_the_agents_of_its_package_when_it_is_there() {
     let machine = Machine::start("extensions-packages").await;
-    let folder = machine.home.0.join("packages/studio/tools/current");
+    let folder = machine.home.0.join("packages/studio/tools/current").components().collect::<PathBuf>();
     let bring = async |package: &Value| {
         let studio =
             json!({ "name": "studio", "instructions": ["Read {tools}/guide.md"], "packages": { "tools": package } });
@@ -437,7 +437,7 @@ async fn an_agent_without_the_ability_gets_no_instructions() {
 #[test]
 fn the_bridge_hands_the_instructions_to_pi() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bridge.test.mjs");
-    let output = Command::new("node").args(["--test", script]).output().unwrap();
+    let output = Command::new("node").arg(script).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
 }
 

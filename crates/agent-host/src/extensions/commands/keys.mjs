@@ -1,5 +1,5 @@
-// The keys of services that an extension uses. On Windows with WSL they are encrypted for the account of the user, as
-// Windows does it for the passwords of the user. On another system only the user can read the file.
+// The keys of services that an extension uses. On Windows and in its WSL they are encrypted for the account of the user,
+// as Windows does it for the passwords of the user. On another system only the user can read the file.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { readJson, refusal, writeJson } from "./json-files.mjs";
 
 // A service of the host does not have the folders of Windows in its PATH.
-const POWERSHELL = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
+const WINDOWS = process.platform === "win32" ? process.env.SystemRoot : "/mnt/c/Windows";
+const POWERSHELL = `${WINDOWS}/System32/WindowsPowerShell/v1.0/powershell.exe`;
 const LIMIT_MS = 30_000;
 const ENCRYPT =
   "$in = [Console]::In.ReadToEnd().Trim(); ConvertFrom-SecureString (ConvertTo-SecureString $in -AsPlainText -Force)";
@@ -19,8 +20,9 @@ const DECRYPT =
 function runInWindows(script, input) {
   return new Promise((resolve, reject) => {
     const child = spawn(POWERSHELL, ["-NoProfile", "-NonInteractive", "-Command", script], {
-      cwd: "/mnt/c",
+      cwd: WINDOWS,
       timeout: LIMIT_MS,
+      windowsHide: true,
       stdio: ["pipe", "pipe", "ignore"],
     });
     let output = "";

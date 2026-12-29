@@ -416,7 +416,7 @@ async fn an_extension_knows_the_chat_of_the_agent_that_calls_it() {
 async fn an_extension_keeps_a_key_that_only_the_user_can_read() {
     let home = Home::new("keys");
     let code = "
-        process.env.HOME = context.folder;
+        process.env.HOME = process.env.USERPROFILE = context.folder;
         const before = await core.keys.get('gifs');
         await core.keys.set('gifs', 'secret');
         const kept = await core.keys.get('gifs');

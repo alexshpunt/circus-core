@@ -164,9 +164,13 @@ async fn the_next_host_knows_the_terminals_and_no_agent_does() {
 async fn a_start_that_fails_tells_the_reason() {
     let (hosts, folder) = (Hosts::new("shells-fail", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-fail"));
     let window = Window::open(&hosts, &folder).await;
-    let wanted = json!({ "id": Uuid::now_v7(), "chat": "refused", "folder": "/no/such/folder" }).to_string();
+    let missing = folder.0.join("missing");
+    let wanted = json!({ "id": Uuid::now_v7(), "chat": "refused", "folder": missing }).to_string();
     let answer = exchange(window.address, "POST", "/shells", "", &wanted).await;
-    assert!(answer.starts_with("HTTP/1.1 502") && answer.contains("no folder /no/such/folder"), "{answer}");
+    assert!(
+        answer.starts_with("HTTP/1.1 502") && answer.contains("no folder ") && answer.contains("missing"),
+        "{answer}"
+    );
     assert_eq!(window.listed().await, Vec::new());
     assert_eq!(window.start("refused").await["number"], 1);
 }

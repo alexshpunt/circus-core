@@ -48,7 +48,8 @@ fn journals(folder: &Path) -> io::Result<Vec<(Timestamp, u64)>> {
         let file = file?;
         let time = file.file_name().to_str().and_then(|name| DateTime::strptime(NAME_FORMAT, name).ok());
         if let Some(time) = time.and_then(|time| TimeZone::UTC.to_timestamp(time).ok()) {
-            journals.push((time, file.metadata()?.len()));
+            // The entry itself can have an old size on Windows, as long as the file is open.
+            journals.push((time, fs::metadata(file.path())?.len()));
         }
     }
     Ok(journals)

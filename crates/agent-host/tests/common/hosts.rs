@@ -146,7 +146,7 @@ impl Hosts {
         #[cfg(unix)]
         let killed = Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status();
         #[cfg(windows)]
-        let killed = Command::new("taskkill").args(["/F", "/T", "/PID", &pid]).status();
+        let killed = Command::new("taskkill").args(["/F", "/PID", &pid]).status();
         assert!(killed.unwrap().success());
     }
 
