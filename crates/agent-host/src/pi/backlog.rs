@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::keeper::{Past, Pipe, Record};
+use crate::{
+    json_line,
+    keeper::{Past, Pipe, Record},
+};
 
 /// What the forgotten events said, for the next host.
 #[derive(Debug, Serialize, Deserialize)]
@@ -61,7 +64,7 @@ impl Backlog {
         let mut records: Vec<Value> = standing.cloned().collect();
 
         for Record { pipe, line } in past.records {
-            let Ok(record) = serde_json::from_str::<Value>(&line) else {
+            let Ok(record) = json_line::parse(&line) else {
                 continue;
             };
             match (pipe, record["type"].as_str().unwrap_or_default()) {
