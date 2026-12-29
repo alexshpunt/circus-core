@@ -35,6 +35,8 @@ const FILES = {
   },
 };
 
+/** agent-browser puts Chrome there. */
+const CHROME_FOLDER = path.join(homedir(), ".agent-browser/browsers");
 /** What Chrome needs and a small Linux does not have. `apt-get` adds what these packages need. */
 const CHROME_PACKAGES = [
   "libasound2", "libatk-bridge2.0-0", "libatk1.0-0", "libatspi2.0-0", "libcairo2", "libcups2", "libdbus-1-3",
@@ -83,9 +85,7 @@ async function installBrowser(folder, command) {
   const program = await download(FILES.browser, folder);
   await chmod(program, 0o755);
   await unpack(await download(FILES.browserPackage, folder), folder);
-  if (!(await findChrome())) await run(program, ["install"], { timeout: 20 * MINUTE });
-  const chrome = await findChrome();
-  if (!chrome) throw new Error("agent-browser installed no Chrome");
+  const chrome = await installChrome(program, folder);
 
   const libraries = path.join(folder, "libraries");
   const lines = [
@@ -121,9 +121,24 @@ async function installBrowser(folder, command) {
   await tryBrowser(folder, command);
 }
 
+/** agent-browser takes a half-unpacked Chrome for a complete one, so a mark stays until the end of the install. */
+export async function installChrome(program, folder) {
+  const begun = path.join(folder, "chrome-begun");
+  if (existsSync(begun)) await rm(CHROME_FOLDER, { recursive: true, force: true });
+  if (!(await findChrome())) {
+    await writeFile(begun, "");
+    await run(program, ["install"], { timeout: 20 * MINUTE });
+    await rm(begun);
+  }
+  const chrome = await findChrome();
+  if (!chrome) throw new Error("agent-browser installed no Chrome");
+  return chrome;
+}
+
 /** Chrome can start and then end at the first text, for example without fonts. */
 async function tryBrowser(folder, command) {
-  const options = { timeout: MINUTE, env: { ...process.env, AGENT_BROWSER_SESSION: "circus-install", AGENT_BROWSER_IDLE_TIMEOUT_MS: `${MINUTE}` } };
+  const own = { AGENT_BROWSER_SESSION: "circus-install", AGENT_BROWSER_IDLE_TIMEOUT_MS: `${MINUTE}` };
+  const options = { timeout: MINUTE, env: { ...process.env, ...own } };
   const picture = path.join(folder, "try.png");
   try {
     await run(command, ["open", "data:text/html,<h1>Circus</h1>"], options);
@@ -135,9 +150,8 @@ async function tryBrowser(folder, command) {
 }
 
 async function findChrome() {
-  const folder = path.join(homedir(), ".agent-browser/browsers");
-  const versions = await readdir(folder).catch(() => []);
-  return versions.map((version) => path.join(folder, version, "chrome")).find((file) => existsSync(file));
+  const versions = await readdir(CHROME_FOLDER).catch(() => []);
+  return versions.map((version) => path.join(CHROME_FOLDER, version, "chrome")).find((file) => existsSync(file));
 }
 
 async function missingLibraries(program, folders = "") {

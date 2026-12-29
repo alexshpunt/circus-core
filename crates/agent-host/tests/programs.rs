@@ -123,7 +123,7 @@ fn the_folders_come_into_the_path_only_once() {
 }
 
 #[test]
-fn the_installer_takes_only_the_expected_file() {
+fn the_tests_of_the_installer_pass() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/install.test.mjs");
     let output = Command::new("node").args(["--test", script]).output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));

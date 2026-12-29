@@ -3,12 +3,17 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { download } from "../src/programs/install.mjs";
+
+// The installer reads the home folder when it loads.
+const home = mkdtempSync(join(tmpdir(), "circus-home-"));
+process.env.HOME = home;
+const { download, installChrome } = await import("../src/programs/install.mjs");
+test.after(() => rmSync(home, { recursive: true }));
 
 test("a file with another checksum does not stay, and a good one is not downloaded again", async (t) => {
   const folder = mkdtempSync(join(tmpdir(), "circus-install-"));
@@ -43,4 +48,26 @@ test("the installer and what it started end with the host", async () => {
   // Also the program closed its output.
   await once(child, "close");
   assert.throws(() => process.kill(Number(printed), 0));
+});
+
+test("a Chrome that an interrupted install left is replaced, and one of the user stays", async () => {
+  const chrome = join(home, ".agent-browser/browsers/chrome-1/chrome");
+  const unpack = (text) => {
+    mkdirSync(join(chrome, ".."), { recursive: true });
+    writeFileSync(chrome, text);
+  };
+  // Like agent-browser, it does nothing if the file is there.
+  const program = join(home, "agent-browser");
+  const script = `[ -e '${chrome}' ] || { mkdir -p '${join(chrome, "..")}'; printf new > '${chrome}'; }`;
+  writeFileSync(program, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+
+  unpack("own");
+  await installChrome(program, home);
+  assert.equal(readFileSync(chrome, "utf8"), "own");
+
+  unpack("half");
+  writeFileSync(join(home, "chrome-begun"), "");
+  await installChrome(program, home);
+  assert.equal(readFileSync(chrome, "utf8"), "new");
+  assert.equal(existsSync(join(home, "chrome-begun")), false);
 });
