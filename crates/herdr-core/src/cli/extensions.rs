@@ -11,7 +11,7 @@ use std::ffi::OsString;
 /// In the home of the user.
 const FOLDER: &str = ".circus/extensions";
 /// The commands of the built-in extensions are in these groups.
-const BUILT_IN_GROUPS: [&str; 2] = ["agents", "voice"];
+const BUILT_IN_GROUPS: [&str; 1] = ["agents"];
 const REPOSITORY: &str = "https://github.com/alexshpunt/circus-core/blob/develop";
 
 pub(super) enum Answer {

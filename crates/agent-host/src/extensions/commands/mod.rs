@@ -32,22 +32,8 @@ const RUNNER: [(&str, &str); 3] = [
 /// In the home of the user, with a folder for each extension.
 const FOLDER: &str = ".circus/extensions";
 /// They come with `hc`. An extension of the user with the same name stands in place of one.
-const BUILT_IN: [(&str, &[(&str, &str)]); 3] = [
-    ("done", &[(MAIN, include_str!("built-in/done/core.ts"))]),
-    ("helpers", &[(MAIN, include_str!("built-in/helpers/core.ts"))]),
-    (
-        "voice",
-        &[
-            (MAIN, include_str!("built-in/voice/core.ts")),
-            ("keys.ts", include_str!("built-in/voice/keys.ts")),
-            ("local.mjs", include_str!("built-in/voice/local.mjs")),
-            ("models.ts", include_str!("built-in/voice/models.ts")),
-            ("services.ts", include_str!("built-in/voice/services.ts")),
-            ("settings.ts", include_str!("built-in/voice/settings.ts")),
-            ("wav.ts", include_str!("built-in/voice/wav.ts")),
-        ],
-    ),
-];
+const BUILT_IN: [(&str, &str); 2] =
+    [("done", include_str!("built-in/done/core.ts")), ("helpers", include_str!("built-in/helpers/core.ts"))];
 const NEEDS_NO_COMMAND: [&str; 2] = ["--help", "-h"];
 
 /// A command as people and agents see it.
@@ -161,12 +147,14 @@ impl Commands {
             fs::write(folder.join(file), text).with_context(context)?;
         }
         let built_in = folder.join("built-in");
-        for (name, files) in BUILT_IN {
+        // An older version left one here that is not built in any more.
+        if built_in.exists() {
+            fs::remove_dir_all(&built_in).with_context(|| format!("clear {}", built_in.display()))?;
+        }
+        for (name, text) in BUILT_IN {
             let folder = built_in.join(name);
             fs::create_dir_all(&folder).with_context(context)?;
-            for (file, text) in files {
-                fs::write(folder.join(file), text).with_context(context)?;
-            }
+            fs::write(folder.join(MAIN), text).with_context(context)?;
         }
         let brought = folder.join(brought::FOLDER);
         Ok(Self { extensions, brought, built_in, settings, runner, reach, state: Mutex::default() })

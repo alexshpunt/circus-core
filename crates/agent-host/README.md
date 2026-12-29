@@ -76,18 +76,14 @@ An extension can also add commands to `hc`, for all agents and without a window 
 - One Node.js runs all of them, because one for each takes about 25 MB. It starts with the first command and runs [runner.mjs](./src/extensions/commands/runner.mjs), which the host talks to in lines of JSON.
 - Before each command the host compares the names, sizes and times of the files of all extensions, without `node_modules`. After a change it starts a new Node.js, because Node.js cannot unload a module. The former one ends after its last command.
 - The folders come in this order, and the first extension with a name wins: `~/.circus/extensions` of the user, the ones that the interface brings, and the built-in ones.
-- [keys.mjs](./src/extensions/commands/keys.mjs) keeps the keys of services for all extensions, also for Voice.
+- [keys.mjs](./src/extensions/commands/keys.mjs) keeps the keys of services for all extensions.
 - While a command runs, the host asks Node.js each second whether it still answers. After 5 seconds without an answer it is over.
 - When Node.js ends, the host takes the extension that caused it out until its files change. It knows the extension from the error, from what was loading, or else it takes the command that started last. This guess can be wrong. Then the right one follows with the next crash.
 - [Helpers](./src/extensions/commands/built-in/helpers/core.ts) is built in and never goes out because of a command, so `hc agents start` stays. It also chooses the profile and the fallback. `POST /helpers` knows no profiles.
 
 #### Voice messages as text
 
-The built-in extension [voice](./src/extensions/commands/built-in/voice/core.ts) turns a recording into text, with a model on this machine or with a service. `hc --skill` describes its settings. It starts with `nobody`, and then it sends and downloads nothing.
-
-- The models run with [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), in a process of their own for each recording. The program and the models come with `hc voice download`, into `~/.local/share/circus/voice`. The versions and the checksums of the models are fixed.
-- `~/.circus/voice-keys.json` has the keys. In WSL, Windows encrypts them for the account of the user. Elsewhere only the user can read the file.
-- An interface uses the extension of the machine of the user, also for a chat on another machine. So the other machine gets no key.
+Circus brings the extension `voice`, which turns a recording into text and makes the sound of spoken messages. An interface uses the extension of the machine of the user, also for a chat on another machine. So the other machine gets no key.
 
 ### History
 
