@@ -1,9 +1,6 @@
 //! A Pi session that outlives its host, with a fake Pi process and a fake Herdr Core.
-#![cfg(unix)]
 
 mod common;
-
-use std::os::unix::net::UnixListener;
 
 use agent_host::{agents::Protocol, history::Conversation};
 use jiff::Timestamp;
@@ -19,7 +16,7 @@ fn hosts(name: &'static str) -> Hosts {
 
 async fn resume(run: &Run, session: &str) {
     let from_start = json!({ "type": "start" });
-    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": from_start });
+    let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": from_start });
     run.request(1, "session/resume", params).await;
 }
 
@@ -58,7 +55,7 @@ fn check_conversation(run: &Run) {
 async fn next_host_continues_in_the_middle_of_the_work() {
     let hosts = hosts("middle");
     let first = hosts.start(1).await;
-    let opened = first.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
+    let opened = first.request(1, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
     let session = opened["sessionId"].as_str().unwrap();
     let prompt = json!([{ "type": "text", "text": PROMPT }]);
     let params = json!({ "sessionId": session, "prompt": prompt });
@@ -103,7 +100,7 @@ async fn work_from_before_the_host_comes_once_and_with_its_times() {
     let hosts = hosts("once");
     let store = empty_history();
     let first = hosts.start_with_history(1, store.clone()).await;
-    let opened = first.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
+    let opened = first.request(1, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
     let session = opened["sessionId"].as_str().unwrap();
     let prompt = json!([{ "type": "text", "text": "Go and compact" }]);
     let params = json!({ "sessionId": session, "prompt": prompt });
@@ -152,7 +149,7 @@ async fn work_from_before_the_host_comes_once_and_with_its_times() {
 async fn journal_does_not_repeat_what_happened_before_the_host() {
     let hosts = hosts("brief");
     let first = hosts.start(1).await;
-    let opened = first.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
+    let opened = first.request(1, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
     let session = opened["sessionId"].as_str().unwrap();
     let prompt = json!([{ "type": "text", "text": PROMPT }]);
     first.request(2, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
@@ -174,8 +171,8 @@ async fn session_opens_while_another_one_is_still_on_its_way() {
     let hosts = hosts("way");
     let run = hosts.start(1).await;
     // This keeper takes the connection and never says anything.
-    let _silent = UnixListener::bind(hosts.folder().join("silent.sock")).unwrap();
-    let params = json!({ "sessionId": "silent", "cwd": "/tmp" });
+    let _silent = agent_host::platform::listen(&hosts.folder().join("silent.sock")).unwrap();
+    let params = json!({ "sessionId": "silent", "cwd": std::env::temp_dir() });
     run.send(2, "session/resume", params);
     resume(&run, "0197-other").await;
     run.request(3, "session/close", json!({ "sessionId": "0197-other" })).await;
@@ -186,7 +183,7 @@ async fn work_that_a_lost_host_heard_already_is_not_told_or_stored_twice() {
     let hosts = hosts("lost");
     let store = empty_history();
     let first = hosts.start_with_history(1, store.clone()).await;
-    let opened = first.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
+    let opened = first.request(1, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
     let session = opened["sessionId"].as_str().unwrap();
     let prompt = json!([{ "type": "text", "text": PROMPT }]);
     let params = json!({ "sessionId": session, "prompt": prompt });
@@ -202,7 +199,7 @@ async fn work_that_a_lost_host_heard_already_is_not_told_or_stored_twice() {
 
     let heard = first.records().len();
     let from_start = json!({ "type": "start" });
-    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": from_start });
+    let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": from_start });
     first.request(3, "session/resume", params).await;
     let records = first.records();
     let told: Vec<_> = records[heard..]
@@ -233,7 +230,7 @@ fn text_of(update: &Value) -> String {
 async fn session_that_a_former_host_left_can_be_closed() {
     let hosts = hosts("left");
     let first = hosts.start(1).await;
-    let opened = first.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
+    let opened = first.request(1, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
     first.agent.leave().await;
     assert_eq!(hosts.files(), 3);
 
@@ -249,7 +246,7 @@ async fn agent_that_does_not_start_says_why() {
     agent.command = vec!["circus-no-such-program".to_owned()];
     let run = Run::start_agent("broken", agent).await;
 
-    run.send(1, "session/new", json!({ "cwd": "/tmp" }));
+    run.send(1, "session/new", json!({ "cwd": std::env::temp_dir() }));
     assert!(run.answer_to(1).await["error"].is_object());
     let note = run
         .wait_for(|record| {

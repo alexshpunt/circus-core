@@ -2,9 +2,7 @@
 
 use std::{
     collections::HashSet,
-    fs::{self, DirBuilder},
-    io, mem,
-    os::unix::fs::{DirBuilderExt, symlink},
+    mem,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -15,7 +13,6 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::{
     io::AsyncWriteExt,
-    net::{UnixStream, unix::OwnedWriteHalf},
     sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch},
     time::{Instant, sleep, timeout},
 };
@@ -32,6 +29,7 @@ use super::{
 use crate::{
     agents::Program,
     json_line,
+    platform::{self, Writer},
     process::{Output, agent_environment},
 };
 
@@ -39,7 +37,6 @@ const START_LIMIT: Duration = Duration::from_secs(20);
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 /// How long the core can take to notice that a program ended.
 const NOTICE_LIMIT: Duration = Duration::from_secs(2);
-const PRIVATE: u32 = 0o700;
 /// The lines of all agents that the host works on or that wait for the disk take this much together. A day of many busy
 /// agents had no minute with so much.
 const ROOM_KILOBYTES: usize = 32 * 1024;
@@ -124,12 +121,8 @@ impl Keepers {
     /// The keepers run `program`, also the ones that start later without this host. `folder` has their files. Only one
     /// host at a time may use a folder: the next one takes the messages of its sessions.
     pub fn new(core: String, program: &Path, folder: PathBuf) -> Result<Self> {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(PRIVATE)
-            .create(&folder)
-            .with_context(|| format!("create {}", folder.display()))?;
-        point_to(program, &folder.join(PROGRAM)).context("point to the program of the keepers")?;
+        platform::create_private_folder(&folder).with_context(|| format!("create {}", folder.display()))?;
+        platform::point_to_program(program, &folder.join(PROGRAM)).context("point to the program of the keepers")?;
         Ok(Self {
             core: Core::new(core),
             folder,
@@ -275,7 +268,7 @@ impl Keepers {
 
     async fn connect(&self, session: &str) -> Option<Connection> {
         let files = self.files(session);
-        let (lines, writer) = split(UnixStream::connect(files.socket()).await.ok()?);
+        let (lines, writer) = split(platform::connect(&files.socket()).await.ok()?);
         // The session can get another name later, so the files count now.
         let terminal = files.start().ok().and_then(|start| Some((start.terminal?, start.label)));
         let end = SilentEnd { core: self.core.clone(), terminal };
@@ -329,19 +322,10 @@ impl Keepers {
     }
 }
 
-/// Makes the link, or changes it at once.
-fn point_to(program: &Path, link: &Path) -> io::Result<()> {
-    let new = link.with_extension("new");
-    // A host that was killed here left it.
-    let _ = fs::remove_file(&new);
-    symlink(program, &new)?;
-    fs::rename(new, link)
-}
-
 /// A connection from which nothing is read yet.
 struct Connection {
     lines: SocketLines,
-    writer: OwnedWriteHalf,
+    writer: Writer,
     end: SilentEnd,
     room: Arc<Semaphore>,
 }
@@ -538,11 +522,7 @@ async fn read_live(mut lines: SocketLines, output: &mpsc::UnboundedSender<Output
 }
 
 /// Ends when the host drops the process or the connection is gone.
-async fn write(
-    mut writer: OwnedWriteHalf,
-    mut lines: mpsc::UnboundedReceiver<String>,
-    mut alive: watch::Receiver<bool>,
-) {
+async fn write(mut writer: Writer, mut lines: mpsc::UnboundedReceiver<String>, mut alive: watch::Receiver<bool>) {
     loop {
         let gone = async {
             let _ = alive.wait_for(|alive| !alive).await;

@@ -1,5 +1,4 @@
 //! The search in the stored conversations, through the request of the interface.
-#![cfg(unix)]
 
 mod common;
 

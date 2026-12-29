@@ -48,16 +48,20 @@ dependencies = [
  "ignore",
  "jiff",
  "jsonschema",
+ "junction",
  "libc",
  "pulldown-cmark",
  "regex",
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "similar",
  "tokio",
  "tower-http",
  "uuid",
+ "windows-support",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1385,6 +1389,7 @@ dependencies = [
  "tokio-rustls",
  "toml",
  "webpki-roots",
+ "windows-support",
  "windows-sys 0.61.2",
 ]
 
@@ -2105,6 +2110,16 @@ dependencies = [
  "num-traits",
  "serde_json",
  "zmij",
+]
+
+[[package]]
+name = "junction"
+version = "1.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8cfc352a66ba903c23239ef51e809508b6fc2b0f90e3476ac7a9ff47e863ae95"
+dependencies = [
+ "scopeguard",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4723,6 +4738,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6a70b590c684f1d2854f74999896f7c0558f1bdde62f599088599e20ea1d2f60"
 dependencies = [
  "windows-link 0.100.0",
+]
+
+[[package]]
+name = "windows-support"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

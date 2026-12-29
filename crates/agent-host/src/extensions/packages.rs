@@ -2,8 +2,8 @@
 
 use std::{
     collections::HashMap,
-    fs, io,
-    os::unix::fs::symlink,
+    fs::{self, File},
+    io,
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Arc, Mutex},
@@ -12,10 +12,11 @@ use std::{
 
 use anyhow::{Context, Error, Result, bail};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256 as Sha256Hash};
 use tokio::{process::Command, time::sleep};
 
 use super::{Extension, Switches};
-use crate::name::Name;
+use crate::{name::Name, platform};
 
 /// The link to the version in use. Its path stays the same, so an agent that learned it also gets the next version.
 const CURRENT: &str = "current";
@@ -144,9 +145,9 @@ async fn install_all(switches: &Switches) -> bool {
 async fn install(place: &Path, package: &Package) -> Result<bool> {
     let current = place.join(CURRENT);
     let Sha256(version) = &package.sha256;
-    let former = fs::read_link(&current).ok();
+    let former = platform::folder_behind(&current);
     let folder = place.join(version);
-    if former.as_deref() == Some(Path::new(version)) && folder.is_dir() {
+    if former.as_ref() == Some(version) && folder.is_dir() {
         return Ok(false);
     }
     let context = || format!("write {}", place.display());
@@ -158,10 +159,7 @@ async fn install(place: &Path, package: &Package) -> Result<bool> {
         remove(&new).with_context(context)?;
         result?;
     }
-    let next = place.join("next");
-    remove(&next).with_context(context)?;
-    symlink(version, &next).with_context(context)?;
-    fs::rename(&next, &current).with_context(context)?;
+    platform::point_to_folder(version, &current).with_context(context)?;
 
     // A program of the former version can still run.
     let kept = [Some(current), Some(folder), former.map(|former| place.join(former))];
@@ -181,26 +179,23 @@ async fn fetch(package: &Package, new: &Path, folder: &Path) -> Result<()> {
     fs::create_dir_all(&files).with_context(|| format!("write {}", files.display()))?;
     let Package { url, sha256: Sha256(wanted) } = package;
 
-    let mut curl = Command::new("curl");
+    let mut curl = platform::system_command("curl");
     curl.args(["-fsSL", "--retry", "2", "--connect-timeout", "10", "--speed-limit", "1000", "--speed-time", "30"]);
     curl.arg("-o").arg(&archive).arg("--url").arg(url);
     run(&mut curl).await.with_context(|| format!("download {url}"))?;
-    if hash(&archive).await? != *wanted {
+    if hash(&archive).with_context(|| format!("read {}", archive.display()))? != *wanted {
         bail!("the download of {url} has another SHA-256");
     }
-    let mut tar = Command::new("tar");
+    let mut tar = platform::system_command("tar");
     tar.arg("-xf").arg(&archive).arg("-C").arg(&files).args(["--strip-components", "1", "--no-same-owner"]);
     run(&mut tar).await.with_context(|| format!("unpack {url}"))?;
     fs::rename(&files, folder).with_context(|| format!("write {}", folder.display()))
 }
 
-async fn hash(file: &Path) -> Result<String> {
-    let output = match run(Command::new("sha256sum").arg(file)).await {
-        Ok(output) => output,
-        // macOS has only this one.
-        Err(_) => run(Command::new("shasum").args(["-a", "256"]).arg(file)).await?,
-    };
-    Ok(output.split_whitespace().next().unwrap_or_default().to_owned())
+fn hash(file: &Path) -> io::Result<String> {
+    let mut hash = Sha256Hash::new();
+    io::copy(&mut File::open(file)?, &mut hash)?;
+    Ok(format!("{:x}", hash.finalize()))
 }
 
 async fn run(command: &mut Command) -> Result<String> {

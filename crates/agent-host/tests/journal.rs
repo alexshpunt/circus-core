@@ -1,5 +1,4 @@
 //! What a window gets that connects while the host works.
-#![cfg(unix)]
 
 use std::{
     fs::{self, File},
@@ -130,7 +129,7 @@ fn fill(journal: &Journal) {
 }
 
 fn sizes(folder: &Path) -> Vec<u64> {
-    fs::read_dir(folder).unwrap().map(|file| file.unwrap().metadata().unwrap().len()).collect()
+    fs::read_dir(folder).unwrap().map(|file| fs::metadata(file.unwrap().path()).unwrap().len()).collect()
 }
 
 #[tokio::test]

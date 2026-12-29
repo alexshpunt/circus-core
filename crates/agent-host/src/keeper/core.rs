@@ -9,7 +9,7 @@ use tokio::{
     process::{Child, Command},
 };
 
-use crate::terminal::Stop;
+use crate::{platform, terminal::Stop};
 
 const LABEL: &str = "circus";
 const OUTPUT_LINES: &str = "1000";
@@ -178,7 +178,7 @@ impl Core {
     }
 
     fn start(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(&self.0);
+        let mut command = platform::command(&self.0);
         // What the user types in the terminal of a keeper is not for this command.
         command.args(arguments).stdin(Stdio::null());
         command

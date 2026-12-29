@@ -24,13 +24,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::{
-    io::{AsyncBufReadExt, BufReader, Lines},
-    net::{
-        UnixStream,
-        unix::{OwnedReadHalf, OwnedWriteHalf},
-    },
-};
+use tokio::io::{AsyncBufReadExt, BufReader, Lines};
+
+use crate::platform::{self, Connection, Reader, Writer};
 
 pub use attach::{Size, View};
 pub use client::{Chat, Keepers, KeptProcess, Past};
@@ -43,7 +39,7 @@ pub use terminals::{Command, CommandTerminal, Terminals, background_of};
 
 /// The newest program that has the `keep` command. The path stays when a build goes away. Herdr Core is this program
 /// too, under this name.
-const PROGRAM: &str = "circus-host";
+const PROGRAM: &str = if cfg!(windows) { "circus-host.exe" } else { "circus-host" };
 
 const CONTROL: char = '=';
 
@@ -51,7 +47,7 @@ const CONTROL: char = '=';
 const STOPPED: &str = "Exited: Herdr Core stopped the terminal";
 const LOST: &str = "Lost the connection to the keeper";
 
-type SocketLines = Lines<BufReader<OwnedReadHalf>>;
+type SocketLines = Lines<BufReader<Reader>>;
 
 /// One line of the agent.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,8 +142,8 @@ fn control_line(message: &impl Serialize) -> String {
     format!("{CONTROL}{message}\n")
 }
 
-fn split(connection: UnixStream) -> (SocketLines, OwnedWriteHalf) {
-    let (reader, writer) = connection.into_split();
+fn split(connection: Connection) -> (SocketLines, Writer) {
+    let (reader, writer) = platform::split(connection);
     (BufReader::new(reader).lines(), writer)
 }
 

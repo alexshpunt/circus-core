@@ -91,7 +91,7 @@ impl Run {
     }
 
     pub async fn resume(&self, session: &str) {
-        let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+        let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
         self.request(1, "session/resume", params).await;
     }
 

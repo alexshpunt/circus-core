@@ -5,12 +5,12 @@ use std::{collections::HashMap, env, path::Path, process::Stdio, sync::Mutex, ti
 use anyhow::{Context, Result};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader},
-    process::{Child, ChildStdin, Command},
+    process::{Child, ChildStdin},
     sync::{OwnedSemaphorePermit, mpsc, watch},
     time::{sleep, timeout},
 };
 
-use crate::keeper::Typed;
+use crate::{keeper::Typed, platform};
 
 /// How long a process may finish its work after its input closes.
 const EXIT_LIMIT: Duration = Duration::from_secs(5);
@@ -53,7 +53,7 @@ impl LineProcess {
         output: mpsc::UnboundedSender<Output>,
     ) -> Result<Self> {
         let (program, arguments) = command.split_first().context("an agent has a command")?;
-        let mut command = Command::new(program);
+        let mut command = platform::command(program);
         command
             .args(arguments)
             .env_clear()

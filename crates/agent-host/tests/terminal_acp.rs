@@ -1,5 +1,4 @@
 //! The terminal of a session of an ACP agent, as `hc` uses it. What it shares with Pi is in `terminal_pi.rs`.
-#![cfg(unix)]
 
 mod common;
 

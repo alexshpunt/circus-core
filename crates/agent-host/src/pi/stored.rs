@@ -8,8 +8,9 @@ use serde_json::Value;
 use tokio::{
     fs::File,
     io::{AsyncBufReadExt, BufReader},
-    process::Command,
 };
+
+use crate::platform;
 
 const SCRIPT: &str = include_str!("list-sessions.mjs");
 
@@ -28,7 +29,7 @@ struct Header {
 
 /// The sessions of a folder, the newest first. `program` is the command that starts Pi.
 pub async fn sessions(program: &str, folder: &Path) -> Result<Value> {
-    let output = Command::new("node")
+    let output = platform::command("node")
         .args(["--input-type=module", "--eval", SCRIPT, "--", program])
         .arg(folder)
         .kill_on_drop(true)

@@ -1,5 +1,4 @@
 //! The messages that wait in the host, with a fake agent of each protocol.
-#![cfg(unix)]
 
 mod common;
 

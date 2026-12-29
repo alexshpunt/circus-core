@@ -2,18 +2,16 @@
 
 use std::{
     ffi::OsStr,
-    fs::{self, OpenOptions},
+    fs,
     io::{self, Write},
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::{agents::Program, process::Environment};
+use crate::{agents::Program, platform, process::Environment};
 
-const PRIVATE: u32 = 0o600;
 const START: &str = "start";
 const MAIL: &str = "mail";
 const OWNER: &str = "owner";
@@ -134,7 +132,7 @@ impl SessionFiles {
     /// A reader finds the old content or the new one, never a part.
     fn replace(&self, ending: &str, content: &[u8]) -> io::Result<()> {
         let new = self.with_ending(&format!("{ending}.new"));
-        let mut file = OpenOptions::new().write(true).create(true).truncate(true).mode(PRIVATE).open(&new)?;
+        let mut file = platform::create_private_file(&new)?;
         file.write_all(content)?;
         fs::rename(&new, self.with_ending(ending))
     }

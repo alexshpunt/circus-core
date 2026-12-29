@@ -1,5 +1,4 @@
 //! The whole way of a session with an ACP v1 agent through the host, with a fake OpenCode process.
-#![cfg(unix)]
 
 mod common;
 

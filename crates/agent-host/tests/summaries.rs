@@ -1,5 +1,4 @@
 //! The lines about the blocks of work, with a fake model.
-#![cfg(unix)]
 
 mod common;
 

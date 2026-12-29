@@ -1,9 +1,8 @@
 //! The files of the machine, as an interface asks for them.
-#![cfg(unix)]
 
 mod common;
 
-use std::{fs, net::SocketAddr, os::unix::fs::symlink, path::Path, process::Command, sync::Arc};
+use std::{fs, net::SocketAddr, path::Path, process::Command, sync::Arc};
 
 use agent_host::{extensions::Extensions, journal::Journal, schema::Schema, server::Host, summaries::SettingsFile};
 use serde_json::{Value, json};
@@ -18,8 +17,8 @@ async fn a_folder_tells_what_is_in_it() {
     fs::write(root.join("src/deep/far.js"), "").unwrap();
     fs::write(root.join("notes.md"), "Hello").unwrap();
     fs::write(root.join(".env"), "").unwrap();
-    symlink(root.join("src"), root.join("linked")).unwrap();
-    symlink(root.join("nowhere"), root.join("broken")).unwrap();
+    link(&root.join("src"), &root.join("linked"));
+    link(&root.join("nowhere"), &root.join("broken"));
 
     let entries = json!([
         { "name": ".env", "folder": false },
@@ -31,8 +30,16 @@ async fn a_folder_tells_what_is_in_it() {
     assert_eq!(found, json!({ "kind": "folder", "path": root, "entries": entries }));
 
     let deep = look(address, &format!("path=linked/deep&within={}", root.display())).await;
-    assert_eq!(deep["path"], json!(root.join("linked/deep")), "a link keeps its name");
+    assert_eq!(deep["path"], json!(root.join("linked").join("deep")), "a link keeps its name");
     assert_eq!(deep["entries"], json!([{ "name": "far.js", "folder": false }]));
+}
+
+/// Points to a folder. Without a right of its own, Windows lets a user make only a junction.
+fn link(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    junction::create(target, link).unwrap();
 }
 
 #[tokio::test]
@@ -79,11 +86,13 @@ async fn a_file_comes_whole_or_in_parts_and_shows_a_change() {
 #[tokio::test]
 async fn what_nobody_can_read_is_an_error() {
     let (address, folder) = start("files-errors").await;
-    let pipe = folder.0.join("pipe");
-    assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
     fs::write(folder.0.join("notes.md"), "").unwrap();
+    #[cfg(unix)]
+    assert!(Command::new("mkfifo").arg(folder.0.join("pipe")).status().unwrap().success());
+    // On Windows a pipe is in no folder.
+    let pipe = cfg!(unix).then_some(("pipe", "400"));
 
-    for (name, expected) in [("missing.md", "404"), ("notes.md/inside", "404"), ("pipe", "400")] {
+    for (name, expected) in [("missing.md", "404"), ("notes.md/inside", "404")].into_iter().chain(pipe) {
         for route in ["/files", "/files/content"] {
             let path = format!("{route}?path={name}&within={}", folder.0.display());
             assert_eq!(status(&exchange(address, "GET", &path, "", "").await), expected, "{path}");

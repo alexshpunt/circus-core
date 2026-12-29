@@ -1,5 +1,4 @@
 //! The chats that an agent starts for its own work.
-#![cfg(unix)]
 
 mod common;
 

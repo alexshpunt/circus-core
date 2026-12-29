@@ -12,8 +12,6 @@ use serde_json::Value;
 use tokio::{
     fs::File,
     io::AsyncWriteExt,
-    net::{UnixListener, UnixStream, unix::OwnedWriteHalf},
-    signal::unix::{SignalKind, signal},
     sync::mpsc,
     time::{Instant, timeout},
 };
@@ -29,6 +27,7 @@ use super::{
     watch::Watch,
 };
 use crate::{
+    platform::{self, Listener, Stop, Writer},
     process::{Environment, LineProcess, Output},
     terminal::{self, Key},
 };
@@ -82,7 +81,7 @@ struct Keeper {
 
 struct Host {
     number: usize,
-    writer: OwnedWriteHalf,
+    writer: Writer,
     /// How many output lines of this connection the transcript does not have any more.
     forgotten: usize,
 }
@@ -101,7 +100,7 @@ enum End {
 /// Runs the agent of the session until it ends. Hosts connect to the socket of the session in `folder`.
 pub async fn serve(folder: &Path, session: &str) -> Result<()> {
     // First of all, because the terminal shows every key until then.
-    terminal::take_every_key();
+    platform::take_every_key();
     let mut keys = terminal::read_keys();
 
     let files = SessionFiles::new(folder, session);
@@ -110,7 +109,7 @@ pub async fn serve(folder: &Path, session: &str) -> Result<()> {
     let is_woken = start.terminal.is_some();
     start.terminal = env::var("HC_TERMINAL_ID").ok();
     let socket = files.socket();
-    if UnixStream::connect(&socket).await.is_ok() {
+    if platform::connect(&socket).await.is_ok() {
         if let Some(recovery) = Recovery::new(&start) {
             recovery.forget().await;
         }
@@ -118,9 +117,7 @@ pub async fn serve(folder: &Path, session: &str) -> Result<()> {
     }
     files.write_start(&start)?;
 
-    // A killed keeper leaves its socket.
-    let _ = fs::remove_file(&socket);
-    let listener = UnixListener::bind(&socket).with_context(|| format!("listen on {}", socket.display()))?;
+    let mut listener = platform::listen(&socket).with_context(|| format!("listen on {}", socket.display()))?;
 
     let (sender, mut output) = mpsc::unbounded_channel();
     let mut keeper = Keeper::open(folder, files, start, is_woken, SocketFile(socket), sender)?;
@@ -129,9 +126,9 @@ pub async fn serve(folder: &Path, session: &str) -> Result<()> {
     }
     keeper.allow_recovery();
 
-    let end = keeper.run(&listener, &mut output, &mut keys).await?;
+    let end = keeper.run(&mut listener, &mut output, &mut keys).await?;
     match end {
-        End::Agent(note) => keeper.end(&listener, note).await,
+        End::Agent(note) => keeper.end(&mut listener, note).await,
         End::Terminal => keeper.stop(&mut output).await,
     }
     Ok(())
@@ -190,19 +187,12 @@ impl Keeper {
 
     async fn run(
         &mut self,
-        listener: &UnixListener,
+        listener: &mut Listener,
         output: &mut mpsc::UnboundedReceiver<Output>,
         keys: &mut mpsc::UnboundedReceiver<Vec<u8>>,
     ) -> Result<End> {
-        let mut terminate = signal(SignalKind::terminate())?;
-        let mut hang_up = signal(SignalKind::hangup())?;
-        let stopped = async {
-            tokio::select! {
-                _ = terminate.recv() => {}
-                _ = hang_up.recv() => {}
-            }
-        };
-        let mut stopped = pin!(stopped);
+        let mut stop = Stop::listen()?;
+        let mut stopped = pin!(stop.wait());
         let (host_sender, mut from_hosts) = mpsc::unbounded_channel();
 
         self.call_host_for_mail().await;
@@ -233,7 +223,7 @@ impl Keeper {
     }
 
     /// The session has no agent any more. The core removes the terminal when this program ends.
-    async fn end(mut self, listener: &UnixListener, note: String) {
+    async fn end(mut self, listener: &mut Listener, note: String) {
         if self.hosts == 0
             && let Ok(Ok((connection, _))) = timeout(LAST_LOOK, listener.accept()).await
         {
@@ -290,11 +280,12 @@ impl Keeper {
         drop(self.transcript);
         if let Some(mut host) = self.host {
             host.tell(&control_line(&Report::Exited { note })).await;
+            platform::finish(&host.writer).await;
         }
     }
 
     /// Shows the host everything since the last checkpoint. It replaces the host before it.
-    async fn attach(&mut self, lines: SocketLines, writer: OwnedWriteHalf, received: &mpsc::UnboundedSender<Received>) {
+    async fn attach(&mut self, lines: SocketLines, writer: Writer, received: &mpsc::UnboundedSender<Received>) {
         if self.waits_for_host {
             self.start_agent();
         }

@@ -144,11 +144,15 @@ mod tests {
         let update = finished("t1", &result, false, Some(&path));
 
         let diff = &update["content"][1];
-        assert_eq!(diff["changes"][0]["path"], "/work/note.txt");
-        assert_eq!(
-            diff["patch"]["text"],
-            "diff --git /work/note.txt /work/note.txt\n--- /work/note.txt\n+++ /work/note.txt\n@@ -1,1 +1,1 @@\n-one\n+two\n"
-        );
+        // Git puts a path with a backslash in quotes.
+        let (whole, name) = if cfg!(windows) {
+            (r"/work\note.txt", r#""/work\\note.txt""#)
+        } else {
+            ("/work/note.txt", "/work/note.txt")
+        };
+        assert_eq!(diff["changes"][0]["path"], whole);
+        let text = format!("diff --git {name} {name}\n--- {name}\n+++ {name}\n@@ -1,1 +1,1 @@\n-one\n+two\n");
+        assert_eq!(diff["patch"]["text"], text);
     }
 
     #[test]

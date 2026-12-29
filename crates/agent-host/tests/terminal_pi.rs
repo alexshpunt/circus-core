@@ -1,5 +1,4 @@
 //! The terminal of a Pi session, as `hc` uses it: a fake Pi process and a fake Herdr Core.
-#![cfg(unix)]
 
 mod common;
 
@@ -23,7 +22,7 @@ fn hosts(name: &'static str) -> Hosts {
 }
 
 async fn open(run: &Run) -> String {
-    let opened = run.request(1, "session/new", json!({ "cwd": "/tmp" })).await;
+    let opened = run.request(1, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
     opened["sessionId"].as_str().unwrap().to_owned()
 }
 
@@ -38,6 +37,10 @@ async fn open_and_leave(hosts: &Hosts, name: &'static str) -> String {
         session
     });
     let session = host.await.unwrap();
+    // Windows tells the runtime about the end of a pipe, and before that the pipe stays open. The end of a real host
+    // closes it at once.
+    #[cfg(windows)]
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     runtime.shutdown_background();
     session
 }

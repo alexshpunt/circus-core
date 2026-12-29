@@ -15,6 +15,7 @@ name = "exec_stream"
 harness = false
 
 [dependencies]
+agent-host = { path = "../agent-host" }
 aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"
 http-body-util = "0.1"
@@ -41,10 +42,10 @@ toml = { version = "1", default-features = false, features = ["parse", "serde"] 
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "process", "sync", "time", "macros", "signal"] }
 
 [target.'cfg(unix)'.dependencies]
-agent-host = { path = "../agent-host" }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+windows-support = { path = "../windows-support" }
 windows-sys = { version = "0.61", features = [
     "Wdk_System_Threading",
     "Win32_Foundation",

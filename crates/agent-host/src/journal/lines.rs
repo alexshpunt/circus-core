@@ -5,7 +5,6 @@ use std::{
     collections::VecDeque,
     fs::File,
     io,
-    os::unix::fs::FileExt,
     path::PathBuf,
     sync::{Arc, Condvar, Mutex, MutexGuard},
     time::Duration,
@@ -19,6 +18,7 @@ use super::{
     files::{Segment, remove_old_files},
     lasting::{Change, LastingLines},
 };
+use crate::platform;
 
 /// The writer takes this much at once. A longer line goes alone.
 const WRITE_BYTES: usize = 1024 * 1024;
@@ -277,6 +277,6 @@ fn write(file: &File, lines: &[Line], start: u64) -> io::Result<u64> {
         text.push(b'\n');
     }
     // The next lines overwrite the ones that a full disk cut off.
-    file.write_all_at(&text, start)?;
+    platform::write_all_at(file, &text, start)?;
     Ok(text.len() as u64)
 }

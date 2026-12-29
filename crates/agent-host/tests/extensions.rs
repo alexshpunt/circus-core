@@ -1,5 +1,4 @@
 //! The switches and the data of the extensions of Circus on their way to Pi and back.
-#![cfg(unix)]
 
 mod common;
 
@@ -7,7 +6,7 @@ use std::{
     collections::BTreeMap,
     fs,
     net::SocketAddr,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     sync::Arc,
     time::{Duration, Instant},
@@ -23,6 +22,7 @@ use agent_host::{
     summaries::SettingsFile,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpStream,
@@ -57,7 +57,7 @@ fn switch(on: bool) -> Value {
 }
 
 async fn open_session(run: &Run, id: u64) -> String {
-    let opened = run.request(id, "session/new", json!({ "cwd": "/tmp" })).await;
+    let opened = run.request(id, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
     let commands = opened["availableCommands"].to_string();
     assert!(!commands.contains("circus-"), "{commands}");
     opened["sessionId"].as_str().unwrap().to_owned()
@@ -206,16 +206,16 @@ fn archive(home: &Folder, text: &str) -> Value {
     let made =
         Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(home.0.join("made")).arg("studio-1").status();
     assert!(made.unwrap().success());
-    let hash = "if command -v sha256sum >/dev/null; then sha256sum \"$0\"; else shasum -a 256 \"$0\"; fi";
-    let hash = Command::new("sh").arg("-c").arg(hash).arg(&archive).output().unwrap().stdout;
-    let hash = String::from_utf8(hash).unwrap().split_whitespace().next().unwrap().to_owned();
-    json!({ "url": format!("file://{}", archive.display()), "sha256": hash })
+    let hash = format!("{:x}", Sha256::digest(fs::read(&archive).unwrap()));
+    // A path of Windows begins with its drive.
+    let path = archive.to_str().unwrap().replace('\\', "/");
+    json!({ "url": format!("file:///{}", path.trim_start_matches('/')), "sha256": hash })
 }
 
 #[tokio::test]
 async fn an_extension_tells_the_agents_of_its_package_when_it_is_there() {
     let machine = Machine::start("extensions-packages").await;
-    let folder = machine.home.0.join("packages/studio/tools/current");
+    let folder = machine.home.0.join("packages/studio/tools/current").components().collect::<PathBuf>();
     let bring = async |package: &Value| {
         let studio =
             json!({ "name": "studio", "instructions": ["Read {tools}/guide.md"], "packages": { "tools": package } });
@@ -437,8 +437,8 @@ async fn an_agent_without_the_ability_gets_no_instructions() {
 #[test]
 fn the_bridge_hands_the_instructions_to_pi() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bridge.test.mjs");
-    let output = Command::new("node").args(["--test", script]).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    let output = Command::new("node").arg(script).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
 }
 
 /// Pi would give the command to the model as text.

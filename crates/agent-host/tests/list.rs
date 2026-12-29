@@ -1,5 +1,4 @@
 //! The list of projects and chats, as the windows of several apps use it.
-#![cfg(unix)]
 
 mod common;
 

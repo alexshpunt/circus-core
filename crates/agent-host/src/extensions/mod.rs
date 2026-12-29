@@ -9,7 +9,7 @@ pub mod packages;
 use std::{
     collections::{BTreeMap, HashSet},
     env, fs,
-    path::{Path, PathBuf},
+    path::{self, Path, PathBuf},
     sync::{Arc, Mutex, Weak},
 };
 
@@ -219,7 +219,7 @@ pub fn write_bridge(folder: &Path) -> Result<PathBuf> {
     fs::create_dir_all(folder).with_context(context)?;
     fs::write(&path, BRIDGE).with_context(context)?;
     // Pi runs in the folder of its project.
-    path.canonicalize().with_context(context)
+    path::absolute(&path).with_context(context)
 }
 
 impl Switches {
