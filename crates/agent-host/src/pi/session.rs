@@ -754,6 +754,12 @@ impl Session {
             for cursor in history::new_cursors(&mut state.translator, entries) {
                 self.update(cursor, answer.cause);
             }
+            // The next work can begin before the answer of Pi comes. Then this is no end any more.
+            if !state.translator.is_running()
+                && let Some(cursor) = history::end_cursor(&state.translator, &answer.result["leafId"])
+            {
+                self.update(cursor, answer.cause);
+            }
             if let Some(last) = last_id(entries) {
                 state.last_entry = Some(last.to_owned());
             }

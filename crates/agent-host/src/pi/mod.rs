@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 pub use self::voice::Recordings;
 use self::{
+    events::AFTER_ENTRY,
     process::{StartedPi, open_pi},
     queue::{Delivery, Prompt, prompt_command},
     session::Session,
@@ -46,6 +47,8 @@ use crate::{
     process::Output,
     summaries::SettingsFile,
 };
+
+const NO_FORK: &str = "Pi did not make the fork. This place is not in the session any more, or an extension stopped it";
 
 /// Takes ACP v2 messages of the interface and sends the ones of Pi to the sink.
 pub struct PiAgent {
@@ -315,16 +318,25 @@ impl Shared {
             reader.fail_calls();
         });
 
-        let command = match params["cursorId"].as_str() {
-            Some(entry) => json!({ "type": "fork", "entryId": entry }),
+        let cursor = params["cursorId"].as_str();
+        let command = match cursor.map(|cursor| (cursor, cursor.strip_prefix(AFTER_ENTRY))) {
             None => json!({ "type": "clone" }),
+            // Pi RPC forks only before a message of the user.
+            Some((_, Some(entry))) => session::extensions::fork_after(entry),
+            Some((entry, None)) => json!({ "type": "fork", "entryId": entry }),
         };
         let forked = async {
+            let before = rpc.call(json!({ "type": "get_state" }), cause).await?;
             let outcome = rpc.call(command, cause).await?;
             if outcome.result["cancelled"] == true {
-                return Err(Failure::internal("An extension stopped the fork"));
+                return Err(Failure::internal(NO_FORK));
             }
-            rpc.call(json!({ "type": "get_state" }), cause).await
+            let after = rpc.call(json!({ "type": "get_state" }), cause).await?;
+            // A command of an extension does not tell its failure in the answer.
+            if after.result["sessionId"] == before.result["sessionId"] {
+                return Err(Failure::internal(NO_FORK));
+            }
+            Ok(after)
         }
         .await;
         rpc.process().stop().await;

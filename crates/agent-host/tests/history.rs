@@ -51,6 +51,25 @@ fn second_request_for_a_replay_keeps_what_the_first_one_got() {
     assert_eq!(text(&content[0]["text"]), "One two", "{told:#?}");
 }
 
+/// A chat that opens without its agent must know its cursors too.
+#[test]
+fn pages_have_the_cursors_of_their_answers() {
+    let recorder = start_recorder("history-cursors", false);
+    let cursor = json!({
+        "sessionUpdate": "cursor_update",
+        "cursorId": "after:1",
+        "anchor": { "type": "agent_message", "messageId": "a1", "position": "after" },
+        "capabilities": { "fork": {} },
+    });
+    recorder.take(&chunk("One"));
+    recorder.take(&json!({ "method": "session/update", "params": { "sessionId": SESSION, "update": cursor } }));
+    let page = recorder.page(SESSION, None).unwrap();
+    let [_, stored] = &page.updates[..] else { panic!("{:#?}", page.updates) };
+    for (name, value) in cursor.as_object().unwrap() {
+        assert_eq!(&stored[name], value);
+    }
+}
+
 /// The host loses the agent during a replay, and the request gets its error only after that.
 #[tokio::test]
 async fn text_from_a_broken_replay_is_stored_once() {

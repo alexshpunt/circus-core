@@ -62,6 +62,8 @@ fn shape_of(update: &Value) -> Option<Shape> {
         "terminal_output_chunk" => ("terminalId", "terminal_update", Output),
         "compaction_update" => ("compactionId", "compaction_update", Fields),
         "compaction_summary_chunk" => ("compactionId", "compaction_update", Block("summary")),
+        // A place where the conversation can be forked. Its anchor names the item next to it.
+        "cursor_update" => ("cursorId", "cursor_update", Fields),
         // The state, the usage and the settings are not a part of the conversation.
         _ => return None,
     };

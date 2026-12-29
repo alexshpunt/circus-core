@@ -134,6 +134,28 @@ export const scenarios = {
     talk.sessionId = parent;
   },
 
+  "fork from an earlier answer": async (talk) => {
+    const parent = talk.sessionId;
+    const cursorAfter = async (word) => {
+      const before = talk.host.last;
+      await talk.turn(`Remember the word ${word}. No tools. Reply only: ok.`);
+      const line = await talk.update("cursor_update", before, (update) => update.anchor.position === "after");
+      return updateOf(line).cursorId;
+    };
+    const cursorId = await cursorAfter("plum");
+    await cursorAfter("fig");
+    const forked = await talk.call("session/fork", { sessionId: parent, cwd: talk.folder, mcpServers: [], cursorId });
+    if (forked.error) throw new Error(JSON.stringify(forked.error));
+    talk.sessionId = forked.result.sessionId;
+    for (const [option, value] of Object.entries(talk.profile.options)) await talk.set(option, value);
+    const before = talk.host.last;
+    await talk.turn("Which words did I ask you to remember? No tools. Only the words.");
+    const answer = talk.lastAnswer(before);
+    await talk.call("session/close", { sessionId: talk.sessionId });
+    talk.sessionId = parent;
+    if (!/plum/i.test(answer) || /fig/i.test(answer)) throw new Error(`The copy does not end with the answer: ${answer}`);
+  },
+
   "fork in a command": async (talk) => {
     const parent = talk.sessionId;
     // Pi with many extensions needs almost half a minute to start its copy.

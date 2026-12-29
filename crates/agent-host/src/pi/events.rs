@@ -18,6 +18,9 @@ use crate::convert::{
     text_block,
 };
 
+/// What the ID of the cursor after an answer starts with. The rest is an entry. The ID of a cursor before a message of the
+/// user is only its entry.
+pub const AFTER_ENTRY: &str = "after:";
 const HIDDEN_MESSAGE: &str = "The extension hides this message";
 /// The bridge stores an entry of this type before each message that an extension writes in the name of the user.
 const EXTENSION_MESSAGE: &str = "circus:extension-message";
@@ -54,6 +57,8 @@ pub struct Translator {
     /// Calls without an end, in no order.
     open_calls: HashSet<String>,
     call_paths: HashMap<String, String>,
+    /// The last message of the agent since the last one of the user, if the interface has it.
+    last_answer: Option<String>,
     /// User messages without a cursor, in their order. Pi stores a message only after its events.
     without_cursor: VecDeque<String>,
     /// The times of the next user messages that extensions wrote.
@@ -77,6 +82,7 @@ impl Translator {
             written_calls: HashMap::new(),
             open_calls: HashSet::new(),
             call_paths: HashMap::new(),
+            last_answer: None,
             without_cursor: VecDeque::new(),
             from_extensions: HashSet::new(),
             compaction: String::new(),
@@ -178,6 +184,7 @@ impl Translator {
 
     pub fn user_message(&mut self, message: &Value) -> Value {
         let id = self.ids.next(MessageKind::User, message);
+        self.last_answer = None;
         self.without_cursor.push_back(id.clone());
         let mut update = json!({
             "sessionUpdate": "user_message",
@@ -209,6 +216,18 @@ impl Translator {
         }))
     }
 
+    /// Marks the place after the last answer, which is also the place after this entry. Pi has no answer to name if
+    /// the work ended without one.
+    pub fn end_cursor(&self, entry: &str) -> Option<Value> {
+        let message = self.last_answer.as_ref()?;
+        Some(json!({
+            "sessionUpdate": "cursor_update",
+            "cursorId": format!("{AFTER_ENTRY}{entry}"),
+            "anchor": { "type": "agent_message", "messageId": message, "position": "after" },
+            "capabilities": { "fork": {} },
+        }))
+    }
+
     /// A message of an extension. One that Pi hides from the user has no update.
     pub fn custom_message(&mut self, message: &Value) -> Option<Value> {
         // A stored entry has its own time, some moments after the one in the event.
@@ -230,7 +249,10 @@ impl Translator {
                 // A cancelled answer keeps empty blocks. The live updates never showed them.
                 "text" if text(&block["text"]).is_empty() => {}
                 "thinking" if text(&block["thinking"]).is_empty() => {}
-                "text" => updates.push(whole_block("agent_message", &id, index, &block["text"])),
+                "text" => {
+                    self.last_answer = Some(block_id(&id, index));
+                    updates.push(whole_block("agent_message", &id, index, &block["text"]));
+                }
                 "thinking" => {
                     updates.push(whole_block("agent_thought", &id, index, &block["thinking"]));
                 }
@@ -308,9 +330,15 @@ impl Translator {
         use Translation::Skipped;
 
         match text(&event["type"]) {
-            "text_delta" => self.append("agent_message_chunk", event).into(),
+            "text_delta" => {
+                self.last_answer = Some(block_id(&self.current_message, block_index(event)));
+                self.append("agent_message_chunk", event).into()
+            }
             "thinking_delta" => self.append("agent_thought_chunk", event).into(),
-            "text_end" => self.complete("agent_message", event),
+            "text_end" => {
+                self.last_answer = Some(block_id(&self.current_message, block_index(event)));
+                self.complete("agent_message", event)
+            }
             "thinking_end" => self.complete("agent_thought", event),
             "toolcall_start" => {
                 let id = text(&event["id"]);

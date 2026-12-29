@@ -81,7 +81,7 @@ The [ACP v1 converter](../src/acp_v1) turns an agent of version 1 into one of ve
 | Updates of a subagent come in the session of its parent | They go to the session of the subagent. Its state becomes unknown when the prompt ends |
 | A retry in `_meta` of `session_info_update` | `notice` |
 
-ACP v1 cannot fork from one message, and OpenCode cannot take a title. OpenCode does not say when it takes a steering message. If one arrives at the very end of the work, it can [wait for the next prompt](https://github.com/anomalyco/opencode/issues/69527).
+ACP v1 cannot fork from an answer or a message, and OpenCode cannot take a title. OpenCode does not say when it takes a steering message. If one arrives at the very end of the work, it can [wait for the next prompt](https://github.com/anomalyco/opencode/issues/69527).
 
 ## What Pi needs
 
@@ -109,7 +109,8 @@ The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/
 
 | Pi RPC | ACP v2, unstable |
 | --- | --- |
-| `fork` from a message | `session/fork` with a cursor from `cursor_update` |
+| `fork` from a message of the user | `session/fork` with a cursor from `cursor_update`. The new session ends before the message |
+| `fork` of an extension after any entry, through our bridge | `session/fork` with the cursor after an answer |
 | `clone` | `session/fork` without a cursor |
 | Tokens of the whole session | `usage_update` with `cumulativeUsage` |
 

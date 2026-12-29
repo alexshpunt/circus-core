@@ -49,6 +49,11 @@ pub fn new_cursors(translator: &mut Translator, entries: &[Value]) -> Vec<Value>
         .collect()
 }
 
+/// The cursor after the work that Pi just ended, if it had an answer.
+pub fn end_cursor(translator: &Translator, leaf: &Value) -> Option<Value> {
+    translator.end_cursor(leaf.as_str()?)
+}
+
 /// Every branch of the session, for `_app.circus/session/tree`.
 pub fn tree(entries: &[Value], leaf: &Value) -> Value {
     let nodes: Vec<_> = entries
@@ -149,7 +154,14 @@ fn convert(translator: &mut Translator, entry: &Value) -> Vec<Value> {
 fn convert_message(translator: &mut Translator, entry: &Value) -> Vec<Value> {
     let message = &entry["message"];
     match message["role"].as_str().unwrap_or_default() {
-        "assistant" => translator.assistant_message(message),
+        "assistant" => {
+            let mut updates = translator.assistant_message(message);
+            // After a call the work goes on.
+            if message["stopReason"] != "toolUse" {
+                updates.extend(entry["id"].as_str().and_then(|id| translator.end_cursor(id)));
+            }
+            updates
+        }
         "toolResult" => vec![translator.call_result(message)],
         "custom" => translator.custom_message(message).into_iter().collect(),
         "bashExecution" => {

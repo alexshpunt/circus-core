@@ -232,7 +232,8 @@ impl Connection {
         let params = json!({
             "protocolVersion": PROTOCOL_VERSION,
             "info": { "name": env!("CARGO_PKG_NAME"), "title": "Circus", "version": env!("CARGO_PKG_VERSION") },
-            "capabilities": { "elicitation": { "form": {}, "url": {} } },
+            // The cursors are the places where the user can fork a conversation.
+            "capabilities": { "elicitation": { "form": {}, "url": {} }, "session": { "cursors": {} } },
         });
         let answer = self.ask("initialize", params, HANDSHAKE_LIMIT).await?;
         let name = &self.agent.name;

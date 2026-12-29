@@ -1,5 +1,5 @@
 // Runs in each Pi of Circus and passes on what the host sends to the extensions there.
-// The host writes `/circus-switch` and `/circus-send` with JSON to the input of Pi.
+// The host writes `/circus-switch`, `/circus-send` and `/circus-fork` with JSON to the input of Pi.
 import { readFileSync } from 'node:fs';
 
 const SWITCHES = Symbol.for('circus:switches');
@@ -33,6 +33,13 @@ export default function (pi) {
     handler: async args => {
       const { name, type, data } = JSON.parse(args);
       pi.events.emit('circus:data', { name, type, data });
+    },
+  });
+  pi.registerCommand('circus-fork', {
+    description: 'Circus continues this session from an earlier answer in a new one',
+    handler: async (args, ctx) => {
+      const { entry } = JSON.parse(args);
+      await ctx.fork(entry, { position: 'at' });
     },
   });
   // An extension that gives recordings to the model says so with circus:voice, and says it again when that changes.
