@@ -24,6 +24,7 @@ use crate::{
     history::Store,
     journal::Journal,
     keeper::{self, Door, Keepers},
+    list::List,
     pi::Recordings,
     programs::{self, Programs, System},
     schema::Schema,
@@ -125,9 +126,10 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let listener = listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
     let router = server::router(host.clone())
         .merge(server::commands::router(commands))
+        .merge(server::list::router(List::new(folder.join("list.sqlite")), journal.clone()))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {
-        result = axum::serve(listener, router) => result?,
+        result = axum::serve(listener, server::service(router)) => result?,
         _ = core_ends => {}
     }
     host.leave_all().await;

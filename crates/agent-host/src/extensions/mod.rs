@@ -9,7 +9,7 @@ use std::{
     collections::HashSet,
     env, fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 
 use anyhow::{Context, Result};
@@ -49,6 +49,26 @@ struct Package {
     circus: Extension,
 }
 
+/// The connection of an interface. It lives as long as one of its copies.
+#[derive(Clone, Debug, Default)]
+pub struct Interface(Arc<()>);
+
+/// The interface whose extensions the host has.
+#[derive(Debug, Default)]
+struct Holder {
+    interface: Weak<()>,
+    version: u64,
+}
+
+impl Holder {
+    /// Two apps of different versions can be open. The older one must not take back what the newer one brought. An
+    /// interface can go back to an earlier version of itself.
+    fn gives_way_to(&self, interface: &Interface, version: u64) -> bool {
+        let is_gone = self.interface.strong_count() == 0;
+        is_gone || self.interface.as_ptr() == Arc::as_ptr(&interface.0) || version >= self.version
+    }
+}
+
 /// The extensions that the user has now. All copies change together.
 #[derive(Clone, Debug, Default)]
 pub struct Extensions {
@@ -56,7 +76,7 @@ pub struct Extensions {
     /// Empty if nothing can change.
     sources: Option<Sources>,
     /// Several windows can bring their extensions at the same time, and each one replaces files.
-    bringing: Arc<Mutex<()>>,
+    holder: Arc<Mutex<Holder>>,
 }
 
 /// Where the host finds the extensions.
@@ -130,13 +150,18 @@ impl Extensions {
         });
     }
 
-    /// Takes the extensions that the interface brings, in place of the ones that it brought before.
-    pub fn bring(&self, brought: &[Brought]) -> Result<()> {
+    /// Takes the extensions that an interface brings, in place of the ones that are there. Those of a newer interface
+    /// stay as long as it is connected.
+    pub fn bring(&self, brought: &[Brought], interface: &Interface, version: u64) -> Result<()> {
         let sources = self.sources.as_ref().context("the extensions of this host do not change")?;
-        let _alone = self.bringing.lock().expect("no code panics while it replaces the files");
+        let mut holder = self.holder.lock().expect("no code panics while it replaces the files");
+        if !holder.gives_way_to(interface, version) {
+            return Ok(());
+        }
         write_files(&sources.brought.with_file_name(brought::FOLDER), brought)?;
         let extensions: Vec<_> = brought.iter().map(|brought| &brought.extension).collect();
         write_json(&sources.brought, &extensions)?;
+        *holder = Holder { interface: Arc::downgrade(&interface.0), version };
         self.read_again();
         Ok(())
     }

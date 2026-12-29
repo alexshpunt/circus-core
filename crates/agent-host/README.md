@@ -25,6 +25,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | --- | --- |
 | `journal/` | The [journal](#journal) |
 | `history.sqlite` | The [history](#history) |
+| `list.sqlite`, `list-backups/` | The [list of projects and chats](#list-of-projects-and-chats) and its backups |
 | `sessions/` | The [running sessions](#agents-that-outlive-the-host) |
 | `settings.json` | The settings of the interface. An edit of the file counts too |
 | `recordings/` | The voice messages, with their words in a `.txt` next to each one |
@@ -42,6 +43,7 @@ The journal and the history hold your real messages. The errors of the host are 
 | [connection.rs](./src/connection.rs) | Runs one agent: the handshake and the messages in both directions |
 | [process.rs](./src/process.rs) | Runs a process that reads and writes lines, and ends it |
 | [history](./src/history) | Keeps the conversations of all agents for the screen |
+| [list](./src/list) | Keeps the projects and chats of all windows, with their order, names and drafts |
 | [agent_process.rs](./src/agent_process.rs) | Opens the process of a session: a kept one, or a child of the host |
 | [keeper](./src/keeper) | Keeps an agent and its last output while no host runs |
 | [terminal](./src/terminal) | What the terminal of a session shows and takes: the status, the title, the text and the typed messages |
@@ -57,7 +59,7 @@ The journal and the history hold your real messages. The errors of the host are 
 
 At its start and each time a window asks for `GET /agents`, the host looks for packages of Pi that have an extension of Circus ([installed.rs](./src/extensions/installed.rs)). It reads `circus.name`, `circus.entries` and `circus.instructions` from the `package.json` of each one ([extensions](./src/extensions)).
 
-An interface can have extensions of its own, which are not packages of Pi. It sends all of them with `PUT /extensions`. The host keeps them in a file, so an agent that starts without a window knows them too. They come before the packages, and the first extension with a name wins. With `files`, such an extension also has [commands of `hc`](#commands-of-hc): these are the texts of all files of its folder for the core. The host writes them into `brought/<name>/` and changes nothing there while they are the same.
+An interface can have extensions of its own, which are not packages of Pi. It sends all of them with `PUT /extensions`. The host keeps them in a file, so an agent that starts without a window knows them too. Apps of different versions can be open at the same time, so each one names its version. While the newest one is connected, the host ignores the extensions of an older one. After it closed, its extensions stay until the next app brings its own, also an older one. They come before the packages, and the first extension with a name wins. With `files`, such an extension also has [commands of `hc`](#commands-of-hc): these are the texts of all files of its folder for the core. The host writes them into `brought/<name>/` and changes nothing there while they are the same.
 
 For all extensions:
 
@@ -123,6 +125,19 @@ Work with more calls than `summaries.part_size` in the settings, 10 at first, al
 For a step that the interface knows already, a line comes as an update without `content` and `status`.
 
 `session/delete` does not delete the history yet.
+
+### List of projects and chats
+
+All windows and apps on a computer show one list, so the host has it. It asks no other machine for a list: a chat there is a row of this one.
+
+- A row has an `id`, a `kind`, a `parent`, a `position` and `fields`. The host does not know what the kinds and fields mean. It keeps what it does not understand, so an older app does not remove what a newer one wrote.
+- `identity` is a text that only one row can have, such as the session of a chat. If two windows add the same session, the second one gets the ID of the first row.
+- A part is a value beside the fields, such as a draft or a comment. A window names the `rev` that it began `from`, and a change that came meanwhile stops it. The window then joins the two texts, because only it understands them.
+- Each change is an operation with an ID of the window. The same ID has an effect only once, so a window can send it again after a lost connection.
+- The table `changes` has the values from before each operation: at most 30 days, 5,000 operations and 5 MB. It has no parts, and only the size of a value above 4 KB. A removed row leaves only its ID, so that a window that was away does not add it again.
+- `rev` grows with each change. The note `_circus/list_changed` in the journal has only this number, because the journal is no place for texts of the user.
+
+The first operation of a day, each import and each restore make a backup. The newest 7 stay, and an empty list makes none. The host renames a damaged file to `list.sqlite.damaged-<time>` and takes the newest good backup. The list then has the same ID and another `generation`, and each window sends its last copy to `/list/restore`. That adds what is missing and takes what is newer than the backup, but it removes nothing. So a chat that the user removed after the backup can come back.
 
 ### Agents that outlive the host
 
@@ -243,7 +258,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /chats/done` | The agent finished its task: `{terminal}`, with its own terminal. The answer has the chat: `{agent, session}`. Another call gives it a new `time` |
 | `GET /entries?agent=…&session=…&type=…` | The data of this type that [extensions](#extensions) stored in the chat, in its order: `[{type: "custom", customType, id, timestamp, data}]` |
 | `POST /entries` | Stores data of an extension in a chat: `{agent, session, type, data}`. The answer is the new entry, and the journal has the note `_app.circus/entries` with `{sessionId, entries}`. Status 400 if the chat is closed |
-| `PUT /extensions` | Replaces the [extensions](#extensions) of the interface: `[{name, entries, instructions, files}]`. `files` has the text of each file for the commands of `hc`, by its path. Status 422 if a name has other characters than small letters, digits and `-`, or if a path leaves the folder |
+| `PUT /extensions?version=2487` | Replaces the [extensions](#extensions) of the interface: `[{name, entries, instructions, files}]`. `version` is a number that grows with each version of the interface, and 0 without it. Status 204 also if a newer interface is connected and its extensions stay. `files` has the text of each file for the commands of `hc`, by its path. Status 422 if a name has other characters than small letters, digits and `-`, or if a path leaves the folder |
 | `GET /files?path=src&within=~/dev/shop` | What is at the path: `{kind: "folder", path, entries: [{name, folder}]}` or `{kind: "file", path, size, modified}`. `path` is absolute, starts with `~`, or starts in `within`. Status 404 if nothing is there |
 | `GET /files/content?path=…&within=…` | The bytes of a file. The header `range` asks for a part |
 | `GET /files/names?path=~/dev/shop` | `{names, cut}`: the files in a folder and in all its folders, for a search. What Git ignores is left out. `cut` tells that there are more than 100,000 |
@@ -256,6 +271,11 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /helpers/closed` | Closes a helper with all helpers under it and deletes their conversations: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. The header `circus-journal-first` of the answer is the number from which no line is missing. An interface that comes back with an older `last-event-id` missed lines and has to ask for replays. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
+| `GET /list?after=17` | The [list](#list-of-projects-and-chats), or what changed after this `rev`: `{list, generation, rev, rows, parts, removed, imports}`. `removed` has IDs, and a removed part has the value `null`. With another `list` or `generation` the numbers of the window are not valid |
+| `POST /list/changes` | One operation: `{id, window, name, changes}`. A change is `{op: "add", id, kind, parent, before, fields, identity}`, `{op: "set", id, fields, identity}`, `{op: "move", id, parent, before}`, `{op: "remove", id}` or `{op: "part", row, key, value, from, keep_days}`. `before` is the row that stands after it. The answer is `{list, generation, rev, results}`, with `{}`, `{id}`, `{removed}`, `{conflict: <rev of the other value>}` or `{skipped: <why>}` for each change. After it the journal has the note `_circus/list_changed` with `{rev}` |
+| `POST /list/imports` | Adds the list of a window from before the host had one: `{id, rows, parts}`. The same import can come again and adds only its new rows. The answer has the new IDs as `ids`, and `conflicts` with the parts that a chat already had |
+| `DELETE /list/imports/{id}` | Takes the import back. Status 409 if something changed after it |
+| `POST /list/restore` | The last copy of a window after a damage, as `GET /list` gave it. The answer has `ids`: the rows that have another ID now |
 | `POST /search` | The messages and steps with some words in many chats, see [History](#history) |
 | `GET /sessions/{session}/terminal` | `{terminal}`: the address of the agent of this session, for `hc send` and the other commands. Status 404 if the session has no agent |
 | `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |

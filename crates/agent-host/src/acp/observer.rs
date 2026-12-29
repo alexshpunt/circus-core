@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Value, json};
 
-use crate::{agents::Protocol, convert::LETTER, terminal::Sign};
+use crate::{agents::Protocol, convert::LETTER, json_line, terminal::Sign};
 
 /// The requests of an agent that wait for the user.
 const QUESTIONS: [&str; 2] = ["session/request_permission", "elicitation/create"];
@@ -124,7 +124,7 @@ impl Observer {
 
     /// Reads a line of the agent.
     pub fn read_output(&mut self, line: &str) -> Vec<Sign> {
-        let Ok(message) = serde_json::from_str::<Value>(line) else {
+        let Ok(message) = json_line::parse(line) else {
             return Vec::new();
         };
         let params = &message["params"];

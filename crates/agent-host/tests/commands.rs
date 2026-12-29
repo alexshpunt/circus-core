@@ -7,7 +7,7 @@ use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc};
 
 use agent_host::{
     extensions::{
-        Extensions,
+        Extensions, Interface,
         brought::Brought,
         commands::{Commands, Context, Outcome, Reach, Request},
     },
@@ -63,7 +63,8 @@ impl Home {
     /// The interface brings these extensions.
     fn bring(&self, brought: Value) {
         let extensions = Extensions::open_in(self.folder.clone(), self.folder.join("host/extensions.json"));
-        extensions.bring(&serde_json::from_value::<Vec<Brought>>(brought).unwrap()).unwrap();
+        let brought: Vec<Brought> = serde_json::from_value(brought).unwrap();
+        extensions.bring(&brought, &Interface::default(), 1).unwrap();
     }
 
     async fn run(&self, line: &str) -> Outcome {

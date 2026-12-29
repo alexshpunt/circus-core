@@ -34,6 +34,7 @@ use crate::{
     },
     extensions::Switches,
     journal::Direction,
+    json_line,
     keeper::{CommandTerminal, Keepers, Past, Typed, background_of},
     process::Output,
 };
@@ -523,7 +524,7 @@ impl Session {
             match output {
                 Output::Line(line) => {
                     self.state().printed += 1;
-                    match serde_json::from_str(&line) {
+                    match json_line::parse(&line) {
                         Ok(record) => self.receive(record),
                         Err(_) => self.rpc.log().text(Direction::FromAgent, line),
                     }

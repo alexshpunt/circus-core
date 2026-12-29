@@ -2,6 +2,7 @@
 // A prompt with "long" gets two more calls, and one with "block" gets an answer with a code block. One with
 // "jump <folder>" first moves the session to that folder. After one with "more", an extension and then the user in
 // the terminal write a message each, in the same millisecond. One that starts with "just" is a turn without work.
+// The answer to one with "half" ends in the middle of an emoji, as when a program cuts a text by its UTF-16 units.
 // With the bridge, an extension takes voice messages after a change of the model.
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
@@ -210,6 +211,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (folder) jumpTo(folder);
     writesMore = rest.message.includes("more");
     says = rest.message.includes("block") ? "Look:\n\n```notes\nA\n```" : "Done";
+    if (rest.message.includes("half")) says = "Flag 🇮".slice(0, -1);
     return startRun(rest.message.includes("compact"), rest.message.includes("archive"));
   }
   if (type === "set_session_name") print({ type: "session_info_changed", name: rest.name });

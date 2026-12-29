@@ -3,7 +3,14 @@
 
 mod common;
 
-use std::{fs, net::SocketAddr, path::Path, process::Command, sync::Arc};
+use std::{
+    fs,
+    net::SocketAddr,
+    path::Path,
+    process::Command,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use agent_host::{
     agents::{AgentSpec, Protocol},
@@ -15,10 +22,15 @@ use agent_host::{
     summaries::SettingsFile,
 };
 use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+    time::sleep,
+};
 
 use common::{
     Run, ask, empty_history, exchange, fake_agent,
-    hosts::{Folder, Hosts, until},
+    hosts::{Folder, Hosts, PATIENCE, until},
     records, serve,
 };
 
@@ -180,6 +192,79 @@ async fn extensions_of_the_interface_reach_the_agents_and_stay_without_a_window(
     assert_eq!(instructions(machine.extensions.clone()), expected);
     assert_eq!(bring(json!([])).await, "204");
     assert_eq!(instructions(machine.extensions.clone()), Some("Move\nthe cards".to_owned()));
+    machine.stop().await;
+}
+
+/// The connection of one app. It stays open between the requests.
+struct App(TcpStream);
+
+impl App {
+    async fn connect(machine: &Machine) -> Self {
+        Self(TcpStream::connect(machine.address).await.unwrap())
+    }
+
+    /// Brings one extension with these instructions.
+    async fn bring(&mut self, version: Option<u32>, instructions: &str) {
+        let query = version.map(|version| format!("?version={version}")).unwrap_or_default();
+        let body = json!([{ "name": "pages", "instructions": [instructions] }]).to_string();
+        let head = format!("PUT /extensions{query} HTTP/1.1\r\nhost: circus\r\ncontent-type: application/json");
+        let request = format!("{head}\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+        self.0.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = vec![];
+        while !answer.ends_with(b"\r\n\r\n") {
+            answer.push(self.0.read_u8().await.unwrap());
+        }
+        assert!(answer.starts_with(b"HTTP/1.1 204"), "{}", String::from_utf8_lossy(&answer));
+    }
+}
+
+impl Machine {
+    fn instructions(&self) -> String {
+        Switches::new(self.extensions.clone(), self.settings.clone()).instructions().unwrap()
+    }
+}
+
+#[tokio::test]
+async fn an_older_app_does_not_take_back_the_extensions_of_a_newer_one() {
+    let machine = Machine::start("extensions-versions").await;
+    let mut unversioned = App::connect(&machine).await;
+    unversioned.bring(None, "no version").await;
+    let mut older = App::connect(&machine).await;
+    older.bring(Some(9), "older").await;
+    assert_eq!(machine.instructions(), "older");
+    let mut newer = App::connect(&machine).await;
+    newer.bring(Some(10), "newer").await;
+    assert_eq!(machine.instructions(), "newer");
+
+    older.bring(Some(9), "older").await;
+    unversioned.bring(None, "no version").await;
+    assert_eq!(machine.instructions(), "newer");
+    let mut same = App::connect(&machine).await;
+    same.bring(Some(10), "same version").await;
+    assert_eq!(machine.instructions(), "same version");
+    machine.stop().await;
+}
+
+#[tokio::test]
+async fn the_user_can_go_back_to_an_older_app() {
+    let machine = Machine::start("extensions-back").await;
+    let mut newer = App::connect(&machine).await;
+    newer.bring(Some(10), "newer").await;
+    // The same app shows an earlier version of its page.
+    newer.bring(Some(9), "earlier page").await;
+    assert_eq!(machine.instructions(), "earlier page");
+    newer.bring(Some(10), "newer").await;
+
+    drop(newer);
+    assert_eq!(machine.instructions(), "newer");
+    let mut older = App::connect(&machine).await;
+    // The host notices the end of the other connection a moment later.
+    let limit = Instant::now() + PATIENCE;
+    while machine.instructions() != "older" && Instant::now() < limit {
+        older.bring(Some(8), "older").await;
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(machine.instructions(), "older");
     machine.stop().await;
 }
 

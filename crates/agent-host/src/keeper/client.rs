@@ -31,6 +31,7 @@ use super::{
 };
 use crate::{
     agents::Program,
+    json_line,
     process::{Output, agent_environment},
 };
 
@@ -86,7 +87,7 @@ impl Past {
     /// The JSON messages in both directions.
     pub fn messages(&self) -> impl Iterator<Item = (Pipe, Value)> {
         let printed = self.records.iter().filter(|record| record.pipe != Pipe::Error);
-        printed.filter_map(|record| Some((record.pipe, serde_json::from_str(&record.line).ok()?)))
+        printed.filter_map(|record| Some((record.pipe, json_line::parse(&record.line).ok()?)))
     }
 
     pub fn output_lines(&self) -> usize {
