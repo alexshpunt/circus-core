@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
@@ -237,15 +238,29 @@ async function unpackPackages(packages, folder) {
 }
 
 /** A file with the correct checksum stays after a failure. */
-export async function download({ url, sha256 }, folder) {
+export async function download({ url, sha256 }, folder, pause = 2_000) {
   const target = path.join(folder, path.basename(url));
   if (existsSync(target) && (await sha256Of(target)) === sha256) return target;
-  const response = await fetch(url, { signal: AbortSignal.timeout(20 * MINUTE) });
-  if (!response.ok) throw new Error(`${url} answered with HTTP ${response.status}`);
-  await pipeline(Readable.fromWeb(response.body), createWriteStream(target));
+  await fetchInto(target, url, pause);
   if ((await sha256Of(target)) === sha256) return target;
   await rm(target);
   throw new Error(`The checksum of ${url} is wrong`);
+}
+
+/** A server fails for a moment more often than an install, so it gets four attempts with longer and longer pauses. */
+async function fetchInto(target, url, pause, attempts = 4) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(20 * MINUTE) });
+    if (!response.ok) {
+      const error = new Error(`${url} answered with HTTP ${response.status}`);
+      throw Object.assign(error, { isFinal: response.status < 500 });
+    }
+    await pipeline(Readable.fromWeb(response.body), createWriteStream(target));
+  } catch (error) {
+    if (error.isFinal || attempts === 1) throw error;
+    await setTimeout(pause);
+    await fetchInto(target, url, pause * 2, attempts - 1);
+  }
 }
 
 async function sha256Of(file) {
@@ -278,7 +293,7 @@ function quoted(text) {
 }
 
 function reason(error) {
-  return [error.message, error.stderr, error.stdout].filter(Boolean).join("\n").slice(0, 2_000);
+  return [error.message, error.cause?.message, error.stderr, error.stdout].filter(Boolean).join("\n").slice(0, 2_000);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
