@@ -219,7 +219,7 @@ pub fn write_bridge(folder: &Path) -> Result<PathBuf> {
     fs::create_dir_all(folder).with_context(context)?;
     fs::write(&path, BRIDGE).with_context(context)?;
     // Pi runs in the folder of its project.
-    path::absolute(path).with_context(context)
+    path::absolute(&path).with_context(context)
 }
 
 impl Switches {
