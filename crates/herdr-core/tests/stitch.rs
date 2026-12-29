@@ -202,7 +202,9 @@ fn an_unmoved_probe_does_not_hold_a_key_for_a_quiet_second() {
 
 #[test]
 fn a_key_before_the_probe_redraw_still_puts_the_view_back() {
-    let s = session();
+    let mut s = session();
+    // A redraw later than this step reads as a view that did not move, and a loaded app is late.
+    s.env.push(("HC_STITCH_STEP_MS".into(), "1000".into()));
     let t = app(&s, &["--slow", "60", "--probe", s.root.join("probe").to_str().unwrap()]);
     let mut v = Viewer::attach(&s, &t, 40, 12, json!({}));
     v.shows("line 050");

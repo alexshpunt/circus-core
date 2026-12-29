@@ -349,7 +349,8 @@ fn mutual_peer_names_survive_network_restart() {
     wait_connected(&linux, "mac");
     mac.json(&["server", "stop"]);
     assert!(linux.hc(&["server", "restart"]).status.success());
-    assert!(machine_state(&linux, "mac").is_some(), "{}", linux.json(&["machine", "ls"]));
+    // The core answers before its network has started.
+    wait_until("mac is listed while it is away", || machine_state(&linux, "mac").is_some());
     mac.json(&["server", "status"]);
     wait_connected(&mac, "linux");
     wait_connected(&linux, "mac");
