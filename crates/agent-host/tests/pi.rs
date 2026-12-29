@@ -140,6 +140,23 @@ async fn session_can_be_forked_after_its_answer_live_and_after_a_replay() {
 }
 
 #[tokio::test]
+async fn compaction_takes_back_the_places_that_pi_does_not_have_any_more() {
+    let (run, session, _) = until_question("pi-lost-places").await;
+    run.wait_for(|record| update(record)["anchor"]["position"] == "before").await;
+    let place =
+        run.records().iter().map(update).find(|update| update["anchor"]["position"] == "before").unwrap().clone();
+
+    let is_lost = |record: &Value| {
+        let update = update(record);
+        update["cursorId"] == place["cursorId"] && update.get("capabilities").is_some_and(Value::is_null)
+    };
+    let prompt = json!([{ "type": "text", "text": "compact and archive" }]);
+    run.send(3, "session/prompt", json!({ "sessionId": session, "prompt": prompt }));
+    run.wait_for(is_lost).await;
+    run.agent.stop().await;
+}
+
+#[tokio::test]
 async fn session_goes_back_before_a_message_during_the_work() {
     // Only a Pi with the bridge can go back.
     let mut agent = fake_agent(Protocol::PiRpc, "fake-pi.mjs");

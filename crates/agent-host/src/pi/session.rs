@@ -443,7 +443,8 @@ impl Session {
         }
         {
             let mut state = self.state();
-            state.translator.rewind();
+            let left = history::active_entries(entries_of(&stored.result), &stored.result["leafId"]);
+            state.translator.rewind(&left.filter_map(|entry| entry["id"].as_str()).collect());
             state.last_entry = last_id(entries_of(&stored.result)).map(str::to_owned);
             self.update(json!({ "sessionUpdate": "session_rewound", "cursorId": entry }), stored.cause);
         }
@@ -653,8 +654,16 @@ impl Session {
                 // After a failure, the end of the work asks again.
                 tokio::spawn(async move { session.tell_cursors().await });
             }
-            "turn_end" | "compaction_end" => {
+            "turn_end" => {
                 tokio::spawn(self.clone().refresh(false));
+            }
+            "compaction_end" => {
+                let session = self.clone();
+                tokio::spawn(async move {
+                    // After a failure, the next replay takes them back.
+                    let _ = session.take_back_cursors().await;
+                    session.refresh(false).await;
+                });
             }
             "agent_settled" => {
                 tokio::spawn(self.clone().refresh(true));
@@ -812,12 +821,24 @@ impl Session {
         }
         // The next work can begin before the answer of Pi comes. Then this is no end any more.
         if !state.translator.is_running()
-            && let Some(cursor) = history::end_cursor(&state.translator, &answer.result["leafId"])
+            && let Some(cursor) = history::end_cursor(&mut state.translator, &answer.result["leafId"])
         {
             self.update(cursor, answer.cause);
         }
         if let Some(last) = last_id(entries) {
             state.last_entry = Some(last.to_owned());
+        }
+        Ok(())
+    }
+
+    /// An extension can move the entries from before a compaction out of the session. Pi cannot go back to them.
+    async fn take_back_cursors(&self) -> Result<(), Failure> {
+        // A later cursor can have an entry that is not in the answer yet.
+        let count = self.state().translator.count_cursors();
+        let answer = self.call(json!({ "type": "get_entries" }), None).await?;
+        let mut state = self.state();
+        for lost in history::lost_cursors(&mut state.translator, count, entries_of(&answer.result)) {
+            self.update(lost, answer.cause);
         }
         Ok(())
     }

@@ -27,6 +27,7 @@ pub fn replay(translator: &mut Translator, entries: &[Value], leaf: &Value) -> V
             updates.extend(converted);
         }
     }
+    translator.take_lost_cursors(usize::MAX, &active);
     updates
 }
 
@@ -50,8 +51,16 @@ pub fn new_cursors(translator: &mut Translator, entries: &[Value]) -> Vec<Value>
 }
 
 /// The cursor after the work that Pi just ended, if it had an answer.
-pub fn end_cursor(translator: &Translator, leaf: &Value) -> Option<Value> {
+pub fn end_cursor(translator: &mut Translator, leaf: &Value) -> Option<Value> {
     translator.end_cursor(leaf.as_str()?)
+}
+
+/// Takes back those of the first `count` cursors whose entries are not in the session any more. `entries` is all that
+/// Pi has.
+pub fn lost_cursors(translator: &mut Translator, count: usize, entries: &[Value]) -> Vec<Value> {
+    let entries = entries.iter().filter_map(|entry| entry["id"].as_str()).collect();
+    let lost = translator.take_lost_cursors(count, &entries).into_iter();
+    lost.map(|cursor| json!({ "sessionUpdate": "cursor_update", "cursorId": cursor, "capabilities": null })).collect()
 }
 
 /// Every branch of the session, for `_app.circus/session/tree`.

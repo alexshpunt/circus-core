@@ -63,6 +63,8 @@ pub struct Translator {
     last_answer: Option<String>,
     /// User messages without a cursor, in their order. Pi stores a message only after its events.
     without_cursor: VecDeque<String>,
+    /// The cursors that the interface can use, in their order, with the stored entry of each.
+    cursors: Vec<(String, String)>,
     /// The times of the next user messages that extensions wrote.
     from_extensions: HashSet<u64>,
     /// The compaction that runs now, or the last one.
@@ -87,6 +89,7 @@ impl Translator {
             call_paths: HashMap::new(),
             last_answer: None,
             without_cursor: VecDeque::new(),
+            cursors: Vec::new(),
             from_extensions: HashSet::new(),
             compaction: String::new(),
             background: None,
@@ -217,10 +220,22 @@ impl Translator {
         }
     }
 
-    /// Pi went back to a place before some messages. Their cursors must not come any more.
-    pub fn rewind(&mut self) {
+    /// Pi went back to a place before some messages. Their cursors must not come any more. `entries` is what is left.
+    pub fn rewind(&mut self, entries: &HashSet<&str>) {
+        self.take_lost_cursors(usize::MAX, entries);
         self.last_answer = None;
         self.without_cursor.clear();
+    }
+
+    pub fn count_cursors(&self) -> usize {
+        self.cursors.len()
+    }
+
+    /// Forgets those of the first `count` cursors whose entries are not in the list, and returns them.
+    pub fn take_lost_cursors(&mut self, count: usize, entries: &HashSet<&str>) -> Vec<String> {
+        let count = count.min(self.cursors.len());
+        let lost = self.cursors.extract_if(..count, |(_, entry)| !entries.contains(entry.as_str()));
+        lost.map(|(cursor, _)| cursor).collect()
     }
 
     pub fn has_message_without_cursor(&self) -> bool {
@@ -230,10 +245,12 @@ impl Translator {
     /// Marks the place before the oldest user message without a cursor. A fork from there names the stored entry.
     pub fn cursor(&mut self, entry: &Value) -> Option<Value> {
         let message = self.without_cursor.pop_front()?;
+        let id = entry["id"].as_str()?;
+        self.cursors.push((id.to_owned(), id.to_owned()));
         let capabilities = if self.rewinds { json!({ "fork": {}, "rewind": {} }) } else { json!({ "fork": {} }) };
         Some(json!({
             "sessionUpdate": "cursor_update",
-            "cursorId": entry["id"],
+            "cursorId": id,
             "anchor": { "type": "user_message", "messageId": message, "position": "before" },
             "capabilities": capabilities,
         }))
@@ -241,11 +258,13 @@ impl Translator {
 
     /// Marks the place after the last answer, which is also the place after this entry. Pi has no answer to name if
     /// the work ended without one.
-    pub fn end_cursor(&self, entry: &str) -> Option<Value> {
+    pub fn end_cursor(&mut self, entry: &str) -> Option<Value> {
         let message = self.last_answer.as_ref()?;
+        let cursor = format!("{AFTER_ENTRY}{entry}");
+        self.cursors.push((cursor.clone(), entry.to_owned()));
         Some(json!({
             "sessionUpdate": "cursor_update",
-            "cursorId": format!("{AFTER_ENTRY}{entry}"),
+            "cursorId": cursor,
             "anchor": { "type": "agent_message", "messageId": message, "position": "after" },
             "capabilities": { "fork": {} },
         }))
