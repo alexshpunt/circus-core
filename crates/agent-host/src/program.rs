@@ -108,7 +108,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         .merge(server::commands::router(commands))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {
-        result = axum::serve(listener, router) => result?,
+        result = axum::serve(listener, server::service(router)) => result?,
         _ = core_ends => {}
     }
     host.leave_all().await;
