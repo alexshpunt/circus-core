@@ -44,6 +44,7 @@ use crate::{
     },
     extensions::{SEND, Switches},
     journal::AgentLog,
+    json_line,
     process::Output,
     summaries::SettingsFile,
 };
@@ -305,7 +306,7 @@ impl Shared {
         tokio::spawn(async move {
             while let Some(output) = output.recv().await {
                 let Output::Line(line) = output else { continue };
-                let Ok(record) = serde_json::from_str::<Value>(&line) else {
+                let Ok(record) = json_line::parse(&line) else {
                     continue;
                 };
                 if record["type"] == "response" {

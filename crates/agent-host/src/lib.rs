@@ -11,6 +11,7 @@ pub mod convert;
 pub mod extensions;
 pub mod history;
 pub mod journal;
+mod json_line;
 pub mod keeper;
 pub mod name;
 mod options;

@@ -10,7 +10,7 @@ use super::{
     history,
     session::extensions::is_for_bridge,
 };
-use crate::terminal::Sign;
+use crate::{json_line, terminal::Sign};
 
 const STATE_ID: &str = "circus-keeper/state";
 const ENTRIES_ID: &str = "circus-keeper/entries";
@@ -70,7 +70,7 @@ impl Observer {
     }
 
     pub fn read_output(&mut self, line: &str) -> Seen {
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
+        let Ok(record) = json_line::parse(line) else {
             return Seen::default();
         };
         let signs = match record["type"].as_str().unwrap_or_default() {

@@ -20,6 +20,7 @@ use crate::{
     agents::Protocol,
     convert::sink::{Converted, Failure, Sink},
     journal::{AgentLog, Direction, Entry},
+    json_line,
     keeper::{Past, Pipe, Typed},
     process::Output,
 };
@@ -279,7 +280,7 @@ impl Member {
     fn receive(self: &Arc<Self>, line: String) {
         let mut state = self.state();
         state.printed += 1;
-        match serde_json::from_str(&line) {
+        match json_line::parse(&line) {
             Ok(message) => {
                 let told = state.dialect.receive(message);
                 self.deliver_all(&mut state, told);

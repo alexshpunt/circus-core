@@ -139,6 +139,21 @@ async fn session_can_be_forked_after_its_answer_live_and_after_a_replay() {
     run.agent.stop().await;
 }
 
+/// JSON.stringify writes the half as an escape that is no character, and serde refuses the whole line.
+#[tokio::test]
+async fn session_with_half_of_an_emoji_opens_again() {
+    let (run, session, question) = until_question_after("pi-half-emoji", "half of an emoji").await;
+    answer(&run, &question, true);
+    run.wait_until_idle().await;
+    let live = run.records().len();
+
+    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    run.request(3, "session/resume", params).await;
+    let is_answer = |record: &Value| update(record).to_string().contains("Flag \u{fffd}");
+    assert!(run.records()[live..].iter().any(is_answer));
+    run.agent.stop().await;
+}
+
 #[tokio::test]
 async fn compaction_takes_back_the_places_that_pi_does_not_have_any_more() {
     let (run, session, _) = until_question("pi-lost-places").await;
