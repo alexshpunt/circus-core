@@ -157,6 +157,29 @@ fn recovery_saves_only_client_overrides_and_refreshes_the_core_environment() {
 }
 
 #[test]
+fn a_kept_terminal_finds_the_programs_for_the_agents_also_after_its_program_was_lost() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Session::new();
+    let folder = s.root.join("state/herdr-core/test/agents/programs/last");
+    std::fs::create_dir_all(&folder).unwrap();
+    let program = folder.join("only-circus-has-it");
+    std::fs::write(&program, "#!/bin/sh\necho found-$1\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let t = run(&s, &["--keep", "sh", "-c", "only-circus-has-it first; exec sleep 100"]);
+    wait_until("the program in a new terminal", || text(&s, &t).contains("found-first"));
+    let old = get(&s, &t)["pid"].as_i64().unwrap();
+    let holder = s.json(&["server", "status"])["holder"]["pid"].as_i64().unwrap();
+    unsafe { libc::kill(holder as i32, libc::SIGKILL) };
+    wait_until("replacement shell", || {
+        let r = get(&s, &t);
+        r["state"] == "live" && r["pid"].as_i64().is_some_and(|p| p != old)
+    });
+    s.json(&["send", &t, "only-circus-has-it again"]);
+    wait_until("the program in the replacement", || text(&s, &t).contains("found-again"));
+}
+
+#[test]
 fn signal_death_is_lost_only_when_kept() {
     let s = Session::new();
     let t = run(&s, &["--keep", "sleep", "100"]);
