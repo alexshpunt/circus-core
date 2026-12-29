@@ -3,6 +3,7 @@
 
 mod item;
 mod merge;
+mod rewind;
 mod search;
 mod store;
 mod work;
@@ -33,6 +34,7 @@ use crate::{
 };
 use item::key_of;
 use merge::Replay;
+use rewind::rewound_to;
 use work::{Extent, WorkId};
 
 /// `_meta` of `replay_complete`: where the older part of the conversation ends.
@@ -110,6 +112,14 @@ impl Retold {
         self.events.has(key) && !self.replay.has(key)
     }
 
+    /// The agent went back while it told the conversation. A cursor from before these updates is older than all of them.
+    fn rewind(&mut self, cursor: &str) {
+        self.replay.rewind(cursor);
+        if !self.events.rewind(cursor) {
+            self.events = Replay::default();
+        }
+    }
+
     /// The events know what is not over yet, and a dated replay knows the times.
     fn into_items(self, is_dated: bool) -> Vec<Item> {
         let (mut told, events) = (self.replay.into_items(), self.events.into_items());
@@ -180,6 +190,11 @@ impl Recorder {
             return None;
         }
 
+        if let Some(cursor) = rewound_to(update) {
+            self.rewind(session, cursor);
+            return None;
+        }
+
         // A list next to the conversation, not a part of it. The core remembers it.
         if !update["_meta"][BACKGROUND].is_null() {
             return None;
@@ -220,6 +235,9 @@ impl Recorder {
     pub fn take_past(&self, message: &Value) {
         let params = &message["params"];
         let update = &params["update"];
+        if let (Some(session), Some(cursor)) = (params["sessionId"].as_str(), rewound_to(update)) {
+            return self.rewind(session, cursor);
+        }
         let (Some(session), Some(key)) = (params["sessionId"].as_str(), key_of(update)) else {
             return;
         };
@@ -334,6 +352,22 @@ impl Recorder {
     fn look_for_work(&self, session: &mut Session) {
         session.may_have_work = true;
         self.work_changed.notify_one();
+    }
+
+    /// Forgets what the agent does not know any more.
+    fn rewind(&self, id: &str, cursor: &str) {
+        let mut state = self.state();
+        let session = state.sessions.entry(id.to_owned()).or_default();
+        self.save_session(id, session);
+        if let Some(retold) = &mut session.replay {
+            retold.rewind(cursor);
+        }
+        let removed =
+            self.store.rewind(self.of(id), cursor).unwrap_or_else(|error| self.failed(&error).unwrap_or_default());
+        session.seen.retain(|key| !removed.contains(key));
+        if session.start.as_ref().is_some_and(|start| removed.contains(start)) {
+            session.start = None;
+        }
     }
 
     fn keep_entries(&self, params: &Value) {

@@ -7,7 +7,7 @@ use std::{path::Path, sync::Arc};
 
 use agent_host::{
     agents::Protocol,
-    extensions::Extensions,
+    extensions::{ENTRIES, Extensions},
     history::Recorder,
     journal::{AgentLog, Journal},
     schema::Schema,
@@ -70,6 +70,47 @@ async fn pages_have_the_cursors_of_their_answers() {
     }
 }
 
+/// Neither the page of a chat without its agent nor the next replay may show what the agent forgot.
+#[tokio::test]
+async fn rewound_part_leaves_the_history() {
+    let recorder = start_recorder("history-rewind", true);
+    let tell = |update: Value| {
+        recorder.take(&json!({ "method": "session/update", "params": { "sessionId": SESSION, "update": update } }));
+    };
+    let user = |id: &str| tell(json!({ "sessionUpdate": "user_message", "messageId": id, "content": [] }));
+    let place = |id: &str| {
+        tell(json!({
+            "sessionUpdate": "cursor_update",
+            "cursorId": format!("before {id}"),
+            "anchor": { "type": "user_message", "messageId": id, "position": "before" },
+            "capabilities": { "rewind": {} },
+        }));
+    };
+    let entry = |id: &str, timestamp: &str| {
+        let entries = json!([{ "id": id, "customType": "notes", "timestamp": timestamp }]);
+        recorder.take(&json!({ "method": ENTRIES, "params": { "sessionId": SESSION, "entries": entries } }));
+    };
+    let ids = || -> Vec<String> {
+        let updates = recorder.page(SESSION, None).unwrap().updates;
+        updates.iter().map(|update| text(&update["messageId"]).to_owned() + text(&update["cursorId"])).collect()
+    };
+    user("u1");
+    entry("old", "2020-01-01T00:00:00Z");
+    recorder.take(&chunk("One"));
+    user("u2");
+    entry("new", "2100-01-01T00:00:00Z");
+    place("u1");
+    place("u2");
+    tell(json!({ "sessionUpdate": "session_rewound", "cursorId": "before u2" }));
+    assert_eq!(ids(), ["u1", "a1", "before u1"]);
+    let entries = recorder.page(SESSION, None).unwrap().entries;
+    assert_eq!(entries.iter().map(|entry| text(&entry["id"])).collect::<Vec<_>>(), ["old"]);
+
+    // The agent takes the other place back too.
+    tell(json!({ "sessionUpdate": "cursor_update", "cursorId": "before u1", "capabilities": null }));
+    assert_eq!(recorder.page(SESSION, None).unwrap().updates[2]["capabilities"], Value::Null);
+}
+
 /// The host loses the agent during a replay, and the request gets its error only after that.
 #[tokio::test]
 async fn text_from_a_broken_replay_is_stored_once() {
@@ -118,8 +159,9 @@ async fn conversation_that_the_agent_forgot_is_still_there() {
             ("user_message", "Go"),
             ("agent_thought", "Hm"),
             ("tool_call_update", ""),
-            ("agent_message", "Done"),
+            // The place before the message comes when the answer begins.
             ("cursor_update", ""),
+            ("agent_message", "Done"),
             ("cursor_update", ""),
         ]
     );
@@ -134,7 +176,8 @@ async fn conversation_that_the_agent_forgot_is_still_there() {
     assert_eq!(complete["_meta"], json!({ "app.circus/history": { "before": null } }));
 
     let older = second.agent.page(SESSION, Some("messageId/a400/0")).unwrap();
-    assert_eq!(older.updates.len(), 3);
+    // The message, the thought, the call and the place before the message.
+    assert_eq!(older.updates.len(), 4);
     assert_eq!(older.before, None);
 
     second.check_causes();
@@ -170,7 +213,7 @@ async fn page_comes_without_the_agent() {
     let told: Vec<_> = known["updates"].as_array().unwrap().iter().collect();
     let is_cursor = |update: &&&Value| update["sessionUpdate"] == "cursor_update";
     assert_eq!((told.len(), told.iter().filter(is_cursor).count()), (6, 2));
-    assert_eq!(told[3]["content"][0]["text"], "Done");
+    assert_eq!(told[4]["content"][0]["text"], "Done");
     assert_eq!(known["before"], Value::Null);
 
     assert_eq!(page("none").await["updates"], json!([]));

@@ -29,6 +29,14 @@ pub enum Role {
     Detail,
 }
 
+/// The item next to a cursor.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Anchor {
+    pub key: String,
+    /// The cursor stands before the item, not after it.
+    pub is_before: bool,
+}
+
 /// Where the updates of one item keep their ID, and what each of them does.
 struct Shape {
     id_field: &'static str,
@@ -180,6 +188,14 @@ impl Item {
         }
     }
 
+    /// Only a cursor has one.
+    pub fn anchor(&self) -> Option<Anchor> {
+        let anchor = &self.update["anchor"];
+        let (id_field, id) =
+            ["messageId", "toolCallId", "compactionId"].iter().find_map(|name| Some((name, anchor[name].as_str()?)))?;
+        Some(Anchor { key: format!("{id_field}/{id}"), is_before: anchor["position"] == "before" })
+    }
+
     /// The text of a message, or the output of a call.
     pub fn text(&self) -> String {
         let blocks = self.update["content"].as_array().into_iter().flatten();
@@ -239,6 +255,10 @@ impl Item {
             if !value.is_null() && !["sessionUpdate", "_meta"].contains(&name.as_str()) {
                 self.update[name] = value.clone();
             }
+        }
+        // An agent takes a place back this way, such as after a compaction.
+        if update.get("capabilities").is_some_and(Value::is_null) {
+            self.update["capabilities"] = Value::Null;
         }
         // The whole arguments stand for the parts that came before them.
         if !update["rawInput"].is_null()

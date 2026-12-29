@@ -6,7 +6,7 @@ mod common;
 use agent_host::agents::Protocol;
 use serde_json::{Value, json};
 
-use common::{Run, update};
+use common::{Run, fake_agent, update};
 
 /// Opens a session and lets the agent work until it asks its question. Returns the session and the question.
 async fn until_question(name: &str) -> (Run, String, Value) {
@@ -14,7 +14,10 @@ async fn until_question(name: &str) -> (Run, String, Value) {
 }
 
 async fn until_question_after(name: &str, prompt: &str) -> (Run, String, Value) {
-    let run = Run::start(name, Protocol::PiRpc, "fake-pi.mjs").await;
+    ask_until_question(Run::start(name, Protocol::PiRpc, "fake-pi.mjs").await, prompt).await
+}
+
+async fn ask_until_question(run: Run, prompt: &str) -> (Run, String, Value) {
     let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
     let session = opened["sessionId"].as_str().unwrap().to_owned();
 
@@ -133,6 +136,39 @@ async fn session_can_be_forked_after_its_answer_live_and_after_a_replay() {
     run.send(5, "session/fork", fork("after:gone"));
     let refused = run.answer_to(5).await;
     assert!(text(&refused["error"]["message"]).contains("did not make the fork"), "{refused}");
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn session_goes_back_before_a_message_during_the_work() {
+    // Only a Pi with the bridge can go back.
+    let mut agent = fake_agent(Protocol::PiRpc, "fake-pi.mjs");
+    agent.command.push("--extension".to_owned());
+    let (run, session, _) = ask_until_question(Run::start_agent("pi-rewind", agent).await, "Go").await;
+    let is_place = |record: &Value| !update(record)["capabilities"]["rewind"].is_null();
+    run.wait_for(is_place).await;
+    let place =
+        run.records().iter().map(update).find(|update| update["anchor"]["position"] == "before").unwrap().clone();
+    let cursor = &place["cursorId"];
+
+    run.send(3, "session/rewind", json!({ "sessionId": session, "cursorId": "gone" }));
+    assert!(run.answer_to(3).await["error"].is_object());
+    run.request(4, "session/rewind", json!({ "sessionId": session, "cursorId": cursor })).await;
+    let records = run.records();
+    let told = records.iter().position(|record| update(record)["sessionUpdate"] == "session_rewound").unwrap();
+    let answered =
+        records.iter().position(|record| record["message"]["id"] == 4 && record["message"]["result"].is_object());
+    assert_eq!(update(&records[told])["cursorId"], *cursor);
+    assert!(told < answered.unwrap());
+
+    // The place is gone with the message.
+    run.send(5, "session/rewind", json!({ "sessionId": session, "cursorId": cursor }));
+    assert!(run.answer_to(5).await["error"].is_object());
+    let params = json!({ "sessionId": session, "cwd": "/tmp", "replayFrom": { "type": "start" } });
+    run.request(6, "session/resume", params).await;
+    let later = &run.records()[records.len()..];
+    let is_message = |record: &&Value| !update(record)["messageId"].is_null() || !update(record)["anchor"].is_null();
+    assert_eq!(later.iter().filter(is_message).count(), 0, "{later:#?}");
     run.agent.stop().await;
 }
 

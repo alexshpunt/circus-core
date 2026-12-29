@@ -11,18 +11,27 @@ use crate::{
 const SWITCH_COMMAND: &str = "circus-switch";
 const SEND_COMMAND: &str = "circus-send";
 const FORK_COMMAND: &str = "circus-fork";
+const REWIND_COMMAND: &str = "circus-rewind";
 
 /// What this Pi knows of the switches.
 #[derive(Default)]
 pub struct Bridge {
     /// Pi gives an unknown command to the model as text, so the host uses the commands only if they are there.
     is_there: bool,
+    /// A Pi from before the rewind has an older bridge.
+    rewinds: bool,
     told: Vec<Switch>,
 }
 
 impl Bridge {
     pub fn find_in(&mut self, commands: &[Value]) {
-        self.is_there = commands.iter().any(|command| command["name"] == SWITCH_COMMAND);
+        let has = |name| commands.iter().any(|command| command["name"] == name);
+        self.is_there = has(SWITCH_COMMAND);
+        self.rewinds = has(REWIND_COMMAND);
+    }
+
+    pub fn rewinds(&self) -> bool {
+        self.rewinds
     }
 }
 
@@ -77,13 +86,18 @@ impl Session {
 pub fn is_for_bridge(prompt: &Value) -> bool {
     let message = prompt["message"].as_str().unwrap_or_default();
     let name = message.split(' ').next().unwrap_or_default();
-    matches!(name.strip_prefix('/'), Some(SWITCH_COMMAND | SEND_COMMAND | FORK_COMMAND))
+    matches!(name.strip_prefix('/'), Some(SWITCH_COMMAND | SEND_COMMAND | FORK_COMMAND | REWIND_COMMAND))
 }
 
 /// Changes this Pi to a copy of its session that ends with the entry. Only for a Pi that this host started, because an
 /// older one does not know the command and would give it to the model.
 pub fn fork_after(entry: &str) -> Value {
     command(FORK_COMMAND, &json!({ "entry": entry }))
+}
+
+/// Continues the session from the place before the entry, a message of the user.
+pub fn rewind_before(entry: &str) -> Value {
+    command(REWIND_COMMAND, &json!({ "entry": entry }))
 }
 
 fn command(name: &str, data: &Value) -> Value {

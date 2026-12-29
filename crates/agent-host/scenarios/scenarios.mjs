@@ -156,6 +156,24 @@ export const scenarios = {
     if (!/plum/i.test(answer) || /fig/i.test(answer)) throw new Error(`The copy does not end with the answer: ${answer}`);
   },
 
+  rewind: async (talk) => {
+    const ask = (word) => talk.turn(`Remember the word ${word}. No tools. Reply only: ok.`);
+    // Claude Code and Codex have no place before the first message.
+    await ask("plum");
+    const second = talk.host.last;
+    await ask("fig");
+    const isPlace = (update) => update.anchor?.position === "before" && update.capabilities?.rewind;
+    const { cursorId } = updateOf(await talk.update("cursor_update", second, isPlace));
+    const start = talk.host.last;
+    const rewound = await talk.call("session/rewind", { sessionId: talk.sessionId, cursorId });
+    if (rewound.error) throw new Error(JSON.stringify(rewound.error));
+    await talk.update("session_rewound", start, (update) => update.cursorId === cursorId);
+    const before = talk.host.last;
+    await talk.turn("Which words did I ask you to remember? No tools. Only the words.");
+    const answer = talk.lastAnswer(before);
+    if (!/plum/i.test(answer) || /fig/i.test(answer)) throw new Error(`The agent did not go back: ${answer}`);
+  },
+
   "fork in a command": async (talk) => {
     const parent = talk.sessionId;
     // Pi with many extensions needs almost half a minute to start its copy.

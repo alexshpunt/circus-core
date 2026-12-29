@@ -184,6 +184,10 @@ impl Shared {
             "session/new" => self.open_new(params, cause).await,
             "session/resume" => self.resume(params, cause).await,
             "session/fork" => self.fork(params, cause).await,
+            "session/rewind" => {
+                let cursor = params["cursorId"].as_str().ok_or_else(|| Failure::invalid("The cursor is missing"))?;
+                self.session(params)?.rewind(cursor, cause).await
+            }
             "session/list" => done(json!({ "sessions": self.list(params).await? })),
             "session/close" => {
                 let id = params["sessionId"].as_str().unwrap_or_default();

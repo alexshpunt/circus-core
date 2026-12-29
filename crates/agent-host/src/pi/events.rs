@@ -43,6 +43,8 @@ impl From<Value> for Translation {
 
 pub struct Translator {
     folder: PathBuf,
+    /// Whether Pi can go back to a message of the user.
+    rewinds: bool,
     ids: MessageIds,
     agent_works: bool,
     compacts: bool,
@@ -72,6 +74,7 @@ pub struct Translator {
 impl Translator {
     pub fn new(folder: PathBuf) -> Self {
         Self {
+            rewinds: false,
             folder,
             ids: MessageIds::default(),
             agent_works: false,
@@ -92,6 +95,10 @@ impl Translator {
 
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    pub fn set_rewinds(&mut self, rewinds: bool) {
+        self.rewinds = rewinds;
     }
 
     /// The paths of the next calls start in this folder.
@@ -142,9 +149,14 @@ impl Translator {
         is_news
     }
 
+    /// A translator for the same Pi that knows nothing of the conversation.
+    pub fn empty(&self) -> Self {
+        Self { rewinds: self.rewinds, ..Self::new(self.folder.clone()) }
+    }
+
     /// Starts the conversation again. What runs in the background is not a part of it.
     pub fn restart(&mut self) -> Self {
-        let mut new = Self::new(self.folder.clone());
+        let mut new = self.empty();
         new.background = self.background.take();
         new
     }
@@ -205,14 +217,25 @@ impl Translator {
         }
     }
 
+    /// Pi went back to a place before some messages. Their cursors must not come any more.
+    pub fn rewind(&mut self) {
+        self.last_answer = None;
+        self.without_cursor.clear();
+    }
+
+    pub fn has_message_without_cursor(&self) -> bool {
+        !self.without_cursor.is_empty()
+    }
+
     /// Marks the place before the oldest user message without a cursor. A fork from there names the stored entry.
     pub fn cursor(&mut self, entry: &Value) -> Option<Value> {
         let message = self.without_cursor.pop_front()?;
+        let capabilities = if self.rewinds { json!({ "fork": {}, "rewind": {} }) } else { json!({ "fork": {} }) };
         Some(json!({
             "sessionUpdate": "cursor_update",
             "cursorId": entry["id"],
             "anchor": { "type": "user_message", "messageId": message, "position": "before" },
-            "capabilities": { "fork": {} },
+            "capabilities": capabilities,
         }))
     }
 

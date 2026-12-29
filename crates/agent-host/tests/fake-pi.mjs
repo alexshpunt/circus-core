@@ -12,7 +12,7 @@ const sessionId = flag("--session-id");
 
 // The bridge of Circus registers its commands. The rest of an entry repeats what the bridge got.
 const isExtended = process.argv.includes("--extension");
-const bridge = ["circus-switch", "circus-send", "circus-fork"].map((name) => ({ name, source: "extension" }));
+const bridge = ["circus-switch", "circus-send", "circus-fork", "circus-rewind"].map((name) => ({ name, source: "extension" }));
 
 const model = { provider: "fake", id: "small", name: "Small" };
 const large = { provider: "fake", id: "large", name: "Large" };
@@ -31,13 +31,17 @@ const thinks = { role: "assistant", content: [{ type: "thinking", thinking: "Hm"
 const result = { role: "toolResult", toolCallId: "t1", toolName: "read", content: [{ type: "text", text: "A" }], isError: false, timestamp: 300 };
 let says = "Done";
 let entries = [];
+let leaf = null;
 let aborts = 0;
 let queued = false;
 let moreCalls = [];
 let writesMore = false;
 
 const stream = (assistantMessageEvent) => print({ type: "message_update", assistantMessageEvent });
-const keep = (entry) => entries.push({ id: `e${entries.length}`, parentId: entries.at(-1)?.id ?? null, timestamp: new Date().toISOString(), ...entry });
+const keep = (entry) => {
+  entries.push({ id: `e${entries.length}`, parentId: leaf, timestamp: new Date().toISOString(), ...entry });
+  leaf = entries.at(-1).id;
+};
 const show = (message) => {
   print({ type: "message_start", message });
   keep({ type: "message", message });
@@ -119,7 +123,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const respond = (data) => print({ type: "response", id, command: type, success: true, data });
 
   if (type === "extension_ui_response") return rest.confirmed ? endRun() : process.exit(3);
-  if (type === "get_entries") return respond({ entries: rest.since ? [] : entries, leafId: entries.at(-1)?.id ?? null });
+  if (type === "get_entries") {
+    const known = entries.findIndex((entry) => entry.id === rest.since);
+    return respond({ entries: entries.slice(known + 1), leafId: leaf });
+  }
   if (type === "set_model") {
     answers.get_state = { ...answers.get_state, model: large, thinkingLevel: "off" };
     print({ type: "thinking_level_changed", level: "off" });
@@ -136,6 +143,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "prompt" && rest.message.startsWith("/circus-fork ")) {
     // The answer of Pi does not tell whether its extension failed.
     if (!rest.message.includes("gone")) answers.get_state = { ...answers.get_state, sessionId: `${flag("--session")}-fork` };
+    return respond({ disposition: "handled" });
+  }
+  if (type === "prompt" && rest.message.startsWith("/circus-rewind ")) {
+    const { entry } = JSON.parse(rest.message.slice("/circus-rewind ".length));
+    leaf = entries.find(({ id }) => id === entry).parentId;
     return respond({ disposition: "handled" });
   }
   if (type === "prompt" && rest.message.startsWith("/circus-")) {
