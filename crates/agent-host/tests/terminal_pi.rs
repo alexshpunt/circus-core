@@ -6,7 +6,7 @@ use std::path::Path;
 
 use agent_host::{CORE_WRITES, agents::Protocol, extensions::Extension, history::Conversation, keeper::Door};
 use serde_json::{Value, json};
-use tokio::{runtime::Runtime, time::timeout};
+use tokio::{runtime::Builder, task::spawn_blocking, time::timeout};
 
 use common::{
     Run, empty_history,
@@ -29,20 +29,17 @@ async fn open(run: &Run) -> String {
 /// Opens a session in a host that ends, with all its connections.
 async fn open_and_leave(hosts: &Hosts, name: &'static str) -> String {
     let agent = hosts.agent();
-    let runtime = Runtime::new().unwrap();
-    let host = runtime.spawn(async move {
-        let run = Run::start_agent(name, agent).await;
-        let session = open(&run).await;
-        run.agent.leave().await;
-        session
-    });
-    let session = host.await.unwrap();
-    // On Windows a pipe closes only while its runtime runs. The end of a real host closes it at once.
-    #[cfg(windows)]
-    std::mem::forget(runtime);
-    #[cfg(unix)]
-    runtime.shutdown_background();
-    session
+    let host = move || {
+        // It drops all that the host has before it ends itself. So Windows closes the pipe, as at the end of a real host.
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async move {
+            let run = Run::start_agent(name, agent).await;
+            let session = open(&run).await;
+            run.agent.leave().await;
+            session
+        })
+    };
+    spawn_blocking(host).await.unwrap()
 }
 
 /// Says yes to the question that the fake Pi asks in each turn.
