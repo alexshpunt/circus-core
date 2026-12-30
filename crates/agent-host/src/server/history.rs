@@ -1,0 +1,338 @@
+//! The history of all chats, for the agents: `hc history` asks here. An agent gets only what [`View::lets_read`] opens to
+//! it. The search of the user has no such limit and uses `/search`.
+
+use std::{
+    cmp::Reverse,
+    collections::HashMap,
+    sync::{Arc, atomic::AtomicBool},
+};
+
+use anyhow::Result;
+use axum::{Json, Router, extract::State, routing::post};
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{Cancel, Failure, Host};
+use crate::{
+    history::{ClosedChat, Conversation, Hit, Place, Search, Step, Writer},
+    list::{Caller, Chat, LEFT_OUT, List, Reads, View},
+    waiting::waiting,
+};
+
+const LIMIT: usize = 10;
+const MAX_LIMIT: usize = 100;
+/// How many steps stand before and after the wanted one.
+const AROUND: usize = 3;
+const MAX_AROUND: usize = 30;
+/// About two thousand tokens.
+const PART_CHARS: usize = 8000;
+/// The steps around it only show what happened.
+const SHORT_CHARS: usize = 300;
+const NAME_CHARS: usize = 60;
+
+pub struct Shared {
+    host: Arc<Host>,
+    list: Arc<List>,
+}
+
+pub fn router(host: Arc<Host>, list: Arc<List>) -> Router {
+    Router::new()
+        .route("/history/search", post(search))
+        .route("/history/show", post(show))
+        .with_state(Arc::new(Shared { host, list }))
+}
+
+#[derive(Deserialize)]
+struct Wanted {
+    /// The terminal of the agent that asks.
+    terminal: Option<String>,
+    words: Vec<String>,
+    /// A part of its name.
+    project: Option<String>,
+    agent: Option<String>,
+    /// A part of its name, or its ID.
+    chat: Option<String>,
+    /// Only the chat of the agent that asks.
+    #[serde(default)]
+    own: bool,
+    since: Option<Timestamp>,
+    until: Option<Timestamp>,
+    /// Only messages, without steps.
+    #[serde(default)]
+    messages: bool,
+    #[serde(default)]
+    failed: bool,
+    limit: Option<usize>,
+}
+
+#[derive(Serialize)]
+struct Answer {
+    /// The newest one is the first.
+    hits: Vec<Told>,
+    /// Of all hits, also of those that are not here.
+    count: usize,
+    chats: usize,
+    /// Why there can be more that this agent does not see.
+    notes: Vec<&'static str>,
+}
+
+#[derive(Serialize)]
+struct Told {
+    /// Names the step for `hc history show` and for a link in an answer.
+    id: String,
+    chat: ToldChat,
+    #[serde(flatten)]
+    hit: Hit,
+}
+
+#[derive(Clone, Serialize)]
+struct ToldChat {
+    agent: String,
+    session: String,
+    name: String,
+    project: Option<String>,
+    /// `closed` or `deleted`, for a chat that is not in the list any more.
+    gone: Option<&'static str>,
+}
+
+/// What one agent can read now.
+struct Reader {
+    caller: Caller,
+    view: View,
+    reads: Reads,
+    closed: HashMap<Chat, Option<String>>,
+}
+
+async fn search(State(shared): State<Arc<Shared>>, Json(wanted): Json<Wanted>) -> Result<Json<Answer>, Failure> {
+    let cancel = Cancel(Arc::default());
+    let is_cancelled = cancel.0.clone();
+    waiting(move || shared.search(&wanted, &is_cancelled)).await.map(Json)
+}
+
+#[derive(Deserialize)]
+struct WantedStep {
+    terminal: Option<String>,
+    id: String,
+    /// How many steps to show before and after it.
+    around: Option<usize>,
+    /// Which part of a long step. The first one is 1.
+    part: Option<usize>,
+}
+
+async fn show(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedStep>) -> Result<Json<Value>, Failure> {
+    waiting(move || shared.show(&wanted)).await.map(Json)
+}
+
+impl Shared {
+    fn reader(&self, terminal: Option<&str>) -> Result<Reader> {
+        let keepers = self.host.keepers();
+        let caller = keepers.map_or(Caller::Unknown, |keepers| Caller::in_terminal(keepers, terminal));
+        let helpers = keepers.map(|keepers| keepers.helpers()).transpose()?.unwrap_or_default();
+        let closed = self.host.store.closed_chats()?;
+        let titles = closed.iter().map(|ClosedChat { agent, session, about, .. }| {
+            (Chat { agent: agent.clone(), session: session.clone() }, about.title.clone())
+        });
+        let titles = titles.collect();
+        let view = self.list.view(helpers, closed)?;
+        Ok(Reader { caller, view, reads: self.host.settings.get().agents_read, closed: titles })
+    }
+
+    fn search(&self, wanted: &Wanted, is_cancelled: &AtomicBool) -> Result<Answer, Failure> {
+        if wanted.words.iter().all(|word| word.trim().is_empty()) {
+            return Err(Failure::refused("A search needs a word"));
+        }
+        self.host.save_all();
+        let reader = self.reader(wanted.terminal.as_deref())?;
+        let limit = wanted.limit.unwrap_or(LIMIT).min(MAX_LIMIT);
+        let search = Search {
+            words: wanted.words.clone(),
+            messages: !wanted.failed,
+            steps: !wanted.messages,
+            sessions: self.places(&reader, wanted)?,
+            limit,
+            since: wanted.since,
+            until: wanted.until,
+            failed: wanted.failed,
+            without_searches: true,
+        };
+        let found = self.host.store.search(&search, is_cancelled)?;
+        let (count, chats) = (found.iter().map(|chat| chat.count).sum(), found.len());
+
+        let mut hits: Vec<_> = found
+            .into_iter()
+            .flat_map(|found| {
+                let chat = Chat { agent: found.agent, session: found.session };
+                found.hits.into_iter().map(move |hit| (chat.clone(), hit))
+            })
+            .collect();
+        // A step without a time stands behind the others.
+        hits.sort_by_cached_key(|(_, hit)| Reverse(hit.time.as_str().and_then(|time| time.parse::<Timestamp>().ok())));
+        hits.truncate(limit);
+
+        let mut told = HashMap::new();
+        let hits = hits.into_iter().map(|(chat, hit)| {
+            if !told.contains_key(&chat) {
+                told.insert(chat.clone(), self.tell_chat(&reader, &chat)?);
+            }
+            Ok(Told { id: format!("{}/{}/{}", chat.agent, chat.session, hit.id), chat: told[&chat].clone(), hit })
+        });
+        let hits = hits.collect::<Result<_>>()?;
+        Ok(Answer { hits, count, chats, notes: reader.notes() })
+    }
+
+    /// The conversations that the agent can read and that it asks for.
+    fn places(&self, reader: &Reader, wanted: &Wanted) -> Result<Vec<Place>, Failure> {
+        let own = match &reader.caller {
+            Caller::Agent(chat) => Some(chat),
+            _ => None,
+        };
+        if wanted.own && own.is_none() {
+            return Err(Failure::refused("You are not in a chat of Circus"));
+        }
+        let all = self.host.store.conversations()?.into_iter().map(|(agent, session)| Chat { agent, session });
+        let open: Vec<_> = all.filter(|chat| reader.can_read(chat)).collect();
+        let has = |name: &str, part: &str| name.to_lowercase().contains(&part.to_lowercase());
+        let is_wanted = |chat: &Chat| {
+            (!wanted.own || own == Some(chat))
+                && wanted.agent.as_ref().is_none_or(|agent| *agent == chat.agent)
+                && wanted
+                    .project
+                    .as_ref()
+                    .is_none_or(|part| reader.view.projects_of(chat).iter().any(|name| has(name, part)))
+                && wanted.chat.as_ref().is_none_or(|part| {
+                    *part == chat.session
+                        || *part == format!("{}/{}", chat.agent, chat.session)
+                        || reader.title_of(chat).is_some_and(|name| has(name, part))
+                })
+        };
+        let places: Vec<_> = open.into_iter().filter(is_wanted).collect();
+        if places.is_empty() && (wanted.agent.is_some() || wanted.project.is_some() || wanted.chat.is_some()) {
+            let notes: String = reader.notes().iter().map(|note| format!(" {note}")).collect();
+            return Err(Failure::refused(format!("No chat that you can read fits the filters.{notes}")));
+        }
+        Ok(places.into_iter().map(|Chat { agent, session }| Place { agent, session, before: None }).collect())
+    }
+
+    fn tell_chat(&self, reader: &Reader, chat: &Chat) -> Result<ToldChat> {
+        let name = match reader.title_of(chat) {
+            Some(name) => name.to_owned(),
+            None => {
+                let of = Conversation { agent: &chat.agent, session: &chat.session };
+                let words = self.host.store.first_request(of)?.unwrap_or_default();
+                short(&words, NAME_CHARS)
+            }
+        };
+        let gone = if reader.closed.contains_key(chat) {
+            Some("closed")
+        } else {
+            // The helper of a chat in the list can have no row of its own while no window is open.
+            (!reader.view.is_listed(chat) && reader.view.was_listed(chat)).then_some("deleted")
+        };
+        Ok(ToldChat {
+            agent: chat.agent.clone(),
+            session: chat.session.clone(),
+            name,
+            project: reader.view.project_of(chat).map(|(_, name)| name.to_owned()),
+            gone,
+        })
+    }
+
+    fn show(&self, wanted: &WantedStep) -> Result<Value, Failure> {
+        let mut parts = wanted.id.trim_start_matches("#step-").splitn(3, '/');
+        let (Some(agent), Some(session), Some(id)) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(Failure::refused("The ID of a step is AGENT/CHAT/STEP, as `hc history search` prints it"));
+        };
+        self.host.save_all();
+        let reader = self.reader(wanted.terminal.as_deref())?;
+        let chat = Chat { agent: agent.to_owned(), session: session.to_owned() };
+        let around = wanted.around.unwrap_or(AROUND).min(MAX_AROUND);
+        // A closed chat answers in the same way as one that is not there.
+        let found = if reader.can_read(&chat) {
+            self.host.store.around(Conversation { agent, session }, id, around, around)?
+        } else {
+            None
+        };
+        let Some(found) = found else {
+            let notes: String = reader.notes().iter().map(|note| format!(" {note}")).collect();
+            return Err(Failure::refused(format!("There is no step {} that you can read.{notes}", wanted.id)));
+        };
+
+        let whole = whole_text(&found.step);
+        let count = whole.chars().count().div_ceil(PART_CHARS).max(1);
+        let part = wanted.part.unwrap_or(1);
+        if !(1..=count).contains(&part) {
+            return Err(Failure::refused(format!("The step has only the parts 1 to {count}")));
+        }
+        let text: String = whole.chars().skip((part - 1) * PART_CHARS).take(PART_CHARS).collect();
+        let tell = |step: &Step, text: String| {
+            json!({
+                "id": format!("{agent}/{session}/{}", step.id),
+                "from": step.from,
+                "title": step.title,
+                "failed": step.failed,
+                "time": step.time,
+                "text": text,
+            })
+        };
+        let brief = |steps: &[Step]| -> Vec<Value> {
+            steps.iter().map(|step| tell(step, short(&whole_text(step), SHORT_CHARS))).collect()
+        };
+        Ok(json!({
+            "chat": self.tell_chat(&reader, &chat)?,
+            "before": brief(&found.before),
+            "step": tell(&found.step, text),
+            "part": part,
+            "parts": count,
+            "after": brief(&found.after),
+        }))
+    }
+}
+
+impl Reader {
+    fn can_read(&self, chat: &Chat) -> bool {
+        self.view.lets_read(&self.caller, chat, self.reads)
+    }
+
+    fn title_of(&self, chat: &Chat) -> Option<&str> {
+        let name = self.view.name_of(chat).filter(|name| !name.is_empty());
+        name.or_else(|| self.closed.get(chat)?.as_deref())
+    }
+
+    fn notes(&self) -> Vec<&'static str> {
+        let limit = match self.reads {
+            Reads::Own => Some("Your user lets agents read only their own chat."),
+            Reads::Project => Some("Your user lets agents read only the chats of their own project."),
+            Reads::All => None,
+        };
+        limit.into_iter().chain(self.view.has_closed_to(&self.caller).then_some(LEFT_OUT)).collect()
+    }
+}
+
+/// What the agent gave to the tool, and what came back.
+fn whole_text(step: &Step) -> String {
+    if step.from != Writer::Step || step.title.is_none() {
+        return step.text.clone();
+    }
+    let input = match &step.input {
+        Value::Object(fields) => {
+            let lines = fields.iter().map(|(name, value)| match value.as_str() {
+                Some(text) => format!("{name}: {text}"),
+                None => format!("{name}: {value}"),
+            });
+            lines.collect::<Vec<_>>().join("\n")
+        }
+        Value::Null => String::new(),
+        other => other.to_string(),
+    };
+    [input, step.text.clone()].into_iter().filter(|text| !text.trim().is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// The start of the text in one line.
+fn short(text: &str, limit: usize) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(limit) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line,
+    }
+}

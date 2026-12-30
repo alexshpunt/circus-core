@@ -17,7 +17,11 @@ use agent_host::{
     platform,
     summaries::{Settings, SettingsFile},
 };
-use axum::{Json, Router, http::StatusCode, routing::get};
+use axum::{
+    Json, Router,
+    http::StatusCode,
+    routing::{get, post},
+};
 use serde_json::{Value, json};
 
 use common::hosts::until;
@@ -504,4 +508,28 @@ async fn a_program_of_circus_that_is_not_installed_tells_why() {
     // On Windows, Node.js runs the command.
     let started = args.first().map_or(file, PathBuf::from);
     assert_eq!(started, command);
+}
+
+#[tokio::test]
+async fn an_agent_searches_the_history_with_times_that_a_person_writes() {
+    let home = Home::new("history");
+    write_core(&home.folder, "console.log(JSON.stringify({ result: {} }));");
+    let answer = async |Json(asked): Json<Value>| {
+        Json(json!({ "hits": [], "count": 0, "chats": 0, "notes": [], "asked": asked }))
+    };
+    home.answer_with(Router::new().route("/history/search", post(answer)));
+
+    let line = "history search port 5432 --failed --limit 5 --since 2d --until 2026-12-24T18:30Z";
+    let Outcome::Done { json, .. } = home.run(line).await else { panic!("the search failed") };
+    let asked = &json["asked"];
+    assert_eq!(asked["words"], json!(["port", "5432"]));
+    assert_eq!((&asked["failed"], &asked["limit"]), (&json!(true), &json!(5)));
+    assert_eq!(asked["until"], "2026-12-24T18:30:00.000Z");
+    let since: jiff::Timestamp = asked["since"].as_str().unwrap().parse().unwrap();
+    let hours = jiff::Timestamp::now().duration_since(since).as_hours();
+    assert!((47..=48).contains(&hours), "{hours}");
+
+    for wrong in ["--since yesterday", "--limit many", "--failed --messages"] {
+        assert_eq!(home.failure(&format!("history search port {wrong}")).await.0, "invalid_params", "{wrong}");
+    }
 }

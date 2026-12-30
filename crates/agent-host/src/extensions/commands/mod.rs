@@ -35,6 +35,7 @@ const FOLDER: &str = ".circus/extensions";
 const BUILT_IN: [(&str, &str); 4] = [
     ("done", include_str!("built-in/done/core.ts")),
     ("helpers", include_str!("built-in/helpers/core.ts")),
+    ("history", include_str!("built-in/history/core.ts")),
     ("programs", include_str!("built-in/programs/core.ts")),
     ("websearch", include_str!("built-in/websearch/core.ts")),
 ];

@@ -111,9 +111,11 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
 
     // Herdr Core takes a connection as the sign that the host is ready, so this comes last.
     let listener = platform::listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
+    let list = Arc::new(List::new(folder.join("list.sqlite")));
     let router = server::router(host.clone())
         .merge(server::commands::router(commands))
-        .merge(server::list::router(List::new(folder.join("list.sqlite")), journal.clone()))
+        .merge(server::list::router(list.clone(), journal.clone()))
+        .merge(server::history::router(host.clone(), list))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {
         result = axum::serve(listener, server::service(router)) => result?,

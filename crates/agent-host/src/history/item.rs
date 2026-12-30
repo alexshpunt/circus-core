@@ -181,7 +181,7 @@ impl Item {
         self.update["sessionUpdate"] == "tool_call_update"
     }
 
-    fn is_compaction(&self) -> bool {
+    pub fn is_compaction(&self) -> bool {
         self.update["sessionUpdate"] == "compaction_update"
     }
 
@@ -214,6 +214,31 @@ impl Item {
     pub fn text(&self) -> String {
         let blocks = self.update["content"].as_array().into_iter().flatten();
         blocks.filter_map(|block| block["text"].as_str().or(block["content"]["text"].as_str())).collect()
+    }
+
+    /// The summary of a compaction.
+    pub fn summary(&self) -> String {
+        text_of(&self.update["summary"])
+    }
+
+    /// The keys of the terminals that show the output of a call.
+    pub fn terminals(&self) -> Vec<String> {
+        let blocks = self.update["content"].as_array().into_iter().flatten();
+        blocks.filter_map(|block| Some(format!("terminalId/{}", block["terminalId"].as_str()?))).collect()
+    }
+
+    /// What a terminal shows.
+    pub fn output(&self) -> String {
+        String::from_utf8_lossy(&bytes_of(&self.update["output"]["data"])).into_owned()
+    }
+
+    /// Only a call has one.
+    pub fn title(&self) -> Option<&str> {
+        self.update["title"].as_str().filter(|_| self.is_call())
+    }
+
+    pub fn has_failed(&self) -> bool {
+        self.update["status"] == "failed"
     }
 
     pub fn begin_at(&mut self, time: &Value) {

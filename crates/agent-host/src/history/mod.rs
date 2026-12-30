@@ -1,6 +1,7 @@
 //! Our own history of the conversations, for the screen. It keeps what an agent told us and later forgot,
 //! such as the messages before a compaction. It never reads the files of an agent.
 
+mod around;
 mod item;
 mod merge;
 mod rewind;
@@ -24,8 +25,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::Notify, time::sleep};
 
+pub use around::{Around, Step};
 pub use item::Item;
-pub use search::{Found, Search};
+pub use search::{Found, Hit, Place, Search, Writer};
 pub use store::{About, ClosedChat, Conversation, Message, Owner, Page, Store};
 pub use work::{Work, told_part_length};
 

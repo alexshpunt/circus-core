@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use self::edit::{Change, Edit, Fields};
 pub use self::{
-    access::{Access, Caller, Chat, LEFT_OUT, View},
+    access::{Access, Caller, Chat, LEFT_OUT, Reads, View},
     merge::{Copy, Import},
 };
 

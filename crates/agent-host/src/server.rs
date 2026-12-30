@@ -8,6 +8,7 @@ mod done;
 mod entries;
 mod files;
 mod helpers;
+pub mod history;
 pub mod list;
 pub mod recordings;
 mod terminals;
@@ -126,6 +127,13 @@ impl Host {
             "params": { "sessionId": knock.session, "cwd": knock.folder, "mcpServers": [] },
         }))?;
         Ok(())
+    }
+
+    /// Writes what the chats told a moment ago, so that a reader of the file misses nothing.
+    fn save_all(&self) {
+        for connection in self.agents.iter().filter_map(Slot::connection_now) {
+            connection.save();
+        }
     }
 
     fn slot(&self, id: &str) -> Result<&Slot, Failure> {
@@ -323,9 +331,7 @@ async fn tell_blocks(
     Json(BlocksRequest { language, sessions }): Json<BlocksRequest>,
 ) -> Result<Json<Vec<SessionBlocks>>, Failure> {
     let blocks = spawn_blocking(move || {
-        for connection in host.agents.iter().filter_map(Slot::connection_now) {
-            connection.save();
-        }
+        host.save_all();
         let blocks_of = |of: SessionName| {
             let conversation = Conversation { agent: &of.agent, session: &of.session };
             let messages = host.store.blocks(conversation, &language)?;
@@ -350,9 +356,7 @@ async fn search(State(host): State<Arc<Host>>, Json(search): Json<Search>) -> Re
     let cancel = Cancel(Arc::default());
     let is_cancelled = cancel.0.clone();
     let found = spawn_blocking(move || {
-        for connection in host.agents.iter().filter_map(Slot::connection_now) {
-            connection.save();
-        }
+        host.save_all();
         host.store.search(&search, &is_cancelled)
     });
     Ok(Json(found.await.expect("no code panics while it searches")?))
