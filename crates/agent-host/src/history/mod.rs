@@ -1,6 +1,7 @@
 //! Our own history of the conversations, for the screen. It keeps what an agent told us and later forgot,
 //! such as the messages before a compaction. It never reads the files of an agent.
 
+mod delete;
 mod forks;
 mod item;
 mod merge;
@@ -25,6 +26,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::Notify, time::sleep};
 
+pub use delete::{Fork, Kept, Size};
 pub use forks::Last;
 pub use item::Item;
 pub use search::{Found, Search};

@@ -310,6 +310,30 @@ async fn search_finds_a_closed_chat_without_its_agent() {
     chats.stop().await;
 }
 
+#[tokio::test]
+async fn a_deleted_chat_leaves_nothing_of_its_agent() {
+    let chats = Chats::new("closing-deleted").await;
+    let chat = chats.start(None).await;
+    chats.work(&chat).await;
+    assert_eq!(chats.conversation(&chat).await.len(), 4);
+    let of_chat = json!({ "agent": "fake", "session": chat["session"] });
+    chats.post("/chats/closed", &json!([of_chat])).await;
+    assert_eq!(chats.listed("/helpers/closed").await, [chat["session"].clone()]);
+
+    let news = chats.news();
+    let deletion = json!({ "agent": "fake", "session": chat["session"], "forks": [] });
+    assert_eq!(chats.post("/chats/deleted", &deletion).await, "");
+    assert!(!is_there(&chat));
+    assert_eq!(chats.conversation(&chat).await, [Value::Null; 0]);
+    assert_eq!(chats.listed("/chats/closed").await, [Value::Null; 0]);
+    assert_eq!(chats.news(), news + 1, "the windows ask for the lists again");
+    let named = chat["session"].as_str().unwrap();
+    let files = fs::read_dir(chats.hosts.folder()).unwrap().map(|file| file.unwrap().file_name());
+    let left: Vec<_> = files.filter(|file| file.to_string_lossy().contains(named)).collect();
+    assert!(left.is_empty(), "{left:?}");
+    chats.stop().await;
+}
+
 /// The core kills an agent in the middle of its work, and the last words come after the close.
 #[test]
 fn late_words_of_a_closed_helper_go_to_its_history() {

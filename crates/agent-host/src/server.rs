@@ -4,6 +4,7 @@ mod branch;
 mod calls;
 mod closing;
 pub mod commands;
+mod deleting;
 mod done;
 mod entries;
 mod files;
@@ -48,7 +49,7 @@ use crate::{
     agents::AgentSpec,
     connection::{Connection, OWN_REQUEST},
     extensions::{Extensions, Interface, Told, brought::Brought},
-    history::{Conversation, Found, Message, Page, Search, Store},
+    history::{Conversation, Found, Kept, Message, Page, Search, Store},
     journal::{Journal, Line},
     keeper::{Door, Knock},
     name::Name,
@@ -190,8 +191,11 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/stop", post(stop_agent))
         .route("/branch", get(branch::tell))
         .route("/calls", post(calls::show))
-        .route("/chats/closed", get(closing::tell))
+        .route("/chats/closed", get(closing::tell).post(deleting::close))
+        .route("/chats/closed/sizes", get(deleting::sizes))
+        .route("/chats/deleted", post(deleting::delete))
         .route("/chats/done", get(done::list).post(done::mark))
+        .route("/chats/forks", get(deleting::forks))
         .route("/blocks", post(tell_blocks))
         .route("/entries", get(entries::list).post(entries::add))
         .route("/extensions", get(tell_extensions).put(bring_extensions))
@@ -470,7 +474,8 @@ impl Failure {
 
 impl From<anyhow::Error> for Failure {
     fn from(error: anyhow::Error) -> Self {
-        let status = if error.is::<Stale>() { StatusCode::CONFLICT } else { StatusCode::BAD_GATEWAY };
+        let status =
+            if error.is::<Stale>() || error.is::<Kept>() { StatusCode::CONFLICT } else { StatusCode::BAD_GATEWAY };
         Self { status, message: format!("{error:#}") }
     }
 }
