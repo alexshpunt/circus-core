@@ -286,9 +286,10 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents done` | Tells your user that the task is finished |
 | `hc history search <words>`, `hc history show <id>` | Finds what happened in the chats of your user, shows it with the steps around it |
 | `hc history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
-| `hc tasks ls`, `search`, `show`, `new`, `edit`, `note` | Finds, reads, makes and changes tasks |
-| `hc tasks take`, `leave`, `done`, `cancel` | Begins and ends the work on a task |
-| `hc todo`, `hc todo add`, `start`, `done`, `edit`, `rm` | Shows and changes the steps of your work |
+| `hc tasks ls`, `hc tasks search <words>`, `hc tasks show [number]` | Finds and reads tasks |
+| `hc tasks new <title>`, `hc tasks edit <number>`, `hc tasks note <number> <text>` | Makes and changes tasks |
+| `hc tasks take <number>`, `hc tasks leave`, `hc tasks done`, `hc tasks cancel <reason>` | Begins and ends the work on a task |
+| `hc todo`, `hc todo add <texts>`, `hc todo start <step>`, `hc todo done <steps>`, `hc todo edit <step> <text>`, `hc todo rm <steps>` | Shows and changes the steps of your work |
 | `hc browser <args>` | Uses web pages in a browser of your own. `hc browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
 | `hc codemode [args]` | Runs JavaScript that reads and changes files, runs commands and asks language servers. `hc codemode` is its guide |
 | `hc desktop <args>` | Uses the windows of programs on the Windows desktop of your user, see `hc desktop --help` |
