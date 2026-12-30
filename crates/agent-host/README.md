@@ -190,7 +190,15 @@ Work with more calls than `summaries.part_size` in the settings, 10 at first, al
 
 For a step that the interface knows already, a line comes as an update without `content` and `status`.
 
-The history stays, also when an agent [closes its helper](#requests) and after `session/delete`. A closed helper is only out of sight: the windows do not show its chat, and a host that starts later does not bring it back. What its agent still says while it ends goes to the history too.
+The history stays, also when the user deletes the chat, when an agent [closes its helper](#requests) and after `session/delete`. Such a closed chat is only out of sight: the windows do not show it, and a host that starts later does not bring it back. What its agent still says while it ends goes to the history too.
+
+Only the user removes a history: `POST /chats/deleted` [deletes it for good](./src/history/delete.rs), and `hc` has no command for it.
+
+- The messages, the steps, the pictures and all other rows of the chat go in one step. A recording goes too if no other chat has it.
+- Forks read a part of their source, so they go with it. The request names the forks that the user saw. If they are other ones now, or if one of the chats is open, nothing changes. A fork that an older host stored has its own copy of all messages, and it stays.
+- The text is also gone from the disk: SQLite writes zeros over what it deletes, and the host empties `history.sqlite-wal`. Only a former version of a message that an older host changed can stay in an unused part of a page until SQLite uses it again.
+- The [journal](#journal) is not changed. It loses its old lines when it is full.
+- The agent keeps its own copy of the session. The table `deleted` has the names of the chat, so that late words of the agent do not come back. When the user opens the session again, its history begins again with the copy of the agent.
 
 ### List of projects and chats
 
@@ -361,8 +369,12 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /helpers` | Starts a helper: `{owner, agent, folder, title, fork, model, options}`. An agent that takes no title starts too, and `untitled_because` in the answer has the reason |
 | `GET /commands` | The commands of the extensions that are on, and the extensions that do not work: `{commands: [{extension, words, usage, description, help}], problems: [{extension, message}]}` |
 | `POST /commands` | Runs one: `{argv, folder, terminal, caller}`, with the words after `hc`. The answer is `{done: {text, json}}`, `{help}`, `{failed: {kind, message, hint}}` or `{unknown: {problems}}`. Status 200 in all cases, because the failure is for the caller of `hc` |
-| `GET /helpers/closed` | The helpers that their owners closed in the last year: `[{agent, session}]`. A window takes these chats away, also one that was closed meanwhile. After each change the journal has the note `_circus/helpers_changed`. A `session/resume` takes the session out of the list |
-| `GET /chats/closed` | All closed helpers for the search of the user, the newest first: `[{agent, session, time, title, folder, owner}]`. `title`, `folder` and `owner` are `null` if an older host closed the helper. The other requests about a conversation take such a session like any other, and none of them starts its agent |
+| `GET /helpers/closed` | The chats that the user deleted and the helpers that their owners closed in the last year: `[{agent, session}]`. A window takes these chats away, also one that was closed meanwhile. After each change the journal has the note `_circus/helpers_changed`. A `session/resume` takes the session out of the list |
+| `GET /chats/closed` | All closed chats with a history, for the search and the settings of the user, the newest first: `[{agent, session, time, title, folder, owner}]`. `title`, `folder` and `owner` are `null` if the one who closed the chat did not tell them. The other requests about a conversation take such a session like any other, and none of them starts its agent |
+| `POST /chats/closed` | The user deleted these chats, and their agents stopped: `[{agent, session, title, folder}]`. Their history stays. All windows take the chats away, and `session/resume` brings one back |
+| `GET /chats/closed/sizes` | How many bytes of text each closed chat has: `[{agent, session, bytes}]`. It can take seconds, so it is a request of its own. A fork has only its own part |
+| `GET /chats/forks?agent=…&session=…` | The chats that read a part of this one, also the forks of its forks: `[{agent, session, title, closed}]`. `title` is `null` if the fork is open |
+| `POST /chats/deleted` | [Deletes the history](#history) of a closed chat and of its forks for good: `{agent, session, forks}`, with the sessions of all its forks. Status 409 if one of the chats is open or if it has other forks. Then nothing changed |
 | `POST /helpers/closed` | Closes a helper with all helpers under it and takes their chats away from the windows: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. Their history stays. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. The header `circus-journal-first` of the answer is the number from which no line is missing. An interface that comes back with an older `last-event-id` missed lines and has to ask for replays. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
