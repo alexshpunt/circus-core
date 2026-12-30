@@ -139,7 +139,7 @@ impl Host {
             let mut known = set_options(&connection, &session, opened["configOptions"].take(), model).await?;
             // A fork goes on with the values of its owner.
             if !wanted.fork {
-                known = self.set_usual_options(&connection, agent, &session, known).await?;
+                known = self.set_usual_options(&connection, agent, &session, known).await;
             }
             set_options(&connection, &session, known, options).await
         };
@@ -166,13 +166,17 @@ impl Host {
         agent: &str,
         session: &str,
         mut known: Value,
-    ) -> Result<Value, Failure> {
+    ) -> Value {
         for (id, value) in self.settings.get().agent_options.get(agent).into_iter().flatten() {
-            if can_change(&known, id, value) {
-                known = set_option(connection, session, id, value).await?;
+            if !can_change(&known, id, value) {
+                continue;
+            }
+            match set_option(connection, session, id, value).await {
+                Ok(now) => known = now,
+                Err(failure) => eprintln!("A helper starts without an option of the user: {}", failure.message),
             }
         }
-        Ok(known)
+        known
     }
 
     /// The windows ask for the list again.

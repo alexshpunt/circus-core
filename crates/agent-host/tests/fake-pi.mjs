@@ -184,6 +184,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return respond(large);
   }
   if (type === "prompt" && settles) return;
+  // It offers this option and does not take it.
+  if (type === "set_follow_up_mode") return print({ type: "response", id, command: type, success: false, error: "Not now" });
   if (type === "prompt" && compacts) return print({ type: "response", id, command: type, success: false, error: "Pi compacts" });
   if (type === "compact") return compactSlowly().then(() => respond({ summary: "Went" }));
   if (type === "prompt" && rest.message === "without login") {
