@@ -1,24 +1,26 @@
 //! Which programs `hc` has for the agents, and which ones the agents hear about.
-// Circus has programs only for this system.
-#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+// Circus has programs only for these systems.
+#![cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 
 mod common;
 
-use std::{
-    env, fs,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-    process::Command,
-    sync::Arc,
-    time::Duration,
-};
+#[cfg(unix)]
+use std::{env, os::unix::fs::PermissionsExt, path::PathBuf, sync::Arc, time::Duration};
+use std::{fs, path::Path, process::Command};
 
 use agent_host::programs::{Programs, System};
+#[cfg(unix)]
 use tokio::time::timeout;
 
 use common::hosts::Folder;
 
+#[cfg(windows)]
+const ENDING: &str = ".mjs";
+#[cfg(unix)]
+const ENDING: &str = "";
+
 /// Stands in for the real installer, which needs the network. It fails for the browser.
+#[cfg(unix)]
 const NODE: &str = r#"#!/bin/sh
 [ "$3" = browser ] && { echo "no space" >&2; exit 1; }
 mkdir -p "$2/bin" && printf '#!/bin/sh\n' > "$2/bin/$3" && chmod +x "$2/bin/$3"
@@ -27,6 +29,7 @@ mkdir -p "$2/bin" && printf '#!/bin/sh\n' > "$2/bin/$3" && chmod +x "$2/bin/$3"
 fn add(file: &Path, script: &str) {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(file, script).unwrap();
+    #[cfg(unix)]
     fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
@@ -40,7 +43,7 @@ fn the_text_names_only_programs_that_are_there_and_work_on_this_system() {
     let folder = Folder::new("programs-text");
     assert_eq!(text(&folder.0, System::WindowsOrWsl), "");
 
-    let command = |name| folder.0.join("programs/bin").join(name);
+    let command = |name| folder.0.join("programs/bin").join(format!("{name}{ENDING}"));
     add(&command("desktop"), "");
     assert_eq!(text(&folder.0, System::Other), "");
     assert!(text(&folder.0, System::WindowsOrWsl).contains("hc desktop"));
@@ -50,6 +53,7 @@ fn the_text_names_only_programs_that_are_there_and_work_on_this_system() {
     assert!(text(&folder.0, System::Other).contains("hc linear"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn one_failed_install_leaves_its_reason_and_does_not_stop_the_others() {
     let folder = Folder::new("programs-install");
