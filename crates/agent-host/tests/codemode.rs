@@ -34,8 +34,8 @@ fn turn_on(run: &Run) {
     run.settings.set(Settings { codemode_agents: vec!["claude".to_owned()], ..Settings::default() }).unwrap();
 }
 
-async fn open(run: &Run, folder: &Folder) -> String {
-    let opened = run.request(1, "session/new", json!({ "cwd": folder.0, "mcpServers": [] })).await;
+async fn open(run: &Run, id: u64, folder: &Folder) -> String {
+    let opened = run.request(id, "session/new", json!({ "cwd": folder.0, "mcpServers": [] })).await;
     opened["sessionId"].as_str().unwrap().to_owned()
 }
 
@@ -62,9 +62,9 @@ fn notices(run: &Run) -> Vec<Value> {
 async fn an_agent_has_its_own_tools_until_the_user_turns_codemode_on() {
     let (hosts, folder) = (Hosts::new("cm-off", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("cm-off"));
     let run = Run::start_agent("cm-off", agent(&hosts, &folder, WORKS)).await;
-    open(&run, &folder).await;
+    open(&run, 1, &folder).await;
     turn_on(&run);
-    open(&run, &folder).await;
+    open(&run, 2, &folder).await;
     assert_eq!(openings(&folder).iter().map(has_codemode).collect::<Vec<_>>(), [false, true]);
     assert_eq!(notices(&run), Vec::<Value>::new());
     run.agent.stop().await;
@@ -76,7 +76,7 @@ async fn a_running_agent_gets_the_same_tools_with_each_opening_also_from_the_nex
     let (hosts, folder) = (Hosts::new("cm-kept", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("cm-kept"));
     let first = Run::start_agent("cm-kept-1", agent(&hosts, &folder, WORKS)).await;
     turn_on(&first);
-    let session = open(&first, &folder).await;
+    let session = open(&first, 1, &folder).await;
     let params = json!({ "sessionId": session, "cwd": folder.0, "mcpServers": [] });
     first.request(2, "session/resume", params.clone()).await;
     first.agent.leave().await;
@@ -95,7 +95,7 @@ async fn an_agent_keeps_its_own_tools_and_tells_why_if_codemode_does_not_work() 
     let (hosts, folder) = (Hosts::new("cm-broken", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("cm-broken"));
     let run = Run::start_agent("cm-broken", agent(&hosts, &folder, BROKEN)).await;
     turn_on(&run);
-    open(&run, &folder).await;
+    open(&run, 1, &folder).await;
     let told = run.wait_for(|record| update(record)["sessionUpdate"] == "notice").await;
     assert!(update(&told)["description"].as_str().unwrap().contains("no library"));
     assert!(!has_codemode(&openings(&folder)[0]));
