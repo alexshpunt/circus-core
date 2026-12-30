@@ -265,7 +265,7 @@ fn a_damaged_file_makes_no_backup() {
     // A real change from outside, or SQLite goes on with the good pages in its memory.
     Connection::open(core.file()).unwrap().execute("UPDATE about SET file = 'other'", []).unwrap();
     core.add("Lost");
-    assert_eq!(core.backups(), [good.clone()]);
+    assert_eq!(core.backups(), std::slice::from_ref(&good));
 
     assert!(core.work.back_up().is_err());
     assert_eq!(core.texts(), ["Kept"], "the next use takes the good backup");
