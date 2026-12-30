@@ -16,7 +16,11 @@ use super::{
     links,
 };
 use crate::{
-    tasks::{BLOCKS, NO_PROJECT, RELATED, Reader, TASKS, Tasks, log, numbers, text_of, touch},
+    tasks::{
+        NO_PROJECT, Reader, TASKS, Tasks,
+        change::{BLOCKS, RELATED},
+        log, numbers, text_of, touch,
+    },
     waiting::waiting,
     work::Change,
 };
