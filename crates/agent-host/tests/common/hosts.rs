@@ -129,7 +129,9 @@ impl Hosts {
     }
 
     pub fn type_keys(&self, keys: &str) {
-        fs::write(format!("{}.keys", self.terminal()), keys).unwrap();
+        let path = format!("{}.keys", self.terminal());
+        let mut typed = OpenOptions::new().append(true).open(path).unwrap();
+        typed.write_all(keys.as_bytes()).unwrap();
     }
 
     /// Runs a command of the fake Core for the terminal.
