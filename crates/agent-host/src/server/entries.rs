@@ -78,7 +78,7 @@ impl Host {
 }
 
 impl SessionName {
-    fn conversation(&self) -> Conversation<'_> {
+    pub(super) fn conversation(&self) -> Conversation<'_> {
         Conversation { agent: &self.agent, session: &self.session }
     }
 }

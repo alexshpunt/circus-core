@@ -310,10 +310,10 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents done` | Tells your user that the task is finished |
 | `hc clowns icon <file>` | Gives you an icon of your own, if you are a clown, a permanent agent of your user |
 | `hc history search <words>`, `hc history show <id>` | Finds what happened in the chats of your user, shows it with the steps around it |
+| `hc history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
 | `hc memory search <words>`, `hc memory ls [catalog]`, `hc memory show <id>` | Finds and reads what agents and your user stored for later |
 | `hc memory add <name>`, `hc memory edit <id>` | Stores a decision, a fact or a lesson for all chats of your project, corrects or moves one |
 | `hc memory delete <id>`, `hc memory undo <id>`, `hc memory catalog <name>` | Deletes a record, takes the last change back, renames or describes a catalog |
-| `hc history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
 | `hc tasks ls`, `hc tasks search <words>`, `hc tasks show [number]` | Finds and reads tasks |
 | `hc tasks new <title>`, `hc tasks edit <number>`, `hc tasks note <number> <text>` | Makes and changes tasks |
 | `hc tasks take <number>`, `hc tasks leave`, `hc tasks done`, `hc tasks cancel <reason>` | Begins and ends the work on a task |

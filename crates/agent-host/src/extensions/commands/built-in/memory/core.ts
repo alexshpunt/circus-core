@@ -283,7 +283,9 @@ function describe(record: Shown): string {
 }
 
 function nameOf(chat: Chat): string {
-  return typeof chat === "string" ? chat : `“${chat.name}” (${chat.chat})`;
+  if (typeof chat === "string") return chat;
+  // A chat whose history the user deleted has no name any more.
+  return chat.name ? `“${chat.name}” (${chat.chat})` : chat.chat;
 }
 
 function refusal(message: string, command: string): Error {
