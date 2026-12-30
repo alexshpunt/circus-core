@@ -181,8 +181,14 @@ async fn replay_comes_before_the_answer() {
 #[tokio::test]
 async fn exit_of_the_agent_ends_the_work_with_an_error() {
     let run = open("acp-v1-exit").await;
+    let go_on = run.folder.join("go-on");
+    // The run before this one leaves it.
+    let _ = std::fs::remove_file(&go_on);
     prompt(&run, 2, "exit", "follow_up");
     prompt(&run, 3, "finish", "follow_up");
+    // A message that comes after the exit finds no session.
+    run.wait_for(|record| queue(record) == Some(vec!["finish"])).await;
+    std::fs::write(&go_on, "").unwrap();
 
     let idle = run.wait_until_idle().await;
     assert_eq!(idle["stopReason"], "error");
