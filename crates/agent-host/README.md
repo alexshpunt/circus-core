@@ -223,7 +223,7 @@ Codex, Claude Code and OpenCode can hold many sessions in one process, but the h
 | [dialect.rs](./src/acp/dialect.rs) | Hides from the others if a process speaks ACP v1 or v2 |
 | [facts.rs](./src/acp/facts.rs) | Knows the last setup, title and state of a session |
 
-One more process has no session. It answers the requests that belong to no session, such as `session/list`, and ends with the host.
+One more process has no session. It answers the requests that belong to no session, such as `session/list`, and ends with the host. Only `quota/status` goes to the newest process with an open session if there is one, because Claude Code knows its limits only there.
 
 ### ACP v1 converter
 
@@ -255,7 +255,7 @@ Each line is one JSON object with `seq`, `time`, `agent` and `direction`. The ot
 
 A thread of its own writes the journal, so no agent and no interface waits for the disk. An interface gets the newest lines from memory and the older ones from the file, so the memory of the host does not grow with the journal. If a write fails, for example on a full disk, the file misses these lines. The numbers of the others stay, and `agents.log` names the missing ones. Each start of the host makes a new file, and so does each 64 MB. All files together have at most 1 GB, also those of former runs: before a new file, the host removes the oldest ones. So the records of a busy day are gone after some hours. A new file does not repeat what an agent did before this host. A line tells the number of these events, and the file of the former host has the ones that it heard. What happened while no host ran is in no file. For the stored entries of a session of Pi, the file has only their number if the host reads all of them or if the answer is longer than 1 MB.
 
-An interface that connects after the first files are gone still gets the [lines that count](./src/journal/lasting.rs), with their old numbers: the requests without an answer, what the agent can do, the end of a session, and its last title, options, commands, usage, queue, status and widgets. The conversation itself comes with a replay (`session/resume` with `replayFrom`). After a replay the host also tells the open questions of the agent again, with the same ID.
+An interface that connects after the first files are gone still gets the [lines that count](./src/journal/lasting.rs), with their old numbers: the requests without an answer, what the agent can do, its last limits and login (`quota/status_update` and `auth/status_update`), the end of a session, and its last title, options, commands, usage, queue, status and widgets. The conversation itself comes with a replay (`session/resume` with `replayFrom`). After a replay the host also tells the open questions of the agent again, with the same ID.
 
 The host also uses [one heap for all threads](./src/program.rs). With the heaps of glibc for each thread, a replay of a recorded run took 1.3 GB instead of 0.3 GB.
 

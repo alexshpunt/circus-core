@@ -76,6 +76,22 @@ async fn journal_holds_both_directions_and_the_schema_problems() {
 }
 
 #[tokio::test]
+async fn limits_come_from_a_process_with_a_session() {
+    let Fixture { journal, started } = start("limits").await;
+    let agent = started.unwrap();
+    let ask = async |id: u64, method: &str, params: Value| {
+        agent.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).unwrap();
+        let answers = |record: &Value| record["message"]["id"] == id && record["direction"] == "from_agent";
+        wait_for(&journal, answers).await["message"]["result"].clone()
+    };
+
+    assert_eq!(ask(6, "quota/status", json!({})).await["pools"], json!([]));
+    ask(7, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
+    assert_eq!(ask(8, "quota/status", json!({})).await["pools"][0]["poolId"], "plan");
+    agent.stop().await;
+}
+
+#[tokio::test]
 async fn agent_with_another_protocol_version_is_refused() {
     let Fixture { started, .. } = start("version-1").await;
     let error = started.err().expect("version 1 needs a converter");
