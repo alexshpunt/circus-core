@@ -34,6 +34,8 @@ env:
   # A test that checks hc keeps a fixed timing (50 ms to finish a key
   # sequence) skips that check here: a loaded runner can't keep it.
   HC_TEST_SLOW_RUNNER: "1"
+  # Many tests wait more than they compute, so twice the four cores is faster. With 16, tests on Linux fail.
+  NEXTEST_TEST_THREADS: "8"
 
 jobs:
   # Platform-independent formatting and advisory checks.
