@@ -342,7 +342,21 @@ impl Shared {
         let reader = rpc.clone();
         tokio::spawn(async move {
             while let Some(output) = output.recv().await {
-                let Output::Line(line) = output else { continue };
+                let line = match output {
+                    Output::Line(line) => line,
+                    Output::ErrorLine(line) => {
+                        reader.receive_error_line(line);
+                        continue;
+                    }
+                    Output::Exited(note) => {
+                        // The interface takes a note that starts with the exit for the end of the session.
+                        reader.log().note(format!("The process that makes a fork ended. {note}"));
+                        reader.exited(note);
+                        continue;
+                    }
+                    // Only a process with a keeper has the others.
+                    _ => continue,
+                };
                 let Ok(record) = json_line::parse(&line) else {
                     continue;
                 };

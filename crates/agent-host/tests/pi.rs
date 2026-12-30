@@ -139,6 +139,14 @@ async fn session_can_be_forked_after_its_answer_live_and_after_a_replay() {
     run.send(5, "session/fork", fork("after:gone"));
     let refused = run.answer_to(5).await;
     assert!(text(&refused["error"]["message"]).contains("did not make the fork"), "{refused}");
+
+    run.send(6, "session/fork", fork("after:crash"));
+    let crashed = run.answer_to(6).await;
+    let why = text(&crashed["error"]["message"]);
+    assert!(why.starts_with("Pi exited before it answered. Exited: exit"), "{why}");
+    assert!(why.ends_with(": 3\nError: This extension ctx is stale\n    at tick (timer.ts:7:3)"), "{why}");
+    let ends_session = |record: &Value| text(&record["note"]).starts_with("Exited");
+    assert!(!run.records().iter().any(ends_session), "the session of the user is still open");
     run.agent.stop().await;
 }
 
