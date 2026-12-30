@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { equal, includes } from "./checks.mjs";
 import { allowed } from "./helpers.mjs";
-import { Talk } from "./talk.mjs";
+import { Talk, updateOf } from "./talk.mjs";
 import { terminalOf } from "./terminal.mjs";
 
 export const memoryScenarios = {
@@ -28,9 +28,11 @@ export const memoryScenarios = {
     await other.open();
     await inProject(other, "bakery");
     const before = talk.host.last;
-    await allowed(other, () => other.turn("On which day do orders leave, and why? We decided it in another chat, so look it up. Answer in English."));
+    await allowed(other, () => other.turn("On which day do orders leave, and why? Look up what we decided. Answer in English."));
     includes(other.lastAnswer(before), "Tuesday");
-    includes(JSON.stringify(talk.host.lines.filter(({ seq }) => seq > before)), "hc memory s");
+    // The instructions of an agent name the command too.
+    const steps = talk.host.lines.filter((line) => line.seq > before && updateOf(line)?.rawInput);
+    equal(steps.some((line) => JSON.stringify(updateOf(line).rawInput).includes("hc memory s")), true);
     await other.call("session/close", { sessionId: other.sessionId });
   },
 

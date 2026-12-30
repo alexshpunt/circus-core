@@ -227,7 +227,7 @@ The [memory](./src/memory) has what agents and the user want to keep for all cha
 - The personal memory is open in a project with the field `personal_memory` in the list, and in the projects inside of it. For chats in no project, `personal_memory_without_project` in the settings decides, which is on at first.
 - After each change of an agent, its chat gets an entry of the type `memory` with `{number, version}`. The interface finds it with `GET /entries`, shows the change there and offers the undo.
 - A text about the command goes to all agents, as the extension `memory`. `memory` in `extensions_off` turns off the command and the text.
-- The search compares the first five letters of each word, so it finds other forms of a word too. A hit in the summary counts more than one in the name, and that more than one in the text.
+- The search compares the first five letters of each word, so it finds other forms of a word too. A word of three or four letters also finds longer ones, and one of four or five letters also finds the word without its last letter. A hit in the summary counts more than one in the name, and that more than one in the text.
 
 ### List of projects and chats
 

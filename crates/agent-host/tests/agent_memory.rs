@@ -361,6 +361,10 @@ async fn the_search_finds_other_forms_of_a_word_and_the_summary_counts_most() {
     core.add("Оплата", json!({ "summary": "Повторный платёж берёт тот же номер" })).await;
     assert_eq!(core.find(&["PAYMENT", "nothing"]).await, ["Orders", "Webhook"]);
     assert_eq!(core.find(&["повторные", "платежи"]).await, ["Оплата"]);
+    core.add("Roses", json!({ "summary": "One bug eats them" })).await;
+    for word in ["rose", "roses", "bug", "bugs"] {
+        assert_eq!(core.find(&[word]).await, ["Roses"], "{word}");
+    }
     assert_eq!(core.find(&["\"", "OR", "*"]).await, [""; 0]);
     core.stop().await;
 }

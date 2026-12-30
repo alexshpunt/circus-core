@@ -53,13 +53,14 @@ const MEMORY: &str =
     "Circus keeps a memory that all chats of your user share: decisions with their reasons, facts and lessons. What you \
 store there stays when your chat ends.
 
-- `hc memory search payment retry` finds records about a subject. Search when you begin a task, and before you store \
-something. `hc memory show m12` shows a record whole.
+- `hc memory search payment retry` finds records about a subject. Search when you begin a task, before you store \
+something, and when you need a decision or a fact: a record is shorter and more certain than the history of a chat. \
+`hc memory show m12` shows a record whole.
 - `hc memory add` stores what another chat of your project needs and cannot see in the code, with its source. Correct a \
 record that is wrong with `hc memory edit`. Before the first change, run `hc memory add --help`.";
 
 /// The built-in commands that agents do not find without a text about them.
-const TOLD: [(&str, &str); 2] = [("history", HISTORY), ("memory", MEMORY)];
+const TOLD: [(&str, &str); 2] = [("memory", MEMORY), ("history", HISTORY)];
 
 /// The part `circus` of a `package.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
