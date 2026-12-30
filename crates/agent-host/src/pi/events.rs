@@ -290,6 +290,10 @@ impl Translator {
     pub fn end_cursor(&mut self, entry: &str) -> Option<Value> {
         let message = self.last_answer.as_ref()?;
         let cursor = format!("{AFTER_ENTRY}{entry}");
+        // Two requests for the entries can be on their way at once.
+        if self.cursors.iter().any(|(known, _)| *known == cursor) {
+            return None;
+        }
         self.cursors.push((cursor.clone(), entry.to_owned()));
         Some(json!({
             "sessionUpdate": "cursor_update",
