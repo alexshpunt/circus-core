@@ -2,3 +2,4 @@
 /.local
 /AGENTS.local.md
 *.pyc
+.source-times/

@@ -99,7 +99,11 @@ jobs:
           key: ${{ matrix.target }}-dev
           cache-workspace-crates: true
           cache-bin: false
+          cache-directories: .source-times
           save-if: ${{ env.SAVE_CACHES }}
+      # A checkout makes all files new, and cargo then builds every crate again, also libghostty-vt.
+      - shell: bash
+        run: bash scripts/keep-source-times.sh restore
       - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
@@ -115,6 +119,8 @@ jobs:
         run: cargo nextest run --locked --no-fail-fast --target ${{ matrix.target }}
       # nextest runs no doctests.
       - run: cargo test --locked --doc --target ${{ matrix.target }}
+      - shell: bash
+        run: bash scripts/keep-source-times.sh save
 
   # The tests of the agent manual and of the agents in the core run only here. Those of the agent host run on Windows too.
   linux:
@@ -136,7 +142,11 @@ jobs:
           key: x86_64-unknown-linux-gnu-dev
           cache-workspace-crates: true
           cache-bin: false
+          cache-directories: .source-times
           save-if: ${{ env.SAVE_CACHES }}
+      # A checkout makes all files new, and cargo then builds every crate again, also libghostty-vt.
+      - shell: bash
+        run: bash scripts/keep-source-times.sh restore
       - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
@@ -145,6 +155,8 @@ jobs:
         run: cargo nextest run --locked --no-fail-fast
       # nextest runs no doctests.
       - run: cargo test --locked --doc
+      - shell: bash
+        run: bash scripts/keep-source-times.sh save
 
   # Keep the required check name stable.
   ci-ok:
