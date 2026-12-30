@@ -35,6 +35,8 @@ pub const ENTRIES: &str = "_app.circus/entries";
 pub const SEND: &str = "_app.circus/session/send";
 
 const BRIDGE: &str = include_str!("bridge.js");
+/// The part of the bridge that tells what fills the context.
+const CONTEXT: &str = include_str!("circus-context.js");
 
 /// The part `circus` of a `package.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,6 +219,7 @@ pub fn write_bridge(folder: &Path) -> Result<PathBuf> {
     let path = folder.join("circus-bridge.js");
     let context = || format!("write {}", path.display());
     fs::create_dir_all(folder).with_context(context)?;
+    fs::write(folder.join("circus-context.js"), CONTEXT).with_context(context)?;
     fs::write(&path, BRIDGE).with_context(context)?;
     // Pi runs in the folder of its project.
     path::absolute(&path).with_context(context)

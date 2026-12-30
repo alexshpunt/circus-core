@@ -179,18 +179,27 @@ Checked on 2026-12-30:
 
 | Agent | Total | Sizes of the parts | Text of the parts | Where it comes from |
 | --- | --- | --- | --- | --- |
-| Pi 1.12.0 | Yes | Estimates | Yes | Our [bridge](../src/extensions/bridge.js) reads the projection of the session, `buildSessionProjection` |
+| Pi 1.12.0 | Yes | Estimates | Yes | Our [bridge](../src/extensions/circus-context.js) reads the projection of the session, `buildSessionProjection`, and adds what the extensions changed in the last request |
 | Claude Code, `claude-agent-acp` 0.119.2 | Yes | No | No | Claude Code knows the sizes (`getContextUsage` of its SDK), but the adapter passes on only the total and offers no request for the rest |
 | Codex, `codex-acp` 2.18.0 | Yes | No | No | `thread/tokenUsage/updated` of its app server has only counts of tokens by input, output and cache |
 | OpenCode 2.6.7 | Yes | No | No | `usage_update` of ACP v1 |
 
-The answer for Pi is `{used, size, parts: [{kind, items: [{name, role, detail, tokens, text}]}]}`:
+The answer for Pi is `{used, size, parts: [{kind, items: [{name, role, detail, tokens, text, requestOnly, source}]}]}`:
 
 - `kind` is `prompt`, `tools`, `files`, `skills`, `talk` or `results`. A kind without items is missing. The items are in the order of the context.
-- `role` is there for messages: `user`, `assistant`, `thinking` or `summary`. `detail` is a short text for one line, such as the path that a tool read. `text` is what the model gets. It is empty for a picture alone.
+- `role` is there for messages: `user`, `assistant`, `thinking` or `summary`. `detail` is a short text for one line, such as the path that a tool read. `text` is what the model gets. It is empty for a picture alone and for thinking that the provider hides.
 - `used` is the total of `usage_update`. It is `null` between a compaction and the next answer.
-- `tokens` are estimates. The provider counts only the whole, so Pi and the bridge take four characters for a token and a fixed size for a picture. Then the bridge scales all sizes by one factor, so that their sum is `used`. Without `used` they stay as they are.
-- Changes that an extension of Pi makes only for one request, with its event `context`, are not in the report.
+- `requestOnly` is there for an item that the last request had in another way than the session: `added`, `changed` or `removed`. A removed item has its stored text and no tokens, because the model did not get it. The next request can be different.
+- `source` tells who made the change, if somebody knows it. `Circus` puts the words of a recording in its place. A message of an extension has its `customType` as the `name`. Pi does not tell who made the other changes, so an added text without a type has the name `An extension`.
+- `tokens` are estimates. The provider counts only the whole and the thinking, so Pi and the bridge take four characters for a token and a fixed size for a picture. Then the bridge scales all sizes by one factor, so that their sum is `used`. Without `used` they stay as they are.
+
+How the report about Pi comes near to what the model gets:
+
+- Tools that Pi hides from the model are not in it, such as those that only scripts can call.
+- Hidden thinking has the size that the provider counted, `usage.reasoning`, and the scaling leaves it as it is. If the estimates alone are larger than the total, the scaling includes it. OpenAI Completions counts thinking that does not come back to the model, so there only the visible text counts.
+- Thinking of another model and answers that failed or were stopped are not in it, because Pi does not send them.
+- The bridge compares each request with the session in the event `context_with_system`, and keeps only the changes in memory. Before the first request after a start of Pi there are no changes to show. A change ends when its message leaves the session or changes there, such as with a compaction.
+- Pi runs an extension of `--extension` before all others, and it has no way to come last. So the bridge sees all changes of `context` and of `before_agent_start`, but not those that another extension makes in `context_with_system` or `before_provider_request`.
 
 ### Not converted
 

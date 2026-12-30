@@ -434,11 +434,20 @@ async fn an_agent_without_the_ability_gets_no_instructions() {
 }
 
 /// The bridge itself is JavaScript.
-#[test]
-fn the_bridge_hands_the_instructions_to_pi() {
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bridge.test.mjs");
+fn passes_in_node(script: &str) {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join(script);
     let output = Command::new("node").arg(script).output().unwrap();
     assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn the_bridge_hands_the_instructions_to_pi() {
+    passes_in_node("bridge.test.mjs");
+}
+
+#[test]
+fn the_bridge_tells_what_the_model_of_pi_gets() {
+    passes_in_node("context.test.mjs");
 }
 
 /// Pi would give the command to the model as text.

@@ -269,7 +269,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /agents` | The agents, their protocols, and which of them run |
 | `POST /agents/{id}/messages` | Sends one JSON-RPC message. Starts the agent if it does not run. The ID of a request must be unique, such as a UUID |
 | `POST /agents/{id}/stop` | Ends all processes of the agent |
-| `GET /agents/{id}/context?session=…` | [What fills the context](./protocol/README.md#what-fills-the-context) of an open session: the parts with their sizes and their text. `null` if the agent tells only the total or does not run. The journal does not have the answer |
+| `GET /agents/{id}/context?session=…` | [What fills the context](./protocol/README.md#what-fills-the-context) of an open session: the parts with their sizes and their text, and what was only in the last request. `null` if the agent tells only the total or does not run. The journal does not have the answer |
 | `GET /branch?path=~/dev/shop` | `{branch}`: the Git branch that is checked out in the folder, or the start of the commit without a branch. `null` outside of a repository |
 | `POST /blocks` | The messages with a code block of one language in many chats, see [History](#history). Status 422 if the language has other characters than small letters, digits and `-` |
 | `GET /chats/done` | The chats whose agents finished the task of their user: `[{agent, session, time}]`. A chat leaves the list with the next `session/prompt` from an interface. After each change the journal has the note `_circus/done_changed` |
