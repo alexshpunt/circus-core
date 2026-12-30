@@ -17,6 +17,7 @@ use super::{
     forks::{self, FORKS_TABLES, Last, Part, Spot},
     item::{Item, Role, is_cursor},
     merge::{Place, merge, tell_again},
+    pictures::{self, PICTURES_TABLES},
     rewind::{cursor_key, removed},
     told::{Outline, Told},
 };
@@ -262,7 +263,7 @@ impl Store {
                     ))
                     ON CONFLICT DO UPDATE SET item = excluded.item",
                 )?
-                .execute(params![of.agent, of.session, item.key, item.update.to_string()])?;
+                .execute(params![of.agent, of.session, item.key, pictures::text_of(&change, of, item)?])?;
         }
         Ok(change.commit()?)
     }
@@ -361,8 +362,8 @@ impl Store {
         Ok(entries)
     }
 
-    /// Remembers that the conversation is closed, so that no window shows its chat. Its history stays, and what its agent
-    /// still tells goes there too.
+    /// Remembers that the conversation is closed, so that no window shows its chat. Its history stays without the pictures
+    /// of its steps, and what its agent still tells goes there too. [`Self::empty_pictures`] removes the pictures.
     pub fn close(&self, of: Conversation, about: &About) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -375,14 +376,18 @@ impl Store {
             "INSERT OR REPLACE INTO closed_chats (agent, session, about) VALUES (?, ?, ?)",
             params![of.agent, of.session, serde_json::to_string(about)?],
         )?;
+        pictures::let_go(&change, of)?;
         Ok(change.commit()?)
     }
 
     /// Returns whether the conversation was closed.
     pub fn reopen(&self, of: Conversation) -> Result<bool> {
-        let changed = self
-            .database()
-            .execute("DELETE FROM closed WHERE agent = ? AND session = ?", params![of.agent, of.session])?;
+        let mut database = self.database();
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        pictures::keep(&change, of)?;
+        let changed =
+            change.execute("DELETE FROM closed WHERE agent = ? AND session = ?", params![of.agent, of.session])?;
+        change.commit()?;
         Ok(changed > 0)
     }
 
@@ -642,6 +647,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(DONE_TABLE)?;
     database.execute_batch(WAITING_TABLE)?;
     database.execute_batch(FORKS_TABLES)?;
+    database.execute_batch(PICTURES_TABLES)?;
     Ok(database)
 }
 
@@ -913,7 +919,7 @@ fn put(change: &Transaction, of: Conversation, item: &Item, position: i64) -> Re
             "INSERT INTO items (agent, session, key, item, position) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT DO UPDATE SET item = excluded.item, position = excluded.position",
         )?
-        .execute(params![of.agent, of.session, item.key, item.update.to_string(), position])?;
+        .execute(params![of.agent, of.session, item.key, pictures::text_of(change, of, item)?, position])?;
     Ok(())
 }
 

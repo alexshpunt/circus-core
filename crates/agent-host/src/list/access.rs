@@ -79,6 +79,12 @@ impl Chat {
     fn identity(&self) -> String {
         json!(["", self.agent, self.session]).to_string()
     }
+
+    /// Nothing for a chat of another computer.
+    pub(super) fn named(identity: &str) -> Option<Self> {
+        let (machine, agent, session): (String, String, String) = serde_json::from_str(identity).ok()?;
+        machine.is_empty().then_some(Self { agent, session })
+    }
 }
 
 impl Caller {

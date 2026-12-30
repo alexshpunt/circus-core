@@ -192,6 +192,13 @@ For a step that the interface knows already, a line comes as an update without `
 
 The history stays, also when an agent [closes its helper](#requests) and after `session/delete`. A closed helper is only out of sight: the windows do not show its chat, and a host that starts later does not bring it back. What its agent still says while it ends goes to the history too.
 
+Only the [pictures in the steps](./src/history/pictures.rs) go away, because they are half of the file. They go when an agent closes its helper, and when a window removes the row of the chat from the list, which is what the user does with **Delete**. The texts, the calls and the pictures of the user stay. A chat that sleeps or that is in the archive keeps all its pictures.
+
+- A closed chat keeps them while a fork of it is open, because the fork reads them from there.
+- If the user opens the session again, its agent tells the pictures again, and they stay.
+- A host with this rule for the first time takes the pictures of all chats that are not in the list and have no terminal. It waits until the list has a chat. A chat that only the list of another computer has loses its pictures here until somebody opens it again.
+- The file does not get smaller. SQLite puts new data into the free space first.
+
 ### List of projects and chats
 
 All windows and apps on a computer show one list, so the host has it. It asks no other machine for a list: a chat there is a row of this one.

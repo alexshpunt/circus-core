@@ -106,6 +106,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         store.clone(),
         settings,
     ));
+    let list = Arc::new(List::new(folder.join("list.sqlite")));
+    host.empty_old_pictures(list.clone());
     let answers = host.clone();
     tokio::spawn(async move { answers.answer_door(door).await });
     let listens = host.clone();
@@ -117,7 +119,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let listener = platform::listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
     let router = server::router(host.clone())
         .merge(server::commands::router(commands))
-        .merge(server::list::router(List::new(folder.join("list.sqlite")), journal.clone()))
+        .merge(server::list::router(list, journal.clone(), store.clone()))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {
         result = axum::serve(listener, server::service(router)) => result?,

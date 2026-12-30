@@ -4,6 +4,7 @@
 mod forks;
 mod item;
 mod merge;
+mod pictures;
 mod rewind;
 mod search;
 mod store;

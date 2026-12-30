@@ -7,7 +7,10 @@ mod file;
 mod log;
 mod merge;
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -156,6 +159,38 @@ impl List {
         self.edit(&id, window.as_deref(), &name, |edit| {
             let results = changes.into_iter().map(|change| edit.apply(change)).collect::<Result<Vec<_>>>()?;
             Ok(json!({ "results": results }))
+        })
+    }
+
+    /// The chats of this computer that the list has.
+    pub fn chats(&self) -> Result<HashSet<Chat>> {
+        self.file.with(|database| {
+            let mut query = database.prepare_cached("SELECT identity FROM rows WHERE identity IS NOT NULL")?;
+            let identities = query.query_map([], |row| row.get::<_, String>(0))?;
+            Ok(identities.collect::<rusqlite::Result<Vec<_>>>()?.iter().filter_map(|text| Chat::named(text)).collect())
+        })
+    }
+
+    /// The chats of this computer that the operation removed for good. One that is in the list again is none of them.
+    pub fn removed_by(&self, answer: &Answer) -> Result<Vec<Chat>> {
+        let results = answer.result["results"].as_array().into_iter().flatten();
+        let ids: Vec<_> = results.filter_map(|result| result["removed"].as_array()).flatten().collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.file.with(|database| {
+            let mut query = database.prepare_cached(
+                "SELECT identity FROM removed
+                WHERE id = ? AND identity IS NOT NULL AND identity NOT IN (
+                    SELECT identity FROM rows WHERE identity IS NOT NULL
+                )",
+            )?;
+            let mut chats = Vec::new();
+            for id in ids {
+                let identity: Option<String> = query.query_row([id.as_str()], |row| row.get(0)).optional()?;
+                chats.extend(identity.and_then(|text| Chat::named(&text)));
+            }
+            Ok(chats)
         })
     }
 
