@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-const BIN: &str = env!("CARGO_BIN_EXE_herdr-core");
+use session::*;
 
 /// Requires a logged-in interactive desktop for Task Scheduler's interactive token.
 #[test]
@@ -255,147 +255,6 @@ fn sleeping_terminal_retains_distinct_failed_wake_attempts() {
     s.json(&["server", "restart"]);
     assert_eq!(s.json(&["get", &t])["wake_attempt_id"], second["wake_attempt_id"]);
     assert!(s.read(&t).contains("frozen"));
-}
-
-static LIVE: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
-
-struct Session {
-    name: String,
-    root: PathBuf,
-    /// Every process that `json` named: see `hold_pids`.
-    seen: Mutex<Vec<ProcessIdentity>>,
-}
-
-impl Session {
-    fn new() -> Session {
-        static N: AtomicU32 = AtomicU32::new(0);
-        static WATCHDOG: std::sync::Once = std::sync::Once::new();
-        // Abort a hung test binary after the watchdog deadline.
-        WATCHDOG.call_once(|| {
-            std::thread::spawn(|| {
-                let limit = std::env::var("HC_TEST_WATCHDOG_S").ok().and_then(|s| s.parse().ok()).unwrap_or(90);
-                std::thread::sleep(Duration::from_secs(limit));
-                eprintln!("test binary still running after {limit} s: stopping its cores and aborting");
-                // Each stop gets 10 s: the hang may be in stop itself.
-                let live = LIVE.lock().unwrap_or_else(|p| p.into_inner()).clone();
-                for (name, root) in live {
-                    let Ok(mut stop) = cmd(&name, &root).args(["server", "stop"]).spawn() else { continue };
-                    let start = std::time::Instant::now();
-                    while stop.try_wait().ok().flatten().is_none() && start.elapsed() < Duration::from_secs(10) {
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
-                    let _ = stop.kill();
-                }
-                std::process::abort();
-            });
-        });
-        let name = format!("test-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed));
-        let root = std::env::temp_dir().join(format!("hc-{name}"));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        LIVE.lock().unwrap().push((name.clone(), root.clone()));
-        Session { name, root, seen: Mutex::new(Vec::new()) }
-    }
-
-    /// The exit code and stdout. `output()` waits for stdout to close: a core
-    /// the CLI started that kept the pipe would hang here.
-    fn out(&self, args: &[&str]) -> (i32, String) {
-        let out = cmd(&self.name, &self.root).args(args).output().unwrap();
-        if !out.stderr.is_empty() {
-            eprintln!("{args:?}: {}", String::from_utf8_lossy(&out.stderr));
-        }
-        (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
-    }
-
-    fn json(&self, args: &[&str]) -> Value {
-        let (_, text) = self.out(args);
-        let value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{args:?}: {e}: {text}"));
-        hold_pids(&value, &mut self.seen.lock().unwrap());
-        value
-    }
-
-    /// Starts a program in the background; its address.
-    fn bg(&self, program: &[&str]) -> String {
-        let args: Vec<&str> = ["run", "--bg"].iter().chain(program).copied().collect();
-        self.json(&args)["address"].as_str().unwrap().to_string()
-    }
-
-    fn read(&self, t: &str) -> String {
-        self.out(&["read", t]).1
-    }
-
-    fn shows(&self, t: &str, text: &str) {
-        wait_until(&format!("{t} shows {text:?}"), || self.read(t).contains(text));
-    }
-
-    /// Keys one by one, like a person typing.
-    fn typed(&self, t: &str, text: &str) {
-        let keys: Vec<String> = text.chars().map(|c| if c == ' ' { "space".into() } else { c.to_string() }).collect();
-        let mut args = vec!["keys", t];
-        args.extend(keys.iter().map(String::as_str));
-        args.push("Enter");
-        self.out(&args);
-    }
-
-    fn file(&self, name: &str, body: &str) -> String {
-        let path = self.root.join(name);
-        std::fs::write(&path, body).unwrap();
-        path.display().to_string()
-    }
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        let _ = cmd(&self.name, &self.root).args(["server", "stop"]).output();
-        LIVE.lock().unwrap().retain(|(n, _)| *n != self.name);
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn cmd(session: &str, root: &Path) -> Command {
-    cmd_at(Path::new(BIN), session, root)
-}
-
-fn cmd_at(exe: &Path, session: &str, root: &Path) -> Command {
-    let mut cmd = Command::new(exe);
-    cmd.current_dir(root)
-        .env("LOCALAPPDATA", root.join("local"))
-        .env("USERPROFILE", root)
-        .env("HC_SESSION", session)
-        .env("XDG_STATE_HOME", root.join("state"))
-        .env("XDG_CONFIG_HOME", root.join("config"))
-        .env("HC_SETTLE_MS", "0")
-        .env_remove("HC_TERMINAL_ID")
-        .env_remove("HC_SOCKET")
-        .env_remove("SSH_CONNECTION")
-        .env_remove("SSH_CLIENT")
-        .env_remove("SSH_TTY");
-    cmd
-}
-
-fn wait_until(what: &str, mut ok: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !ok() {
-        assert!(start.elapsed() < Duration::from_secs(20), "timed out waiting: {what}");
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
-fn alive(pid: u64) -> bool {
-    ProcessIdentity::open(pid as i32).is_some()
-}
-
-/// Windows can give the PID of an ended process to the next one, such as the
-/// new core after a crash. It does not while a handle to the process is open.
-fn hold_pids(value: &Value, held: &mut Vec<ProcessIdentity>) {
-    match value {
-        Value::Object(fields) => {
-            held.extend(fields.get("pid").and_then(Value::as_i64).and_then(|pid| ProcessIdentity::open(pid as i32)));
-            fields.values().for_each(|v| hold_pids(v, held));
-        }
-        Value::Array(items) => items.iter().for_each(|v| hold_pids(v, held)),
-        _ => {}
-    }
 }
 
 #[test]
@@ -1102,6 +961,8 @@ fn interrupt_is_ctrl_c_the_program_takes() {
 mod agents;
 #[path = "windows/restart.rs"]
 mod restart;
+#[path = "windows/session.rs"]
+mod session;
 #[path = "common/window.rs"]
 mod window;
 

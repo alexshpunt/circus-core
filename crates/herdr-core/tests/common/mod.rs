@@ -154,6 +154,10 @@ impl Session {
         (out.status.code().unwrap_or(-1), err)
     }
 
+    pub fn state(&self) -> PathBuf {
+        self.root.join("state/herdr-core/test")
+    }
+
     pub fn socket(&self) -> PathBuf {
         self.root.join("run/herdr-core/test.sock")
     }

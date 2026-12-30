@@ -1,11 +1,19 @@
-#![cfg(unix)] // Windows: tests/windows.rs
+//! Herdr Network with stand-ins for the cloud and the relay.
 
+#[cfg(unix)]
 mod app_plumbing;
 mod cloud;
+#[cfg(unix)]
 #[path = "../common/mod.rs"]
 mod common;
+#[cfg(windows)]
+#[path = "../windows/session.rs"]
+mod common;
 mod self_hosted;
+#[cfg(unix)]
 mod streams;
+#[cfg(windows)]
+mod windows;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -37,6 +45,9 @@ pub(crate) const TICKET_DOMAIN: &[u8] = b"herdr-ticket/1\0";
 pub(crate) const API_AUTH_DOMAIN: &str = "herdr-api/1\0";
 pub(crate) const BOOTSTRAP_POP_DOMAIN: &str = "herdr-api/1 bootstrap\0";
 pub(crate) const MIRROR_AUTH_DOMAIN: &[u8] = b"herdr-mirror/1 auth\0";
+
+/// The shell of the system and its option for a command.
+const SHELL: [&str; 2] = if cfg!(windows) { ["cmd", "/c"] } else { ["sh", "-c"] };
 
 struct TestRuntime(Option<tokio::runtime::Runtime>);
 
@@ -215,7 +226,7 @@ fn hosted_login_invite_join_remote_run_access_narrowing_and_p2p_revoke_while_mir
     // 1. Device A logs in via hosted cloud and starts its core.
     let login = a.json(&["login", "--cloud", &cloud.url, "--name", "admin"]);
     assert_eq!(login["admin"], true);
-    let _ = a.json(&["server", "status"]);
+    let _ = a.json(&["server", "start"]);
     wait_until("admin connected to mirror", || {
         let st = a.json(&["network", "status"]);
         st["joined"] == true && st["admin"] == true && st["rev"] == 0 && st["sync_state"] == "connected"
@@ -240,13 +251,13 @@ fn hosted_login_invite_join_remote_run_access_narrowing_and_p2p_revoke_while_mir
     let joined = join_via_stdin(&b, &invite_code, "worker");
     assert_eq!(joined["admin"], false);
     assert_eq!(joined["mode"], "hosted");
-    let _ = b.json(&["server", "status"]);
+    let _ = b.json(&["server", "start"]);
     wait_connected(&a, "worker");
     wait_connected(&b, "admin");
     assert_eq!(relay.admitted_peer_count(), 2, "relay must admit both distinct peers with valid tickets");
 
     // 4. Remote terminal run + read + exec over the encrypted P2P network.
-    let ran = a.json(&["run", "--on", "worker", "--", "sh", "-c", "echo hello-from-worker"]);
+    let ran = a.json(&["run", "--on", "worker", "--", SHELL[0], SHELL[1], "echo hello-from-worker"]);
     let addr = ran["address"].as_str().unwrap();
     assert!(addr.starts_with("worker/"), "unexpected address: {addr}");
     assert!(common::text(&a, addr).contains("hello-from-worker"));
@@ -312,7 +323,7 @@ fn hosted_login_invite_join_remote_run_access_narrowing_and_p2p_revoke_while_mir
     let _ = b.err(&["--json", "exec", "--on", "admin", "--", "echo", "after-revoke"]);
 
     // Restart C while mirror still returns 503 -> C hellos A and catches up to revoke_rev via P2P.
-    let _ = c.json(&["server", "status"]);
+    let _ = c.json(&["server", "start"]);
     wait_until_for(
         "offline watcher catches up on revocation via P2P Hello while mirror is 503",
         Duration::from_secs(15),
@@ -342,7 +353,7 @@ fn mutual_peer_names_survive_network_restart() {
         "--name",
         "linux",
     ]);
-    linux.json(&["server", "status"]);
+    linux.json(&["server", "start"]);
     wait_until("linux connected to relay", || linux.json(&["network", "status"])["sync_state"] == "connected");
     mac.json(&["join", linux.json(&["invite"])["token"].as_str().unwrap(), "--name", "mac"]);
     wait_connected(&mac, "linux");
@@ -351,11 +362,13 @@ fn mutual_peer_names_survive_network_restart() {
     assert!(linux.hc(&["server", "restart"]).status.success());
     // The core answers before its network has started.
     wait_until("mac is listed while it is away", || machine_state(&linux, "mac").is_some());
-    mac.json(&["server", "status"]);
+    mac.json(&["server", "start"]);
     wait_connected(&mac, "linux");
     wait_connected(&linux, "mac");
 }
 
+// It needs a shell and a stand-in for ssh. The names do not depend on the system.
+#[cfg(unix)]
 #[test]
 fn mutual_peer_names_track_network_members() {
     use common::{as_parent, get, named_core, run, script, text};
@@ -453,7 +466,7 @@ fn self_hosted_claim_invite_join_run_and_revoke() {
         "box-a",
     ]);
     assert_eq!(created["claimed"], true);
-    let _ = a.json(&["server", "status"]);
+    let _ = a.json(&["server", "start"]);
     wait_until("box-a connected to self-hosted mirror", || {
         let st = a.json(&["network", "status"]);
         st["joined"] == true && st["mode"] == "self_hosted" && st["sync_state"] == "connected"
@@ -464,7 +477,7 @@ fn self_hosted_claim_invite_join_run_and_revoke() {
     let invite_code = inv["token"].as_str().unwrap().to_string();
     let joined = b.json(&["join", &invite_code, "--name", "box-b"]);
     assert_eq!(joined["mode"], "self_hosted");
-    let _ = b.json(&["server", "status"]);
+    let _ = b.json(&["server", "start"]);
     wait_connected(&a, "box-b");
     wait_connected(&b, "box-a");
     assert!(relay.bootstrap_admitted.load(Ordering::Relaxed) >= 1, "box-b must join via AdminBootstrapTicket");
@@ -502,7 +515,7 @@ fn hosted_ticket_refresh_and_revoked_403() {
     let initial_exp = login["ticket_exp"].as_u64().unwrap();
 
     // Starting core triggers immediate ticket refresh since initial_exp is within lead window.
-    let _ = a.json(&["server", "status"]);
+    let _ = a.json(&["server", "start"]);
     wait_until_for("automatic ticket refresh via POST /api/v1/ticket", Duration::from_secs(10), || {
         cloud.ticket_refresh_calls() >= 1 && a.json(&["network", "status"])["sync_state"] == "connected"
     });
@@ -516,7 +529,7 @@ fn hosted_ticket_refresh_and_revoked_403() {
     join_via_stdin(&b, inv["token"].as_str().unwrap(), "worker");
     wait_connected(&b, "admin");
     // Without relays only a direct address leads to the admin, and the first sync brings it after the line is up.
-    let (hints, admin) = (b.root.join("state/herdr-core/test/network-hints.json"), login["own_key"].as_str().unwrap());
+    let (hints, admin) = (b.state().join("network-hints.json"), login["own_key"].as_str().unwrap());
     wait_until("worker knows the admin's direct address", || {
         std::fs::read_to_string(&hints).is_ok_and(|saved| saved.contains(admin))
     });
@@ -557,7 +570,7 @@ fn offline_worker_learns_signed_revocation_from_cloud() {
     let rev = admin.json(&["network", "status"])["rev"].as_u64().unwrap();
     // With the only peer offline, the signed entry must come from the mirror.
     admin.json(&["server", "stop"]);
-    worker.json(&["server", "status"]);
+    worker.json(&["server", "start"]);
     wait_until("offline worker fetches signed revocation", || {
         let status = worker.json(&["network", "status"]);
         status["sync_state"] == "removed" && status["rev"] == rev
@@ -576,7 +589,7 @@ fn invited_admin_hosted_relogin_succeeds() {
 
     let login_a = a.json(&["login", "--cloud", &cloud.url, "--name", "founder"]);
     assert_eq!(login_a["admin"], true);
-    let _ = a.json(&["server", "status"]);
+    let _ = a.json(&["server", "start"]);
     wait_until("founder connected", || a.json(&["network", "status"])["sync_state"] == "connected");
 
     // Invite device B as an admin (non-founder).
@@ -587,7 +600,7 @@ fn invited_admin_hosted_relogin_succeeds() {
     let listed = a.json(&["invite", "--list"]);
     let matched = listed["invites"].as_array().unwrap().iter().find(|i| i["id"] == inv["id"]).unwrap();
     assert_eq!(matched["joined"], joined_b["key"]);
-    let _ = b.json(&["server", "status"]);
+    let _ = b.json(&["server", "start"]);
     wait_connected(&a, "admin-b");
     wait_connected(&b, "founder");
 
@@ -619,7 +632,7 @@ fn ticket_refresh_reload_preserves_pending_invites() {
     let b = Session::new();
 
     let _ = a.json(&["login", "--cloud", &cloud.url, "--name", "admin"]);
-    let _ = a.json(&["server", "status"]);
+    let _ = a.json(&["server", "start"]);
     wait_until("admin connected after initial refresh", || {
         cloud.ticket_refresh_calls() >= 1 && a.json(&["network", "status"])["sync_state"] == "connected"
     });
@@ -654,7 +667,7 @@ fn ticket_refresh_reload_preserves_pending_invites() {
     );
     let joined = join_via_stdin(&b, &invite_code, "late-joiner");
     assert_eq!(joined["admin"], false);
-    let _ = b.json(&["server", "status"]);
+    let _ = b.json(&["server", "start"]);
     wait_connected(&a, "late-joiner");
     assert_eq!(exec_stdout(&a, "late-joiner", &["echo", "survived-reload"]).trim(), "survived-reload");
 }
@@ -682,12 +695,12 @@ fn self_hosted_relay_migration_with_claim_moves_live_peers() {
         "box-a",
     ]);
     assert_eq!(created["claimed"], true);
-    let _ = a.json(&["server", "status"]);
+    let _ = a.json(&["server", "start"]);
     wait_until("box-a connected to relay1", || a.json(&["network", "status"])["sync_state"] == "connected");
 
     let inv = a.json(&["invite"]);
     let _ = b.json(&["join", inv["token"].as_str().unwrap(), "--name", "box-b"]);
-    let _ = b.json(&["server", "status"]);
+    let _ = b.json(&["server", "start"]);
     wait_connected(&a, "box-b");
     wait_connected(&b, "box-a");
     assert_eq!(exec_stdout(&a, "box-b", &["echo", "before-move"]).trim(), "before-move");
@@ -749,7 +762,7 @@ fn invite_hidden_decoupled_from_ttl_and_rejects_nobody_off() {
         "--name",
         "admin",
     ]);
-    let _ = a.json(&["server", "status"]);
+    let _ = a.json(&["server", "start"]);
     wait_until("admin connected", || a.json(&["network", "status"])["sync_state"] == "connected");
 
     assert_eq!(a.json(&["invite", "--inbound", "admin"])["admin"], false);
@@ -814,7 +827,7 @@ fn multi_relay_persists_peer_home_relay_and_recovers_from_stale_hint() {
 
     let login = a.json(&["login", "--cloud", &cloud.url, "--name", "box-a"]);
     let a_key = login["own_key"].as_str().unwrap().to_string();
-    let _ = a.json(&["server", "status"]);
+    let _ = a.json(&["server", "start"]);
     wait_until("box-a connected", || a.json(&["network", "status"])["sync_state"] == "connected");
 
     // Invite box-b as outbound=off so it cannot dial box-a back; box-a must dial it directly
@@ -825,8 +838,8 @@ fn multi_relay_persists_peer_home_relay_and_recovers_from_stale_hint() {
     let b_key = b.json(&["network", "status"])["own_key"].as_str().unwrap().to_string();
     assert_eq!(exec_stdout(&a, "box-b", &["echo", "initial-ok"]).trim(), "initial-ok");
 
-    let a_state = a.root.join("state/herdr-core/test");
-    let b_state = b.root.join("state/herdr-core/test");
+    let a_state = a.state();
+    let b_state = b.state();
     let a_relays_path = a_state.join("network-peer-relays.json");
     let b_relays_path = b_state.join("network-peer-relays.json");
     let read_peer_relay = |path: &std::path::Path, key: &str| -> Option<String> {
@@ -867,7 +880,7 @@ fn multi_relay_persists_peer_home_relay_and_recovers_from_stale_hint() {
     a_relays[&b_key] = Value::String(initial_b_relay);
     std::fs::write(&a_relays_path, serde_json::to_vec_pretty(&a_relays).unwrap()).unwrap();
     let _ = std::fs::remove_file(a_state.join("network-hints.json"));
-    let _ = a.json(&["server", "status"]);
+    let _ = a.json(&["server", "start"]);
 
     wait_connected(&a, "box-b");
     assert_eq!(exec_stdout(&a, "box-b", &["echo", "failover-ok"]).trim(), "failover-ok");
