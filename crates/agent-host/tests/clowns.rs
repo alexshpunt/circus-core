@@ -204,7 +204,7 @@ async fn pi_learns_that_it_is_a_clown() {
     let opening = json!({ "cwd": home(&ada), "mcpServers": [], "_meta": { CLOWN: ada["id"] } });
     run.request(1, "session/new", opening).await;
     let is_told = |record: &Value| {
-        let command = record["message"]["params"]["entries"][0]["data"].as_str().unwrap_or_default();
+        let command = record["native"]["message"].as_str().unwrap_or_default();
         command.starts_with("/circus-switch") && command.contains("Your name is Ada.")
     };
     run.wait_for(is_told).await;
