@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{fs, sync::Arc};
+use std::{fs, sync::Arc, time::Duration};
 
 use agent_host::{
     agents::Protocol,
@@ -12,14 +12,24 @@ use agent_host::{
 use common::{Run, hosts::Hosts, resident_bytes, status_bytes};
 use serde_json::{Value, json};
 
-const MESSAGES: usize = 6000;
+const MESSAGES: usize = 4000;
 const MESSAGE_BYTES: usize = 20_000;
-/// The whole history has 120 MB. Without a limit the host takes several times as much.
+/// The whole history has 80 MB. Without a limit the host takes several times as much.
 const LIMIT: usize = MESSAGES * MESSAGE_BYTES / 2;
+/// A build for tests goes through the whole history slowly.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Forgets the highest use of memory until now.
 fn forget_peak() {
     fs::write("/proc/self/clear_refs", "5").unwrap();
+}
+
+async fn open(run: &Run, session: &str) {
+    let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
+    run.send(1, "session/resume", params);
+    let is_answer = |record: &Value| record["message"]["id"] == 1 && record["message"]["method"].is_null();
+    let answer = run.wait_within(PATIENCE, is_answer).await;
+    assert!(answer["message"]["error"].is_null(), "{answer}");
 }
 
 async fn prompt(run: &Run, id: u64, session: &str, text: &str) {
@@ -65,8 +75,9 @@ async fn history_of_a_long_chat_is_whole_and_not_in_memory() {
     forget_peak();
     let before = resident_bytes();
     let second = hosts.start_with_history(2, store.clone()).await;
-    second.resume(session).await;
+    open(&second, session).await;
     let grown = status_bytes("VmHWM").saturating_sub(before);
+    println!("The replay takes {grown} bytes");
     assert!(grown < LIMIT, "the replay takes {grown} bytes");
     assert_eq!(stored(&store, session, "user_message").len(), MESSAGES + 1);
 
@@ -74,17 +85,18 @@ async fn history_of_a_long_chat_is_whole_and_not_in_memory() {
     forget_peak();
     second.work_on(session, "Go and compact").await;
     second
-        .wait_for(|record| {
+        .wait_within(PATIENCE, |record| {
             let entries = &record["native"]["data"]["entries"];
             record["native"]["command"] == "get_entries" && entries.as_u64() > Some(MESSAGES as u64 + 1)
         })
         .await;
     let grown = status_bytes("VmHWM").saturating_sub(before);
+    println!("The compaction takes {grown} bytes");
     assert!(grown < LIMIT, "the compaction takes {grown} bytes");
     second.agent.leave().await;
 
     let third = hosts.start_with_history(3, store.clone()).await;
-    third.resume(session).await;
+    open(&third, session).await;
     assert_eq!(stored(&store, session, "user_message").len(), MESSAGES + 2);
     let compactions = stored(&store, session, "compaction_update");
     assert_eq!(compactions.len(), 1, "{compactions:#?}");

@@ -121,7 +121,11 @@ impl Run {
     }
 
     pub async fn wait_for(&self, matches: impl Fn(&Value) -> bool) -> Value {
-        let end = Instant::now() + PATIENCE;
+        self.wait_within(PATIENCE, matches).await
+    }
+
+    pub async fn wait_within(&self, patience: Duration, matches: impl Fn(&Value) -> bool) -> Value {
+        let end = Instant::now() + patience;
         while Instant::now() < end {
             if let Some(record) = self.records().into_iter().find(&matches) {
                 return record;
