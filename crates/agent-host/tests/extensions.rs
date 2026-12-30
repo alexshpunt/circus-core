@@ -444,6 +444,11 @@ fn the_bridge_asks_the_providers_for_their_limits() {
     run_script("/tests/limits.test.mjs");
 }
 
+#[test]
+fn the_bridge_tells_what_the_model_of_pi_gets() {
+    run_script("/tests/context.test.mjs");
+}
+
 fn run_script(path: &str) {
     let script = format!("{}{path}", env!("CARGO_MANIFEST_DIR"));
     let output = Command::new("node").arg(script).output().unwrap();
