@@ -1,5 +1,6 @@
 //! Links, files, the console and the start of programs on Windows.
 
+mod node;
 mod pipe;
 #[cfg(test)]
 mod tests;
@@ -176,8 +177,13 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
-/// By itself, Windows finds only `.exe` files.
+/// By itself, Windows finds only `.exe` files. Only our own scripts name Node.js as their program.
 fn find(name: &str) -> Option<PathBuf> {
+    let found = find_in_path(name);
+    if name == "node" { node::choose(found, node::FOR_OUR_SCRIPTS) } else { found }
+}
+
+fn find_in_path(name: &str) -> Option<PathBuf> {
     let variable = |name| env::var(name).unwrap_or_default();
     resolve(name, &variable("PATH"), &variable("PATHEXT"))
 }
@@ -206,8 +212,11 @@ fn behind_npm_script(script: &Path) -> Option<Behind> {
     }
     let is_for_node = words_before == r#""%_prog%""# && text.contains(r#""_prog=node""#);
     let own_node = folder.join("node.exe");
-    let node = || if own_node.is_file() { Some(own_node.clone()) } else { find("node") };
-    if is_for_node { Some(Behind::Node { node: node()?, script: program }) } else { None }
+    if !is_for_node {
+        return None;
+    }
+    let of_user = if own_node.is_file() { Some(own_node) } else { find_in_path("node") };
+    Some(Behind::Node { node: node::choose(of_user, node::FOR_AGENTS)?, script: program })
 }
 
 /// One of the programs that Windows brings. The one of Git for Windows takes the drive in a path for a computer.
