@@ -20,7 +20,7 @@ use tokio::{
 use super::{Command, Context, Outcome, Problem, Reach, find::Source};
 use crate::{
     name::Name,
-    process::{LineProcess, Output, agent_environment},
+    process::{LineProcess, Output, agent_environment, limit},
 };
 
 /// For the start of Node.js, and then for each extension that loads.
@@ -88,12 +88,13 @@ impl Node {
         // If Node.js is gone already, its end is the next thing to read.
         let _ = process.write_line(first.to_string());
 
+        let load_limit = limit("HC_EXTENSION_LOAD_MS", LOAD_LIMIT);
         let mut loading = None;
         let mut problems = Vec::new();
         let commands = loop {
             let ended = |message| End { suspect: loading.as_ref().map(Name::to_string), message };
-            let told = timeout(LOAD_LIMIT, next(&mut lines)).await;
-            match told.map_err(|_| ended(format!("it did not load within {} s", LOAD_LIMIT.as_secs())))? {
+            let told = timeout(load_limit, next(&mut lines)).await;
+            match told.map_err(|_| ended(format!("it did not load within {} s", load_limit.as_secs())))? {
                 Ok(Told::Loading(name)) => loading = Some(name),
                 Ok(Told::Failed(problem)) => problems.push(problem),
                 Ok(Told::Ready(commands)) => break commands,

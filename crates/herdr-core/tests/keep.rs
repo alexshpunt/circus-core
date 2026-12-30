@@ -434,16 +434,23 @@ fn a_kept_terminal_lost_to_a_reboot_or_its_holder_shows_what_its_program_left_ab
 
 #[test]
 fn screen_restore_is_opt_in_and_enabling_it_later_does_not_replay_a_discarded_screen() {
-    for setting in [None, Some(false)] {
-        shows_what_was_left(setting, |s, status| {
-            unsafe { libc::kill(status["pid"].as_i64().unwrap() as i32, libc::SIGTERM) };
-            wait_until("core gone", || !s.connect_ok());
-            unsafe { libc::kill(status["holder"]["pid"].as_i64().unwrap() as i32, libc::SIGKILL) };
-        });
-        shows_what_was_left(setting, |_, status| unsafe {
-            libc::kill(status["holder"]["pid"].as_i64().unwrap() as i32, libc::SIGKILL);
-        });
-    }
+    // Each case has its own core and waits most of its time.
+    std::thread::scope(|cases| {
+        for setting in [None, Some(false)] {
+            cases.spawn(move || {
+                shows_what_was_left(setting, |s, status| {
+                    unsafe { libc::kill(status["pid"].as_i64().unwrap() as i32, libc::SIGTERM) };
+                    wait_until("core gone", || !s.connect_ok());
+                    unsafe { libc::kill(status["holder"]["pid"].as_i64().unwrap() as i32, libc::SIGKILL) };
+                });
+            });
+            cases.spawn(move || {
+                shows_what_was_left(setting, |_, status| unsafe {
+                    libc::kill(status["holder"]["pid"].as_i64().unwrap() as i32, libc::SIGKILL);
+                });
+            });
+        }
+    });
 }
 
 fn shows_what_was_left(setting: Option<bool>, lose: impl Fn(&Session, &serde_json::Value)) {
