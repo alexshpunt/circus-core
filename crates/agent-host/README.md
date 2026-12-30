@@ -28,6 +28,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | `journal/` | The [journal](#journal) |
 | `history.sqlite` | The [history](#history) |
 | `list.sqlite`, `list-backups/` | The [list of projects and chats](#list-of-projects-and-chats) and its backups |
+| `work.sqlite`, `work-backups/` | The [data about the work of agents](./src/work/README.md), such as tasks, and its backups |
 | `sessions/` | The [running sessions](#agents-that-outlive-the-host) |
 | `settings.json` | The settings of the interface. An edit of the file counts too |
 | `recordings/` | The voice messages, with their words in a `.txt` next to each one |
@@ -49,6 +50,8 @@ The journal and the history hold your real messages. The errors of the host are 
 | [entries.rs](./src/entries.rs) | Gives the stored entries of a Pi session one at a time |
 | [history](./src/history) | Keeps the conversations of all agents for the screen |
 | [list](./src/list) | Keeps the projects and chats of all windows, with their order, names and drafts |
+| [work](./src/work/README.md) | Keeps data about the work of agents that is no conversation, such as tasks |
+| [safe_file.rs](./src/safe_file.rs) | Makes the backups of the list and the work, and replaces a damaged file |
 | [agent_process.rs](./src/agent_process.rs) | Opens the process of a session: a kept one, or a child of the host |
 | [keeper](./src/keeper) | Keeps an agent and its last output while no host runs |
 | [terminal](./src/terminal) | What the terminal of a session shows and takes: the status, the title, the text and the typed messages |

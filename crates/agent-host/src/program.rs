@@ -31,6 +31,7 @@ use crate::{
     server::{self, Host},
     summaries::SettingsFile,
     waiting::waiting,
+    work::Work,
 };
 
 const USAGE: &str = "usage: host <socket> <folder> <Herdr Core> | keep <folder> <session>";
@@ -94,6 +95,9 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
+    // The topics come with their routes.
+    let work = Arc::new(Work::new(folder.join("work.sqlite"), &[], journal.clone()));
+    tokio::spawn(work.keep_safe());
     let host = Arc::new(Host::new(
         known_agents(Some(keepers)).into_iter().map(extend).collect(),
         extensions,

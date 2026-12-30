@@ -119,7 +119,7 @@ impl List {
         let helpers = helpers.into_iter().filter_map(|helper| Some((helper.session.into(), helper.owner?.into())));
         // A helper that works again counts as it is now.
         let owners = closed.chain(helpers).collect();
-        self.with(|database| {
+        self.file.with(|database| {
             let mut view = View { places: HashMap::new(), chats: HashMap::new(), owners };
             let mut find = database.prepare_cached(PLACES)?;
             let mut rows = find.query([])?;
