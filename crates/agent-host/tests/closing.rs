@@ -99,12 +99,15 @@ impl Chats {
     }
 
     /// Another host with the same history, as after a restart.
-    async fn next_host(&self) -> SocketAddr {
+    async fn next_host(&self) -> (Arc<Host>, SocketAddr) {
         let folder = self.folder.0.join("next");
         let journal = Arc::new(Journal::create(&folder).unwrap());
         let settings = Arc::new(SettingsFile::open(&folder.join("settings.json")).unwrap());
         let (agents, schema) = (vec![self.hosts.agent()], Arc::new(Schema::pinned()));
-        serve(Host::new(agents, Extensions::default(), journal, schema, self.store.clone(), settings)).await
+        let host = Arc::new(Host::new(agents, Extensions::default(), journal, schema, self.store.clone(), settings));
+        let listens = host.clone();
+        tokio::spawn(async move { listens.follow_helpers().await });
+        (host.clone(), serve(host).await)
     }
 
     fn follow(&self, chat: &Value, parent: &Value, with_user: bool) {
@@ -206,7 +209,7 @@ async fn a_closed_helper_keeps_its_history() {
     assert_eq!([chats.conversation(&helper).await, chats.conversation(&under).await], before);
 
     // After a restart the history is there, and the chats stay away.
-    let next = chats.next_host().await;
+    let (_, next) = chats.next_host().await;
     assert_eq!([conversation(next, &helper).await, conversation(next, &under).await], before);
     let gone = listed(next, "/helpers/closed").await;
     assert!(gone.contains(&helper["session"]) && gone.contains(&under["session"]), "{gone:?}");
@@ -222,6 +225,32 @@ async fn a_closed_helper_keeps_its_history() {
     until("the replay", || records(&chats.journal).iter().any(is_answer)).await;
     assert_eq!(ids(&chats.conversation(&helper).await), ids(&before[0]));
     assert_eq!(chats.listed("/helpers/closed").await, [under["session"].clone()]);
+    chats.stop().await;
+}
+
+#[tokio::test]
+async fn a_close_first_reads_what_no_host_heard() {
+    let chats = Chats::new("closing-unheard").await;
+    let owner = chats.start(None).await;
+    let helper = chats.start(Some(&owner)).await;
+    let params = json!({ "sessionId": helper["session"], "prompt": [{ "type": "text", "text": "Go alone" }] });
+    let prompt = json!({ "jsonrpc": "2.0", "id": "go", "method": "session/prompt", "params": params });
+    chats.post("/agents/fake/messages", &prompt).await;
+    let is_call = |record: &Value| record["message"]["params"]["update"]["toolCallId"] == "t1";
+    until("the call", || records(&chats.journal).iter().any(is_call)).await;
+    chats.host.leave_all().await;
+
+    chats.folder.write("go-on");
+    let transcript = chats.hosts.folder().join(helper["session"].as_str().unwrap());
+    until("the end", || fs::read_to_string(&transcript).unwrap().contains("agent_settled")).await;
+    let (next, address) = chats.next_host().await;
+    let wanted = json!({ "terminal": helper["terminal"], "owner": owner["terminal"] }).to_string();
+    assert_eq!(closed(&ask(address, "POST", "/helpers/closed", &wanted).await).len(), 1);
+
+    let told = conversation(address, &helper).await;
+    assert_eq!(told.len(), 4, "{told:#?}");
+    assert_eq!(told[3]["content"][0]["text"], "Done");
+    next.leave_all().await;
     chats.stop().await;
 }
 

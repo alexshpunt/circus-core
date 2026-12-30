@@ -5,6 +5,7 @@
 // The answer to one with "half" ends in the middle of an emoji, as when a program cuts a text by its UTF-16 units.
 // "just past <count> <length>" first stores so many long messages, as if the session were old.
 // With the file "keeps-sessions" in its folder, it stores its sessions there, and another process finds them again.
+// During one with "alone", it asks nothing and goes on after the file "go-on" appears in its folder.
 // During one with "late", Pi reads its entries at once, but its answer comes only after the end of the run.
 // With the bridge, an extension takes voice messages after a change of the model, and a subscription pays the new model.
 // As the bridge, it tells the limits while the host wants them. Each model has a provider of its own there.
@@ -48,6 +49,7 @@ let aborts = 0;
 let queued = false;
 let moreCalls = [];
 let writesMore = false;
+let worksAlone = false;
 let answersLate = false;
 let lateAnswers = [];
 let settles = false;
@@ -113,7 +115,13 @@ function startRun(compacts, archives) {
   stream({ type: "toolcall_end", contentIndex: 1, toolCall: call });
   print({ type: "message_end", message: thinks });
   print({ type: "tool_execution_start", toolCallId: "t1", toolName: "read", args: call.arguments });
+  if (worksAlone) return goOnAlone();
   print({ type: "extension_ui_request", id: "q1", method: "confirm", title: "Read it?", message: "a.txt" });
+}
+
+async function goOnAlone() {
+  while (!existsSync("go-on")) await wait(10);
+  endRun();
 }
 
 // Writes a short part each few milliseconds. Each one starts with its number.
@@ -252,6 +260,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     const [, folder] = /^jump (.+)$/.exec(rest.message) ?? [];
     if (folder) jumpTo(folder);
     writesMore = rest.message.includes("more");
+    worksAlone = rest.message.includes("alone");
     answersLate = rest.message.includes("late");
     says = rest.message.includes("block") ? "Look:\n\n```notes\nA\n```" : "Done";
     if (rest.message.includes("half")) says = "Flag 🇮".slice(0, -1);
