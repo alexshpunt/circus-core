@@ -192,8 +192,8 @@ mod tests {
     #[test]
     fn model_tells_only_what_pi_knows_about_it() {
         let facts = |model: Value| {
-            let config = Config { state: json!({ "model": model }), models: vec![model], ..Config::default() };
-            config.options()[0]["options"][0]["options"][0]["_meta"][meta::MODEL].clone()
+            let config = Config { models: vec![model], ..Config::default() };
+            config.model_groups()[0]["options"][0]["_meta"][meta::MODEL].clone()
         };
         let known = json!({ "size": 272_000, "input": 1.25, "output": 10.0, "images": true });
         let cost = json!({ "input": 1.25, "output": 10.0, "cacheRead": 0.1, "cacheWrite": 0.0 });

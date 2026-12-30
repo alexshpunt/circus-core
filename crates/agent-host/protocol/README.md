@@ -129,6 +129,7 @@ The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/
 | Messages of an extension (`customType`) | ACP has no kind for them | `_meta` key `app.circus/customType` of the message |
 | Message that an extension wrote in the name of the user | ACP does not tell who wrote it | `_meta` key `app.circus/fromExtension` of the message: `true` |
 | `source` of a command: skill, prompt or extension | A command of ACP has no kind | `_meta` key `app.circus/source` of the command: `skill`, `prompt` or `extension` |
+| Size, price and images of a model | An option of ACP has only a name and a description | `_meta` key `app.circus/model` of each option of the setting `model`: `size` of the context in tokens, `input` and `output` in dollars per million tokens, and `images`: `true` or `false`. A fact that the agent does not tell is absent |
 | Arguments of a call while the model writes them | ACP has only the complete `rawInput` | `_meta` key `app.circus/inputChunk` of the tool call: the next part of the JSON text. The complete `rawInput` replaces all parts |
 | Tool duration | ACP does not report it | `_meta` key `app.circus/durationMs` of the tool call |
 | Time of an old message | A replay comes at once, without the original times | `_meta` key `app.circus/time` of each update in a replay |
