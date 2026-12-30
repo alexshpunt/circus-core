@@ -48,10 +48,6 @@ pub struct LineProcess {
 
 impl LineProcess {
     /// Starts the command and sends everything that it prints to `output`.
-    pub fn spawn(command: &[String], folder: Option<&Path>, output: mpsc::UnboundedSender<Output>) -> Result<Self> {
-        Self::spawn_in(&agent_environment(), command, folder, output)
-    }
-
     pub fn spawn_in(
         environment: &Environment,
         command: &[String],

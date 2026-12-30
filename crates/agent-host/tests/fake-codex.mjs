@@ -5,8 +5,9 @@
 //   "alone" the same without the permission
 //   "exit"  the process ends in the middle of the work
 // A prompt during the work waits for its end, and so does the answer. The file `instructions` has the ones of the last
-// request that opened a session.
-import { existsSync, writeFileSync } from "node:fs";
+// request that opened a session, and `openings` has all these requests with the variable CODEMODE_CALLS_SOCKET,
+// one in each line.
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -133,7 +134,11 @@ const requests = {
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params, result } = JSON.parse(line);
   // Each request that opens a session has a folder.
-  if (params?.cwd) writeFileSync(join(params.cwd, "instructions"), JSON.stringify(params.systemPrompt ?? null));
+  if (params?.cwd) {
+    writeFileSync(join(params.cwd, "instructions"), JSON.stringify(params.systemPrompt ?? null));
+    const calls = process.env.CODEMODE_CALLS_SOCKET ?? null;
+    appendFileSync(join(params.cwd, "openings"), `${JSON.stringify({ method, params, calls })}\n`);
+  }
   if (requests[method]) {
     // Another process has another session.
     const isKnown = !params?.sessionId || params.sessionId === session;

@@ -29,10 +29,11 @@ use super::{
 };
 use crate::{
     agents::Program,
+    codemode::Toolset,
     entries::{Entries, Spooled},
     json_line,
     platform::{self, Reader, Writer},
-    process::{Output, agent_environment},
+    process::Output,
 };
 
 const START_LIMIT: Duration = Duration::from_secs(20);
@@ -141,11 +142,16 @@ impl Keepers {
         &self.folder
     }
 
-    /// Connects to the agent of the session, wakes it, or starts the program if the session has none.
-    pub async fn open(&self, session: &str, program: &Program) -> Result<Opened> {
-        if let Some(connection) = self.connect(session).await {
-            return connection.attach().await;
+    /// Connects to the agent of the session. Nothing if it does not work now.
+    pub async fn find(&self, session: &str) -> Result<Option<Opened>> {
+        match self.connect(session).await {
+            Some(connection) => Ok(Some(connection.attach().await?)),
+            None => Ok(None),
         }
+    }
+
+    /// Wakes the agent of the session, or starts the program if the session has none.
+    pub async fn start(&self, session: &str, program: &Program) -> Result<Opened> {
         if !self.wake(session, program).await? {
             self.launch(session, program).await?;
         }
@@ -170,6 +176,12 @@ impl Keepers {
             let _ = self.core.kill(terminal, &start.label).await;
         }
         files.remove().context("remove the files of the session")
+    }
+
+    /// What the agent of the session got at its start.
+    pub fn toolset_of(&self, session: &str) -> Toolset {
+        // An agent without the file ends in this moment.
+        self.files(session).start().map(|start| start.program.toolset).unwrap_or_default()
     }
 
     /// The agent in this terminal.
@@ -296,24 +308,24 @@ impl Keepers {
             return Ok(false);
         };
         // The environment can be days old.
-        let start = Start { title, ..self.start(label, program, Some(terminal.clone())) };
+        let start = Start { title, ..self.start_of(label, program, Some(terminal.clone())) };
         files.write_start(&start)?;
         // An error means that the terminal is gone, and the session gets a new one.
         Ok(self.core.wake(&terminal, &start.label).await.is_ok())
     }
 
     async fn launch(&self, session: &str, program: &Program) -> Result<()> {
-        let start = self.start(session.to_owned(), program, None);
+        let start = self.start_of(session.to_owned(), program, None);
         self.files(session).write_start(&start)?;
         let command = keep_command(&self.folder, session);
         self.core.run(session, &program.folder, &command).await
     }
 
-    fn start(&self, label: String, program: &Program, terminal: Option<String>) -> Start {
+    fn start_of(&self, label: String, program: &Program, terminal: Option<String>) -> Start {
         Start {
             program: program.clone(),
             core: self.core.command().to_owned(),
-            environment: agent_environment(),
+            environment: program.environment(),
             label,
             terminal,
             title: None,

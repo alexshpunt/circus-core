@@ -1,5 +1,5 @@
 //! The programs that each agent of Circus can use without an install, as commands of `hc`: `hc browser`, `hc desktop`,
-//! `hc github`, `hc linear` and `hc websearch`. The host installs them after its start, in the background, and always
+//! `hc github`, `hc linear`, `hc websearch` and `hc codemode`. The host installs them after its start, in the background, and always
 //! runs its own versions. The built-in extension `programs` adds the commands.
 
 use std::{
@@ -34,6 +34,8 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(24 * 60 * 60);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Program {
     Browser,
+    /// The tool of [`crate::codemode`], also as a command.
+    Codemode,
     Desktop,
     GitHub,
     Linear,
@@ -58,6 +60,7 @@ impl Program {
     const fn name(self) -> &'static str {
         match self {
             Self::Browser => "browser",
+            Self::Codemode => "codemode",
             Self::Desktop => "desktop",
             Self::GitHub => "github",
             Self::Linear => "linear",
@@ -65,8 +68,16 @@ impl Program {
         }
     }
 
-    const fn instructions(self) -> &'static str {
-        match self {
+    /// Whether it was tried on this system.
+    fn runs_here(self) -> bool {
+        self != Self::Codemode || cfg!(target_os = "linux")
+    }
+
+    /// Nothing for a program that the agents need not know.
+    const fn instructions(self) -> Option<&'static str> {
+        let text = match self {
+            // An agent has it as a tool or works with its own tools.
+            Self::Codemode => return None,
             Self::Browser => {
                 "- `hc browser` is for web pages, also those of a local server: it opens a page in a browser of its own, reads it, clicks, types and takes screenshots. Before the first use, run `hc browser skills get core`. It is the program agent-browser: where its texts say `agent-browser`, write `hc browser`. Your chat has its own session already, so leave out `--session`, also where its texts want it: a name from `session id` can be the same for two chats."
             }
@@ -82,7 +93,8 @@ impl Program {
             Self::Websearch => {
                 "- `hc websearch` searches the web and pictures. Before the first use, run `hc websearch --help`."
             }
-        }
+        };
+        Some(text)
     }
 }
 
@@ -95,14 +107,18 @@ impl System {
         if release.to_lowercase().contains("microsoft") { Self::WindowsOrWsl } else { Self::Other }
     }
 
-    /// The large downloads of the browser come last.
-    const fn programs(self) -> &'static [Program] {
-        match self {
-            Self::WindowsOrWsl => {
-                &[Program::GitHub, Program::Linear, Program::Websearch, Program::Desktop, Program::Browser]
-            }
-            Self::Other => &[Program::GitHub, Program::Linear, Program::Websearch, Program::Browser],
-        }
+    /// The tools of the agents come first, and the large downloads of the browser last.
+    fn programs(self) -> impl Iterator<Item = Program> {
+        let programs = [
+            Program::Codemode,
+            Program::GitHub,
+            Program::Linear,
+            Program::Websearch,
+            Program::Desktop,
+            Program::Browser,
+        ];
+        let is_here = move |program: &Program| *program != Program::Desktop || self == Self::WindowsOrWsl;
+        programs.into_iter().filter(is_here).filter(|program| program.runs_here())
     }
 }
 
@@ -114,8 +130,8 @@ impl Programs {
 
     /// Tells the agents about the programs that are really there. Nothing if there are none.
     pub fn extension(&self) -> Option<Extension> {
-        let programs = self.system.programs().iter().filter(|program| platform::is_program(&self.command(**program)));
-        let lines: Vec<_> = programs.map(|program| program.instructions().to_owned()).collect();
+        let programs = self.system.programs().filter(|program| platform::is_program(&self.command(*program)));
+        let lines: Vec<_> = programs.filter_map(Program::instructions).map(str::to_owned).collect();
         if lines.is_empty() {
             return None;
         }
@@ -123,6 +139,11 @@ impl Programs {
         let instructions = [first.to_owned(), String::new()].into_iter().chain(lines).collect();
         let name = Name::try_from(NAME.to_owned()).expect("it has only small letters");
         Some(Extension { name, entries: Vec::new(), instructions, packages: BTreeMap::new() })
+    }
+
+    /// The command of [`crate::codemode`], also before its install.
+    pub fn codemode(&self) -> PathBuf {
+        self.command(Program::Codemode)
     }
 
     fn command(&self, program: Program) -> PathBuf {
@@ -149,12 +170,12 @@ impl Programs {
     async fn install(&self, changed: &impl Fn()) -> bool {
         let mut all = true;
         for program in self.system.programs() {
-            let result = self.install_one(*program).await;
+            let result = self.install_one(program).await;
             if let Err(error) = &result {
                 all = false;
                 eprintln!("Cannot install hc {} for the agents: {error:#}", program.name());
             }
-            if let Err(error) = self.note(*program, result.err()) {
+            if let Err(error) = self.note(program, result.err()) {
                 eprintln!("Cannot note the state of hc {}: {error:#}", program.name());
             }
             changed();

@@ -2,9 +2,16 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
-use crate::{context, extensions::Extensions, keeper::Keepers, pi::Recordings};
+use crate::{
+    codemode::{Codemode, Places, Toolset},
+    context,
+    extensions::Extensions,
+    keeper::Keepers,
+    pi::Recordings,
+    process::{Environment, agent_environment},
+};
 
 /// The protocol that the process of the agent speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +40,16 @@ pub struct Program {
     pub protocol: Protocol,
     pub command: Vec<String>,
     pub folder: PathBuf,
+    #[serde(default)]
+    pub toolset: Toolset,
+}
+
+impl Program {
+    /// The environment of a process that starts now.
+    pub fn environment(&self) -> Environment {
+        let own = self.toolset.environment.clone();
+        agent_environment().into_iter().chain(own).collect()
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -57,6 +74,13 @@ pub struct AgentSpec {
     /// Answers one question and keeps no session, for [`crate::summaries`]. Empty if the agent cannot do this.
     #[serde(skip)]
     pub ask_once: Vec<String>,
+    /// The interface learns only whether the agent can work with it.
+    #[serde(serialize_with = "is_there")]
+    pub codemode: Option<Codemode>,
+}
+
+fn is_there<S: Serializer>(value: &Option<Codemode>, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_bool(value.is_some())
 }
 
 impl AgentSpec {
@@ -71,6 +95,7 @@ impl AgentSpec {
             recordings: None,
             context: None,
             ask_once: Vec::new(),
+            codemode: None,
         }
     }
 
@@ -82,6 +107,7 @@ impl AgentSpec {
             protocol: self.protocol,
             command: self.command.iter().cloned().chain(arguments).collect(),
             folder: folder.to_owned(),
+            toolset: Toolset::default(),
         }
     }
 
@@ -106,6 +132,10 @@ impl AgentSpec {
 
     pub fn recording_to(self, folder: PathBuf) -> Self {
         Self { recordings: Some(Recordings::new(folder)), ..self }
+    }
+
+    pub fn with_codemode(self, places: &Places) -> Self {
+        Self { codemode: Codemode::for_agent(&self.id, &self.command, places), ..self }
     }
 
     pub fn kept_by(self, keepers: Option<Keepers>) -> Self {

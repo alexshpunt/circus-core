@@ -20,6 +20,7 @@ const IS_WINDOWS = process.platform === "win32";
 /** For a new version, change the address, the checksum and the name of the folder. */
 const PROGRAMS = {
   browser: { folder: "agent-browser-0.45.1", install: installBrowser },
+  codemode: { folder: "codemode-0.1.0", install: installCodemode },
   desktop: { folder: "desktop-axi-0.1.3", install: installDesktop },
   github: { folder: "gh-axi-0.4.0", install: installGitHub },
   linear: { folder: "linear-axi-0.4.6", install: installLinear },
@@ -38,6 +39,10 @@ const FILES = {
   browserPackage: {
     url: "https://registry.npmjs.org/agent-browser/-/agent-browser-0.45.1.tgz",
     sha256: "a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526",
+  },
+  codemode: {
+    url: "https://github.com/alexshpunt/pi-agent-ide/releases/download/codemode-v0.1.0/hc-codemode.tgz",
+    sha256: "b41a6f83035edb8669ea8e728a96ea9e3c0ad1d31fdae7f1c44ce8a6643a2550",
   },
   desktop: {
     url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.3/hc-desktop.tgz",
@@ -92,16 +97,34 @@ export async function install(root, name) {
   await removeOthers(root, program.folder);
 }
 
-/** Removes the other versions of the program. */
-async function removeOthers(root, current) {
+/**
+ * Removes the other versions of the program. One that still runs, such as the tool of an open chat, reads its files later
+ * too. It goes after a later start of the host.
+ */
+export async function removeOthers(root, current) {
   const name = current.slice(0, current.lastIndexOf("-") + 1);
-  const others = (await readdir(root)).filter((folder) => folder.startsWith(name) && folder !== current);
-  for (const folder of others) {
+  const running = await runningCommands();
+  const isOld = (folder) => folder.startsWith(name) && folder !== current;
+  const isUsed = (folder) => running.some((command) => command.includes(path.join(root, folder) + path.sep));
+  for (const folder of (await readdir(root)).filter((folder) => isOld(folder) && !isUsed(folder))) {
     await rm(path.join(root, folder), { recursive: true, force: true }).catch((error) => {
       // Windows does not remove a program that runs. The next start of the host does.
       if (!IS_WINDOWS) throw error;
     });
   }
+}
+
+/** The command lines of all processes. Windows has no such list, and it does not remove a program that runs. */
+async function runningCommands() {
+  const processes = (await readdir("/proc").catch(() => [])).filter((name) => /^\d+$/.test(name));
+  // A process can end meanwhile.
+  return Promise.all(processes.map((id) => readFile(`/proc/${id}/cmdline`, "utf8").catch(() => "")));
+}
+
+async function installCodemode(folder, command) {
+  await unpack(await download(FILES.codemode, folder), folder);
+  await writeCommand(command, { script: path.join(folder, "package/dist/main.js") });
+  await runCommand(command, ["check"], { timeout: MINUTE });
 }
 
 async function installDesktop(folder, command) {

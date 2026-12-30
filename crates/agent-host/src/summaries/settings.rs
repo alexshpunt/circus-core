@@ -31,6 +31,8 @@ pub struct Settings {
     pub profiles: Vec<Profile>,
     /// Whether Pi asks the providers of its models for the limits of the account.
     pub provider_limits: bool,
+    /// The IDs of the agents that work with [`crate::codemode`] in place of their own tools.
+    pub codemode_agents: Vec<String>,
 }
 
 impl Default for Settings {
@@ -40,6 +42,7 @@ impl Default for Settings {
             extensions_off: Vec::new(),
             profiles: Vec::new(),
             provider_limits: true,
+            codemode_agents: Vec::new(),
         }
     }
 }

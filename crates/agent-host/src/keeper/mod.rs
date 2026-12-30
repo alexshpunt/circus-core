@@ -30,7 +30,7 @@ use tokio::io::{AsyncBufReadExt, BufReader, Lines};
 use crate::platform::{self, Connection, Reader, Writer};
 
 pub use attach::{Size, View};
-pub use client::{Chat, Keepers, KeptProcess, Past};
+pub use client::{Chat, Keepers, KeptProcess, Opened, Past};
 pub use door::{Door, Knock};
 pub use family::Member;
 pub use mail::Letter;
