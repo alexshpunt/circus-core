@@ -656,8 +656,6 @@ fn a_stream_on_a_machine_is_relayed_both_ways() {
 
 fn a_lost_line_ends_a_relayed_stream() {
     let mut s = Session::new();
-    // On Windows a line can be found lost only by its next heartbeat.
-    s.env.push(("HC_HEARTBEAT_MS", "2000".into()));
     let rohan = s.with_machine();
     let mut c = Client::open(&s);
     let mut st = c.started(&s, "sleep", Some("rohan"), "pid");
