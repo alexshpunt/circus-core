@@ -425,3 +425,12 @@ fn the_list_of_the_sessions_has_titles_for_people() {
     let output = std::process::Command::new("node").arg(script).output().unwrap();
     assert!(output.status.success(), "{output:?}");
 }
+
+#[tokio::test]
+async fn message_without_a_login_is_refused_with_the_code_of_acp() {
+    let run = Run::start("pi-without-login", Protocol::PiRpc, "fake-pi.mjs").await;
+    let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
+    let prompt = json!([{ "type": "text", "text": "without login" }]);
+    run.send(2, "session/prompt", json!({ "sessionId": opened["sessionId"], "prompt": prompt }));
+    assert_eq!(run.answer_to(2).await["error"]["code"], -32000);
+}

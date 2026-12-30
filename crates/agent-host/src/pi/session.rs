@@ -21,7 +21,7 @@ use super::{
     history,
     process::StartedPi,
     queue::{Accepted, Prompt, Queue, Withdrawal},
-    rpc::Rpc,
+    rpc::{self, Rpc},
     stored, voice,
 };
 use crate::{
@@ -709,7 +709,7 @@ impl Session {
             if state.translator.compacts() {
                 state.queue.postponed();
             } else if let Some(prompt) = state.queue.refused() {
-                let failure = Failure::internal(error).caused_by(seq);
+                let failure = rpc::refusal(error).caused_by(seq);
                 self.sink.answer(&prompt.request, Err(failure));
             }
         } else {

@@ -165,6 +165,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "prompt" && settles) return;
   if (type === "prompt" && compacts) return print({ type: "response", id, command: type, success: false, error: "Pi compacts" });
   if (type === "compact") return compactSlowly().then(() => respond({ summary: "Went" }));
+  if (type === "prompt" && rest.message === "without login") {
+    const error = "No API key found for the selected model.\n\nUse /login to log into a provider via OAuth or API key.";
+    return print({ type: "response", id, command: type, success: false, error });
+  }
   if (type === "prompt" && rest.message.includes("queue")) {
     // The end of a background command wakes Pi. It works already, but tells it later.
     queued = true;

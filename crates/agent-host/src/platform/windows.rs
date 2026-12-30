@@ -221,6 +221,12 @@ pub fn separate(command: &mut Command) -> &mut Command {
     command
 }
 
+/// Ends a separate command and everything that it started.
+pub fn end_group(process: u32) {
+    // It fails when the processes are gone already.
+    let _ = system_command("taskkill").args(["/T", "/F", "/PID", &process.to_string()]).spawn();
+}
+
 /// Names the present start of the machine: Windows counts them. Empty if it does not tell.
 pub fn machine_start() -> String {
     let mut number = 0_u32;

@@ -141,6 +141,18 @@ The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/
 | Terminal in the background | ACP does not tell its name, its machine and its times, or which call started it | `_meta` key `app.circus/background` of `terminal_update`: `name`, `machine` (`null` for the one of the host), `program` (what runs in it now), `toolCallId`, `startedAt` and `endedAt`. The key also says that the terminal is not a part of the conversation. The output is not in the updates, because a server can print for days: `GET /terminals/<id>/output` returns its end as plain text |
 | `bash` command of the user | A terminal in ACP belongs to the agent | Request `_app.circus/session/shell`. The output uses `terminal_update` |
 
+### Login
+
+ACP has the state of the login, `auth/status` and `auth/status_update`, and the request `auth/login`. A request that needs an account fails with the error `-32000`. The host changes three things:
+
+| What | What the host does |
+| --- | --- |
+| Login with a command of the agent, the type `terminal` in `authMethods` | Claude Code has only this one. The host promises `auth.terminal` to the agent, but the interface gets the method with the type `agent`. On `auth/login`, the host runs the command. It answers when the command ends, and `$/cancel_request` ends the command. The host keeps nothing that the command prints, because the address of the login is a secret. The next login takes the place of one that still waits. After a login, the host sends `auth/status_update` with the state `authenticated`, because the agent did not see it |
+| Key of the user in `_meta` of `auth/login` | The journal gets only the `methodId`. The capability `app.circus/secretLogin` in `_meta` of `auth` promises this |
+| Pi without a login | Pi has no state, no login and no code for it. The converter knows the error of a refused prompt by its words and gives it the code `-32000` |
+
+The process without a session does the login. A session that starts after it has the account. Claude Code also reads the account again before each turn.
+
 ### Messages that wait in the host
 
 The capability `app.circus/outbox` of the session in the answer to `initialize` says that the host can do this. It works for all agents in the same way.

@@ -6,6 +6,7 @@
 
 mod dialect;
 mod facts;
+mod login;
 mod member;
 mod members;
 pub mod observer;
@@ -24,7 +25,9 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+pub use self::login::without_secrets;
 use self::{
+    login::Logins,
     member::{Member, Purpose},
     members::Members,
 };
@@ -58,6 +61,7 @@ struct Shared {
     /// The parameters of `initialize`. Each process gets the same ones.
     hello: Mutex<Value>,
     opening: OpeningLocks,
+    logins: Logins,
 }
 
 impl AcpAgent {
@@ -81,6 +85,7 @@ impl AcpAgent {
                 lobby: tokio::sync::Mutex::new(lobby),
                 hello: Mutex::default(),
                 opening: OpeningLocks::default(),
+                logins: Logins::default(),
             }),
             alive: AtomicBool::new(true),
         })
@@ -95,8 +100,14 @@ impl AcpAgent {
         self.shared.receive(message, cause);
     }
 
+    /// The interface learns from the answer to `initialize` how the user can log in.
+    pub fn offer_logins(&self, message: &mut Value) {
+        self.shared.logins.offer(message);
+    }
+
     pub async fn stop(&self) {
         self.alive.store(false, Ordering::Release);
+        self.shared.logins.stop();
         let members = self.shared.members.all();
         future::join_all(members.iter().map(|member| member.stop())).await;
     }
@@ -104,6 +115,7 @@ impl AcpAgent {
     /// Stops only the processes that the next host cannot find.
     pub async fn leave(&self) {
         self.alive.store(false, Ordering::Release);
+        self.shared.logins.stop();
         let members = self.shared.members.all().into_iter();
         let (left, ended): (Vec<_>, Vec<_>) = members.partition(|member| member.outlives_host());
         for member in left {
@@ -124,6 +136,9 @@ impl Shared {
         };
         match method {
             "$/cancel_request" => {
+                if self.logins.cancel(&message["params"]["requestId"]) {
+                    return;
+                }
                 // A request with an answer needs no cancellation any more.
                 let mut members = self.members.all().into_iter();
                 members.any(|member| member.cancel_request(&message, cause));
@@ -169,6 +184,7 @@ impl Shared {
                 "session/new" | "session/fork" => agent.open_new(&message, cause).await,
                 "session/resume" => agent.resume(&message, cause).await,
                 "session/close" | "session/delete" => agent.close(&message, cause).await,
+                "auth/login" => agent.log_in(&message, cause).await,
                 _ => agent.ask_lobby(&message, cause).await,
             };
             if let Err(failure) = handled
@@ -229,6 +245,17 @@ impl Shared {
         // A session without a process is closed already.
         let result = json!({});
         self.sink.answer(&message["id"], Ok(Outcome { result, cause }));
+        Ok(())
+    }
+
+    async fn log_in(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
+        let Some(outcome) = self.logins.run(&self.agent.command, message).await else {
+            return self.ask_lobby(message, cause).await;
+        };
+        self.sink.answer(&message["id"], Ok(Outcome { cause, ..outcome? }));
+        // The process without a session did not see the login, and every chat of the agent waits for it.
+        let status = json!({ "state": "authenticated" });
+        self.sink.send(json!({ "jsonrpc": "2.0", "method": "auth/status_update", "params": status }), cause);
         Ok(())
     }
 
