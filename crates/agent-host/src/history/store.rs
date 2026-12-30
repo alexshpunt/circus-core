@@ -1141,4 +1141,69 @@ mod tests {
         assert_eq!(stored.iter().map(Item::id).collect::<Vec<_>>(), ["1", "2", "3", "4", "5", "6", "7"]);
         assert_eq!(stored, expected);
     }
+
+    const FORK: Conversation = Conversation { session: "f", ..CHAT };
+
+    /// A fork of the conversation with these items.
+    fn forked(shared: &[Item]) -> Store {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.save(CHAT, shared).unwrap();
+        store.link(FORK, &store.last_shared(CHAT, None, false).unwrap().unwrap()).unwrap();
+        store
+    }
+
+    #[test]
+    fn pages_of_a_fork_go_on_in_its_source() {
+        let items: Vec<_> = (0..750)
+            .map(|number| match number % 100 {
+                0 => message("user_message", number),
+                _ => message("agent_message", number),
+            })
+            .collect();
+        for shared in [350, 500, 749] {
+            let store = forked(&items[..shared]);
+            store.save(FORK, &items[shared..]).unwrap();
+            store.save(CHAT, &[message("user_message", 1000)]).unwrap();
+
+            let mut told = Vec::new();
+            let mut before = None;
+            loop {
+                let page = store.page(FORK, before.as_deref()).unwrap();
+                told.splice(..0, page.updates);
+                before = page.before;
+                if before.is_none() {
+                    break;
+                }
+            }
+            assert!(told.iter().eq(items.iter().map(|item| &item.update)), "{shared}");
+            let since = store.since(FORK, Some(&items[300].key)).unwrap();
+            assert!(since == items[300..], "{shared}");
+        }
+    }
+
+    #[test]
+    fn blocks_of_a_fork_come_from_both_parts() {
+        let block = |number: usize| {
+            let mut item = message("agent_message", number);
+            item.update["content"][0]["text"] = "```notes\nA\n```".into();
+            item
+        };
+        let user = |number| message("user_message", number);
+        let store = forked(&[user(1), block(2), user(3)]);
+        store.save(CHAT, &[block(4)]).unwrap();
+        store.save(FORK, &[user(5), block(6)]).unwrap();
+        let notes = Name::try_from("notes".to_owned()).unwrap();
+        let ids: Vec<_> = store.blocks(FORK, &notes).unwrap().into_iter().map(|message| message.id).collect();
+        assert_eq!(ids, ["2", "3", "5", "6"]);
+    }
+
+    #[test]
+    fn what_only_we_know_about_a_shared_item_goes_to_the_source() {
+        let mut item = message("agent_message", 1);
+        let store = forked(std::slice::from_ref(&item));
+        item.update["_meta"]["known"] = true.into();
+        store.save_known(FORK, &item).unwrap();
+        assert_eq!(store.since(CHAT, None).unwrap(), std::slice::from_ref(&item));
+        assert_eq!(store.since(FORK, None).unwrap(), [item]);
+    }
 }
