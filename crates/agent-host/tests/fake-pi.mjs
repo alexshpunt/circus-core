@@ -4,13 +4,14 @@
 // the terminal write a message each, in the same millisecond. One that starts with "just" is a turn without work.
 // The answer to one with "half" ends in the middle of an emoji, as when a program cuts a text by its UTF-16 units.
 // "just past <count> <length>" first stores so many long messages, as if the session were old.
+// With the file "keeps-sessions" in its folder, it stores its sessions there, and another process finds them again.
 // During one with "late", Pi reads its entries at once, but its answer comes only after the end of the run.
 // With the bridge, an extension takes voice messages after a change of the model, and a subscription pays the new model.
 // As the bridge, it tells the limits while the host wants them. Each model has a provider of its own there.
 // A compaction by itself keeps what follows from the last message on.
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
 
@@ -39,9 +40,10 @@ const usage = { input: 5, output: 3, cacheRead: 2, cacheWrite: 0, reasoning: 1, 
 const thinks = { role: "assistant", content: [{ type: "thinking", thinking: "Hm" }, call], timestamp: 200, provider: "fake", model: "small", usage, stopReason: "toolUse" };
 const result = { role: "toolResult", toolCallId: "t1", toolName: "read", content: [{ type: "text", text: "A" }], isError: false, timestamp: 300 };
 let says = "Done";
-let entries = [];
-let stored = 0;
-let leaf = null;
+const sessionFile = existsSync("keeps-sessions") && `${process.argv.includes("--session") ? flag("--session") : sessionId}.entries`;
+let entries = sessionFile && existsSync(sessionFile) ? JSON.parse(readFileSync(sessionFile, "utf8")) : [];
+let stored = entries.length;
+let leaf = entries.at(-1)?.id ?? null;
 let aborts = 0;
 let queued = false;
 let moreCalls = [];
@@ -55,6 +57,7 @@ const stream = (assistantMessageEvent) => print({ type: "message_update", assist
 const keep = (entry) => {
   entries.push({ id: `e${stored++}`, parentId: leaf, timestamp: new Date().toISOString(), ...entry });
   leaf = entries.at(-1).id;
+  if (sessionFile) writeFileSync(sessionFile, JSON.stringify(entries));
 };
 const show = (message) => {
   print({ type: "message_start", message });
