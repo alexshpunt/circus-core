@@ -1,7 +1,10 @@
 //! Agents on Windows: they start, and they work on while the core restarts, crashes or gets an update.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::windows::io::AsRawHandle;
 use std::process::Stdio;
+
+use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
 
 use super::window::Window;
 use super::*;
@@ -167,6 +170,10 @@ fn hc_starts_the_program_of_an_extension_in_its_own_place() {
     std::fs::write(folder.join("core.ts"), code).unwrap();
 
     let words = ["--json", "two\nlines", "Привет \"q\" %PATH%"];
+    // As the output of a program that started the caller of hc: each program gets it, and nobody tells it to hc.
+    let (mut outer, outer_end) = std::io::pipe().unwrap();
+    // SAFETY: the handle is open.
+    unsafe { SetHandleInformation(outer_end.as_raw_handle(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
     let mut tool = at(Path::new(BIN), &s)
         .arg("tool")
         .args(words)
@@ -175,6 +182,7 @@ fn hc_starts_the_program_of_an_extension_in_its_own_place() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    drop(outer_end);
     let mut lines = BufReader::new(tool.stdout.take().unwrap()).lines().map(Result::unwrap);
     let left: u64 = lines.next().unwrap().parse().unwrap();
     writeln!(tool.stdin.take().unwrap(), "typed").unwrap();
@@ -184,6 +192,7 @@ fn hc_starts_the_program_of_an_extension_in_its_own_place() {
     assert_eq!(lines.next(), None, "the end of the output");
     let output = tool.wait_with_output().unwrap();
     assert_eq!((output.status.code(), output.stderr.as_slice()), (Some(7), b"bad\n".as_slice()));
+    assert_eq!(outer.read(&mut [0]).unwrap(), 0, "the end of the outer output");
     assert!(alive(left), "the process in the background works on");
     Command::new("taskkill").args(["/F", "/PID", &left.to_string()]).output().unwrap();
 }

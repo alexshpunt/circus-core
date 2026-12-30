@@ -11,18 +11,18 @@ use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
 use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
 
 const LOOK_AGAIN: Duration = Duration::from_millis(5);
+const MAX_HANDLE: usize = 0x4_0000;
 
 /// Runs the program with the input and output of this one and gives its exit code. On Unix it replaces this process.
 ///
 /// On Windows, what the program leaves in the background also gets its output, even if it asked for none. A caller that
 /// reads until the end of the output would then wait for that background process. So the program gets pipes of this
-/// process, which ends with it.
+/// process, which ends with it, and nothing else that this process got from its callers.
 pub fn run_in_place(command: &mut Command) -> io::Result<i32> {
-    keep_from_programs(&io::stdin());
-    keep_from_programs(&io::stdout());
-    keep_from_programs(&io::stderr());
+    keep_handles_from_programs();
     let is_piped = [io::stdout().is_terminal(), io::stderr().is_terminal()].map(|is_terminal| !is_terminal);
     let output = |is_piped| if is_piped { Stdio::piped() } else { Stdio::inherit() };
     let mut child = command.stdout(output(is_piped[0])).stderr(output(is_piped[1])).spawn()?;
@@ -44,10 +44,22 @@ pub fn run_in_place(command: &mut Command) -> io::Result<i32> {
     Ok(status?.code().unwrap_or(1))
 }
 
-/// Without this, each program gets the handle, whatever it has as its own output.
-fn keep_from_programs(stream: &impl AsRawHandle) {
-    // It fails only for a handle that is not there.
-    unsafe { SetHandleInformation(stream.as_raw_handle() as HANDLE, HANDLE_FLAG_INHERIT, 0) };
+/// Without this, a program gets each handle that this process got, also the output of a caller of the caller, which
+/// nobody here knows. The three streams of the program are copies that the start makes, so they still reach it.
+fn keep_handles_from_programs() {
+    let mut left = 0;
+    // SAFETY: the pointer is valid. This process is new and has one thread that opens handles, this one.
+    unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut left) };
+    // Handles are multiples of 4 from a table that Windows fills from its start. The limit is only for a table with
+    // large gaps.
+    for value in (4..MAX_HANDLE).step_by(4) {
+        if left == 0 {
+            break;
+        }
+        // SAFETY: a number that is no handle gives an error and does nothing.
+        let is_handle = unsafe { SetHandleInformation(value as HANDLE, HANDLE_FLAG_INHERIT, 0) } != 0;
+        left -= u32::from(is_handle);
+    }
 }
 
 fn into_file(pipe: impl Into<std::os::windows::io::OwnedHandle>) -> File {
