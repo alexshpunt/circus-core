@@ -231,8 +231,10 @@ impl Shared {
             return Ok(());
         }
         let member = self.start_process(session, &message["params"]).await?;
+        let message = self.instruct(&member, Some(session), message).await;
+        // From now on the session gets its messages, and the first one has to open it. So nothing waits in between.
         self.members.learn_session(session, &member);
-        member.open(self.instruct(&member, Some(session), message).await, cause);
+        member.open(message, cause);
         Ok(())
     }
 
