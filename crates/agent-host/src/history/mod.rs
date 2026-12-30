@@ -2,6 +2,7 @@
 //! such as the messages before a compaction. It never reads the files of an agent.
 
 mod around;
+mod delete;
 mod forks;
 mod item;
 mod merge;
@@ -29,6 +30,7 @@ use serde_json::{Value, json};
 use tokio::{sync::Notify, time::sleep};
 
 pub use around::{Around, Step};
+pub use delete::{Fork, Kept, Size};
 pub use forks::Last;
 pub use item::Item;
 pub use prompts::PromptVersion;

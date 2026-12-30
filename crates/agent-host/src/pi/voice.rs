@@ -28,7 +28,7 @@ pub fn declared(request: &Value) -> Option<bool> {
     Some(voice["message"] == true)
 }
 
-/// Where the recordings stay as files. The conversation names them, so nothing deletes them.
+/// Where the recordings stay as files. The conversation names them, so they stay as long as it does.
 #[derive(Clone, Debug)]
 pub struct Recordings(PathBuf);
 
@@ -56,6 +56,20 @@ impl Recordings {
         fs::create_dir_all(&self.0)?;
         fs::write(&path, sound)?;
         Ok(path)
+    }
+
+    /// Removes the recording and its words. Another file stays: a message can name any file.
+    pub fn remove(&self, recording: &Path) -> io::Result<()> {
+        if recording.parent() != Some(&self.0) {
+            return Ok(());
+        }
+        for path in [recording.with_extension("txt"), recording.to_owned()] {
+            match fs::remove_file(path) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// Puts the words into a file next to the recording. The bridge gives them to a model that does not hear.

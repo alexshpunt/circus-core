@@ -293,6 +293,17 @@ async fn a_closed_helper_loses_the_pictures_of_its_steps() {
 }
 
 #[tokio::test]
+async fn a_chat_that_a_window_closes_loses_the_pictures_of_its_steps() {
+    let chats = Chats::new("closing-window").await;
+    let [gone, open] = ["gone", "open"].map(|session| json!({ "agent": "fake", "session": session }));
+    [&gone, &open].iter().for_each(|chat| chats.show_picture(chat));
+    assert_eq!(chats.post("/chats/closed", &json!([gone])).await, "");
+    until("the picture goes", || !chats.has_picture(&gone)).await;
+    assert!(chats.has_picture(&open));
+    chats.stop().await;
+}
+
+#[tokio::test]
 async fn only_old_chats_without_a_row_and_a_terminal_lose_their_pictures() {
     let chats = Chats::new("closing-old").await;
     let works = chats.start(None).await;
@@ -366,6 +377,37 @@ async fn search_finds_a_closed_chat_without_its_agent() {
     assert_eq!(found[0]["hits"][0]["id"], last["messageId"], "{found}");
     assert_eq!(chats.hosts.starts(), starts);
     assert!(!is_there(&helper));
+    chats.stop().await;
+}
+
+#[tokio::test]
+async fn a_deleted_chat_leaves_nothing_of_its_agent() {
+    let chats = Chats::new("closing-deleted").await;
+    let chat = chats.start(None).await;
+    chats.work(&chat).await;
+    assert_eq!(chats.conversation(&chat).await.len(), 4);
+    let of_chat = json!({ "agent": "fake", "session": chat["session"] });
+    let params = json!({ "sessionId": chat["session"] });
+    let stop = json!({ "jsonrpc": "2.0", "id": "stop", "method": "session/close", "params": params });
+    chats.post("/agents/fake/messages", &stop).await;
+    let is_answer = |record: &Value| record["message"]["id"] == "stop" && record["message"]["result"].is_object();
+    until("the agent ends", || records(&chats.journal).iter().any(is_answer)).await;
+    // The last words that no host read.
+    let transcript = chats.hosts.folder().join(chat["session"].as_str().unwrap());
+    fs::write(&transcript, "words").unwrap();
+    chats.post("/chats/closed", &json!([of_chat])).await;
+    assert_eq!(chats.listed("/helpers/closed").await, [chat["session"].clone()]);
+
+    let news = chats.news();
+    let deletion = json!({ "agent": "fake", "session": chat["session"], "forks": [] });
+    assert_eq!(chats.post("/chats/deleted", &deletion).await, "");
+    assert_eq!(chats.conversation(&chat).await, [Value::Null; 0]);
+    assert_eq!(chats.listed("/chats/closed").await, [Value::Null; 0]);
+    assert_eq!(chats.news(), news + 1, "the windows ask for the lists again");
+    let named = chat["session"].as_str().unwrap();
+    let files = fs::read_dir(chats.hosts.folder()).unwrap().map(|file| file.unwrap().file_name());
+    let left: Vec<_> = files.filter(|file| file.to_string_lossy().contains(named)).collect();
+    assert!(left.is_empty(), "{left:?}");
     chats.stop().await;
 }
 
