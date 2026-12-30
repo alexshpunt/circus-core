@@ -160,13 +160,7 @@ impl Host {
 
     /// Sets what the user chose for every new session of this agent. A value that the agent does not take is no reason to
     /// refuse the helper.
-    async fn set_usual_options(
-        &self,
-        connection: &Connection,
-        agent: &str,
-        session: &str,
-        mut known: Value,
-    ) -> Value {
+    async fn set_usual_options(&self, connection: &Connection, agent: &str, session: &str, mut known: Value) -> Value {
         for (id, value) in self.settings.get().agent_options.get(agent).into_iter().flatten() {
             if !can_change(&known, id, value) {
                 continue;
