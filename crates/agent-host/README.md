@@ -200,6 +200,7 @@ Only the user removes a history: `POST /chats/deleted` [deletes it for good](./s
 - Forks read a part of their source, so they go with it. The request names the forks that the user saw. If they are other ones now, or if one of the chats is open, nothing changes. A fork that an older host stored has its own copy of all messages, and it stays.
 - The text is also gone from the disk: SQLite writes zeros over what it deletes, and the host empties `history.sqlite-wal`. Only a former version of a message that an older host changed can stay in an unused part of a page until SQLite uses it again.
 - The [journal](#journal) is not changed. It loses its old lines when it is full.
+- A task keeps what an agent wrote into it, because the task belongs to its project and not to the chat.
 - The agent keeps its own copy of the session. The table `deleted` has the agent and the ID of the session, so that late words of the agent do not come back. When the user opens the session again, its history begins again with the copy of the agent.
 
 #### Search of the agents
@@ -261,6 +262,19 @@ if view.has_closed_to(&caller) { /* the answer has LEFT_OUT */ }
 - `Access::Unknown` is a no: nothing tells the project of this chat, so it can be a private one. This is so for a chat of another computer and for a chat that was removed before the host kept its place.
 - `has_closed_to` does not depend on what the caller looked for. An answer that says only sometimes that something was left out would tell that a private project has it.
 - It is a rule for `hc` and no wall. An agent with a shell can still open the files of the project and of the host.
+
+### Tasks
+
+The agents keep their tasks and the steps of their work in [`work.sqlite`](./src/work/README.md), in the topic `tasks` ([tasks](./src/tasks), [the requests](./src/server/tasks.rs), [the commands](./src/extensions/commands/built-in/tasks/core.ts)).
+
+- A task has one chat at most, and a chat has one task at most. Only the agent of a task ends it, and not without a Verification. A helper takes no task and reads the one of its owner.
+- A task becomes free when its chat goes to the archive or is deleted, or when its agent crashed or cannot start again. Its texts and steps stay. If the chat comes back before another one takes the task, it gets the task again. A chat that sleeps keeps its task, also after a restart of the host or of Herdr Core.
+- The host learns of a crash only while it is connected to the agent. After a crash without a host, the task is free when the chat is closed or when its agent cannot start.
+- The steps belong to the task, or to the chat while it has none. They move into the task that the chat takes. A chat that gets a new session keeps its task and its steps, because its row in the list stays the same.
+- The texts of a task have a `version`. An agent replaces a text only with the version that it read. Status 409 tells that another agent was faster.
+- The number has a prefix from the name of the project, such as `SHO-12`. It is unique on one machine. The ID behind it is unique everywhere.
+- An agent finds only the tasks of the projects that it [can read](#private-projects). A chat of a private project that works on a task outside of it has no name there. A window shows all and changes nothing. It reads them again after the note `_circus/work_changed` with the topic `tasks`.
+- The host adds a short text about the tasks to the system prompt of each agent ([words.rs](./src/tasks/words.rs)), so the agent knows after a compaction where to look.
 
 ### Agents that outlive the host
 
@@ -437,6 +451,10 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /shells` | The [terminals that the user started](#terminals-of-the-user), in all chats: `[{id, chat, number, started_at, ended_at, exit_code}]`. The answer is `null` until Herdr Core told them, such as right after the start of the host. After that and after each change the journal has the note `_circus/shells_changed` |
 | `POST /shells` | Starts the shell of the user in a chat: `{id, chat, folder}`. The window chooses the UUID `id`, so that it can show the terminal before the answer. A second request with the same ID starts nothing. The answer is the entry in the list |
 | `DELETE /shells/{id}` | Ends such a terminal, or takes away one that failed. Status 404 if it is gone |
+| `GET /tasks`, `GET /tasks/{number}` | [Tasks](#tasks) for a window: `{tasks: [{id, number, title, status, priority, project, project_id, chat, steps, …}]}`, or one with its texts, its steps in `todo`, its links and its log. `steps` is `[done, all]` |
+| `POST /tasks/{own,read,find,new,edit,note,take,leave,end}` | What `hc tasks` asks for an agent: `{terminal, …}`. Status 400 if the agent has to do something else, 404 for a task that it cannot see, 409 if another agent was faster |
+| `GET /todo?agent=…&session=…` | `{task, todo}`: the task of a chat, and the steps of a chat without one |
+| `POST /todo` | What `hc todo` asks for an agent: `{terminal, wanted}` |
 | `GET /terminals/{id}/chat` | `{agent, session, title}`: the chat of the agent in this terminal. `title` can be `null`. Status 404 if no chat had the terminal |
 | `GET /terminals/{id}/output` | The end of what a terminal printed, as plain text. The ID is that of its `terminal_update`, or that in `/shells`. Status 404 if the terminal is gone |
 | `POST /titles` | Gives a chat the title that its own agent wants: `{terminal, title}`. The windows hear of it from the agent, as `session_info_update` |

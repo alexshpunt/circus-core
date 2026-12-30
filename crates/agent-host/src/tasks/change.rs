@@ -1,0 +1,288 @@
+//! What an agent changes in a task.
+
+use anyhow::Result;
+use rusqlite::params;
+use serde::Deserialize;
+
+use super::{
+    Full, Head, Priority, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head, holder::own_task, log, now,
+    numbers, read::full, text_of, touch,
+};
+use crate::work::Change;
+
+const BLOCKS: &str = "blocks";
+const RELATED: &str = "related";
+
+/// Everything that is there changes. An empty text removes a reason or a milestone.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Edit {
+    title: Option<String>,
+    status: Option<Status>,
+    priority: Option<Priority>,
+    reason: Option<String>,
+    milestone: Option<String>,
+    /// The name or the ID, or `none`.
+    project: Option<String>,
+    label: Vec<String>,
+    unlabel: Vec<String>,
+    /// The numbers of other tasks, as the next ones.
+    blocks: Vec<String>,
+    blocked_by: Vec<String>,
+    related: Vec<String>,
+    unlink: Vec<String>,
+    description: Option<String>,
+    state: Option<String>,
+    findings: Option<String>,
+    deviations: Option<String>,
+    verification: Option<String>,
+    /// The version of the texts that the agent read. A text that is there changes only with it.
+    version: Option<i64>,
+    /// The texts go to the end of those that are there.
+    append: bool,
+}
+
+/// How an agent ends its task.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "as", rename_all = "snake_case")]
+pub enum End {
+    Done {
+        /// Replaces the one of the task.
+        verification: Option<String>,
+    },
+    Canceled {
+        reason: String,
+    },
+}
+
+impl Edit {
+    fn texts(&self) -> impl Iterator<Item = (&'static str, &String)> {
+        let texts = [
+            ("description", &self.description),
+            ("state", &self.state),
+            ("findings", &self.findings),
+            ("deviations", &self.deviations),
+            ("verification", &self.verification),
+        ];
+        texts.into_iter().filter_map(|(name, text)| Some((name, text.as_ref()?)))
+    }
+}
+
+impl Tasks {
+    pub fn add(&self, reader: &Reader, edit: &Edit) -> Result<Full> {
+        let title = edit.title.as_deref().map(str::trim).filter(|title| !title.is_empty());
+        let title = title.ok_or_else(|| Refused::wrong("The title is empty"))?;
+        let project = reader.project(edit.project.as_deref())?;
+        let name = reader.view.projects().find(|(id, _)| *id == project).map_or("", |(_, name)| name);
+        let number = self.work.change(&TASKS, |change| {
+            let number = numbers::next(change, &project, name)?;
+            let new = change.add();
+            let add =
+                "INSERT INTO tasks (id, version, number, project, title, status, priority, texts, created, changed)
+                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?2, ?8, ?8)";
+            let (status, priority) = (text_of(Status::Next), text_of(Priority::default()));
+            change.execute(add, params![new.id, new.version, number, project, title, status, priority, now()])?;
+            log(change, &new.id, &reader.author(change, &new.id)?, "Made the task")?;
+            apply(change, reader, &head(change, reader, &number)?, edit)?;
+            Ok(number)
+        })?;
+        self.show(reader, &number)
+    }
+
+    pub fn edit(&self, reader: &Reader, number: &str, edit: &Edit) -> Result<Full> {
+        self.work.change(&TASKS, |change| {
+            let task = head(change, reader, number)?;
+            if let Some(name) = &edit.project {
+                let project = reader.project(Some(name))?;
+                change.execute("UPDATE tasks SET project = ? WHERE id = ?", [&project, &task.id])?;
+            }
+            apply(change, reader, &task, edit)
+        })?;
+        self.show(reader, number)
+    }
+
+    /// Writes a line into the log.
+    pub fn note(&self, reader: &Reader, number: &str, text: &str) -> Result<Full> {
+        let text = Some(text.trim()).filter(|text| !text.is_empty());
+        let text = text.ok_or_else(|| Refused::wrong("The text is empty"))?;
+        self.work.change(&TASKS, |change| {
+            let task = head(change, reader, number)?;
+            log(change, &task.id, &reader.author(change, &task.id)?, text)?;
+            touch(change, "tasks", &task.id)
+        })?;
+        self.show(reader, number)
+    }
+
+    /// Only the agent of the task ends it.
+    pub fn end(&self, reader: &Reader, end: &End) -> Result<Full> {
+        self.work.change(&TASKS, |change| {
+            let (id, number) = own_task(change, reader)?;
+            let (status, what) = match end {
+                End::Done { verification } => {
+                    if let Some(text) = verification {
+                        change.execute("UPDATE tasks SET verification = ? WHERE id = ?", [text.trim(), &id])?;
+                        renew_texts(change, &id)?;
+                    }
+                    let find = "SELECT trim(verification) = '' FROM tasks WHERE id = ?";
+                    if change.query_row(find, [&id], |row| row.get(0))? {
+                        let way = "Write how you checked the work: `hc tasks done --verification TEXT`";
+                        return Err(Refused::wrong(format!("The Verification of {number} is empty. {way}")));
+                    }
+                    (Status::Done, "Finished the task".to_owned())
+                }
+                End::Canceled { reason } if reason.trim().is_empty() => {
+                    return Err(Refused::wrong("The reason is empty"));
+                }
+                End::Canceled { reason } => (Status::Canceled, format!("Canceled the task: {}", reason.trim())),
+            };
+            let finish = "UPDATE tasks SET status = ?, chat = NULL, ended = ?, ended_by = ? WHERE id = ?";
+            let author = reader.author(change, &id)?;
+            change.execute(finish, [&text_of(status), &now(), &author, &id])?;
+            log(change, &id, &author, &what)?;
+            touch(change, "tasks", &id)?;
+            full(change, reader, &id)
+        })
+    }
+}
+
+fn apply(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) -> Result<()> {
+    let id = &task.id;
+    let set =
+        |column: &str, value: &str| change.execute(&format!("UPDATE tasks SET {column} = ? WHERE id = ?"), [value, id]);
+    if let Some(title) = &edit.title {
+        if title.trim().is_empty() {
+            return Err(Refused::wrong("The title is empty"));
+        }
+        set("title", title.trim())?;
+    }
+    if let Some(priority) = edit.priority {
+        set("priority", &text_of(priority))?;
+    }
+    if let Some(reason) = &edit.reason {
+        set("reason", reason.trim())?;
+    }
+    if let Some(milestone) = &edit.milestone {
+        set("milestone", milestone.trim())?;
+    }
+    change_status(change, reader, task, edit.status)?;
+    change_labels(change, id, edit)?;
+    change_links(change, reader, task, edit)?;
+    change_texts(change, task, edit)?;
+    touch(change, "tasks", id)
+}
+
+fn change_status(change: &Change, reader: &Reader, task: &Head, status: Option<Status>) -> Result<()> {
+    let Some(status) = status.filter(|status| *status != task.status) else { return Ok(()) };
+    let number = &task.number;
+    match status {
+        Status::Working => return Err(Refused::wrong(format!("Take it with `hc tasks take {number}`"))),
+        Status::Done | Status::Canceled => {
+            let way = format!("Take it with `hc tasks take {number}`, then use `hc tasks done` or `hc tasks cancel`");
+            return Err(Refused::wrong(format!("Only the agent of a task ends it. {way}")));
+        }
+        Status::Backlog | Status::Next => {}
+    }
+    if let Some(holder) = &task.chat {
+        let chat = chat_of_record(change, holder)?;
+        let who = if reader.chat() == Some(&chat) {
+            "You work".to_owned()
+        } else {
+            format!("“{}” works", reader.name_of(&chat))
+        };
+        return Err(Refused::wrong(format!("{who} on {number}. Its agent lets it go with `hc tasks leave`")));
+    }
+    let open = "UPDATE tasks SET status = ?, ended = NULL, ended_by = NULL WHERE id = ?";
+    change.execute(open, [&text_of(status), &task.id])?;
+    log(change, &task.id, &reader.author(change, &task.id)?, &format!("Moved the task to {}", text_of(status)))
+}
+
+fn change_labels(change: &Change, id: &str, edit: &Edit) -> Result<()> {
+    if edit.label.is_empty() && edit.unlabel.is_empty() {
+        return Ok(());
+    }
+    let labels: String = change.query_row("SELECT labels FROM tasks WHERE id = ?", [id], |row| row.get(0))?;
+    let mut labels: Vec<String> = serde_json::from_str(&labels)?;
+    let same = |one: &str, other: &str| one.to_lowercase() == other.to_lowercase();
+    labels.retain(|label| !edit.unlabel.iter().any(|gone| same(gone.trim(), label)));
+    for label in edit.label.iter().map(|label| label.trim()).filter(|label| !label.is_empty()) {
+        if !labels.iter().any(|known| same(known, label)) {
+            labels.push(label.to_owned());
+        }
+    }
+    change.execute("UPDATE tasks SET labels = ? WHERE id = ?", [&serde_json::to_string(&labels)?, id])?;
+    Ok(())
+}
+
+/// A link stands once, and both tasks show it.
+fn change_links(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) -> Result<()> {
+    let wanted = [
+        (&edit.unlink, None),
+        (&edit.blocks, Some((BLOCKS, true))),
+        (&edit.blocked_by, Some((BLOCKS, false))),
+        (&edit.related, Some((RELATED, true))),
+    ];
+    for (numbers, link) in wanted {
+        for number in numbers {
+            let other = head(change, reader, number)?.id;
+            if other == task.id {
+                return Err(Refused::wrong("A task has no link to itself"));
+            }
+            match link {
+                Some((kind, is_first)) => {
+                    let (from, to) = if is_first { (&task.id, &other) } else { (&other, &task.id) };
+                    let find = "SELECT EXISTS (SELECT 1 FROM task_links WHERE kind = ?1 AND task = ?3 AND other = ?2)";
+                    let is_turned: bool = change.query_row(find, [kind, from, to], |row| row.get(0))?;
+                    if is_turned && kind == BLOCKS {
+                        let message = format!("{} and {number} would wait for each other", task.number);
+                        return Err(Refused::wrong(format!("{message}. Take the other link away with --unlink")));
+                    }
+                    if !is_turned {
+                        let add = "INSERT OR IGNORE INTO task_links (task, kind, other) VALUES (?, ?, ?)";
+                        change.execute(add, [from, kind, to])?;
+                    }
+                }
+                None => {
+                    let remove =
+                        "DELETE FROM task_links WHERE (task = ?1 AND other = ?2) OR (task = ?2 AND other = ?1)";
+                    change.execute(remove, [&task.id, &other])?;
+                }
+            }
+            touch(change, "tasks", &other)?;
+        }
+    }
+    Ok(())
+}
+
+/// Two agents can write the same text. The second one must read what the first one wrote.
+fn change_texts(change: &Change, task: &Head, edit: &Edit) -> Result<()> {
+    if edit.texts().next().is_none() {
+        return Ok(());
+    }
+    let again = format!("Read it with `hc tasks show {}`, and give the `version` from there", task.number);
+    if edit.version.is_some_and(|version| version != task.texts) {
+        let message = format!("The texts of {} changed after you read them. {again} with your new text", task.number);
+        return Err(Refused { why: Why::Stale, message }.into());
+    }
+    for (name, text) in edit.texts() {
+        let text = text.trim();
+        let old: String =
+            change.query_row(&format!("SELECT {name} FROM tasks WHERE id = ?"), [&task.id], |row| row.get(0))?;
+        let new = match (old.as_str(), edit.append) {
+            ("", _) => text.to_owned(),
+            (old, true) => format!("{old}\n{text}"),
+            (_, false) if edit.version.is_some() => text.to_owned(),
+            (_, false) => {
+                let message = format!("{} has a text in {name} already", task.number);
+                return Err(Refused::wrong(format!("{message}. {again} as --version, or add to it with --append")));
+            }
+        };
+        change.execute(&format!("UPDATE tasks SET {name} = ? WHERE id = ?"), [&new, &task.id])?;
+    }
+    renew_texts(change, &task.id)
+}
+
+fn renew_texts(change: &Change, id: &str) -> Result<()> {
+    let renew = "UPDATE tasks SET texts = max(texts + 1, CAST(unixepoch('subsec') * 1000000 AS INTEGER)) WHERE id = ?";
+    change.execute(renew, [id])?;
+    Ok(())
+}

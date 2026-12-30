@@ -1,11 +1,13 @@
 //! The list of projects and chats, which all windows and apps on this computer share. The host understands only
-//! one field, `private` of a project, and keeps all others as they are, so an older host keeps what a newer app writes.
+//! two fields, `private` of a project and `parked` of a chat in the archive. It keeps all others as they are, so an
+//! older host keeps what a newer app writes.
 
 mod access;
 mod edit;
 mod file;
 mod log;
 mod merge;
+mod standing;
 
 use std::{collections::HashMap, path::PathBuf};
 
@@ -13,10 +15,12 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::watch;
 
 pub use self::{
     access::{Access, Caller, Chat, LEFT_OUT, Reads, View},
     merge::{Copy, Import},
+    standing::{Known, Standing},
 };
 use self::{
     edit::{Change, Edit, Fields},
@@ -26,6 +30,7 @@ use crate::safe_file::SafeFile;
 
 pub struct List {
     file: SafeFile<Rows>,
+    changed: watch::Sender<()>,
 }
 
 /// Something that the user did, or that a window did by itself. All its changes come together.
@@ -102,7 +107,12 @@ fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> rusqlite::Result<T> 
 
 impl List {
     pub fn new(path: PathBuf) -> Self {
-        Self { file: SafeFile::new(path, Rows) }
+        Self { file: SafeFile::new(path, Rows), changed: watch::Sender::new(()) }
+    }
+
+    /// Hears of each change from now on.
+    pub fn follow(&self) -> watch::Receiver<()> {
+        self.changed.subscribe()
     }
 
     /// Everything that changed after this number, or the whole list.
@@ -183,6 +193,7 @@ impl List {
             log::trim(&change)?;
             let about = about(&change)?;
             change.commit()?;
+            self.changed.send_replace(());
             self.file.back_up_daily(database);
             Ok(Answer { about, result, is_news: true })
         })

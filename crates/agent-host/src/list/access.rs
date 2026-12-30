@@ -95,8 +95,14 @@ impl From<Knock> for Chat {
 
 impl Chat {
     /// How the windows name it in the list. The empty text is this computer.
-    fn identity(&self) -> String {
+    pub(super) fn identity(&self) -> String {
         json!(["", self.agent, self.session]).to_string()
+    }
+
+    /// Nothing for a chat of another computer.
+    pub(super) fn of_identity(text: &str) -> Option<Self> {
+        let (computer, agent, session): (String, String, String) = serde_json::from_str(text).ok()?;
+        computer.is_empty().then_some(Self { agent, session })
     }
 }
 
@@ -187,6 +193,12 @@ impl View {
         way.into_iter()
             .filter_map(|id| Some(&self.places[id]).filter(|place| place.is_project)?.name.as_deref())
             .collect()
+    }
+
+    /// The row and the name of each project in the list.
+    pub fn projects(&self) -> impl Iterator<Item = (&str, &str)> {
+        let there = self.places.iter().filter(|(_, place)| place.is_there && place.is_project);
+        there.map(|(id, place)| (id.as_str(), place.name.as_deref().unwrap_or_default()))
     }
 
     /// The name of the chat, if it is in the list.
