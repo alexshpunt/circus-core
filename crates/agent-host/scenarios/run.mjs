@@ -1,4 +1,4 @@
-// Runs the scenarios with one agent: node crates/agent-host/scenarios/run.mjs codex [helpers|codemode] ["short answer" …]
+// Runs the scenarios with one agent: node crates/agent-host/scenarios/run.mjs codex [helpers|memory|codemode] ["short answer" …]
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { codemodeScenarios, installCodemode } from "./codemode.mjs";
 import { CoreHost } from "./core-host.mjs";
 import { helperScenarios } from "./helpers.mjs";
 import { Host } from "./host.mjs";
+import { memoryScenarios } from "./memory.mjs";
 import { scenarios as chatScenarios } from "./scenarios.mjs";
 import { Talk } from "./talk.mjs";
 import { terminalScenarios } from "./terminal.mjs";
@@ -15,9 +16,9 @@ import { terminalScenarios } from "./terminal.mjs";
 const [name, ...wanted] = process.argv.slice(2);
 const agent = agents[name];
 if (!agent) throw new Error(`Choose an agent: ${Object.keys(agents).join(", ")}`);
-const special = { helpers: helperScenarios, codemode: codemodeScenarios };
+const special = { helpers: helperScenarios, memory: memoryScenarios, codemode: codemodeScenarios };
 const set = special[wanted[0]] && wanted.shift();
-const withHelpers = set === "helpers";
+const withCore = set === "helpers" || set === "memory";
 const withCodemode = set === "codemode";
 const scenarios = special[set] ?? { ...chatScenarios, ...terminalScenarios };
 const names = wanted.length ? wanted : Object.keys(scenarios);
@@ -30,7 +31,7 @@ await mkdir(results, { recursive: true });
 const folder = await mkdtemp(join(tmpdir(), `circus-${name}-`));
 for (const [file, content] of Object.entries(agent.files ?? {})) await writeFile(join(folder, file), content);
 
-const host = withHelpers ? new CoreHost() : new Host();
+const host = withCore ? new CoreHost() : new Host();
 // Another folder than the one of Herdr Core, which has a host of its own. Short, because the path of a socket has a limit.
 const state = await mkdtemp(join(tmpdir(), "agent-host-"));
 if (withCodemode) await installCodemode(join(state, "agents"));

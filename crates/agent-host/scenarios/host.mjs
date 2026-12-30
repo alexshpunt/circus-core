@@ -64,6 +64,11 @@ export class Host {
     });
   }
 
+  /** The answer to a request of a window. */
+  async json(method, path, body) {
+    return JSON.parse(await text(await this.#ask(method, path, body)));
+  }
+
   get last() {
     return this.lines.at(-1)?.seq ?? 0;
   }
@@ -74,7 +79,7 @@ export class Host {
   }
 
   async changeSettings(change) {
-    const { settings } = JSON.parse(await text(await this.#ask("GET", "/settings")));
+    const { settings } = await this.json("GET", "/settings");
     const answer = await this.#ask("PUT", "/settings", { ...settings, ...change });
     answer.resume();
   }

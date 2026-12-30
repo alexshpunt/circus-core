@@ -1,0 +1,72 @@
+// What the chats of a project know from each other through `hc memory`.
+import { randomUUID } from "node:crypto";
+import { equal, includes } from "./checks.mjs";
+import { allowed } from "./helpers.mjs";
+import { Talk } from "./talk.mjs";
+import { terminalOf } from "./terminal.mjs";
+
+export const memoryScenarios = {
+  "memory: a new chat finds a decision": async (talk) => {
+    await inProject(talk, "bakery");
+    await allowed(talk, () =>
+      talk.turn(
+        "We decided today: orders leave only on Tuesdays, because the carrier comes only then. Ada said so in the meeting. " +
+          "The other chats of this project must know it later. Do not write it into a file.",
+      ),
+    );
+    const { records } = await talk.host.json("GET", "/memory");
+    equal(records.length, 1);
+    equal(records[0].project, "bakery");
+    equal(records[0].kind, "decision");
+    includes(records[0].summary, "Tuesday");
+    includes(records[0].text, "Ada");
+    const { agent, sessionId: session } = talk;
+    const notes = await talk.host.json("GET", `/entries?${new URLSearchParams({ agent, session, type: "memory" })}`);
+    equal(notes.at(-1).data.number, records[0].number);
+
+    const other = new Talk(talk.host, talk.profile, talk.folder);
+    await other.open();
+    await inProject(other, "bakery");
+    const before = talk.host.last;
+    await allowed(other, () => other.turn("What did we decide about the days on which orders leave, and why? Look it up."));
+    includes(other.lastAnswer(before), "Tuesday");
+    includes(JSON.stringify(talk.host.lines.filter(({ seq }) => seq > before)), "hc memory s");
+    await other.call("session/close", { sessionId: other.sessionId });
+  },
+
+  "memory: every change of a record": async (talk) => {
+    await inProject(talk, "garden");
+    await allowed(talk, () =>
+      talk.turn(
+        "Use only `hc memory` for this, one step after the other. Store the fact that the roses need water on Mondays in a " +
+          "new catalog plants. Correct the record: they need it on Fridays. Move it to a new catalog flowers. Delete it. " +
+          "Undo the deletion. Then say done.",
+      ),
+    );
+    const { records } = await talk.host.json("GET", "/memory");
+    const [record, ...others] = records.filter(({ project }) => project === "garden");
+    equal(others.length, 0);
+    includes(record.summary, "Friday");
+    equal(record.catalog, "flowers");
+    const steps = await talk.host.json("GET", `/memory/steps?number=${record.number}`);
+    const { sessionId } = talk;
+    equal(steps.every(({ by }) => by.session === sessionId), true);
+    equal(steps.map(({ what }) => what).reverse().join(), "added,corrected,moved,deleted,undone");
+    includes((await talk.host.hcAs(await terminalOf(talk), "memory", "search", "rose")).records[0].name.toLowerCase(), "rose");
+  },
+};
+
+/** Puts the chat into this project of the list, as a window does. */
+async function inProject({ host, agent, sessionId }, project) {
+  const { rows } = await host.json("GET", "/list");
+  const isKnown = (id) => rows.some((row) => row.id === id);
+  const chat = `chat-${sessionId}`;
+  const place = isKnown(chat)
+    ? { op: "move", id: chat, parent: project }
+    : { op: "add", id: chat, kind: "chat", parent: project, fields: {}, identity: JSON.stringify(["", agent, sessionId]) };
+  const add = { op: "add", id: project, kind: "project", fields: { name: project } };
+  const changes = isKnown(project) ? [place] : [add, place];
+  const { results } = await host.json("POST", "/list/changes", { id: randomUUID(), name: "scenario", changes });
+  const skipped = results.find((result) => result.skipped);
+  if (skipped) throw new Error(`The list did not take the chat: ${skipped.skipped}`);
+}
