@@ -73,8 +73,11 @@ fn stored(database: &Connection, owner: &str) -> Result<Vec<Stored>> {
     Ok(steps.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The steps go to the end of those of the new owner.
+/// The steps go to the end of those of the new owner. The step that the agent works on now is one of its own.
 pub fn hand_over(change: &Connection, from: &str, to: &str) -> Result<()> {
+    let stop_other = "UPDATE task_steps SET state = ?3 WHERE owner = ?2 AND state = ?4
+        AND EXISTS (SELECT 1 FROM task_steps WHERE owner = ?1 AND state = ?4)";
+    change.execute(stop_other, [from, to, &text_of(StepState::Next), &text_of(StepState::Now)])?;
     let move_all = "UPDATE task_steps SET owner = ?2,
             position = position + (SELECT COALESCE(max(position), 0) FROM task_steps WHERE owner = ?2)
         WHERE owner = ?1";

@@ -300,6 +300,7 @@ async fn the_steps_of_a_chat_move_into_the_task_that_it_takes() {
     core.add(&cart, json!({ "title": "Card numbers" })).await;
     core.take(&cart, "SHO-1").await.unwrap();
     core.todo(&cart, json!({ "do": "add", "texts": ["Ask the bank"] })).await;
+    core.todo(&cart, json!({ "do": "start", "step": 1 })).await;
     core.ask(&cart, "/tasks/leave", json!({})).await.unwrap();
     assert!(core.todo(&cart, Value::Null).await.is_empty(), "they stay with the task");
 
@@ -347,6 +348,11 @@ async fn a_task_is_free_while_its_chat_is_in_the_archive() {
 
     core.change(&json!({ "op": "remove", "id": "Cart" }));
     core.until_task("SHO-1", ("next", None)).await;
+    // Another one had it meanwhile, so the first one has to take it again.
+    assert_eq!(core.own(&pay).await["task"], Value::Null);
+    core.resume(&pay).await;
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(core.task("SHO-1").await, ("next".to_owned(), None));
     core.stop().await;
 }
 

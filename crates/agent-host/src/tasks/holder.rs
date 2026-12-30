@@ -21,6 +21,8 @@ use crate::{
 const CIRCUS: &str = "Circus";
 const CLOSED: &str = "closed";
 const DEAD: &str = "dead";
+/// Another chat took the task meanwhile, so it does not come back by itself, also when it is free again.
+const TAKEN: &str = "taken";
 const HELPER: &str = "You are a helper, so the task stays with the agent that you work for. \
     Read it with `hc tasks show`, and tell its agent what you found";
 
@@ -118,7 +120,7 @@ impl Tasks {
     /// A chat in the archive can open too, when the user only looks at it.
     fn welcome(&self, session: &str) -> Result<()> {
         for record in self.records(session)? {
-            let Some(Lost { task, .. }) = &record.lost else { continue };
+            let Some(Lost { task, .. }) = record.lost.as_ref().filter(|lost| lost.because != TAKEN) else { continue };
             let standing = self.list.standing(std::slice::from_ref(&record.known))?;
             if standing != [Standing::Closed] {
                 self.give_back(&record, task)?;
@@ -238,6 +240,7 @@ impl Tasks {
                 "UPDATE tasks SET chat = ?, status = ? WHERE id = ?",
                 [&id, &text_of(Status::Working), &task.id],
             )?;
+            change.execute("UPDATE task_chats SET lost_because = ? WHERE lost = ?", [TAKEN, &task.id])?;
             change.execute("UPDATE task_chats SET lost = NULL, lost_because = NULL WHERE id = ?", [&id])?;
             steps::hand_over(change, &id, &task.id)?;
             log(change, &task.id, &reader.author(change, &task.id)?, "Took the task")?;
