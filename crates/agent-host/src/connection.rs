@@ -22,7 +22,7 @@ use crate::{
     convert::{
         DELIVERY, LETTER, WITHDRAW,
         meta::{FROM_CORE, add_meta},
-        sink::{Converted, Told},
+        sink::{Converted, InnerCall, Told},
         text_block,
     },
     history::{Conversation, Page, Recorder, Store},
@@ -248,6 +248,14 @@ impl Connection {
         self.recorder.page(session, before)
     }
 
+    /// Shows a call of a script inside of the call that runs the script, and returns the ID of the latter. `None` if the
+    /// agent did not tell it yet.
+    pub async fn show_inner(&self, call: Arc<InnerCall>) -> Option<String> {
+        let (answer, parent) = oneshot::channel();
+        self.told.upgrade()?.send(Told::Inner { call, answer }).ok()?;
+        parent.await.ok()?
+    }
+
     /// What fills the context of an open session, see the protocol. `None` if its agent tells only the total.
     pub async fn context(&self, session: &str) -> Result<Option<Value>> {
         match &self.peer {
@@ -355,6 +363,15 @@ impl Connection {
                     self.perform(outbox.in_turn(steps));
                 }
                 Told::Waiting { session, content } => self.keep_waiting(&session, content.as_ref()),
+                Told::Inner { call, answer } => {
+                    let shown = self.recorder.take_inner(&call.script, &call.update);
+                    let parent = shown.map(|(parent, message)| {
+                        self.deliver(message, None);
+                        parent
+                    });
+                    // Whoever asked can be gone meanwhile.
+                    let _ = answer.send(parent);
+                }
                 Told::Room(room) => self.log.release(room),
                 Told::Reached(reached) => {
                     // Whoever waited can be gone together with its session.

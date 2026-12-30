@@ -85,6 +85,11 @@ pub fn key_of(update: &Value) -> Option<String> {
     Some(format!("{id_field}/{}", update[id_field].as_str()?))
 }
 
+/// The key of the tool call with this ID.
+pub fn key_of_call(id: &str) -> String {
+    format!("toolCallId/{id}")
+}
+
 impl Item {
     /// Begins with the first update of the item. `now` is the time of an update that does not tell its own.
     pub fn new(key: String, update: &Value, now: Option<&str>) -> Self {

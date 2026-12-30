@@ -13,7 +13,7 @@ mod queue;
 mod rpc;
 mod session;
 mod stored;
-mod tools;
+pub(crate) mod tools;
 mod voice;
 
 use std::{

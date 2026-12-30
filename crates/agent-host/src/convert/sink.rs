@@ -1,11 +1,11 @@
 //! The way of the converted messages to the interface.
 
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 
-use crate::keeper::Typed;
+use crate::{history::Script, keeper::Typed};
 
 pub const INVALID_REQUEST: i32 = -32600;
 pub const METHOD_NOT_FOUND: i32 = -32601;
@@ -34,10 +34,23 @@ pub enum Told {
         session: String,
         content: Option<Value>,
     },
+    /// A call inside of a script, from the tool that runs the script. The answer is the ID of the call with the script,
+    /// or nothing if the agent did not tell that call yet.
+    Inner {
+        call: Arc<InnerCall>,
+        answer: oneshot::Sender<Option<String>>,
+    },
     /// The lines of an agent until here are converted. See `Output::Room`.
     Room(OwnedSemaphorePermit),
     /// Tells that everything before it is done.
     Reached(oneshot::Sender<()>),
+}
+
+/// A call that a script of the agent made.
+pub struct InnerCall {
+    pub script: Script,
+    /// It has everything about the call.
+    pub update: Value,
 }
 
 /// An ACP v2 message and the journal line that it was made from.
