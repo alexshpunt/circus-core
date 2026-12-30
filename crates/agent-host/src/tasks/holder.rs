@@ -8,8 +8,7 @@ use rusqlite::{OptionalExtension, Row, params};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::{
-    Full, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head, log, need_record, record_of, steps,
-    text_of, touch,
+    Full, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head, log, record_of, steps, text_of, touch,
 };
 use crate::{
     keeper::Life,
@@ -203,7 +202,7 @@ impl Tasks {
         self.settle()?;
         self.work.change(&TASKS, |change| {
             let task = head(change, reader, number)?;
-            let id = need_record(change, chat)?;
+            let id = self.need_record(change, chat)?;
             if let Some((_, Some(own))) = record_of(change, chat)? {
                 if own == task.number {
                     return Ok(());

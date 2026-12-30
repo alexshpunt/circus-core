@@ -5,7 +5,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{Reader, Refused, TASKS, Tasks, need_record, record_of, text_of, touch, word};
+use super::{Reader, Refused, TASKS, Tasks, record_of, text_of, touch, word};
 use crate::{list::Chat, work::Change};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,7 +94,7 @@ impl Tasks {
     pub fn change_steps(&self, reader: &Reader, wanted: StepsChange) -> Result<Vec<Step>> {
         let chat = need_chat(reader)?;
         self.work.change(&TASKS, |change| {
-            need_record(change, chat)?;
+            self.need_record(change, chat)?;
             let (owner, table) = owner_of(change, chat)?.expect("the chat has a record");
             let steps = apply(stored(change, &owner)?, wanted)?;
             save(change, &owner, &steps)?;

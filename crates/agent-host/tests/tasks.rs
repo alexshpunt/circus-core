@@ -438,7 +438,7 @@ async fn an_agent_finds_the_tasks_that_it_can_see() {
     assert_eq!(core.find(&pay, json!({})).await, ["SHO-2", "SHO-1"], "the most important one first");
     assert_eq!(core.find(&pay, json!({ "label": ["PRINT"], "milestone": "beta" })).await, ["SHO-2"]);
     assert_eq!(core.find(&pay, json!({ "words": ["tokens", "bank"] })).await, ["SHO-1"]);
-    assert_eq!(core.find(&pay, json!({ "project": "none", "status": ["backlog"] })).await, ["TASK-1"]);
+    assert_eq!(core.find(&pay, json!({ "project": "none", "status": ["backlog"] })).await, ["TAS-1"]);
     assert_eq!(core.find(&pay, json!({ "all": true, "words": ["tokens"] })).await, ["SHO-1"]);
     assert_eq!(core.find(&diary, json!({ "all": true, "words": ["tokens"] })).await.len(), 2);
     let found = core.ask(&pay, "/tasks/find", json!({ "wanted": { "all": true, "limit": 1 } })).await.unwrap();

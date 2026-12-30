@@ -30,7 +30,7 @@ pub use self::{
 use crate::{
     history::Store,
     keeper::Keepers,
-    list::{Access, Caller, Chat, List, View},
+    list::{Access, Caller, Chat, Known, List, Standing, View},
     work::{Change, Topic, Work},
 };
 
@@ -252,6 +252,22 @@ impl Tasks {
         let view = self.list.view(helpers, self.store.closed_chats()?)?;
         Ok(Reader { caller, view, owner })
     }
+
+    /// Makes the record at the first use. It has the row at once, because the chat can get a new session at any time.
+    fn need_record(&self, change: &mut Change, chat: &Chat) -> Result<String> {
+        if let Some((id, _)) = record_of(change, chat)? {
+            return Ok(id);
+        }
+        let standing = self.list.standing(&[Known { chat: chat.clone(), row: None }])?.pop();
+        let row = match standing {
+            Some(Standing::Open { row }) => Some(row),
+            _ => None,
+        };
+        let new = change.add();
+        let add = "INSERT INTO task_chats (id, version, agent, session, row) VALUES (?, ?, ?, ?, ?)";
+        change.execute(add, params![new.id, new.version, chat.agent, chat.session, row])?;
+        Ok(new.id)
+    }
 }
 
 /// The task with this number, if the reader can see it.
@@ -291,17 +307,6 @@ fn record_of(database: &Connection, chat: &Chat) -> Result<Option<(String, Optio
 fn chat_of_record(database: &Connection, id: &str) -> Result<Chat> {
     let find = "SELECT agent, session FROM task_chats WHERE id = ?";
     Ok(database.query_row(find, [id], |row| Ok(Chat { agent: row.get(0)?, session: row.get(1)? }))?)
-}
-
-/// Makes the record at the first use.
-fn need_record(change: &mut Change, chat: &Chat) -> Result<String> {
-    if let Some((id, _)) = record_of(change, chat)? {
-        return Ok(id);
-    }
-    let new = change.add();
-    let add = "INSERT INTO task_chats (id, version, agent, session) VALUES (?, ?, ?, ?)";
-    change.execute(add, params![new.id, new.version, chat.agent, chat.session])?;
-    Ok(new.id)
 }
 
 /// Gives the record a new version, whatever it has now, so that the windows read it again.
