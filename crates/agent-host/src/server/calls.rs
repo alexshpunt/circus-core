@@ -1,5 +1,6 @@
 //! The calls that a script of an agent makes. Some agents run scripts with a tool of ours, and only the tool knows
-//! what happens in them. It tells each call here, and the chat shows it inside of the call that runs the script.
+//! what happens in them. It tells each call here, and the chat shows it inside of the call that runs the script. What
+//! happens after the end of a script goes to the agent as a message.
 
 use std::{
     path::{Path, PathBuf},
@@ -69,6 +70,26 @@ pub async fn show(State(host): State<Arc<Host>>, Json(told): Json<Told>) -> Resu
     // The agent tells its call at the same time as it runs it. After a restart of the host, it tells it only when
     // somebody opens the chat.
     Err(Failure { status: StatusCode::CONFLICT, message: "No open chat has the call of this script yet".to_owned() })
+}
+
+#[derive(Deserialize)]
+pub struct Notice {
+    /// Any script of the chat, such as the last one.
+    script: Script,
+    text: String,
+}
+
+/// Something happened after the end of a script, such as the end of its background command.
+pub async fn give_notice(State(host): State<Arc<Host>>, Json(notice): Json<Notice>) -> Result<StatusCode, Failure> {
+    let Notice { script, text } = notice;
+    let text = format!("<hc from=\"Codemode\">{}</hc>", text.trim());
+    for connection in host.agents.iter().filter_map(Slot::connection_now) {
+        if connection.give_notice(script.clone(), text.clone()).await {
+            return Ok(StatusCode::ACCEPTED);
+        }
+    }
+    // A chat that sleeps stays asleep.
+    Err(Failure { status: StatusCode::CONFLICT, message: "No open chat has the call of this script".to_owned() })
 }
 
 impl Call {

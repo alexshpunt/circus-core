@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agents } from "./agents.mjs";
-import { codemodeScenarios, installCodemode } from "./codemode.mjs";
+import { addSlowLanguage, codemodeScenarios, installCodemode } from "./codemode.mjs";
 import { CoreHost } from "./core-host.mjs";
 import { helperScenarios } from "./helpers.mjs";
 import { Host } from "./host.mjs";
@@ -33,7 +33,10 @@ for (const [file, content] of Object.entries(agent.files ?? {})) await writeFile
 const host = withHelpers ? new CoreHost() : new Host();
 // Another folder than the one of Herdr Core, which has a host of its own. Short, because the path of a socket has a limit.
 const state = await mkdtemp(join(tmpdir(), "agent-host-"));
-if (withCodemode) await installCodemode(join(state, "agents"));
+if (withCodemode) {
+  await addSlowLanguage(folder);
+  await installCodemode(join(state, "agents"));
+}
 await host.start(state, {
   PI_CODING_AGENT_SESSION_DIR: join(results, "pi-sessions"),
   ...(withCodemode && { HC_NO_PROGRAMS: "1" }),

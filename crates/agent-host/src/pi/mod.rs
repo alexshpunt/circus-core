@@ -40,6 +40,7 @@ use self::{
 };
 use crate::{
     agents::AgentSpec,
+    clowns,
     convert::{
         DELIVERY, LETTER, WITHDRAW, folder_of,
         opening::OpeningLocks,
@@ -419,13 +420,14 @@ impl Shared {
         let started =
             open_pi(self.agent.keepers.as_ref(), &self.agent.program(arguments, &folder), &id, self.log.clone())
                 .await?;
+        let clown = self.agent.clown_instructions(Some(&id), params).await;
         let keepers = self.agent.keepers.clone();
         let session = Session::new(
             id.clone(),
             folder,
             started,
             self.sink.clone(),
-            self.switches.clone(),
+            self.switches.telling(clowns::NAME, clown),
             self.limits.clone(),
             keepers,
         );

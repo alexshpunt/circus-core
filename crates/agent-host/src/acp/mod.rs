@@ -34,6 +34,7 @@ use self::{
 use crate::{
     agent_process::{self, Started},
     agents::{AgentSpec, Program},
+    clowns::{self, CLOWN},
     codemode::Toolset,
     convert::{
         LETTER, folder_of, notice,
@@ -218,7 +219,7 @@ impl Shared {
     async fn open_new(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let key = Uuid::now_v7().to_string();
         let member = self.start_process(&key, &message["params"]).await?;
-        member.open(self.instruct(&member, message), cause);
+        member.open(self.instruct(&member, None, message).await, cause);
         Ok(())
     }
 
@@ -230,17 +231,24 @@ impl Shared {
             return Ok(());
         }
         let member = self.start_process(session, &message["params"]).await?;
+        let message = self.instruct(&member, Some(session), message).await;
+        // From now on the session gets its messages, and the first one has to open it. So nothing waits in between.
         self.members.learn_session(session, &member);
-        member.open(self.instruct(&member, message), cause);
+        member.open(message, cause);
         Ok(())
     }
 
     /// Adds the instructions of the extensions to a request that opens a session. A process that already works keeps
     /// the ones from its start, because Codex refuses others during a turn.
-    fn instruct(&self, member: &Member, message: &Value) -> Value {
+    async fn instruct(&self, member: &Member, session: Option<&str>, message: &Value) -> Value {
+        let clown = self.agent.clown_instructions(session, &message["params"]).await;
         let mut message = message.clone();
+        // It is for the host.
+        if let Some(meta) = message["params"]["_meta"].as_object_mut() {
+            meta.remove(CLOWN);
+        }
         if member.takes_instructions()
-            && let Some(text) = self.switches.instructions()
+            && let Some(text) = self.switches.telling(clowns::NAME, clown).instructions()
         {
             let content = json!([{ "type": "text", "text": text }]);
             message["params"]["systemPrompt"] = json!({ "mode": "append", "content": content });

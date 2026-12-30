@@ -25,7 +25,7 @@ use crate::{
         sink::{Converted, InnerCall, Told},
         text_block,
     },
-    history::{Conversation, Page, Recorder, Store},
+    history::{Conversation, Page, Recorder, Script, Store},
     journal::{AgentLog, Direction, Entry, Journal},
     keeper::{Letter, Typed},
     outbox::{KEEP_WAITING, OUTBOX, Outbox, Step},
@@ -258,6 +258,16 @@ impl Connection {
         parent.await.ok()?
     }
 
+    /// Gives a notice to the agent whose call ran the script: at once if it works, else it starts to work. Returns false
+    /// if no open chat has that call.
+    pub async fn give_notice(&self, script: Script, text: String) -> bool {
+        let (answer, is_given) = oneshot::channel();
+        let Some(told) = self.told.upgrade() else {
+            return false;
+        };
+        told.send(Told::Notice { script, text, answer }).is_ok() && is_given.await.unwrap_or(false)
+    }
+
     /// What fills the context of an open session, see the protocol. `None` if its agent tells only the total.
     pub async fn context(&self, session: &str) -> Result<Option<Value>> {
         match &self.peer {
@@ -357,7 +367,9 @@ impl Connection {
                     let mut outbox = self.outbox();
                     self.perform(outbox.interface_knows());
                 }
-                Told::Typed { session, typed } => self.pass_typed(&session, typed),
+                Told::Typed { session, typed } => {
+                    self.pass_typed(&session, typed);
+                }
                 Told::SessionEnded(session) => {
                     self.recorder.session_ended(&session);
                     let mut outbox = self.outbox();
@@ -374,6 +386,14 @@ impl Connection {
                     // Whoever asked can be gone meanwhile.
                     let _ = answer.send(parent);
                 }
+                Told::Notice { script, text, answer } => {
+                    let session = self.recorder.open_session(&script);
+                    let is_given = session.is_some_and(|session| {
+                        let letter = Letter { id: Uuid::now_v7().to_string(), text, from_core: true };
+                        self.pass_typed(&session, Typed::Message(letter))
+                    });
+                    let _ = answer.send(is_given);
+                }
                 Told::Room(room) => self.log.release(room),
                 Told::Reached(reached) => {
                     // Whoever waited can be gone together with its session.
@@ -385,8 +405,8 @@ impl Connection {
         self.own_requests().clear();
     }
 
-    /// The words of the user in the terminal go the same way as the ones in the window.
-    fn pass_typed(&self, session: &str, typed: Typed) {
+    /// The words of the user in the terminal go the same way as the ones in the window. Returns whether the agent runs.
+    fn pass_typed(&self, session: &str, typed: Typed) -> bool {
         let message = match typed {
             Typed::Message(Letter { id, text, from_core }) => json!({
                 "jsonrpc": "2.0",
@@ -406,9 +426,11 @@ impl Connection {
                 "params": { "sessionId": session, "_meta": { KEEP_WAITING: true } },
             }),
         };
-        if let Err(error) = self.send(message) {
+        let sent = self.send(message);
+        if let Err(error) = &sent {
             self.log.note(format!("The terminal of {session} waits: {error:#}"));
         }
+        sent.is_ok()
     }
 
     fn receive(&self, message: Value, cause: Option<usize>) {

@@ -1,0 +1,295 @@
+//! The clowns: permanent agents of the user, each with one chat and a home folder. Here is what Circus knows of them.
+//! What a clown knows of itself is in its home, and only the clown writes there after its creation.
+
+use std::{
+    fmt::{self, Debug, Formatter},
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use anyhow::{Context, Result, bail};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::{
+    waiting::waiting,
+    work::{New, Topic, Work},
+};
+
+/// An interface names a clown with it when it opens the first session of the clown.
+pub const CLOWN: &str = "app.circus/clown";
+
+/// Each clown gets it when its session opens. It is not in the home, so an update changes no file of a clown.
+const PROMPT: &str = include_str!("prompt.md");
+/// Names the topic, and the instructions in Pi.
+pub const NAME: &str = "clowns";
+pub const CLOWNS: Topic = Topic {
+    name: NAME,
+    steps: &["CREATE TABLE clowns (
+        id TEXT PRIMARY KEY,
+        version INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        folder TEXT NOT NULL,
+        agent TEXT NOT NULL,
+        session TEXT,
+        model TEXT,
+        level TEXT,
+        icon TEXT,
+        color TEXT,
+        chosen INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0
+    ) STRICT;"],
+};
+const COLUMNS: &str = "id, version, name, folder, agent, session, model, level, icon, color, chosen, archived";
+/// Every window loads the icon with the list of chats.
+const MAX_ICON_BYTES: usize = 128 * 1024;
+const MAX_FOLDER_CHARS: usize = 60;
+
+pub struct Clowns {
+    work: Arc<Work>,
+    /// Has the homes.
+    folder: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Clown {
+    pub id: String,
+    pub version: i64,
+    /// Its home.
+    pub folder: String,
+    #[serde(flatten)]
+    pub about: About,
+}
+
+/// What an interface can change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct About {
+    pub name: String,
+    pub agent: String,
+    /// Nothing before the first message.
+    pub session: Option<String>,
+    pub model: Option<String>,
+    pub level: Option<String>,
+    /// A name from the library of the interface, or a picture as a `data:` URL.
+    pub icon: Option<String>,
+    pub color: Option<String>,
+    /// The user chose the icon, so the clown must not change it.
+    pub chosen: bool,
+    pub archived: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Wanted {
+    name: String,
+    /// In the words of the user. A clown without one takes any work.
+    #[serde(default)]
+    task: String,
+    agent: String,
+    model: Option<String>,
+    level: Option<String>,
+    icon: Option<String>,
+    color: Option<String>,
+}
+
+impl Clowns {
+    pub fn new(work: Arc<Work>, folder: PathBuf) -> Self {
+        Self { work, folder }
+    }
+
+    /// The oldest first.
+    pub fn list(&self) -> Result<Vec<Clown>> {
+        self.work.read(|database| {
+            let mut find = database.prepare(&format!("SELECT {COLUMNS} FROM clowns ORDER BY id"))?;
+            let clowns = find.query_map([], read)?;
+            Ok(clowns.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    pub fn create(&self, wanted: Wanted) -> Result<Clown> {
+        let Wanted { name, task, agent, model, level, icon, color } = wanted;
+        let name = name_of(&name)?;
+        let folder = self.make_home(&name, task.trim())?;
+        let path = folder.to_str().context("the path of the home is not UTF-8")?.to_owned();
+        let about = About { name, agent, session: None, model, level, icon, color, chosen: false, archived: false };
+        let created = self.work.change(&CLOWNS, |change| {
+            let New { id, version } = change.add();
+            change.execute(
+                "INSERT INTO clowns (id, version, name, folder, agent, model, level, icon, color)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                params![id, version, about.name, path, about.agent, about.model, about.level, about.icon, about.color],
+            )?;
+            Ok(Clown { id, version, folder: path, about })
+        });
+        if created.is_err() {
+            // Nobody knows this home, and it has only what is from here.
+            let _ = fs::remove_dir_all(&folder);
+        }
+        created
+    }
+
+    /// `changes`: fields of [`About`] with their new values.
+    pub fn change(&self, id: &str, from: i64, changes: Map<String, Value>) -> Result<Clown> {
+        self.work.change(&CLOWNS, |change| {
+            let version = change.replace("clowns", id, from)?;
+            let clown = find(change, "id = ?", &[id])?.context("the clown is gone")?;
+            let mut about = serde_json::to_value(clown.about)?;
+            about.as_object_mut().expect("it is a struct").extend(changes);
+            let mut about: About = serde_json::from_value(about)?;
+            about.name = name_of(&about.name)?;
+            let clown = Clown { version, about, ..clown };
+            save(change, &clown)?;
+            Ok(clown)
+        })
+    }
+
+    /// The home stays: it belongs to the user, and the clown could have work there.
+    pub fn remove(&self, id: &str, from: i64) -> Result<()> {
+        self.work.change(&CLOWNS, |change| {
+            change.replace("clowns", id, from)?;
+            change.execute("DELETE FROM clowns WHERE id = ?", [id])?;
+            Ok(())
+        })
+    }
+
+    /// The clown of this session changes its own icon.
+    pub fn set_icon(&self, agent: &str, session: &str, icon: String) -> Result<Clown> {
+        if !icon.starts_with("data:image/") {
+            bail!("The icon is no picture");
+        }
+        if icon.len() > MAX_ICON_BYTES {
+            bail!("The icon is too large: with its encoding it can have {} KB", MAX_ICON_BYTES / 1024);
+        }
+        self.work.change(&CLOWNS, |change| {
+            let clown = of_session(change, agent, session)?.context("You are not a clown")?;
+            if clown.about.chosen {
+                bail!(
+                    "Your user chose your icon, so it stays. Your user can permit a new one in the menu of your chat"
+                );
+            }
+            let version = change.replace("clowns", &clown.id, clown.version)?;
+            let clown = Clown { version, about: About { icon: Some(icon), ..clown.about }, ..clown };
+            save(change, &clown)?;
+            Ok(clown)
+        })
+    }
+
+    /// What the agent of a session has to know if it is a clown. `params` are the ones of the request that opens the
+    /// session, and a new session has no ID yet.
+    pub async fn instructions(self: &Arc<Self>, agent: &str, session: Option<&str>, params: &Value) -> Option<String> {
+        let named = params["_meta"][CLOWN].as_str().map(str::to_owned);
+        let (clowns, agent, session) = (self.clone(), agent.to_owned(), session.map(str::to_owned));
+        let found = waiting(move || {
+            clowns.work.read(|database| match (named, session) {
+                (Some(id), _) => find(database, "id = ?", &[&id]),
+                (None, Some(session)) => of_session(database, &agent, &session),
+                (None, None) => Ok(None),
+            })
+        });
+        match found.await {
+            Ok(clown) => clown.map(|clown| clown.instructions()),
+            Err(error) => {
+                // The agent can work without it, and its home tells it the most.
+                println!("A clown does not learn that it is one: {error:#}");
+                None
+            }
+        }
+    }
+
+    /// A clown that is gone leaves its folder, so the next one with its name gets another one.
+    fn make_home(&self, name: &str, task: &str) -> Result<PathBuf> {
+        let context = || format!("make a home in {}", self.folder.display());
+        fs::create_dir_all(&self.folder).with_context(context)?;
+        let plain = folder_name(name);
+        let names = (1..).map(|number| if number == 1 { plain.clone() } else { format!("{plain}-{number}") });
+        for name_of_folder in names {
+            let home = self.folder.join(name_of_folder);
+            match fs::create_dir(&home) {
+                Ok(()) => {
+                    write_home(&home, name, task).with_context(context)?;
+                    return Ok(home);
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error).with_context(context),
+            }
+        }
+        unreachable!("the numbers do not end")
+    }
+}
+
+impl Clown {
+    fn instructions(&self) -> String {
+        PROMPT.trim_end().replace("{folder}", &self.folder).replace("{name}", &self.about.name)
+    }
+}
+
+/// An agent of the host has the clowns.
+impl Debug for Clowns {
+    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+        formatter.debug_struct("Clowns").field("folder", &self.folder).finish_non_exhaustive()
+    }
+}
+
+/// Claude Code reads only its own file.
+fn write_home(home: &Path, name: &str, task: &str) -> io::Result<()> {
+    let task = if task.is_empty() { "Your user gave you no task of your own. Take any work." } else { task };
+    fs::write(home.join("AGENTS.md"), format!("# {name}\n\nYour name is {name}.\n\n## Your task\n\n{task}\n"))?;
+    fs::write(home.join("CLAUDE.md"), "@AGENTS.md\n")
+}
+
+/// The name comes into a heading and into the instructions, so it is one line.
+fn name_of(text: &str) -> Result<String> {
+    let name = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        bail!("A clown needs a name");
+    }
+    Ok(name)
+}
+
+/// Permitted on each system. Windows takes no dot at the end.
+fn folder_name(name: &str) -> String {
+    let is_plain = |c: char| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.');
+    let plain: String = name.chars().take(MAX_FOLDER_CHARS).map(|c| if is_plain(c) { c } else { '-' }).collect();
+    let plain = plain.trim_matches([' ', '.', '-']);
+    if plain.is_empty() { "clown".to_owned() } else { plain.to_owned() }
+}
+
+fn read(row: &Row) -> rusqlite::Result<Clown> {
+    Ok(Clown {
+        id: row.get("id")?,
+        version: row.get("version")?,
+        folder: row.get("folder")?,
+        about: About {
+            name: row.get("name")?,
+            agent: row.get("agent")?,
+            session: row.get("session")?,
+            model: row.get("model")?,
+            level: row.get("level")?,
+            icon: row.get("icon")?,
+            color: row.get("color")?,
+            chosen: row.get("chosen")?,
+            archived: row.get("archived")?,
+        },
+    })
+}
+
+fn find(database: &Connection, condition: &str, values: &[&str]) -> Result<Option<Clown>> {
+    let find = format!("SELECT {COLUMNS} FROM clowns WHERE {condition}");
+    Ok(database.query_row(&find, rusqlite::params_from_iter(values), read).optional()?)
+}
+
+fn of_session(database: &Connection, agent: &str, session: &str) -> Result<Option<Clown>> {
+    find(database, "agent = ? AND session = ?", &[agent, session])
+}
+
+fn save(database: &Connection, Clown { id, version, about, .. }: &Clown) -> Result<()> {
+    let About { name, agent, session, model, level, icon, color, chosen, archived } = about;
+    database.execute(
+        "UPDATE clowns SET version = ?, name = ?, agent = ?, session = ?, model = ?, level = ?, icon = ?, color = ?,
+         chosen = ?, archived = ? WHERE id = ?",
+        params![version, name, agent, session, model, level, icon, color, chosen, archived, id],
+    )?;
+    Ok(())
+}
