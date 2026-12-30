@@ -409,6 +409,10 @@ async fn a_task_is_free_if_the_new_session_of_its_chat_took_another_one() {
     core.change(&json!({ "op": "set", "id": "Pay", "identity": identity(&cleared.session) }));
     core.until_task("SHO-1", ("next", None)).await;
     core.until_task("SHO-2", (WORKING, Some("Pay"))).await;
+    // The old one does not come back by itself.
+    core.ask(&cleared, "/tasks/leave", json!({})).await.unwrap();
+    assert_eq!(core.own(&cleared).await["task"], Value::Null);
+    assert_eq!(core.task("SHO-1").await, ("next".to_owned(), None));
     core.stop().await;
 }
 

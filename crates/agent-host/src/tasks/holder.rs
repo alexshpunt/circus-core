@@ -183,21 +183,28 @@ impl Tasks {
 
     /// The same chat of the user goes on in another session.
     fn move_to(&self, record: &Record, chat: &Chat) -> Result<()> {
-        let has_moved = self.work.change(&TASKS, |change| {
-            if let Some((other, task)) = record_of(change, chat)? {
-                if task.is_some() {
-                    return Ok(false);
-                }
-                steps::hand_over(change, &other, record.task.as_ref().unwrap_or(&record.id))?;
-                change.execute("DELETE FROM task_chats WHERE id = ?", [&other])?;
+        let new = self.work.read(|database| record_of(database, chat))?;
+        if let Some((new, Some(number))) = new {
+            // The new session took another task already, so nobody works on the old one.
+            self.free(record, CLOSED)?;
+            return self.work.change(&TASKS, |change| {
+                let task = "SELECT id FROM tasks WHERE number = ?";
+                let task: String = change.query_row(task, [number], |row| row.get(0))?;
+                steps::hand_over(change, &record.id, &task)?;
+                change.execute("DELETE FROM task_chats WHERE id = ?", [&record.id])?;
+                touch(change, "tasks", &task)?;
+                touch(change, "task_chats", &new)
+            });
+        }
+        self.work.change(&TASKS, |change| {
+            if let Some((new, _)) = new {
+                steps::hand_over(change, &new, record.task.as_ref().unwrap_or(&record.id))?;
+                change.execute("DELETE FROM task_chats WHERE id = ?", [&new])?;
             }
             let rename = "UPDATE task_chats SET agent = ?, session = ? WHERE id = ?";
             change.execute(rename, [&chat.agent, &chat.session, &record.id])?;
-            touch(change, "task_chats", &record.id)?;
-            Ok(true)
-        })?;
-        // The new session took another task, and nobody works in the old one.
-        if has_moved { Ok(()) } else { self.free(record, CLOSED) }
+            touch(change, "task_chats", &record.id)
+        })
     }
 
     /// The agent begins to work on the task.
