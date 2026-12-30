@@ -388,6 +388,28 @@ fn instructions(folder: &Folder) -> Value {
 }
 
 #[tokio::test]
+async fn open_code_reads_the_instructions_from_a_file() {
+    let folder = Folder::new("instructions-file");
+    let agent = AgentSpec { id: "opencode".to_owned(), ..fake_agent(Protocol::AcpV1, "fake-opencode.mjs") };
+    let run = Run::start_agent("instructions-file", extended(agent).instructed_in(&folder.0)).await;
+    let settings =
+        || -> Value { serde_json::from_str(&fs::read_to_string(folder.0.join("settings")).unwrap()).unwrap() };
+    let opened = run.request(1, "session/new", json!({ "cwd": folder.0 })).await;
+    let file = folder.0.join("opencode-instructions.md");
+    assert_eq!(settings()["instructions"], json!([file]));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "Move\nthe cards");
+    assert_eq!(instructions(&folder), Value::Null);
+
+    // The sessions that run read the file again, so it must not keep what the user turned off.
+    run.request(2, "session/close", json!({ "sessionId": opened["sessionId"] })).await;
+    run.settings.set(Settings { extensions_off: vec![NAME.to_owned()], ..Settings::default() }).unwrap();
+    run.request(3, "session/new", json!({ "cwd": folder.0 })).await;
+    assert_eq!(settings()["instructions"], Value::Null);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "");
+    run.agent.stop().await;
+}
+
+#[tokio::test]
 async fn an_acp_agent_gets_the_instructions_when_its_process_opens_a_session() {
     let hosts = Hosts::new("instructions", Protocol::AcpV2, "fake-codex.mjs");
     let folder = Folder::new("instructions");

@@ -207,10 +207,10 @@ function describePrompt({ chat, versions, since, compared_with, missing, parts, 
     return [`${title}, ${name}:`, text, pages > 1 && `Page ${page} of ${pages}.${next}`].filter(Boolean).join("\n\n");
   }
   const kinds = [...Map.groupBy(parts ?? [], ({ kind }) => kind)].map(([kind, parts]) =>
-    [`${KINDS[kind]}:`, ...parts.map(({ name, characters }) => `- ${name} (${characters} characters)`)].join("\n"),
+    [`${KINDS[kind]}:`, ...[...Map.groupBy(parts, ({ name }) => name)].map(([name, same]) => `- ${name} (${describeSize(same)})`)].join("\n"),
   );
   const changes = versions.slice(1).map(({ since, changed }) =>
-    `- ${toLocal(since)}: ${changed.map(({ name }) => name).join(", ")}`,
+    `- ${toLocal(since)}: ${[...new Set(changed.map(({ name }) => name))].join(", ")}`,
   );
   return [
     describeChat(chat),
@@ -222,6 +222,12 @@ function describePrompt({ chat, versions, since, compared_with, missing, parts, 
   ]
     .filter(Boolean)
     .join("\n\n");
+}
+
+/** Parts with the same name are one for `--part`. */
+function describeSize(parts: { characters: number }[]): string {
+  const characters = parts.reduce((sum, part) => sum + part.characters, 0);
+  return `${parts.length > 1 ? `${parts.length} parts, ` : ""}${characters} characters`;
 }
 
 function refusal(message: string): Error {

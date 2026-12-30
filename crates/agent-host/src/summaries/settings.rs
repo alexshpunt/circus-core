@@ -12,6 +12,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::sync::watch;
 
 use super::models::small_model;
@@ -35,6 +36,9 @@ pub struct Settings {
     pub codemode_agents: Vec<String>,
     /// Which chats an agent finds with `hc history`.
     pub agents_read: Reads,
+    /// The options of a new session by the ID of the agent and of the option. One that is not here keeps the value of the
+    /// agent. The model and the effort are not here, because the user chooses them for each chat.
+    pub agent_options: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
 impl Default for Settings {
@@ -46,6 +50,7 @@ impl Default for Settings {
             provider_limits: true,
             codemode_agents: Vec::new(),
             agents_read: Reads::All,
+            agent_options: BTreeMap::new(),
         }
     }
 }

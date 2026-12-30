@@ -218,6 +218,29 @@ async fn an_agent_does_not_find_its_searches_but_the_output_of_a_terminal() {
 }
 
 #[tokio::test]
+async fn an_id_with_a_pipe_is_safe_in_a_shell() {
+    let core = Core::start("agent-pipe").await;
+    core.save(&core.own, &[call("call_1|fc_1/2", "lsof", "completed", "lamp", "2026-12-21T10:00:00.000Z")]);
+    assert_eq!(core.find(&["lamp"], json!({})).await, ["own/call_1%7Cfc_1/2"]);
+    let id = format!("fake/{}/call_1%7Cfc_1/2", core.own);
+    let shown = core.post("/history/show", json!({ "id": id })).await.unwrap();
+    assert_eq!(shown["step"]["id"], id);
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_search_tells_of_chats_without_a_known_project() {
+    let core = Core::start("agent-unknown").await;
+    let notes = |found: Value| found["notes"].as_array().unwrap().len();
+    let before = notes(core.search(&["lamp"], json!({})).await);
+    core.save("lost", &[message("user_message", "l1", "A lamp", "2026-12-21T10:00:00.000Z")]);
+    let found = core.search(&["lamp"], json!({})).await;
+    assert_eq!(found["count"], 0);
+    assert_eq!(notes(found), before + 1);
+    core.stop().await;
+}
+
+#[tokio::test]
 async fn closed_and_deleted_chats_stay_in_the_history_also_after_a_restart() {
     let core = Core::start("agent-gone").await;
     core.change(&json!({ "op": "remove", "id": "row-payments" }));
