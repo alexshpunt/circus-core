@@ -19,7 +19,8 @@ use super::{
     config::{Config, available_commands, set_command},
     dialogs::{Dialogs, Shown},
     events::{MANUAL, Translation, Translator, token_counts},
-    history,
+    history, limits,
+    limits::Limits,
     process::StartedPi,
     queue::{Accepted, Prompt, Queue, Withdrawal},
     rpc::{self, Rpc},
@@ -48,6 +49,7 @@ pub struct Session {
     rpc: Rpc,
     sink: Sink,
     switches: Switches,
+    limits: Arc<Limits>,
     /// Know the terminals of Pi. Without them the session tells nothing about its background work.
     keepers: Option<Keepers>,
     was_running: bool,
@@ -67,6 +69,8 @@ struct State {
     takes_audio: bool,
     /// Whether the bridge says that a subscription pays the model of this Pi.
     on_subscription: bool,
+    /// The provider whose limits the bridge told last.
+    limits_provider: Option<String>,
     title: Option<String>,
     /// The file that told the folder of the session.
     file: Option<String>,
@@ -109,6 +113,7 @@ impl Session {
         started: StartedPi,
         sink: Sink,
         switches: Switches,
+        limits: Arc<Limits>,
         keepers: Option<Keepers>,
     ) -> Arc<Self> {
         let StartedPi { rpc, output, past } = started;
@@ -124,6 +129,7 @@ impl Session {
             bridge: Bridge::default(),
             takes_audio: false,
             on_subscription: false,
+            limits_provider: None,
             title: None,
             file: None,
             last_entry: None,
@@ -139,7 +145,8 @@ impl Session {
             typed: Some(Vec::new()),
             background: None,
         };
-        let session = Arc::new(Self { id, rpc, sink, switches, keepers, was_running, state: Mutex::new(state) });
+        let session =
+            Arc::new(Self { id, rpc, sink, switches, limits, keepers, was_running, state: Mutex::new(state) });
         tokio::spawn(session.clone().read(output));
         if let Some(keepers) = &session.keepers {
             tokio::spawn(follow_background(Arc::downgrade(&session), keepers.terminals().follow()));
@@ -674,6 +681,15 @@ impl Session {
             self.log_event(record, past, None, false);
             if on_subscription != mem::replace(&mut state.on_subscription, on_subscription) {
                 tokio::spawn(self.clone().refresh(false));
+            }
+            return;
+        }
+        if let Some(told) = limits::told(&record) {
+            let seq = self.log_event(record, past, None, false);
+            // The ones from before this host are old, and the host asks for new ones.
+            if past.is_none() && self.switches.wants_limits() {
+                state.limits_provider = told["provider"].as_str().map(str::to_owned);
+                self.limits.take(&told, seq);
             }
             return;
         }

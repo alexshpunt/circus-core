@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{
     content::{MessageIds, MessageKind, to_blocks, to_user_blocks},
-    tools,
+    limits, tools,
 };
 use crate::convert::{
     meta::{COMPACTION_REASON, CUSTOM_TYPE, DURATION, FROM_EXTENSION, PARENT_CALL, TOKENS_BEFORE, add_meta},
@@ -452,7 +452,10 @@ impl Translator {
         self.last_stop = match text(&message["stopReason"]) {
             "length" => json!({ "stopReason": "max_tokens" }),
             "aborted" => json!({ "stopReason": "cancelled" }),
-            "error" => error_stop(message["errorMessage"].as_str().unwrap_or("The model call failed")),
+            "error" => match limits::used_up(message) {
+                Some(error) => json!({ "stopReason": "error", "error": error }),
+                None => error_stop(message["errorMessage"].as_str().unwrap_or("The model call failed")),
+            },
             _ => end_turn(),
         };
         if message["usage"]["totalTokens"].as_u64().unwrap_or_default() == 0 {

@@ -5,6 +5,7 @@
 // The answer to one with "half" ends in the middle of an emoji, as when a program cuts a text by its UTF-16 units.
 // "just past <count> <length>" first stores so many long messages, as if the session were old.
 // With the bridge, an extension takes voice messages after a change of the model, and a subscription pays the new model.
+// As the bridge, it tells the limits while the host wants them. Each model has a provider of its own there.
 // A compaction by itself keeps what follows from the last message on.
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
@@ -18,7 +19,7 @@ const sessionId = flag("--session-id");
 
 // The bridge of Circus registers its commands. The rest of an entry repeats what the bridge got.
 const isExtended = process.argv.includes("--extension");
-const bridge = ["circus-switch", "circus-send", "circus-fork", "circus-rewind", "circus-context"].map((name) => ({ name, source: "extension" }));
+const bridge = ["circus-switch", "circus-send", "circus-fork", "circus-rewind", "circus-context", "circus-limits"].map((name) => ({ name, source: "extension" }));
 
 const model = { provider: "fake", id: "small", name: "Small" };
 const large = { provider: "fake", id: "large", name: "Large", contextWindow: 272000, cost: { input: 1.25, output: 10, cacheRead: 0.1, cacheWrite: 0 }, input: ["text", "image"] };
@@ -148,6 +149,13 @@ function endRun() {
   print({ type: "agent_settled", aborted: false });
 }
 
+let wantsLimits = false;
+function tellLimits() {
+  const provider = answers.get_state.model.id;
+  const meters = [{ meterId: "session", label: "5 hours", window: "PT5H", usedPercent: 34, status: "ok" }];
+  if (wantsLimits) print({ type: "extension_ui_request", id: "l1", method: "setStatus", statusKey: "circus:limits", statusText: JSON.stringify({ provider, name: provider, pools: [{ poolId: "plan", label: "Plan", meters }] }) });
+}
+
 createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, type, ...rest } = JSON.parse(line);
   const respond = (data) => print({ type: "response", id, command: type, success: true, data });
@@ -162,6 +170,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     print({ type: "thinking_level_changed", level: "off" });
     if (isExtended) print({ type: "extension_ui_request", id: "v1", method: "setStatus", statusKey: "circus:voice", statusText: '{"message":true}' });
     if (isExtended) print({ type: "extension_ui_request", id: "s1", method: "setStatus", statusKey: "circus:subscription", statusText: "true" });
+    tellLimits();
     return respond(large);
   }
   if (type === "prompt" && settles) return;
@@ -191,6 +200,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "prompt" && rest.message.startsWith("/circus-context ")) {
     const { path } = JSON.parse(rest.message.slice("/circus-context ".length));
     writeFileSync(path, JSON.stringify({ used: 10, size: 100, parts: [{ kind: "talk", items: [{ name: "user", role: "user", tokens: 10, text: "Go" }] }] }));
+    return respond({ disposition: "handled" });
+  }
+  if (type === "prompt" && rest.message.startsWith("/circus-limits ")) {
+    wantsLimits = JSON.parse(rest.message.slice("/circus-limits ".length)).on ?? wantsLimits;
+    tellLimits();
     return respond({ disposition: "handled" });
   }
   if (type === "prompt" && rest.message.startsWith("/circus-")) {
