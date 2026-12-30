@@ -255,6 +255,8 @@ async fn a_close_first_reads_what_no_host_heard() {
     chats.folder.write("go-on");
     until("the end", || chats.folder.has("went-on")).await;
     let (next, address) = chats.next_host().await;
+    let known = Value::from(conversation(address, &helper).await).to_string();
+    assert!(!known.contains("two "), "a host heard it: {known}");
     let wanted = json!({ "terminal": helper["terminal"], "owner": owner["terminal"] }).to_string();
     assert_eq!(closed(&ask(address, "POST", "/helpers/closed", &wanted).await).len(), 1);
 
