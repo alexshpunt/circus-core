@@ -253,7 +253,8 @@ fn a_damaged_file_makes_no_backup() {
     let good = core.next_day();
     let page = "SELECT rootpage, page_size FROM sqlite_master, pragma_page_size WHERE name = 'plans'";
     let page = |database: &Connection| Ok(database.query_row(page, [], |row| Ok((row.get(0)?, row.get(1)?)))?);
-    let (number, size): (usize, usize) = core.work.read(page).unwrap();
+    let (number, size): (u32, u32) = core.work.read(page).unwrap();
+    let (number, size) = (number as usize, size as usize);
     core.restart(NEWER);
     let mut bytes = fs::read(core.file()).unwrap();
     bytes[(number - 1) * size..number * size].fill(b'x');
