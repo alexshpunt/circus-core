@@ -8,6 +8,7 @@ mod done;
 mod entries;
 mod files;
 mod helpers;
+mod installs;
 pub mod list;
 pub mod recordings;
 mod terminals;
@@ -203,6 +204,8 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/search", post(search))
         .route("/sessions/{session}/terminal", get(terminals::of_session))
         .route("/settings", get(tell_settings).put(change_settings))
+        .route("/installs", get(installs::list))
+        .route("/installs/{agent}", post(installs::start))
         .route("/shells", get(terminals::list_shells).post(terminals::start_shell))
         .route("/shells/{id}", delete(terminals::end_shell))
         .route("/terminals/{id}/attach", post(terminals::attach))

@@ -86,7 +86,7 @@ function shell() {
   const folder = readFileSync(`${cwd}/core`, "utf8");
   const terminal = join(folder, after("--label").match(/"id":"([^"]+)"/)[1]);
   const [name, value] = after("--label").split(/=(.*)/s);
-  const record = { address: terminal, labels: { [name]: value }, state: "live", cwd, output: "$" };
+  const record = { address: terminal, labels: { [name]: value }, state: "live", cwd, output: "$", keep: words.includes("--keep"), program };
   writeFileSync(terminal, JSON.stringify(record));
   tell(terminal, "created", record);
   console.log(JSON.stringify(record));
@@ -100,7 +100,7 @@ function tell(terminal, type, data) {
 const commands = {
   // The shell of the user has no program. Its folder is that of the events, because the test tells them there.
   run() {
-    if (end < 0) return shell();
+    if (end < 0 || after("--label").startsWith("circus.shell=")) return shell();
     const folder = `${program[2]}-terminals`;
     mkdirSync(folder, { recursive: true });
     const terminal = join(folder, `t${readdirSync(folder).length}`);
