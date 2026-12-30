@@ -261,7 +261,12 @@ async fn an_agent_reads_and_writes_only_what_its_project_opens() {
         (Some("web"), Reads::All, &["garden", "home", "kitchen", "shop", "web"], &["web"]),
         (Some("diary"), Reads::All, &["diary", "garden", "home", "kitchen", "shop", "web"], &["diary"]),
         (Some("home"), Reads::All, &["garden", "home", "kitchen", "personal", "shop", "web"], &["home", "personal"]),
-        (Some("kitchen"), Reads::All, &["garden", "home", "kitchen", "personal", "shop", "web"], &["kitchen", "personal"]),
+        (
+            Some("kitchen"),
+            Reads::All,
+            &["garden", "home", "kitchen", "personal", "shop", "web"],
+            &["kitchen", "personal"],
+        ),
         (None, Reads::All, &["garden", "home", "kitchen", "personal", "shop", "web"], &["personal"]),
         (Some("shop"), Reads::Project, &["shop", "web"], &["shop"]),
         (Some("web"), Reads::Own, &["web"], &["web"]),
@@ -299,7 +304,8 @@ async fn a_clown_reads_all_that_the_user_did_not_close_for_it() {
     let core = Core::start("memory-clown").await;
     let view = core.list.view(Vec::new(), Vec::new()).unwrap();
     let stranger = Caller::Agent(Chat { agent: "fake".to_owned(), session: "not in the list".to_owned() });
-    let clown = |private: &[&str]| Caller::Clown { private: private.iter().map(|id| (*id).to_owned()).collect::<HashSet<_>>() };
+    let clown =
+        |private: &[&str]| Caller::Clown { private: private.iter().map(|id| (*id).to_owned()).collect::<HashSet<_>>() };
     for (caller, reads_diary, uses_personal) in [
         (Caller::User, true, true),
         (clown(&["diary"]), true, true),

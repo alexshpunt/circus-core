@@ -91,6 +91,30 @@ you repeat work: `hc history search port 5432 --own` looks only in your own chat
 user lets you read. All words have to be in the same place, so take few and exact ones, such as an error text or a file
 name. `hc history show <id>` shows a result with the steps around it. In an answer, `[words](#step-<id>)` is a link to it.
 
+### Use the memory
+
+The memory has what agents and your user stored for later: decisions, facts and lessons of each project. Each chat of the
+project can read it. When you begin a task, look for its subject: `hc memory search payment retry`. It names each record in
+one line, and `hc memory show m12` gives the whole text.
+
+Store what another chat needs and cannot see in the code, such as why something was decided, or what failed. Do not store
+the state of your work, or what the code or the history of Git tells already.
+
+```sh
+hc memory search payment retry
+hc memory ls
+hc memory add "Retries" --catalog payments --kind decision --summary "Every retry of a payment uses the same order ID" \
+  --text "A new ID on a retry charged a test customer two times. Source: src/pay.ts and the test of 2026-12-24."
+hc memory edit m12 --version 1798650000000000 --summary "..."
+```
+
+A summary must say the fact itself, because others decide by it if they read on. When a record is wrong, correct it, and do
+not add a second one. A change needs the `version` that you read: if another agent changed the record meanwhile, nothing is
+stored, and you read it again. Your user sees each change in your chat and can undo it.
+
+You write only to your own project. The personal memory of your user is open only where your user permits it, and a private
+project is closed to all others.
+
 ### An agent without a chat
 
 `hc agents start` works on this machine and for the four agents above. For another agent program, for a template of
@@ -263,6 +287,8 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents rename <title>` | Names your own chat |
 | `hc agents done` | Tells your user that the task is finished |
 | `hc history search <words>`, `hc history show <id>` | Finds what happened in the chats of your user, shows it with the steps around it |
+| `hc memory search <words>`, `hc memory show <id>` | Finds and reads what agents and your user stored for later |
+| `hc memory add <name>`, `hc memory edit <id>` | Stores a decision, a fact or a lesson for all chats of your project, corrects or moves one |
 | `hc history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
 | `hc browser <args>` | Uses web pages in a browser of your own. `hc browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
 | `hc codemode [args]` | Runs JavaScript that reads and changes files, runs commands and asks language servers. `hc codemode` is its guide |

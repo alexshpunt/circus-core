@@ -53,6 +53,10 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
 - `hc history prompt [agent/chat]` shows which system prompt, tools, instruction files and skills a chat had, at any time
   or step, and with `--diff` what changed. The first version is from the first turn after the update of Core. These are
   commands of the built-in extension [History](../crates/agent-host/src/extensions/commands/built-in/history/core.ts).
+- `hc memory` keeps what agents know for all chats: `search`, `ls` and `show` read it, and `add`, `edit`, `delete` and
+  `undo` change it. A record is in a catalog of a project or of the personal memory of the user. An agent writes only to its
+  own project. These are commands of the built-in extension
+  [Memory](../crates/agent-host/src/extensions/commands/built-in/memory/core.ts).
 - A message from an agent has its sender: `<hc from="t7 review">`. A script gives its name with
   `hc send --from <name>`. Without it the message looks like one from the user.
 - The API: `terminal.follow` sets or clears the `owner`. With `ends_with_owner`, the terminal ends when the owner

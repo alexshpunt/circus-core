@@ -189,7 +189,10 @@ async fn correct(
     let WantedCorrection { by, target, part, new } = wanted;
     let change = move |shared: &Shared, reader: &Reader, by: Option<&Chat>| {
         let to = part.map(|part| shared.place(reader, Some(&part))).transpose()?;
-        Ok(shared.memory.correct(by, &shared.rights(reader).as_ref(), target, to.as_ref(), new).map_err(|error| failure(target, error))?)
+        Ok(shared
+            .memory
+            .correct(by, &shared.rights(reader).as_ref(), target, to.as_ref(), new)
+            .map_err(|error| failure(target, error))?)
     };
     waiting(move || shared.write(&by, change)).await.map(Json)
 }
@@ -499,6 +502,7 @@ fn failure(Target { number, .. }: Target, error: anyhow::Error) -> Failure {
     let Some(stale) = error.downcast_ref::<Stale>() else { return error.into() };
     let id = format!("m{number}");
     let now = stale.current.map(|version| format!(" Its version is now {version}.")).unwrap_or_default();
-    let message = format!("{id} changed after you read it, so nothing is stored.{now} Read it again: hc memory show {id}");
+    let message =
+        format!("{id} changed after you read it, so nothing is stored.{now} Read it again: hc memory show {id}");
     Failure { status: StatusCode::CONFLICT, message }
 }
