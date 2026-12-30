@@ -16,7 +16,7 @@ use crate::{
     connection::Connection,
     journal::{Direction, Entry},
     keeper::{Keepers, Knock},
-    options::choose,
+    options::{can_change, choose},
 };
 
 /// An agent can load many extensions and servers at its start.
@@ -134,8 +134,16 @@ impl Host {
         let session = opened["sessionId"].as_str().unwrap_or_default().to_owned();
         // The other options can depend on the model.
         let model = wanted.model.iter().map(|model| ("model", model));
-        let options = model.chain(wanted.options.iter().map(|(name, value)| (name.as_str(), value)));
-        if let Err(failure) = set_options(&connection, &session, opened["configOptions"].take(), options).await {
+        let options = wanted.options.iter().map(|(name, value)| (name.as_str(), value));
+        let set = async {
+            let mut known = set_options(&connection, &session, opened["configOptions"].take(), model).await?;
+            // A fork goes on with the values of its owner.
+            if !wanted.fork {
+                known = self.set_usual_options(&connection, agent, &session, known).await;
+            }
+            set_options(&connection, &session, known, options).await
+        };
+        if let Err(failure) = set.await {
             // A helper with another model than asked for is of no use.
             let _ = connection.ask("session/close", json!({ "sessionId": session }), OPEN_LIMIT).await;
             return Err(failure);
@@ -148,6 +156,21 @@ impl Host {
         keepers.set_owner(&session, wanted.owner.as_deref())?;
         self.announce_helper(agent, &session)?;
         Ok(Helper { agent: agent.clone(), session, terminal, untitled_because })
+    }
+
+    /// Sets what the user chose for every new session of this agent. A value that the agent does not take is no reason to
+    /// refuse the helper.
+    async fn set_usual_options(&self, connection: &Connection, agent: &str, session: &str, mut known: Value) -> Value {
+        for (id, value) in self.settings.get().agent_options.get(agent).into_iter().flatten() {
+            if !can_change(&known, id, value) {
+                continue;
+            }
+            match set_option(connection, session, id, value).await {
+                Ok(now) => known = now,
+                Err(failure) => eprintln!("A helper starts without an option of the user: {}", failure.message),
+            }
+        }
+        known
     }
 
     /// The windows ask for the list again.
@@ -178,15 +201,20 @@ async fn set_options(
     session: &str,
     mut known: Value,
     wanted: impl Iterator<Item = (&str, &String)>,
-) -> Result<(), Failure> {
+) -> Result<Value, Failure> {
     for (name, value) in wanted {
         let (id, value) = choose(&known, name, value).map_err(Failure::refused)?;
-        let kind = if value.is_boolean() { "boolean" } else { "id" };
-        let params = json!({ "sessionId": session, "configId": id, "type": kind, "value": value });
-        let mut set = connection.ask("session/set_config_option", params, OPEN_LIMIT).await?;
-        known = set["configOptions"].take();
+        known = set_option(connection, session, &id, &value).await?;
     }
-    Ok(())
+    Ok(known)
+}
+
+/// Returns all options as they are now.
+async fn set_option(connection: &Connection, session: &str, id: &str, value: &Value) -> Result<Value, Failure> {
+    let kind = if value.is_boolean() { "boolean" } else { "id" };
+    let params = json!({ "sessionId": session, "configId": id, "type": kind, "value": value });
+    let mut set = connection.ask("session/set_config_option", params, OPEN_LIMIT).await?;
+    Ok(set["configOptions"].take())
 }
 
 impl Failure {

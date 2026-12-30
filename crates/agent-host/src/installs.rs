@@ -19,6 +19,8 @@ pub struct Installed {
     program: Option<String>,
     /// That of the agent itself. `None` if nobody asked for it, or if the program does not start or tells no version.
     version: Option<String>,
+    /// That of the agent inside its adapter, which the chats use. `None` for an agent without an adapter.
+    pub chat_version: Option<String>,
     /// What [`shell_command`] runs, so that the user can run it too.
     command: String,
 }
@@ -81,7 +83,7 @@ pub async fn look(agent: &str, with_version: bool) -> Option<Installed> {
         _ => None,
     };
     let program = program.or_else(|| adapters::of_user(agent)).map(|path| path.to_string_lossy().into_owned());
-    Some(Installed { id: agent.to_owned(), program, version, command })
+    Some(Installed { id: agent.to_owned(), program, version, chat_version: None, command })
 }
 
 async fn version_of(program: &Path) -> Option<String> {

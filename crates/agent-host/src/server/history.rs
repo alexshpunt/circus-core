@@ -23,7 +23,7 @@ use super::{Cancel, Failure, Host};
 use crate::{
     context::{Change, Kind, Prompt},
     history::{ClosedChat, Conversation, Hit, Place, PromptVersion, Search, Step, Writer},
-    list::{Caller, Chat, LEFT_OUT, List, Reads, View},
+    list::{Access, Caller, Chat, LEFT_OUT, List, Reads, View},
     waiting::waiting,
 };
 
@@ -37,6 +37,9 @@ const PART_CHARS: usize = 8000;
 /// The steps around it only show what happened.
 const SHORT_CHARS: usize = 300;
 const NAME_CHARS: usize = 60;
+
+/// Stands for a pipe in the ID of a step, because a shell would start another command there.
+const TOLD_PIPE: &str = "%7C";
 
 pub struct Shared {
     pub(super) host: Arc<Host>,
@@ -84,7 +87,7 @@ struct Answer {
     count: usize,
     chats: usize,
     /// Why there can be more that this agent does not see.
-    notes: Vec<&'static str>,
+    notes: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -273,7 +276,8 @@ impl Shared {
             Moment::Start => return Ok(&versions[0]),
             Moment::Time(time) => *time,
             Moment::Step(name) => {
-                let id = name.trim_start_matches("#step-").strip_prefix(&format!("{}/{}/", of.agent, of.session));
+                let id = name.trim_start_matches("#step-").replace(TOLD_PIPE, "|");
+                let id = id.strip_prefix(&format!("{}/{}/", of.agent, of.session));
                 let found = id.map(|id| self.host.store.around(of, id, 0, 0)).transpose()?.flatten();
                 let found = found.ok_or_else(|| Failure::refused(format!("This chat has no step {name}")))?;
                 let time = found.step.time.as_str().and_then(|time| time.parse().ok());
@@ -305,11 +309,14 @@ impl Shared {
         self.host.save_all();
         let reader = self.reader(wanted.terminal.as_deref())?;
         let limit = wanted.limit.unwrap_or(LIMIT).min(MAX_LIMIT);
+        let all = self.host.store.conversations()?.into_iter().map(|(agent, session)| Chat { agent, session });
+        let all: Vec<_> = all.collect();
+        let notes = reader.notes_about(&all);
         let search = Search {
             words: wanted.words.clone(),
             messages: !wanted.failed,
             steps: !wanted.messages,
-            sessions: self.places(&reader, wanted)?,
+            sessions: self.places(&reader, all, wanted, &notes)?,
             limit,
             since: wanted.since,
             until: wanted.until,
@@ -335,15 +342,21 @@ impl Shared {
             if !told.contains_key(&chat) {
                 told.insert(chat.clone(), self.tell_chat(&reader, &chat)?);
             }
-            hit.id = format!("{}/{}/{}", chat.agent, chat.session, hit.id);
+            hit.id = told_id(&chat.agent, &chat.session, &hit.id);
             Ok(Told { chat: told[&chat].clone(), hit })
         });
         let hits = hits.collect::<Result<_>>()?;
-        Ok(Answer { hits, count, chats, notes: reader.notes() })
+        Ok(Answer { hits, count, chats, notes })
     }
 
     /// The conversations that the agent can read and that it asks for.
-    fn places(&self, reader: &Reader, wanted: &Wanted) -> Result<Vec<Place>, Failure> {
+    fn places(
+        &self,
+        reader: &Reader,
+        all: Vec<Chat>,
+        wanted: &Wanted,
+        notes: &[String],
+    ) -> Result<Vec<Place>, Failure> {
         let own = match &reader.caller {
             Caller::Agent(chat) => Some(chat),
             _ => None,
@@ -351,8 +364,7 @@ impl Shared {
         if wanted.own && own.is_none() {
             return Err(Failure::refused("You are not in a chat of Circus"));
         }
-        let all = self.host.store.conversations()?.into_iter().map(|(agent, session)| Chat { agent, session });
-        let open: Vec<_> = all.filter(|chat| reader.can_read(chat)).collect();
+        let open = all.into_iter().filter(|chat| reader.can_read(chat));
         let has = |name: &str, part: &str| name.to_lowercase().contains(&part.to_lowercase());
         let is_wanted = |chat: &Chat| {
             (!wanted.own || own == Some(chat))
@@ -367,9 +379,9 @@ impl Shared {
                         || reader.title_of(chat).is_some_and(|name| has(name, part))
                 })
         };
-        let places: Vec<_> = open.into_iter().filter(is_wanted).collect();
+        let places: Vec<_> = open.filter(is_wanted).collect();
         if places.is_empty() && (wanted.agent.is_some() || wanted.project.is_some() || wanted.chat.is_some()) {
-            let notes: String = reader.notes().iter().map(|note| format!(" {note}")).collect();
+            let notes: String = notes.iter().map(|note| format!(" {note}")).collect();
             return Err(Failure::refused(format!("No chat that you can read fits the filters.{notes}")));
         }
         Ok(places.into_iter().map(|Chat { agent, session }| Place { agent, session, before: None }).collect())
@@ -400,7 +412,8 @@ impl Shared {
     }
 
     fn show(&self, wanted: &WantedStep) -> Result<Value, Failure> {
-        let mut parts = wanted.id.trim_start_matches("#step-").splitn(3, '/');
+        let id = wanted.id.trim_start_matches("#step-").replace(TOLD_PIPE, "|");
+        let mut parts = id.splitn(3, '/');
         let (Some(agent), Some(session), Some(id)) = (parts.next(), parts.next(), parts.next()) else {
             return Err(Failure::refused("The ID of a step is AGENT/CHAT/STEP, as `hc history search` prints it"));
         };
@@ -424,7 +437,7 @@ impl Shared {
         let part = wanted.part.unwrap_or(1);
         let tell = |step: &Step, text: String| {
             json!({
-                "id": format!("{agent}/{session}/{}", step.id),
+                "id": told_id(agent, session, &step.id),
                 "from": step.from,
                 "title": step.title,
                 "failed": step.failed,
@@ -454,6 +467,14 @@ impl Reader {
     fn title_of(&self, chat: &Chat) -> Option<&str> {
         let name = self.view.name_of(chat).filter(|name| !name.is_empty());
         name.or_else(|| self.closed.get(chat)?.as_deref())
+    }
+
+    /// Also tells how many of these chats nobody can check. An older host forgot the project of a deleted chat.
+    fn notes_about(&self, chats: &[Chat]) -> Vec<String> {
+        let unknown = chats.iter().filter(|chat| self.view.chat(&self.caller, chat) == Access::Unknown).count();
+        let unknown = (self.reads == Reads::All && unknown > 0)
+            .then(|| format!("Chats left out because it is not known if their project is private: {unknown}."));
+        self.notes().into_iter().map(str::to_owned).chain(unknown).collect()
     }
 
     fn notes(&self) -> Vec<&'static str> {
@@ -514,6 +535,11 @@ fn whole_text(step: &Step) -> String {
         other => other.to_string(),
     };
     [input, step.text.clone()].into_iter().filter(|text| !text.trim().is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+/// The ID of a step as an agent writes it into a command. The steps of Codex and Pi can have a pipe in their IDs.
+fn told_id(agent: &str, session: &str, step: &str) -> String {
+    format!("{agent}/{session}/{step}").replace('|', TOLD_PIPE)
 }
 
 /// The start of the text in one line.
