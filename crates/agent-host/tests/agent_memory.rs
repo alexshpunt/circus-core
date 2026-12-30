@@ -33,7 +33,8 @@ const TOPICS: &[Topic] = &[MEMORY];
 ///   kitchen
 /// ```
 struct Core {
-    hosts: Hosts,
+    /// Its folder goes away with it.
+    _hosts: Hosts,
     settings: Arc<SettingsFile>,
     store: Arc<Store>,
     list: Arc<List>,
@@ -65,7 +66,8 @@ impl Core {
         let wanted = json!({ "folder": folder, "agent": "fake" }).to_string();
         let chat: Value = serde_json::from_str(&ask(address, "POST", "/helpers", &wanted).await).unwrap();
         let text = |name: &str| chat[name].as_str().unwrap().to_owned();
-        let core = Self { hosts, settings, store, list, address, own: text("session"), terminal: text("terminal") };
+        let core =
+            Self { _hosts: hosts, settings, store, list, address, own: text("session"), terminal: text("terminal") };
         for (project, parent, fields) in [
             ("shop", None, json!({})),
             ("web", Some("shop"), json!({})),
@@ -256,7 +258,8 @@ async fn an_agent_reads_and_writes_only_what_its_project_opens() {
     }
     all.push(("personal", core.add("personal", json!({ "part": "personal" })).await));
 
-    let cases: [(Option<&str>, Reads, &[&str], &[&str]); 9] = [
+    type Case<'a> = (Option<&'a str>, Reads, &'a [&'a str], &'a [&'a str]);
+    let cases: [Case; 9] = [
         (Some("shop"), Reads::All, &["garden", "home", "kitchen", "shop", "web"], &["shop"]),
         (Some("web"), Reads::All, &["garden", "home", "kitchen", "shop", "web"], &["web"]),
         (Some("diary"), Reads::All, &["diary", "garden", "home", "kitchen", "shop", "web"], &["diary"]),
