@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::{
     agent_process::AgentProcess,
-    convert::sink::{Failure, Outcome},
+    convert::sink::{AUTH_REQUIRED, Failure, Outcome},
     entries::{Entries, Outline},
     journal::{AgentLog, Direction, Entry},
     waiting::waiting,
@@ -227,6 +227,12 @@ impl Rpc {
     fn calls(&self) -> std::sync::MutexGuard<'_, HashMap<String, Call>> {
         self.calls.lock().expect("no code panics while it holds the calls")
     }
+}
+
+/// Why Pi did not take a message. Pi has no code for a missing login, so its words have to tell it.
+pub fn refusal(error: String) -> Failure {
+    let needs_login = error.starts_with("No API key found") || error.contains("Use /login");
+    if needs_login { Failure::new(AUTH_REQUIRED, error) } else { Failure::internal(error) }
 }
 
 /// A copy of the answer with the number of its entries in their place. The answer of a failed command has none.
