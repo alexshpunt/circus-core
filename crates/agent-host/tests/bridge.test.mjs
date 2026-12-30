@@ -10,6 +10,13 @@ import bridge from "../src/extensions/bridge.js";
 function createPi() {
   let commands, listeners, events;
   const entries = [], statuses = [];
+  // The model of the session and its sign-in.
+  const model = { provider: "fake" }, signIn = {};
+  const modelRegistry = {
+    isUsingOAuth: () => !!signIn.oauth,
+    getProvider: () => ({ auth: { oauth: { isSubscription: signIn.isSubscription } } }),
+  };
+  const ctx = { model, modelRegistry };
   const ui = { setStatus: (key, text) => statuses.push([key, text]) };
   const load = () => {
     commands = new Map();
@@ -26,9 +33,12 @@ function createPi() {
   return {
     load,
     entries,
-    statuses,
+    signIn,
+    told: (name) => statuses.filter(([key]) => key === name).map(([, text]) => text),
+    forget: () => statuses.splice(0),
+    changeModel: () => listeners.get("model_select")({ model }, ctx),
     declareVoice: (voice) => events.get("circus:voice")(voice),
-    start: (mode) => listeners.get("session_start")({}, { mode, ui }),
+    start: (mode) => listeners.get("session_start")({}, { ...ctx, mode, ui }),
     write: (source, text) => listeners.get("input")({ source, text }),
     startMessage: (role, text, timestamp) =>
       listeners.get("message_start")({ message: { role, content: [{ type: "text", text }], timestamp } }),
@@ -44,11 +54,11 @@ function createPi() {
         rmSync(folder, { recursive: true });
       }
     },
-    turn: (name, on, instructions) => commands.get("circus-switch")(JSON.stringify({ name, on, instructions })),
+    turn: (name, on, instructions) => commands.get("circus-switch")(JSON.stringify({ name, on, instructions }), ctx),
     toModel: (messages) => listeners.get("context")({ messages })?.messages ?? messages,
     sectionsAfter(sections) {
       const systemPromptOptions = { sections: { ...sections } };
-      listeners.get("before_agent_start")({ systemPromptOptions });
+      listeners.get("before_agent_start")({ systemPromptOptions }, ctx);
       return systemPromptOptions.sections;
     },
   };
@@ -102,31 +112,54 @@ test("a lost message of an extension does not claim the same words of the user",
 });
 
 test("the host learns whether an extension takes voice messages, also before and after the start of the session", () => {
-  const yes = ["circus:voice", '{"message":true}'], no = ["circus:voice", undefined];
+  const yes = '{"message":true}', no = undefined;
   const pi = createPi();
   pi.declareVoice({ message: true });
-  assert.deepEqual(pi.statuses, [], "nobody listens yet");
+  assert.deepEqual(pi.told("circus:voice"), [], "nobody listens yet");
   pi.start("rpc");
   pi.declareVoice({ message: false });
   pi.load();
   pi.start("rpc");
-  assert.deepEqual(pi.statuses, [yes, no, no]);
+  assert.deepEqual(pi.told("circus:voice"), [yes, no, no]);
 });
 
 test("a new host learns again that an extension takes voice messages", async () => {
   const pi = createPi();
   pi.start("rpc");
   pi.declareVoice({ message: true });
-  pi.statuses.length = 0;
+  pi.forget();
   await pi.turn("board", true, "");
-  assert.deepEqual(pi.statuses, [["circus:voice", '{"message":true}']]);
+  assert.deepEqual(pi.told("circus:voice"), ['{"message":true}']);
 });
 
-test("a terminal shows no status line about the voice", () => {
+test("the host learns whether a subscription pays the model, also after a change of the model or of the sign-in", async () => {
+  const pi = createPi(), next = () => {
+    const told = pi.told("circus:subscription");
+    pi.forget();
+    return told;
+  };
+  pi.start("rpc");
+  assert.deepEqual(next(), [undefined], "an API key");
+  Object.assign(pi.signIn, { oauth: true, isSubscription: false });
+  pi.changeModel();
+  assert.deepEqual(next(), [undefined], "a sign-in that is no subscription");
+  pi.signIn.isSubscription = true;
+  pi.changeModel();
+  assert.deepEqual(next(), ["true"]);
+  pi.sectionsAfter();
+  assert.deepEqual(next(), [], "nothing changed");
+  await pi.turn("board", true, "");
+  assert.deepEqual(next(), ["true"], "a new host");
+  pi.signIn.oauth = false;
+  pi.sectionsAfter();
+  assert.deepEqual(next(), [undefined], "the user signed out");
+});
+
+test("a terminal shows no status line", () => {
   const pi = createPi();
   pi.start("tui");
   pi.declareVoice({ message: true });
-  assert.deepEqual(pi.statuses, []);
+  assert.deepEqual([...pi.told("circus:voice"), ...pi.told("circus:subscription")], []);
 });
 
 test("a model that does not hear gets the words of a recording, and one that hears gets the recording again", () => {

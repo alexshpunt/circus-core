@@ -3,7 +3,7 @@
 // "jump <folder>" first moves the session to that folder. After one with "more", an extension and then the user in
 // the terminal write a message each, in the same millisecond. One that starts with "just" is a turn without work.
 // The answer to one with "half" ends in the middle of an emoji, as when a program cuts a text by its UTF-16 units.
-// With the bridge, an extension takes voice messages after a change of the model.
+// With the bridge, an extension takes voice messages after a change of the model, and a subscription pays the new model.
 // A compaction by itself keeps what follows from the last message on.
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
@@ -160,6 +160,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     answers.get_state = { ...answers.get_state, model: large, thinkingLevel: "off" };
     print({ type: "thinking_level_changed", level: "off" });
     if (isExtended) print({ type: "extension_ui_request", id: "v1", method: "setStatus", statusKey: "circus:voice", statusText: '{"message":true}' });
+    if (isExtended) print({ type: "extension_ui_request", id: "s1", method: "setStatus", statusKey: "circus:subscription", statusText: "true" });
     return respond(large);
   }
   if (type === "prompt" && settles) return;
