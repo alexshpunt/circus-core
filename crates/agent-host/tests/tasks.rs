@@ -1,0 +1,459 @@
+//! The tasks of the agents and the steps of their work, through the requests of `hc tasks` and `hc todo`.
+
+mod common;
+
+use std::{net::SocketAddr, sync::Arc};
+
+use agent_host::{
+    agents::Protocol,
+    extensions::Extensions,
+    history::Store,
+    journal::Journal,
+    list::List,
+    schema::Schema,
+    server::{self, Host},
+    summaries::SettingsFile,
+    tasks::{TASKS, Tasks},
+    work::Work,
+};
+use serde_json::{Value, json};
+use tokio::{
+    net::TcpListener,
+    time::{Duration, Instant, sleep},
+};
+
+use common::{
+    exchange,
+    hosts::{Folder, Hosts, PATIENCE, until},
+    records,
+};
+
+/// The project `shop` with the chats that a test starts, and the private project `diary`.
+struct Core {
+    hosts: Hosts,
+    folder: Folder,
+    runs: Vec<Running>,
+}
+
+/// A host. The next one has the same files, as after a restart.
+struct Running {
+    host: Arc<Host>,
+    list: Arc<List>,
+    journal: Arc<Journal>,
+    address: SocketAddr,
+}
+
+struct Agent {
+    session: String,
+    terminal: String,
+}
+
+impl Core {
+    async fn start(name: &'static str) -> Self {
+        let hosts = Hosts::new(name, Protocol::PiRpc, "fake-pi.mjs");
+        let mut core = Self { hosts, folder: Folder::new(name), runs: Vec::new() };
+        core.next_host().await;
+        for (project, is_private) in [("shop", false), ("diary", true)] {
+            let fields = json!({ "name": project, "private": is_private });
+            core.change(&json!({ "op": "add", "id": project, "kind": "project", "fields": fields }));
+        }
+        core
+    }
+
+    async fn next_host(&mut self) {
+        if let Some(last) = self.runs.last() {
+            last.host.leave_all().await;
+        }
+        let file = |name: &str| self.folder.0.join(name);
+        let journal = Arc::new(Journal::create(&file(&format!("journal-{}", self.runs.len()))).unwrap());
+        let settings = Arc::new(SettingsFile::open(&file("settings.json")).unwrap());
+        let store = Arc::new(Store::open(&file("history.sqlite")).unwrap());
+        let list = Arc::new(List::new(file("list.sqlite")));
+        let work = Arc::new(Work::new(file("work.sqlite"), &[TASKS], journal.clone()));
+        let agent = self.hosts.agent();
+        let tasks = Arc::new(Tasks::new(work, list.clone(), store.clone(), agent.keepers.clone()));
+        tokio::spawn(tasks.clone().follow());
+        let schema = Arc::new(Schema::pinned());
+        let host = Arc::new(Host::new(vec![agent], Extensions::default(), journal.clone(), schema, store, settings));
+        let router = server::router(host.clone()).merge(server::tasks::router(tasks));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, server::service(router)).await });
+        self.runs.push(Running { host, list, journal, address });
+    }
+
+    fn now(&self) -> &Running {
+        self.runs.last().unwrap()
+    }
+
+    fn change(&self, change: &Value) {
+        let operation = json!({ "id": uuid::Uuid::now_v7().to_string(), "name": "test", "changes": [change] });
+        self.now().list.change(serde_json::from_value(operation).unwrap()).unwrap();
+    }
+
+    fn set_archived(&self, name: &str, is_archived: bool) {
+        self.change(&json!({ "op": "set", "id": name, "fields": { "parked": is_archived } }));
+    }
+
+    /// The status line of a refusal and its body, or the answer.
+    async fn send(&self, method: &str, path: &str, body: &str) -> Result<Value, (u16, String)> {
+        let answer = exchange(self.now().address, method, path, "", body).await;
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+        if status == 200 { Ok(serde_json::from_str(body).unwrap_or_default()) } else { Err((status, body.to_owned())) }
+    }
+
+    async fn open(&self, owner: Option<&Agent>) -> Agent {
+        let wanted = json!({ "folder": self.folder.0, "agent": "fake", "owner": owner.map(|owner| &owner.terminal) });
+        let chat = self.send("POST", "/helpers", &wanted.to_string()).await.unwrap();
+        let text = |name: &str| chat[name].as_str().unwrap().to_owned();
+        Agent { session: text("session"), terminal: text("terminal") }
+    }
+
+    /// A chat of the user in the list. Its row has its name as the ID.
+    async fn chat(&self, name: &str, project: &str) -> Agent {
+        let agent = self.open(None).await;
+        self.change(&json!({
+            "op": "add", "id": name, "kind": "chat", "parent": project, "identity": identity(&agent.session),
+            "fields": { "name": name },
+        }));
+        agent
+    }
+
+    async fn ask(&self, agent: &Agent, path: &str, mut request: Value) -> Result<Value, (u16, String)> {
+        request["terminal"] = json!(agent.terminal);
+        self.send("POST", path, &request.to_string()).await
+    }
+
+    async fn add(&self, agent: &Agent, task: Value) -> Value {
+        self.ask(agent, "/tasks/new", json!({ "wanted": task })).await.unwrap()
+    }
+
+    async fn edit(&self, agent: &Agent, number: &str, edit: Value) -> Result<Value, (u16, String)> {
+        self.ask(agent, "/tasks/edit", json!({ "number": number, "wanted": edit })).await
+    }
+
+    async fn take(&self, agent: &Agent, number: &str) -> Result<Value, (u16, String)> {
+        self.ask(agent, "/tasks/take", json!({ "number": number })).await
+    }
+
+    async fn own(&self, agent: &Agent) -> Value {
+        self.ask(agent, "/tasks/own", json!({})).await.unwrap()
+    }
+
+    /// The texts and states of the steps.
+    async fn todo(&self, agent: &Agent, wanted: Value) -> Vec<String> {
+        steps(&self.ask(agent, "/todo", json!({ "wanted": wanted })).await.unwrap()["steps"])
+    }
+
+    /// The numbers of the found tasks.
+    async fn find(&self, agent: &Agent, filter: Value) -> Vec<String> {
+        let found = self.ask(agent, "/tasks/find", json!({ "wanted": filter })).await.unwrap();
+        numbers(&found["tasks"])
+    }
+
+    /// As a window reads it: the status and the name of the chat.
+    async fn task(&self, number: &str) -> (String, Option<String>) {
+        let task = self.send("GET", &format!("/tasks/{number}"), "").await.unwrap();
+        (task["status"].as_str().unwrap().to_owned(), task["chat"]["name"].as_str().map(str::to_owned))
+    }
+
+    async fn until_task(&self, number: &str, expected: (&str, Option<&str>)) {
+        let expected = (expected.0.to_owned(), expected.1.map(str::to_owned));
+        let start = Instant::now();
+        while self.task(number).await != expected {
+            assert!(start.elapsed() < PATIENCE, "{:?} is not {expected:?}", self.task(number).await);
+            sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    async fn message(&self, message: Value) {
+        exchange(self.now().address, "POST", "/agents/fake/messages", "", &message.to_string()).await;
+    }
+
+    async fn resume(&self, agent: &Agent) {
+        let params = json!({ "sessionId": agent.session, "cwd": self.folder.0, "mcpServers": [] });
+        self.message(json!({ "jsonrpc": "2.0", "id": "resume", "method": "session/resume", "params": params })).await;
+    }
+
+    /// The agent ends by itself with an error, in the middle of its work.
+    async fn crash(&self, agent: &Agent) {
+        let params = json!({ "sessionId": agent.session, "prompt": [{ "type": "text", "text": "Go" }] });
+        self.message(json!({ "jsonrpc": "2.0", "id": "go", "method": "session/prompt", "params": params })).await;
+        let question = || {
+            let of_chat = |message: &Value| {
+                message["method"] == "elicitation/create" && message["params"]["sessionId"] == agent.session.as_str()
+            };
+            records(&self.now().journal).into_iter().map(|record| record["message"].clone()).find(of_chat)
+        };
+        until("the question", || question().is_some()).await;
+        let refusal = json!({ "action": "decline" });
+        self.message(json!({ "jsonrpc": "2.0", "id": question().unwrap()["id"], "result": refusal })).await;
+    }
+
+    async fn stop(&self) {
+        exchange(self.now().address, "POST", "/agents/fake/stop", "", "").await;
+    }
+}
+
+fn identity(session: &str) -> String {
+    json!(["", "fake", session]).to_string()
+}
+
+fn numbers(tasks: &Value) -> Vec<String> {
+    tasks.as_array().unwrap().iter().map(|task| task["number"].as_str().unwrap().to_owned()).collect()
+}
+
+fn steps(steps: &Value) -> Vec<String> {
+    let line = |step: &Value| format!("{} {}", step["text"].as_str().unwrap(), step["state"].as_str().unwrap());
+    steps.as_array().unwrap().iter().map(line).collect()
+}
+
+const WORKING: &str = "working";
+
+#[tokio::test]
+async fn a_task_has_one_chat_and_a_chat_has_one_task() {
+    let core = Core::start("tasks-one").await;
+    let (pay, cart) = (core.chat("Pay", "shop").await, core.chat("Cart", "shop").await);
+    let number = |task: Value| task["number"].as_str().unwrap().to_owned();
+    let first = number(core.add(&pay, json!({ "title": "Card numbers" })).await);
+    let second = number(core.add(&pay, json!({ "title": "Receipts" })).await);
+    assert_eq!((first.as_str(), second.as_str()), ("SHO-1", "SHO-2"));
+
+    assert_eq!(core.take(&pay, &first).await.unwrap()["is_yours"], true);
+    assert_eq!(core.task(&first).await, (WORKING.to_owned(), Some("Pay".to_owned())));
+    let (status, message) = core.take(&cart, &first).await.unwrap_err();
+    assert_eq!(status, 409);
+    assert!(message.contains("Pay"), "{message}");
+    let (status, message) = core.take(&pay, &second).await.unwrap_err();
+    assert_eq!(status, 400);
+    assert!(message.contains(&first), "{message}");
+
+    core.ask(&pay, "/tasks/leave", json!({})).await.unwrap();
+    core.take(&cart, &first).await.unwrap();
+    core.take(&pay, &second).await.unwrap();
+    assert_eq!(core.take(&cart, "SHO-9").await.unwrap_err().0, 404);
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn only_its_agent_finishes_a_task_and_only_with_a_verification() {
+    let core = Core::start("tasks-end").await;
+    let (pay, cart) = (core.chat("Pay", "shop").await, core.chat("Cart", "shop").await);
+    core.add(&pay, json!({ "title": "Card numbers" })).await;
+    core.take(&pay, "SHO-1").await.unwrap();
+
+    core.edit(&cart, "SHO-1", json!({ "status": "done" })).await.unwrap_err();
+    core.ask(&cart, "/tasks/end", json!({ "as": "done", "verification": "I saw it" })).await.unwrap_err();
+    core.ask(&pay, "/tasks/end", json!({ "as": "done" })).await.unwrap_err();
+    core.ask(&pay, "/tasks/end", json!({ "as": "done", "verification": "  " })).await.unwrap_err();
+    assert_eq!(core.task("SHO-1").await.0, WORKING);
+
+    let done = core.ask(&pay, "/tasks/end", json!({ "as": "done", "verification": "All tests pass" })).await.unwrap();
+    assert_eq!((&done["status"], &done["verification"]), (&json!("done"), &json!("All tests pass")));
+    assert_eq!((&done["chat"], &done["ended_by"]), (&Value::Null, &json!("Pay")));
+    core.take(&cart, "SHO-1").await.unwrap_err();
+
+    // Someone opens it again. The next agent cancels it, and this needs a reason.
+    core.edit(&cart, "SHO-1", json!({ "status": "next" })).await.unwrap();
+    core.take(&cart, "SHO-1").await.unwrap();
+    core.ask(&cart, "/tasks/end", json!({ "as": "canceled", "reason": "" })).await.unwrap_err();
+    core.ask(&cart, "/tasks/end", json!({ "as": "canceled", "reason": "Nobody pays" })).await.unwrap();
+    assert_eq!(core.task("SHO-1").await, ("canceled".to_owned(), None));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_text_changes_only_with_the_version_that_the_agent_read() {
+    let core = Core::start("tasks-text").await;
+    let (pay, cart) = (core.chat("Pay", "shop").await, core.chat("Cart", "shop").await);
+    let read = core.add(&pay, json!({ "title": "Card numbers", "state": "Begun" })).await["version"].clone();
+
+    core.edit(&pay, "SHO-1", json!({ "state": "Half", "version": read })).await.unwrap();
+    let late = core.edit(&cart, "SHO-1", json!({ "state": "Mine", "version": read })).await.unwrap_err();
+    assert_eq!(late.0, 409);
+    assert_eq!(core.edit(&cart, "SHO-1", json!({ "state": "Mine" })).await.unwrap_err().0, 400);
+    // Another field and an empty text need no version, and nothing is lost by an addition.
+    core.edit(&cart, "SHO-1", json!({ "priority": "urgent", "findings": "Slow" })).await.unwrap();
+    let task = core.edit(&cart, "SHO-1", json!({ "state": "And more", "append": true })).await.unwrap();
+    assert_eq!((&task["state"], &task["findings"]), (&json!("Half\nAnd more"), &json!("Slow")));
+
+    core.edit(&cart, "SHO-1", json!({ "title": "New", "state": "Mine", "version": read })).await.unwrap_err();
+    let task = core.ask(&pay, "/tasks/read", json!({ "number": "sho-1" })).await.unwrap();
+    assert_eq!((&task["title"], &task["priority"]), (&json!("Card numbers"), &json!("urgent")));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn the_steps_of_a_chat_move_into_the_task_that_it_takes() {
+    let core = Core::start("tasks-steps").await;
+    let (pay, cart) = (core.chat("Pay", "shop").await, core.chat("Cart", "shop").await);
+    core.todo(&pay, json!({ "do": "add", "texts": ["Look", "Build", "Test"] })).await;
+    core.todo(&pay, json!({ "do": "start", "step": 1 })).await;
+    core.todo(&pay, json!({ "do": "done", "steps": [1] })).await;
+    core.todo(&pay, json!({ "do": "start", "step": 2 })).await;
+    let steps_now = core.todo(&pay, json!({ "do": "start", "step": 3 })).await;
+    assert_eq!(steps_now, ["Look done", "Build next", "Test now"], "one step at a time");
+    core.ask(&pay, "/todo", json!({ "wanted": { "do": "start", "step": 4 } })).await.unwrap_err();
+    core.ask(&pay, "/todo", json!({ "wanted": { "do": "add", "texts": [" "] } })).await.unwrap_err();
+
+    core.add(&cart, json!({ "title": "Card numbers" })).await;
+    core.take(&cart, "SHO-1").await.unwrap();
+    core.todo(&cart, json!({ "do": "add", "texts": ["Ask the bank"] })).await;
+    core.ask(&cart, "/tasks/leave", json!({})).await.unwrap();
+    assert!(core.todo(&cart, Value::Null).await.is_empty(), "they stay with the task");
+
+    let all = ["Ask the bank next", "Look done", "Build next", "Test now"];
+    assert_eq!(steps(&core.take(&pay, "SHO-1").await.unwrap()["todo"]), all);
+    assert_eq!(core.todo(&pay, Value::Null).await, all);
+    let left = core.todo(&pay, json!({ "do": "remove", "steps": [1, 3] })).await;
+    assert_eq!(left, ["Look done", "Test now"]);
+    core.todo(&pay, json!({ "do": "edit", "step": 2, "text": "Test all" })).await;
+    let added = core.todo(&pay, json!({ "do": "add", "texts": ["Write"], "after": 1 })).await;
+    assert_eq!(added, ["Look done", "Write next", "Test all now"]);
+    assert_eq!(core.todo(&pay, json!({ "do": "undone", "steps": [1] })).await[0], "Look next");
+    assert!(core.todo(&pay, json!({ "do": "done_all" })).await.iter().all(|step| step.ends_with("done")));
+
+    let window = core.send("GET", &format!("/todo?agent=fake&session={}", pay.session), "").await.unwrap();
+    assert_eq!(steps(&window["task"]["todo"]).len(), 3);
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_task_is_free_while_its_chat_is_in_the_archive() {
+    let core = Core::start("tasks-archive").await;
+    let (pay, cart) = (core.chat("Pay", "shop").await, core.chat("Cart", "shop").await);
+    core.add(&pay, json!({ "title": "Card numbers", "state": "Half" })).await;
+    core.take(&pay, "SHO-1").await.unwrap();
+    core.todo(&pay, json!({ "do": "add", "texts": ["Test"] })).await;
+
+    core.set_archived("Pay", true);
+    core.until_task("SHO-1", ("next", None)).await;
+    // Nobody took it, so it goes back.
+    core.set_archived("Pay", false);
+    core.until_task("SHO-1", (WORKING, Some("Pay"))).await;
+
+    core.set_archived("Pay", true);
+    core.until_task("SHO-1", ("next", None)).await;
+    let task = core.take(&cart, "SHO-1").await.unwrap();
+    assert_eq!((&task["state"], steps(&task["todo"])), (&json!("Half"), vec!["Test next".to_owned()]));
+    core.set_archived("Pay", false);
+    let own = core.own(&pay).await;
+    assert_eq!((&own["task"], &own["former"]["chat"]["name"]), (&Value::Null, &json!("Cart")));
+
+    core.change(&json!({ "op": "remove", "id": "Cart" }));
+    core.until_task("SHO-1", ("next", None)).await;
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_task_is_free_after_a_crash_and_returns_with_the_agent() {
+    let core = Core::start("tasks-crash").await;
+    let pay = core.chat("Pay", "shop").await;
+    core.add(&pay, json!({ "title": "Card numbers" })).await;
+    core.take(&pay, "SHO-1").await.unwrap();
+
+    core.crash(&pay).await;
+    core.until_task("SHO-1", ("next", None)).await;
+    core.resume(&pay).await;
+    core.until_task("SHO-1", (WORKING, Some("Pay"))).await;
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_chat_that_sleeps_and_one_with_a_new_session_keep_their_tasks() {
+    let mut core = Core::start("tasks-sleep").await;
+    let (pay, cart) = (core.chat("Pay", "shop").await, core.chat("Cart", "shop").await);
+    for (agent, number) in [(&pay, "SHO-1"), (&cart, "SHO-2")] {
+        core.add(agent, json!({ "title": "Something" })).await;
+        core.take(agent, number).await.unwrap();
+    }
+    let close = json!({ "jsonrpc": "2.0", "id": 9, "method": "session/close", "params": { "sessionId": pay.session } });
+    let files = core.hosts.files();
+    core.message(close).await;
+    until("the end of the agent", || core.hosts.files() < files).await;
+    core.change(&json!({ "op": "set", "id": "Cart", "identity": identity("after-clear") }));
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(core.task("SHO-1").await, (WORKING.to_owned(), Some("Pay".to_owned())));
+    assert_eq!(core.task("SHO-2").await, (WORKING.to_owned(), Some("Cart".to_owned())));
+    let window = core.send("GET", "/todo?agent=fake&session=after-clear", "").await.unwrap();
+    assert_eq!(window["task"]["number"], "SHO-2");
+
+    core.next_host().await;
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(core.task("SHO-1").await, (WORKING.to_owned(), Some("Pay".to_owned())));
+    assert_eq!(core.task("SHO-2").await, (WORKING.to_owned(), Some("Cart".to_owned())));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_running_agent_knows_its_task_after_a_restart_of_the_host() {
+    let mut core = Core::start("tasks-restart").await;
+    let pay = core.chat("Pay", "shop").await;
+    core.add(&pay, json!({ "title": "Card numbers", "state": "Half" })).await;
+    core.take(&pay, "SHO-1").await.unwrap();
+    core.todo(&pay, json!({ "do": "add", "texts": ["Test"] })).await;
+
+    core.next_host().await;
+    let own = core.own(&pay).await;
+    assert_eq!((&own["task"]["number"], &own["task"]["state"]), (&json!("SHO-1"), &json!("Half")));
+    assert_eq!(steps(&own["task"]["todo"]), ["Test next"]);
+    // A chat that the user deletes while no host runs.
+    core.change(&json!({ "op": "remove", "id": "Pay" }));
+    core.next_host().await;
+    core.until_task("SHO-1", ("next", None)).await;
+    core.resume(&pay).await;
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_helper_reads_the_task_of_its_owner_and_takes_none() {
+    let core = Core::start("tasks-helper").await;
+    let pay = core.chat("Pay", "shop").await;
+    let helper = core.open(Some(&pay)).await;
+    core.add(&pay, json!({ "title": "Card numbers" })).await;
+    core.take(&helper, "SHO-1").await.unwrap_err();
+    core.take(&pay, "SHO-1").await.unwrap();
+
+    let own = core.own(&helper).await;
+    assert_eq!((&own["is_helper"], &own["task"]["number"]), (&json!(true), &json!("SHO-1")));
+    core.ask(&helper, "/tasks/end", json!({ "as": "done", "verification": "It works" })).await.unwrap_err();
+    // Its steps are its own.
+    core.todo(&helper, json!({ "do": "add", "texts": ["Read"] })).await;
+    assert!(core.todo(&pay, Value::Null).await.is_empty());
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_finds_the_tasks_that_it_can_see() {
+    let core = Core::start("tasks-find").await;
+    let (pay, diary) = (core.chat("Pay", "shop").await, core.chat("Notes", "diary").await);
+    core.add(&pay, json!({ "title": "Card numbers", "priority": "low", "description": "The bank wants Tokens" })).await;
+    core.add(&pay, json!({
+        "title": "Receipts", "priority": "high", "label": ["Print", "print"], "milestone": "Beta", "blocked_by": ["SHO-1"],
+    })).await;
+    core.add(&pay, json!({ "title": "Loose", "project": "none", "status": "backlog" })).await;
+    core.add(&diary, json!({ "title": "My tokens" })).await;
+
+    assert_eq!(core.find(&pay, json!({})).await, ["SHO-2", "SHO-1"], "the most important one first");
+    assert_eq!(core.find(&pay, json!({ "label": ["PRINT"], "milestone": "beta" })).await, ["SHO-2"]);
+    assert_eq!(core.find(&pay, json!({ "words": ["tokens", "bank"] })).await, ["SHO-1"]);
+    assert_eq!(core.find(&pay, json!({ "project": "none", "status": ["backlog"] })).await, ["TASK-1"]);
+    assert_eq!(core.find(&pay, json!({ "all": true, "words": ["tokens"] })).await, ["SHO-1"]);
+    assert_eq!(core.find(&diary, json!({ "all": true, "words": ["tokens"] })).await.len(), 2);
+    let found = core.ask(&pay, "/tasks/find", json!({ "wanted": { "all": true, "limit": 1 } })).await.unwrap();
+    assert_eq!((numbers(&found["tasks"]).len(), &found["count"]), (1, &json!(3)));
+    assert_eq!(found["notes"].as_array().unwrap().len(), 1, "it says that something is missing");
+    assert_eq!(core.ask(&pay, "/tasks/read", json!({ "number": "DIA-1" })).await.unwrap_err().0, 404);
+    core.ask(&pay, "/tasks/find", json!({ "wanted": { "statuss": [] } })).await.unwrap_err();
+
+    // Both ends show the link, and a circle is refused.
+    let first = core.ask(&pay, "/tasks/read", json!({ "number": "SHO-1" })).await.unwrap();
+    assert_eq!(numbers(&first["blocks"]), ["SHO-2"]);
+    core.edit(&pay, "SHO-1", json!({ "blocked_by": ["SHO-2"] })).await.unwrap_err();
+    let second = core.edit(&pay, "SHO-2", json!({ "unlink": ["SHO-1"], "unlabel": ["Print"] })).await.unwrap();
+    assert_eq!((numbers(&second["blocked_by"]).len(), &second["labels"]), (0, &Value::Null));
+    let windows = core.send("GET", "/tasks", "").await.unwrap();
+    assert_eq!(windows["tasks"].as_array().unwrap().len(), 4, "the user sees everything");
+    core.stop().await;
+}
