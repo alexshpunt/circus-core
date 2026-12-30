@@ -131,15 +131,6 @@ pub fn end_group(process: u32) {
     }
 }
 
-/// The name that the user gave the machine.
-pub fn machine_name() -> String {
-    let mut name = [0_u8; 256];
-    // SAFETY: the system writes at most so many bytes into the array, and the last one stays 0.
-    unsafe { libc::gethostname(name.as_mut_ptr().cast(), name.len() - 1) };
-    let end = name.iter().position(|byte| *byte == 0).unwrap_or(name.len());
-    String::from_utf8_lossy(&name[..end]).into_owned()
-}
-
 /// Names the present start of the machine. Empty where the system does not tell it.
 pub fn machine_start() -> String {
     let id = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();

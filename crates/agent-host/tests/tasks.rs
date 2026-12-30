@@ -526,8 +526,8 @@ async fn the_chats_of_all_inner_projects_share_one_list_until_a_project_is_priva
     let paint = core.add(&door, json!({ "title": "Paint the door" })).await;
     assert_eq!(paint["project"], "door", "a new task belongs to the project of the chat");
     let paint = paint["number"].as_str().unwrap().to_owned();
-    assert_eq!(core.find(&window, json!({})).await, [paint.clone()]);
-    assert_eq!(core.find(&window, json!({ "project": "shop" })).await, [paint.clone()]);
+    assert_eq!(core.find(&window, json!({})).await, [paint.as_str()]);
+    assert_eq!(core.find(&window, json!({ "project": "shop" })).await, [paint.as_str()]);
     assert!(core.find(&window, json!({ "project": "window" })).await.is_empty());
     let shared_in = async || core.send("GET", "/tasks", "").await.unwrap()["tasks"][0]["shared_in"].clone();
     assert_eq!(shared_in().await, "shop");

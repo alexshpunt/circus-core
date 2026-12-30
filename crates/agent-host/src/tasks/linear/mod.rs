@@ -94,6 +94,8 @@ pub struct CopyChange {
     project: Option<String>,
     /// The Linear project, for a project that is not connected.
     to: Option<String>,
+    /// How many tasks go to Linear at once, as the user saw it. The copy starts only with the right number.
+    confirm: Option<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -102,6 +104,16 @@ pub struct CopyState {
     /// The name of the Linear project. Nothing if the project has none.
     pub linear: Option<String>,
     pub copies: bool,
+    /// What the copy would send at once. It is there while the copy waits for the user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sends: Option<Sends>,
+}
+
+/// The number and the title of each task.
+#[derive(Debug, Serialize)]
+pub struct Sends {
+    pub new: Vec<String>,
+    pub changed: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -180,24 +192,46 @@ impl Tasks {
             let message = format!("The project {} is private, so it has no copy in Linear", place.name);
             return Err(Refused::wrong(message));
         }
-        if let (Some(true), Some(to)) = (change.copies, &change.to) {
-            let (workspace, found) = self.linear_project(&place.folder, to).await?;
-            let (tasks, place) = (self.clone(), place.clone());
-            waiting(move || tasks.work.change(&TASKS, |change| connect(change, &place, &workspace, &found))).await?;
-        }
+        let to = match (change.copies, &change.to) {
+            (Some(true), Some(to)) => Some(self.linear_project(&place.folder, to).await?),
+            _ => None,
+        };
         waiting(move || {
-            self.work.change(&TASKS, |database| {
-                if let Some(copies) = change.copies {
-                    let set = "UPDATE task_linear_projects SET copies = ? WHERE project = ?";
-                    if database.execute(set, params![copies, place.project])? == 0 && copies {
-                        let way = "Name one with --to, or import one with `hc tasks import`";
-                        return Err(Refused::wrong(format!("{} has no project in Linear. {way}", place.name)));
+            let reader = self.agent(None)?;
+            let mut preview = None;
+            let done = self.work.change(&TASKS, |database| {
+                if let Some((workspace, found)) = &to {
+                    connect(database, &place, workspace, found)?;
+                }
+                let links = links(database)?;
+                let link = links.iter().find(|link| link.project == place.project);
+                let was_on = link.is_some_and(|link| link.copies);
+                let linear = link.map(|link| link.name.clone());
+                let state = |copies, sends| CopyState { project: place.name.clone(), linear, copies, sends };
+                let Some(copies) = change.copies else { return Ok(state(was_on, None)) };
+                if copies && link.is_none() {
+                    let way = "Name one with --to, or import one with `hc tasks import`";
+                    return Err(Refused::wrong(format!("{} has no project in Linear. {way}", place.name)));
+                }
+                if copies && !was_on {
+                    let tasks = copy::unsent(database, &reader, &links, &place.project)?;
+                    if change.confirm != Some(tasks.len()) {
+                        let (new, changed): (Vec<_>, Vec<_>) = tasks.into_iter().partition(|task| task.is_new);
+                        let names = |tasks: Vec<copy::Unsent>| {
+                            tasks.into_iter().map(|task| format!("{} {}", task.number, task.title)).collect()
+                        };
+                        preview = Some(state(false, Some(Sends { new: names(new), changed: names(changed) })));
+                        // It takes back the connection too, so nothing stays if the user says no.
+                        anyhow::bail!("the copy waits for the user");
                     }
                 }
-                let link = links(database)?.into_iter().find(|link| link.project == place.project);
-                let copies = link.as_ref().is_some_and(|link| link.copies);
-                Ok(CopyState { project: place.name, linear: link.map(|link| link.name), copies })
-            })
+                database.execute(
+                    "UPDATE task_linear_projects SET copies = ? WHERE project = ?",
+                    params![copies, place.project],
+                )?;
+                Ok(state(copies, None))
+            });
+            preview.map_or(done, Ok)
         })
         .await
     }

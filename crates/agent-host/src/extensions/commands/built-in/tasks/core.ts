@@ -44,7 +44,12 @@ type Full = Brief &
 type Own = { task: Full | null; is_helper: boolean; todo: Step[]; former: Brief | null };
 type Found = { tasks: Brief[]; count: number; notes: string[] };
 type Imported = { project: string; linear: string; added: number; known: number; renumbered: [string, string][] };
-type CopyState = { project: string; linear: string | null; copies: boolean };
+type CopyState = {
+  project: string;
+  linear: string | null;
+  copies: boolean;
+  sends?: { new: string[]; changed: string[] };
+};
 type Fields = Partial<Record<Text | "title" | "status" | "priority" | "reason" | "milestone" | "project", string>> &
   Partial<Record<"label" | "unlabel" | "blocks" | "blocked-by" | "related" | "unlink", string[]>> & {
     version?: string;
@@ -209,17 +214,23 @@ export default function tasks(core: Core) {
       return { text: lines.join("\n"), json: result };
     },
   });
-  core.addCommand<{ state?: string; project?: string; to?: string }>("tasks copy [state]", {
-    description: "Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it",
+  core.addCommand<{ state?: string; project?: string; to?: string; confirm?: string }>("tasks copy [state]", {
+    description: "Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it. `on` first shows what would go to Linear",
     options: {
       project: { value: "NAME", description: "The project of Circus (default: the project of your chat)" },
       to: { value: "PROJECT", description: "The Linear project, for a project without an import" },
+      confirm: { value: "COUNT", description: "Start the copy, after the user saw what it sends and agreed" },
     },
-    async run({ state, project, to }, context) {
+    async run({ state, project, to, confirm }, context) {
       check("state", state, ["on", "off"]);
       if (to !== undefined && state !== "on") throw refusal("--to needs `hc tasks copy on`");
+      if (confirm !== undefined && (state !== "on" || !/^\d+$/.test(confirm)))
+        throw refusal("--confirm needs `hc tasks copy on` and the number that it told");
       const copies = state && state === "on";
-      const result = await ask<CopyState>(context, "/tasks/copy", { wanted: { copies, project, to } });
+      const result = await ask<CopyState>(context, "/tasks/copy", {
+        wanted: { copies, project, to, confirm: confirm === undefined ? undefined : Number(confirm) },
+      });
+      if (result.sends) return { text: describeSends(result), json: result };
       const text = result.copies
         ? `Linear gets a copy of the tasks of ${result.project} in its project ${result.linear}, about a minute after a change.`
         : `Linear gets no copy of the tasks of ${result.project}.${result.linear ? " What is there already stays." : ""}`;
@@ -357,4 +368,17 @@ function describeOwn(own: Own, allLog: boolean): string {
 
 function refusal(message: string): Error {
   return Object.assign(new Error(message), { kind: "invalid_params", hint: "see `hc tasks --help` and `hc todo --help`" });
+}
+
+function describeSends({ project, linear, sends }: CopyState) {
+  const { new: added, changed } = sends!;
+  return [
+    `Nothing went to Linear yet. The copy of ${project} would send this to its project ${linear}:`,
+    `${added.length} new issues`,
+    ...added.map((task) => `- ${task}`),
+    `${changed.length} changed issues`,
+    ...changed.map((task) => `- ${task}`),
+    "Later it sends each change of a task about a minute after it.",
+    `Show this to the user. Only after a yes, run the same command with --confirm ${added.length + changed.length}.`,
+  ].join("\n");
 }

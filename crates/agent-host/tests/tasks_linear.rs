@@ -94,7 +94,15 @@ impl Circus {
         (done.added, done.known, done.renumbered)
     }
 
-    async fn copy(&self, change: Value) -> anyhow::Result<CopyState> {
+    /// Confirms what the copy would send at first, as the user does.
+    async fn copy(&self, mut change: Value) -> anyhow::Result<CopyState> {
+        let first = self.ask_for_copy(change.clone()).await?;
+        let Some(sends) = first.sends else { return Ok(first) };
+        change["confirm"] = json!(sends.new.len() + sends.changed.len());
+        self.ask_for_copy(change).await
+    }
+
+    async fn ask_for_copy(&self, change: Value) -> anyhow::Result<CopyState> {
         self.tasks.clone().change_copy(None, serde_json::from_value::<CopyChange>(change).unwrap()).await
     }
 
@@ -272,6 +280,37 @@ async fn linear_gets_a_copy_only_when_the_user_wants_it_and_one_request_for_many
     let sent = circus.sent();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["variables"]["id"], new["id"], "it changes the copy that is there");
+}
+
+#[tokio::test]
+async fn the_copy_waits_until_the_user_saw_what_it_sends() {
+    let circus = Circus::start("linear-confirm", &[issue(1, json!({})), issue(2, json!({}))]);
+    circus.import().await;
+    circus.edit("SHO-2", json!({ "state": "Half done" }));
+    let number = circus.add("shop", "Paint the door").brief.number;
+    let on = |count: Option<usize>| circus.ask_for_copy(json!({ "project": "shop", "copies": true, "confirm": count }));
+    let waits = on(None).await.unwrap();
+    let sends = waits.sends.unwrap();
+    assert!(!waits.copies);
+    assert_eq!((sends.new, sends.changed), (vec![format!("{number} Paint the door")], vec!["SHO-2 Task 2".to_owned()]));
+    circus.add("shop", "Paint the wall");
+    assert!(!on(Some(2)).await.unwrap().copies, "the user did not see the new task");
+    circus.tasks.clone().copy_changes().await.unwrap();
+    assert!(circus.sent().is_empty());
+    assert!(on(Some(3)).await.unwrap().copies);
+    circus.tasks.clone().copy_changes().await.unwrap();
+    assert_eq!(circus.sent().len(), 3);
+}
+
+#[tokio::test]
+async fn an_issue_that_linear_sends_to_github_gets_no_copy() {
+    let circus = Circus::start("linear-public", &[issue(1, json!({ "syncedWith": [{ "service": "github" }] }))]);
+    circus.import().await;
+    circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap();
+    circus.edit("SHO-1", json!({ "state": "The key is under the mat", "status": "backlog" }));
+    circus.tasks.clone().copy_changes().await.unwrap();
+    assert!(circus.sent().is_empty());
+    assert!(circus.show("SHO-1")["linear"]["fault"].as_str().unwrap().contains("github"));
 }
 
 #[tokio::test]

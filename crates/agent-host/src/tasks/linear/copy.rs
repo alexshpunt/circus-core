@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -22,9 +22,8 @@ use super::{
     links,
 };
 use crate::{
-    platform,
     tasks::{
-        Full, Priority, Status, TASKS, Tasks, now,
+        Full, Priority, Reader, Status, TASKS, Tasks, now,
         read::{Linked, full},
         steps::{Step, StepState},
     },
@@ -63,19 +62,64 @@ struct State {
 
 /// An issue as it is in Linear now.
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Known {
     url: String,
     #[serde(flatten)]
     content: Content,
+    /// The services that get each change of the issue, such as GitHub.
+    synced_with: Option<Vec<Service>>,
 }
 
-const KNOWN: &str = "url title description priority state { id }";
+#[derive(Deserialize)]
+struct Service {
+    service: String,
+}
+
+const KNOWN: &str = "url title description priority state { id } syncedWith { service }";
 
 struct Sent {
     url: String,
     in_step: InStep,
     /// The fields that somebody changed in Linear. The copy leaves them as they are.
     newer: Vec<&'static str>,
+}
+
+/// A task that Linear does not have, or not as it is now.
+pub(super) struct Unsent {
+    id: String,
+    version: i64,
+    pub number: String,
+    pub title: String,
+    pub is_new: bool,
+    /// Linear refused it a short time ago.
+    is_later: bool,
+}
+
+/// A task goes to the Linear project of its own project, or of the nearest one around it.
+pub(super) fn unsent(database: &Connection, reader: &Reader, links: &[Link], to: &str) -> Result<Vec<Unsent>> {
+    let goes_there = |project: &str| {
+        let shared = reader.view.shared_projects(project);
+        shared.into_iter().find(|id| links.iter().any(|link| link.project == **id)) == Some(to)
+    };
+    let mut find = database.prepare_cached(
+        "SELECT project, tasks.id, tasks.version, number, title, issue IS NULL, later IS NOT NULL AND later > ?
+        FROM tasks LEFT JOIN task_linear ON task_linear.id = tasks.id
+        WHERE tasks.version IS NOT sent ORDER BY tasks.id",
+    )?;
+    let read = |row: &Row| {
+        let task = Unsent {
+            id: row.get(1)?,
+            version: row.get(2)?,
+            number: row.get(3)?,
+            title: row.get(4)?,
+            is_new: row.get(5)?,
+            is_later: row.get(6)?,
+        };
+        Ok((row.get::<_, String>(0)?, task))
+    };
+    let found = find.query_map([now()], read)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(found.into_iter().filter(|(project, _)| goes_there(project)).map(|(_, task)| task).collect())
 }
 
 impl Tasks {
@@ -103,14 +147,6 @@ impl Tasks {
         let reader = self.agent(None)?;
         self.work.change(&TASKS, |change| {
             let links = links(change)?;
-            let mut find = change.prepare("SELECT DISTINCT project FROM tasks")?;
-            let projects = find.query_map([], |row| row.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
-            drop(find);
-            // A task goes to the Linear project of its own project, or of the nearest one around it.
-            let goes_to = |project: &String| {
-                let shared = reader.view.shared_projects(project);
-                shared.into_iter().find(|id| links.iter().any(|link| link.project == **id))
-            };
             for link in links.iter().filter(|link| link.copies) {
                 if is_private(&reader, &link.project) {
                     // It stays off when the project is open again: the user turns a copy on, and nothing else does.
@@ -118,20 +154,10 @@ impl Tasks {
                     change.execute(stop, [&link.project])?;
                     continue;
                 }
-                let parts: Vec<_> =
-                    projects.iter().filter(|project| goes_to(project) == Some(link.project.as_str())).collect();
-                let parts = serde_json::to_string(&parts)?;
-                let mut find = change.prepare_cached(
-                    "SELECT tasks.id, tasks.version FROM tasks LEFT JOIN task_linear ON task_linear.id = tasks.id
-                    WHERE project IN (SELECT value FROM json_each(?)) AND tasks.version IS NOT sent
-                        AND (later IS NULL OR later <= ?)
-                    ORDER BY tasks.id",
-                )?;
-                let found = find.query_map([&parts, &now()], |row| Ok((row.get(0)?, row.get(1)?)))?;
-                let found = found.collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
-                drop(find);
-                let next = found.into_iter().find(|(id, _)| !skipped.contains(id));
-                let Some((id, version)) = next else { continue };
+                let next = unsent(change, &reader, &links, &link.project)?
+                    .into_iter()
+                    .find(|task| !task.is_later && !skipped.contains(&task.id));
+                let Some(Unsent { id, version, .. }) = next else { continue };
                 // The ID is here before Linear hears of it, so a lost answer makes no second issue.
                 let add = "INSERT OR IGNORE INTO task_linear (id, version, issue, imported) VALUES (?, 1, ?, 0)";
                 change.execute(add, [&id, &Uuid::new_v4().to_string()])?;
@@ -167,6 +193,13 @@ impl Tasks {
         // A try before can have made it, and only its answer got lost.
         let there = if task.is_there || task.tries > 0 { self.issue(task).await? } else { None };
         match there {
+            // A public issue of GitHub would show the State of the task to everyone.
+            Some(Known { synced_with: Some(services), .. }) if !services.is_empty() => {
+                let names: Vec<_> = services.iter().map(|service| service.service.as_str()).collect();
+                let message =
+                    format!("Linear sends each change of this issue to {}, so it gets no copy", names.join(", "));
+                Err(Declined(message).into())
+            }
             Some(there) => self.update(task, state, there).await,
             None if task.is_there => Err(Declined("The issue is not in Linear any more".to_owned()).into()),
             None => self.create(task, state).await,
@@ -189,7 +222,7 @@ impl Tasks {
         let query = format!(
             "mutation($fields: IssueCreateInput!) {{ changed: issueCreate(input: $fields) {{ issue {{ {KNOWN} }} }} }}"
         );
-        let Known { url, content } = self.change(task, &query, json!({ "fields": fields })).await?;
+        let Known { url, content, .. } = self.change(task, &query, json!({ "fields": fields })).await?;
         let in_step = InStep { linear: content, status: brief.status, priority: brief.priority };
         Ok(Sent { url, in_step, newer: Vec::new() })
     }
@@ -197,7 +230,7 @@ impl Tasks {
     /// Changes only what is different, and nothing that is newer in Linear.
     async fn update(&self, task: &Waiting, state: Option<&str>, there: Known) -> Result<Sent> {
         let brief = &task.task.brief;
-        let Known { mut url, content: mut now } = there;
+        let Known { mut url, content: mut now, .. } = there;
         let mut in_step = task.in_step.clone().unwrap_or_else(|| InStep {
             linear: now.clone(),
             status: brief.status,
@@ -404,8 +437,6 @@ fn text_for_linear(task: &Full) -> String {
     for (name, part) in parts.iter().filter(|(_, part)| !part.is_empty()) {
         write!(text, "\n\n## {name}\n\n{part}").expect("a text takes everything");
     }
-    let machine = platform::machine_name();
-    write!(text, "\n\n---\n\nA copy from Circus on {machine}. A change here does not go back to Circus.")
-        .expect("a text takes everything");
+    text.push_str("\n\n---\n\nA copy from Circus. A change here does not go back to Circus.");
     text.trim_start().to_owned()
 }
