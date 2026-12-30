@@ -107,8 +107,10 @@ fn validate_manifest(m: &Manifest, version: Option<&str>, fork: bool) -> Result<
 fn curl(url: &str, to: &Path) -> Result<(), RpcError> {
     // A site can accept the connection and then send nothing. Such a try ends
     // after ten seconds, and `--retry` starts the download again.
+    let stall = std::env::var("HC_DOWNLOAD_STALL_S").ok().filter(|s| s.parse::<u32>().is_ok());
     let run = Command::new("curl")
-        .args(["-fsSL", "--retry", "3", "--connect-timeout", "10", "--speed-limit", "1000", "--speed-time", "10", "-o"])
+        .args(["-fsSL", "--retry", "3", "--connect-timeout", "10", "--speed-limit", "1000"])
+        .args(["--speed-time", stall.as_deref().unwrap_or("10"), "-o"])
         .arg(to)
         .arg(url)
         .output();

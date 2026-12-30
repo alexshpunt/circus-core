@@ -26,6 +26,36 @@ fn live_executable(pid: i64) -> PathBuf {
     PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..len]))
 }
 
+/// This build packed as a release, made once for all tests: each runs in its own process.
+/// Like a release it has no debug information, which on Linux is most of a debug build.
+fn archive() -> PathBuf {
+    let bin = std::fs::metadata(BIN).unwrap();
+    let built = bin.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let shared = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let packed = shared.join(format!("release-{built}-{}.tar.gz", bin.len()));
+    let lock = std::fs::File::create(shared.join("release.lock")).unwrap();
+    lock.lock().unwrap();
+    if packed.exists() {
+        return packed;
+    }
+    let dir = shared.join("release");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let program = dir.join("herdr-core");
+    std::fs::copy(BIN, &program).unwrap();
+    // On macOS this would break the signature.
+    if cfg!(target_os = "linux") {
+        assert!(Command::new("strip").arg("--strip-debug").arg(&program).status().unwrap().success());
+    }
+    let part = dir.join("part.tar.gz");
+    assert!(
+        Command::new("tar").arg("-czf").arg(&part).arg("-C").arg(&dir).arg("herdr-core").status().unwrap().success()
+    );
+    std::fs::rename(part, &packed).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    packed
+}
+
 /// A releases site with this build as `version`, for `targets`.
 struct Releases {
     root: PathBuf,
@@ -56,7 +86,6 @@ impl Releases {
         r.url = format!("http://127.0.0.1:{}", port.unwrap());
         let dir = r.root.join("core").join(version);
         std::fs::create_dir_all(&dir).unwrap();
-        let bin_dir = Path::new(BIN).parent().unwrap();
         for t in targets {
             let tar = dir.join(format!("herdr-core-{t}.tar.gz"));
             if cfg!(target_os = "macos") && t.starts_with("macos-") {
@@ -80,17 +109,7 @@ impl Releases {
                 }
                 continue;
             }
-            assert!(
-                Command::new("tar")
-                    .arg("-czf")
-                    .arg(&tar)
-                    .arg("-C")
-                    .arg(bin_dir)
-                    .arg("herdr-core")
-                    .status()
-                    .unwrap()
-                    .success()
-            );
+            std::fs::copy(archive(), tar).unwrap();
         }
         let out = Command::new(format!("{ROOT}/../../scripts/manifest"))
             .arg(&dir)
@@ -650,6 +669,7 @@ fn hc_update_repeats_a_download_that_hangs() {
     s.bin = dir.join("herdr-core");
     s.env.push(("PATH".into(), "/usr/bin:/bin".into()));
     s.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
+    s.env.push(("HC_DOWNLOAD_STALL_S".into(), "2".into()));
     let faults = r.root.join("faults");
 
     // The list gets no answer once, then the build stops in the middle once.
