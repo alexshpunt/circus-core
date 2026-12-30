@@ -49,7 +49,9 @@ impl Chats {
         let folder = Folder::new(name);
         let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
         let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
-        let (schema, store) = (Arc::new(Schema::pinned()), empty_history());
+        let schema = Arc::new(Schema::pinned());
+        // The search has connections of its own, so the history needs a file.
+        let store = Arc::new(Store::open(&folder.0.join("history.sqlite")).unwrap());
         let agents = vec![hosts.agent()];
         let host = Host::new(agents, Extensions::default(), journal.clone(), schema, store.clone(), settings);
         let host = Arc::new(host);
