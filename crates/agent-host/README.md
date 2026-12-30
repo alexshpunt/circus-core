@@ -44,6 +44,7 @@ The journal and the history hold your real messages. The errors of the host are 
 | [connection.rs](./src/connection.rs) | Runs one agent: the handshake and the messages in both directions |
 | [process.rs](./src/process.rs) | Runs a process that reads and writes lines, and ends it |
 | [spool.rs](./src/spool.rs) | Keeps bytes that the host needs only for a while: up to 1 MB in memory, the rest in a file |
+| [entries.rs](./src/entries.rs) | Gives the stored entries of a Pi session one at a time |
 | [history](./src/history) | Keeps the conversations of all agents for the screen |
 | [list](./src/list) | Keeps the projects and chats of all windows, with their order, names and drafts |
 | [agent_process.rs](./src/agent_process.rs) | Opens the process of a session: a kept one, or a child of the host |
@@ -203,6 +204,7 @@ The core does not put a chat to sleep by itself, because an idle agent can have 
 | --- | --- |
 | [mod.rs](./src/pi/mod.rs) | Answers the ACP requests and opens, forks and closes sessions |
 | [session.rs](./src/pi/session.rs) | Runs one session: its Pi process, prompts, options and events |
+| [stored_entries.rs](./src/pi/session/stored_entries.rs) | Uses the stored entries: the replay, the cursors, the tree and the way back |
 | [rpc.rs](./src/pi/rpc.rs) | Sends commands to Pi and finds their answers |
 | [events.rs](./src/pi/events.rs) | Translates each event of Pi. It has no process, so tests can call it alone |
 | [history.rs](./src/pi/history.rs) | Makes the replay and the session tree from the stored entries |

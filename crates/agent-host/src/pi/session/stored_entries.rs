@@ -5,7 +5,7 @@ use std::{mem, sync::Arc};
 
 use serde_json::{Value, json};
 
-use super::{Session, Translator, extensions, history};
+use super::{EXITED, Session, Translator, extensions, history};
 use crate::{
     convert::{
         meta::FIRST_KEPT,
@@ -43,6 +43,9 @@ impl Session {
         }
         let cause = stored.cause;
         let mut state = self.catch_up(cause);
+        if state.has_ended {
+            return Err(Failure::internal(EXITED));
+        }
         if replays {
             if !state.translator.is_running() {
                 for update in history::end_open_calls(&mut translator, &end) {
