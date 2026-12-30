@@ -1,0 +1,428 @@
+//! What an agent and a window read of the tasks.
+
+use std::collections::HashMap;
+
+use anyhow::Result;
+use rusqlite::{Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+
+use super::{
+    NO_PROJECT, Priority, Reader, Status, Tasks, head, record_of,
+    steps::{self, Step, StepState},
+    word,
+};
+use crate::list::{Chat, LEFT_OUT};
+
+const QUOTE_CHARS: usize = 160;
+const LIMIT: usize = 50;
+const COLUMNS: &str = "tasks.id, number, project, title, status, priority, reason, milestone, labels, changed,
+    task_chats.agent, task_chats.session";
+/// The names of the texts, in the order of the columns.
+const TEXTS: [&str; 5] = ["description", "state", "findings", "deviations", "verification"];
+
+/// A task in a list.
+#[derive(Clone, Debug, Serialize)]
+pub struct Brief {
+    pub id: String,
+    pub number: String,
+    pub title: String,
+    pub status: Status,
+    pub priority: Priority,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub milestone: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    /// The name. Nothing for a task that is in none.
+    pub project: Option<String>,
+    /// The row of the project in the list.
+    pub project_id: Option<String>,
+    /// The chat that works on it.
+    pub chat: Option<Holder>,
+    pub changed: String,
+    /// How many steps are done, and all of them.
+    pub steps: (usize, usize),
+    /// The open tasks that must end first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waits_for: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Holder {
+    pub name: String,
+    pub agent: String,
+    pub session: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Linked {
+    pub number: String,
+    pub title: String,
+    pub status: Status,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Entry {
+    pub time: String,
+    pub by: String,
+    pub text: String,
+}
+
+/// A task with everything.
+#[derive(Debug, Serialize)]
+pub struct Full {
+    #[serde(flatten)]
+    pub brief: Brief,
+    /// Whether the reader works on it.
+    pub is_yours: bool,
+    pub description: String,
+    pub state: String,
+    pub findings: String,
+    pub deviations: String,
+    pub verification: String,
+    /// Of the texts above.
+    pub version: i64,
+    pub todo: Vec<Step>,
+    pub blocks: Vec<Linked>,
+    pub blocked_by: Vec<Linked>,
+    pub related: Vec<Linked>,
+    pub log: Vec<Entry>,
+    pub created: String,
+    pub ended: Option<String>,
+    pub ended_by: Option<String>,
+}
+
+/// What the chat of the reader works on.
+#[derive(Debug, Serialize)]
+pub struct Own {
+    /// Of the owner, if the reader is a helper.
+    pub task: Option<Full>,
+    pub is_helper: bool,
+    /// The steps of the chat itself. A task has its own.
+    pub todo: Vec<Step>,
+    /// The task that the chat had before it was closed or its agent stopped.
+    pub former: Option<Brief>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Filter {
+    /// All of them must be in the task.
+    words: Vec<String>,
+    /// Without one, all open ones, or any for a search.
+    status: Vec<Status>,
+    label: Vec<String>,
+    milestone: Option<String>,
+    /// The name or the ID. Without it, the project of the reader.
+    project: Option<String>,
+    /// The tasks of all projects.
+    all: bool,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Found {
+    pub tasks: Vec<Hit>,
+    /// Also those over the limit.
+    pub count: usize,
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Hit {
+    #[serde(flatten)]
+    pub brief: Brief,
+    /// The text around the first word, for a search.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+}
+
+impl Tasks {
+    pub fn show(&self, reader: &Reader, number: &str) -> Result<Full> {
+        self.work.read(|database| {
+            let task = head(database, reader, number)?;
+            full(database, reader, &task.id)
+        })
+    }
+
+    /// For the agent that asks without a number.
+    pub fn show_own(&self, reader: &Reader) -> Result<Own> {
+        // A chat that just opened can have its task again.
+        self.settle()?;
+        self.work.read(|database| {
+            let is_helper = reader.owner.is_some();
+            let mut own = Own { task: None, is_helper, todo: Vec::new(), former: None };
+            if let Some(owner) = &reader.owner {
+                own.task = task_of(database, reader, owner)?;
+            }
+            let Some(chat) = reader.chat() else { return Ok(own) };
+            if let Some((record, _)) = record_of(database, chat)? {
+                own.todo = steps::list(database, &record)?;
+                let find = "SELECT lost FROM task_chats WHERE id = ?";
+                let lost: Option<String> = database.query_row(find, [&record], |row| row.get(0))?;
+                own.former = match lost {
+                    Some(id) => brief(database, reader, &id)?.map(|(brief, _)| brief),
+                    None => None,
+                };
+            }
+            if !is_helper {
+                own.task = task_of(database, reader, chat)?;
+            }
+            Ok(own)
+        })
+    }
+
+    pub fn find(&self, reader: &Reader, filter: &Filter) -> Result<Found> {
+        self.settle()?;
+        let project = if filter.all { None } else { Some(reader.project(filter.project.as_deref())?) };
+        let words: Vec<_> =
+            filter.words.iter().flat_map(|words| words.split_whitespace()).map(str::to_lowercase).collect();
+        let is_wanted = |brief: &Brief| {
+            let status = match filter.status.as_slice() {
+                [] => !words.is_empty() || brief.status.is_open(),
+                wanted => wanted.contains(&brief.status),
+            };
+            let same = |one: &str, other: &str| one.to_lowercase() == other.to_lowercase();
+            let labels = filter.label.iter().all(|label| brief.labels.iter().any(|own| same(own, label)));
+            let milestone = filter.milestone.as_ref().is_none_or(|milestone| same(milestone, &brief.milestone));
+            status && labels && milestone
+        };
+        let (mut hits, count) = self.work.read(|database| {
+            let find = format!(
+                "SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat WHERE ?1 IS NULL OR project = ?1"
+            );
+            let mut find = database.prepare_cached(&find)?;
+            let found = find.query_map([&project], |row| Stored::read(row))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut access = HashMap::new();
+            let mut hits = Vec::new();
+            for stored in found {
+                let sees = access.entry(stored.project.clone()).or_insert_with_key(|project| reader.can_see(project));
+                if !*sees {
+                    continue;
+                }
+                let brief = stored.brief(database, reader)?;
+                if !is_wanted(&brief) {
+                    continue;
+                }
+                if words.is_empty() {
+                    hits.push(Hit { brief, quote: None });
+                } else if let Some(quote) = quote(database, &brief, &words)? {
+                    hits.push(Hit { brief, quote: Some(quote) });
+                }
+            }
+            let count = hits.len();
+            Ok((hits, count))
+        })?;
+        // The tasks in work come first, and the oldest one of the same priority.
+        let place = |status| match status {
+            Status::Working => 0,
+            Status::Next => 1,
+            Status::Backlog => 2,
+            Status::Done => 3,
+            Status::Canceled => 4,
+        };
+        hits.sort_by_cached_key(|Hit { brief, .. }| (place(brief.status), brief.priority, brief.id.clone()));
+        hits.truncate(filter.limit.unwrap_or(LIMIT));
+        let is_left_out = reader.view.has_closed_to(&reader.caller);
+        Ok(Found { tasks: hits, count, notes: is_left_out.then(|| LEFT_OUT.to_owned()).into_iter().collect() })
+    }
+
+    /// All tasks for a window, also the finished ones.
+    pub fn list(&self) -> Result<Vec<Brief>> {
+        let reader = self.user()?;
+        self.work.read(|database| {
+            let find = format!(
+                "SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat ORDER BY tasks.id"
+            );
+            let mut find = database.prepare_cached(&find)?;
+            let found = find.query_map([], |row| Stored::read(row))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            found.into_iter().map(|stored| stored.brief(database, &reader)).collect()
+        })
+    }
+
+    /// The steps of a chat for a window. The task has them, if the chat has one.
+    pub fn of_chat(&self, chat: Chat) -> Result<Own> {
+        let mut reader = self.user()?;
+        reader.owner = None;
+        self.work.read(|database| {
+            let task = task_of(database, &reader, &chat)?;
+            let todo = match record_of(database, &chat)? {
+                Some((record, _)) => steps::list(database, &record)?,
+                None => Vec::new(),
+            };
+            Ok(Own { task, is_helper: false, todo, former: None })
+        })
+    }
+}
+
+struct Stored {
+    id: String,
+    number: String,
+    project: String,
+    title: String,
+    status: Status,
+    priority: Priority,
+    reason: String,
+    milestone: String,
+    labels: String,
+    changed: String,
+    chat: Option<Chat>,
+}
+
+impl Stored {
+    fn read(row: &Row) -> rusqlite::Result<Self> {
+        let agent: Option<String> = row.get(10)?;
+        let session: Option<String> = row.get(11)?;
+        Ok(Self {
+            id: row.get(0)?,
+            number: row.get(1)?,
+            project: row.get(2)?,
+            title: row.get(3)?,
+            status: word(row, 4)?,
+            priority: word(row, 5)?,
+            reason: row.get(6)?,
+            milestone: row.get(7)?,
+            labels: row.get(8)?,
+            changed: row.get(9)?,
+            chat: agent.zip(session).map(|(agent, session)| Chat { agent, session }),
+        })
+    }
+
+    fn brief(self, database: &Connection, reader: &Reader) -> Result<Brief> {
+        let steps = steps::list(database, &self.id)?;
+        let done = steps.iter().filter(|step| step.state == StepState::Done).count();
+        let waits_for = linked(database, &self.id, "kind = 'blocks' AND other = ?1", "task", reader)?;
+        let name = reader.view.projects().find(|(id, _)| *id == self.project).map(|(_, name)| name.to_owned());
+        Ok(Brief {
+            number: self.number,
+            title: self.title,
+            status: self.status,
+            priority: self.priority,
+            reason: self.reason,
+            milestone: self.milestone,
+            labels: serde_json::from_str(&self.labels)?,
+            project: name,
+            project_id: Some(self.project).filter(|project| project != NO_PROJECT),
+            chat: self.chat.map(|chat| Holder {
+                name: reader.name_of(&chat),
+                agent: chat.agent,
+                session: chat.session,
+            }),
+            changed: self.changed,
+            steps: (done, steps.len()),
+            waits_for: waits_for.into_iter().filter(|task| task.status.is_open()).map(|task| task.number).collect(),
+            id: self.id,
+        })
+    }
+}
+
+/// With the ID of the project.
+fn brief(database: &Connection, reader: &Reader, id: &str) -> Result<Option<(Brief, String)>> {
+    let find =
+        format!("SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat WHERE tasks.id = ?");
+    let Some(stored) = database.query_row(&find, [id], |row| Stored::read(row)).optional()? else { return Ok(None) };
+    let project = stored.project.clone();
+    if !reader.can_see(&project) {
+        return Ok(None);
+    }
+    Ok(Some((stored.brief(database, reader)?, project)))
+}
+
+/// An agent always sees the task that it works on.
+fn task_of(database: &Connection, reader: &Reader, chat: &Chat) -> Result<Option<Full>> {
+    let find =
+        "SELECT tasks.id FROM tasks JOIN task_chats ON tasks.chat = task_chats.id WHERE agent = ? AND session = ?";
+    let id: Option<String> = database.query_row(find, [&chat.agent, &chat.session], |row| row.get(0)).optional()?;
+    id.map(|id| full(database, reader, &id)).transpose()
+}
+
+fn full(database: &Connection, reader: &Reader, id: &str) -> Result<Full> {
+    let find =
+        format!("SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat WHERE tasks.id = ?");
+    let brief = database.query_row(&find, [id], |row| Stored::read(row))?.brief(database, reader)?;
+    let mut log = database.prepare_cached("SELECT time, author, text FROM task_log WHERE task = ? ORDER BY id")?;
+    let log = log.query_map([id], |row| Ok(Entry { time: row.get(0)?, by: row.get(1)?, text: row.get(2)? }))?;
+    let log = log.collect::<rusqlite::Result<_>>()?;
+    let blocks = linked(database, id, "kind = 'blocks' AND task = ?1", "other", reader)?;
+    let blocked_by = linked(database, id, "kind = 'blocks' AND other = ?1", "task", reader)?;
+    let mut related = linked(database, id, "kind = 'related' AND task = ?1", "other", reader)?;
+    related.extend(linked(database, id, "kind = 'related' AND other = ?1", "task", reader)?);
+    let is_yours = match (&brief.chat, reader.chat()) {
+        (Some(holder), Some(chat)) => holder.agent == chat.agent && holder.session == chat.session,
+        _ => false,
+    };
+    let todo = steps::list(database, id)?;
+    let find = format!("SELECT {}, texts, created, ended, ended_by FROM tasks WHERE id = ?", TEXTS.join(", "));
+    Ok(database.query_row(&find, [id], |row| {
+        Ok(Full {
+            brief,
+            is_yours,
+            description: row.get(0)?,
+            state: row.get(1)?,
+            findings: row.get(2)?,
+            deviations: row.get(3)?,
+            verification: row.get(4)?,
+            version: row.get(5)?,
+            todo,
+            blocks,
+            blocked_by,
+            related,
+            log,
+            created: row.get(6)?,
+            ended: row.get(7)?,
+            ended_by: row.get(8)?,
+        })
+    })?)
+}
+
+/// The tasks on the other end of the links. `end` is the column that names them.
+fn linked(database: &Connection, id: &str, which: &str, end: &str, reader: &Reader) -> Result<Vec<Linked>> {
+    let find = format!(
+        "SELECT number, title, status, project FROM task_links JOIN tasks ON tasks.id = {end} WHERE {which} ORDER BY tasks.id"
+    );
+    let mut find = database.prepare_cached(&find)?;
+    let found = find.query_map([id], |row| {
+        Ok((Linked { number: row.get(0)?, title: row.get(1)?, status: word(row, 2)? }, row.get::<_, String>(3)?))
+    })?;
+    let found = found.collect::<rusqlite::Result<Vec<_>>>()?.into_iter();
+    Ok(found.filter(|(_, project)| reader.can_see(project)).map(|(task, _)| task).collect())
+}
+
+/// Nothing if a word is missing. The words can stand in different parts of the task.
+fn quote(database: &Connection, brief: &Brief, words: &[String]) -> Result<Option<String>> {
+    let mut parts = vec![brief.number.clone(), brief.title.clone(), brief.milestone.clone(), brief.labels.join(", ")];
+    parts.push(brief.reason.clone());
+    let find = format!("SELECT {} FROM tasks WHERE id = ?", TEXTS.join(", "));
+    let texts = database.query_row(&find, [&brief.id], |row| {
+        (0..TEXTS.len()).map(|at| row.get::<_, String>(at)).collect::<rusqlite::Result<Vec<_>>>()
+    })?;
+    parts.extend(texts);
+    parts.extend(steps::list(database, &brief.id)?.into_iter().map(|step| step.text));
+    let mut log = database.prepare_cached("SELECT text FROM task_log WHERE task = ? ORDER BY id")?;
+    parts.extend(log.query_map([&brief.id], |row| row.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?);
+
+    let lower: Vec<_> = parts.iter().map(|part| part.to_lowercase()).collect();
+    if !words.iter().all(|word| lower.iter().any(|part| part.contains(word))) {
+        return Ok(None);
+    }
+    // The title stands in the answer already, so a text says more.
+    let has_word = |at: &usize| words.iter().any(|word| lower[*at].contains(word));
+    let at = (2..parts.len()).find(has_word).unwrap_or(1);
+    Ok(Some(around(&parts[at], words)))
+}
+
+fn around(text: &str, words: &[String]) -> String {
+    let line = text.lines().find(|line| {
+        let line = line.to_lowercase();
+        words.iter().any(|word| line.contains(word))
+    });
+    let line: Vec<char> = line.unwrap_or(text).trim().chars().collect();
+    let lower = line.iter().flat_map(|letter| letter.to_lowercase()).collect::<String>();
+    let first = words.iter().filter_map(|word| lower.find(word)).min().unwrap_or(0);
+    let at = lower[..first].chars().count().min(line.len());
+    let from = at.saturating_sub(QUOTE_CHARS / 4);
+    let to = line.len().min(from + QUOTE_CHARS);
+    let cut = |is_cut| if is_cut { "…" } else { "" };
+    format!("{}{}{}", cut(from > 0), line[from..to].iter().collect::<String>(), cut(to < line.len()))
+}

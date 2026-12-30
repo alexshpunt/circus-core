@@ -22,7 +22,9 @@ use super::{
     core::Core,
     files::{SessionFiles, Start, helpers, session_in},
     incoming::Incoming,
-    keep_command, record_line,
+    keep_command,
+    lives::{Holder, Lives},
+    record_line,
     shells::Shell,
     split,
     terminals::{Command, CommandTerminal, Terminals},
@@ -65,6 +67,7 @@ pub struct Keepers {
     pub(super) shell_starts: Arc<tokio::sync::Mutex<()>>,
     /// In kilobytes.
     room: Arc<Semaphore>,
+    pub(super) lives: Lives,
 }
 
 /// The agent of a session with everything that it prints from now on.
@@ -118,6 +121,7 @@ pub struct Chat {
 pub struct KeptProcess {
     lines: mpsc::UnboundedSender<String>,
     alive: watch::Receiver<bool>,
+    holder: Holder,
 }
 
 impl Keepers {
@@ -135,6 +139,7 @@ impl Keepers {
             shells: Terminals::default(),
             shell_starts: Arc::default(),
             room: Arc::new(Semaphore::new(ROOM_KILOBYTES)),
+            lives: Lives::default(),
         })
     }
 
@@ -287,7 +292,9 @@ impl Keepers {
         let terminal = files.start().ok().and_then(|start| Some((start.terminal?, start.label)));
         let end = SilentEnd { core: self.core.clone(), terminal };
         let lines = Incoming::new(lines.into_inner(), self.folder.clone());
-        Some(Connection { lines, writer, end, room: self.room.clone() })
+        let holder = Holder::default();
+        holder.set(Some(session));
+        Some(Connection { lines, writer, end, room: self.room.clone(), keepers: self.clone(), holder })
     }
 
     async fn wait_for(&self, session: &str) -> Result<Connection> {
@@ -343,6 +350,8 @@ struct Connection {
     writer: Writer,
     end: SilentEnd,
     room: Arc<Semaphore>,
+    keepers: Keepers,
+    holder: Holder,
 }
 
 /// Finds out why a connection ended without a last word of the keeper.
@@ -418,6 +427,7 @@ impl Connection {
         let (queue, queued) = mpsc::unbounded_channel();
         let (alive_sender, alive) = watch::channel(true);
 
+        let holder = self.holder.clone();
         let share = Share { room: self.room, free_kilobytes: 0 };
         tokio::spawn(write(self.writer, queued, alive.clone()));
         tokio::spawn(async move {
@@ -425,10 +435,11 @@ impl Connection {
                 Some(note) => note,
                 None => self.end.note().await,
             };
+            self.keepers.ended(&self.holder);
             let _ = sender.send(Output::Exited(note));
             let _ = alive_sender.send(false);
         });
-        let process = KeptProcess { lines: queue, alive };
+        let process = KeptProcess { lines: queue, alive, holder };
         Opened { process, output, past }
     }
 }
@@ -452,6 +463,7 @@ impl KeptProcess {
 
     /// Lets the next host find the agent by the session that the agent named.
     pub fn rename(&self, session: &str) {
+        self.holder.set(Some(session));
         let session = session.to_owned();
         // Without a keeper there is nothing to find.
         let _ = self.queue(control_line(&Order::Rename { session }));
@@ -471,6 +483,7 @@ impl KeptProcess {
 
     /// Ends the agent and returns when it is gone.
     pub async fn stop(&self) {
+        self.holder.set(None);
         let _ = self.queue(control_line(&Order::Close));
         // An error means that the connection is gone already.
         let _ = self.alive.clone().wait_for(|alive| !alive).await;

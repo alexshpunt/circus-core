@@ -32,6 +32,7 @@ pub mod server;
 mod spool;
 mod stored;
 pub mod summaries;
+pub mod tasks;
 mod terminal;
 mod waiting;
 pub mod work;

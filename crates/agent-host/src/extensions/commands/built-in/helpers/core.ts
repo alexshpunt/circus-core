@@ -104,7 +104,8 @@ async function start(core: Core, args: Start, context: Context) {
   const profile = args.profile === undefined ? undefined : await findProfile(core, args.profile);
   const helper = profile ? await startByProfile(core, wanted, profile) : await startChat(core, wanted);
 
-  const task = profile?.instructions ? `${profile.instructions}\n\n${args.message}` : args.message;
+  const assigned = profile?.instructions ? `${profile.instructions}\n\n${args.message}` : args.message;
+  const task = assigned + (owner ? await tellTask(core, owner) : "");
   const letter = { terminal: helper.terminal, text: args.fork ? COPY + task : task, caller };
   let sent: object;
   try {
@@ -125,6 +126,18 @@ async function start(core: Core, args: Start, context: Context) {
     text: `${helper.terminal} works (${helper.agent}).${fallback}${untitled} ${news}.`,
     json: { ...helper, followed: owner !== undefined, sent },
   };
+}
+
+/** A helper takes no task, but it can read the one that it helps with. */
+async function tellTask(core: Core, owner: string): Promise<string> {
+  try {
+    type Own = { task: { number: string; title: string } | null };
+    const { task } = await core.host<Own>("POST", "/tasks/own", { terminal: owner });
+    return task ? `\n\n(This belongs to ${task.number}: ${task.title}. \`hc tasks show\` shows it.)` : "";
+  } catch {
+    // The helper can do its work without it.
+    return "";
+  }
 }
 
 function readOption(text: string): [string, string] {

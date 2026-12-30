@@ -27,6 +27,7 @@ use crate::{
     programs::Programs,
     stored::write_json,
     summaries::{Settings, SettingsFile},
+    tasks,
 };
 
 /// Data that extensions stored in a session. The interface adds it to what it has, by the ID of each entry.
@@ -211,7 +212,9 @@ impl Sources {
         let installed = installed::find(&self.home.join(".pi/agent"), &self.home);
         let mut names = HashSet::new();
         let programs = self.programs.as_ref().and_then(|programs| programs.extension());
-        let all = brought.into_iter().chain(installed).chain(programs);
+        // Only the host of the user has programs. Another one has no commands either.
+        let kept = self.programs.as_ref().map(|_| tasks::extension());
+        let all = brought.into_iter().chain(installed).chain(programs).chain(kept);
         all.filter(|extension| names.insert(extension.name.clone())).collect()
     }
 }

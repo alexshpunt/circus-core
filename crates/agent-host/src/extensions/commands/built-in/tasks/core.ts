@@ -1,0 +1,311 @@
+// Tasks: what the agents have to do, and the steps of the work of one agent. The agent host keeps them and has all rules,
+// such as one task for a chat. Here are only the commands and their texts.
+
+type Context = { terminal: string | null };
+type Option = { value?: string; multiple?: boolean; description: string };
+type Command<Args> = {
+  description: string;
+  options: Record<string, Option>;
+  run(args: Args, context: Context): Promise<{ text: string; json: object }>;
+};
+type Core = {
+  addCommand<Args>(usage: string, command: Command<Args>): void;
+  host<Result>(method: string, path: string, body?: object): Promise<Result>;
+  ownAgent(context: Context): Promise<string | null>;
+};
+type Step = { number: number; text: string; state: "next" | "now" | "done" };
+type Linked = { number: string; title: string; status: string };
+type Brief = {
+  number: string;
+  title: string;
+  status: string;
+  priority: string;
+  reason?: string;
+  milestone?: string;
+  labels?: string[];
+  project: string | null;
+  chat: { name: string } | null;
+  steps: [number, number];
+  waits_for?: string[];
+  quote?: string;
+};
+type Text = "description" | "state" | "findings" | "deviations" | "verification";
+type Full = Brief &
+  Record<Text, string> & {
+    is_yours: boolean;
+    version: number;
+    todo: Step[];
+    blocks: Linked[];
+    blocked_by: Linked[];
+    related: Linked[];
+    log: { time: string; by: string; text: string }[];
+  };
+type Own = { task: Full | null; is_helper: boolean; todo: Step[]; former: Brief | null };
+type Found = { tasks: Brief[]; count: number; notes: string[] };
+type Fields = Partial<Record<Text | "title" | "status" | "priority" | "reason" | "milestone" | "project", string>> &
+  Partial<Record<"label" | "unlabel" | "blocks" | "blocked-by" | "related" | "unlink", string[]>> & {
+    version?: string;
+    append?: boolean;
+  };
+type Filters = {
+  status?: string[];
+  label?: string[];
+  milestone?: string;
+  project?: string;
+  all?: boolean;
+  limit?: string;
+};
+
+const TEXTS: Text[] = ["description", "state", "findings", "deviations", "verification"];
+const STATUSES = ["backlog", "next", "working", "done", "canceled"];
+const PRIORITIES = ["urgent", "high", "medium", "low"];
+const MARKS = { next: "[ ]", now: "[>]", done: "[x]" };
+/** An agent needs the last ones. All are in the JSON of --log. */
+const LOG_ENTRIES = 5;
+
+const FIELDS: Record<string, Option> = {
+  priority: { value: "PRIORITY", description: "urgent, high, medium or low" },
+  reason: { value: "TEXT", description: "Why it has this priority" },
+  milestone: { value: "NAME", description: "The larger goal that it belongs to" },
+  label: { value: "LABEL", multiple: true, description: "Its kind or area" },
+  project: { value: "NAME", description: "Its project, or none (default: the project of your chat)" },
+  blocks: { value: "NUMBER", multiple: true, description: "A task that waits for this one" },
+  "blocked-by": { value: "NUMBER", multiple: true, description: "A task that must end first" },
+  related: { value: "NUMBER", multiple: true, description: "Another task that belongs to it" },
+  description: { value: "TEXT", description: "The problem, the wanted result and the decisions" },
+};
+const FILTERS: Record<string, Option> = {
+  status: { value: "STATUS", multiple: true, description: `One of: ${STATUSES.join(", ")}` },
+  label: { value: "LABEL", multiple: true, description: "Only tasks with this label" },
+  milestone: { value: "NAME", description: "Only tasks of this milestone" },
+  project: { value: "NAME", description: "Another project, or none (default: the project of your chat)" },
+  all: { description: "The tasks of all projects" },
+  limit: { value: "N", description: "How many to print (default: 50)" },
+};
+
+export default function tasks(core: Core) {
+  const ask = async <Result>(context: Context, path: string, body: object = {}): Promise<Result> => {
+    try {
+      return await core.host<Result>("POST", path, { ...body, terminal: await core.ownAgent(context) });
+    } catch (error) {
+      if ((error as { status?: number }).status === 404) Object.assign(error as Error, { kind: "not_found" });
+      throw error;
+    }
+  };
+  const changed = (task: Full, what: string) => ({
+    text: `${what} ${line(task)}`,
+    // The agent knows the texts, because it wrote them.
+    json: { number: task.number, title: task.title, status: task.status, version: task.version },
+  });
+
+  core.addCommand<Fields & { title: string; status?: string; take?: boolean }>("tasks new <title>", {
+    description: "Make a task",
+    options: {
+      ...FIELDS,
+      status: { value: "STATUS", description: "next or backlog (default: next)" },
+      take: { description: "Begin to work on it at once" },
+    },
+    async run({ take, ...fields }, context) {
+      const task = await ask<Full>(context, "/tasks/new", { wanted: toEdit(fields) });
+      if (!take) return changed(task, "Made");
+      return changed(await ask<Full>(context, "/tasks/take", { number: task.number }), "Made, and you work on it:");
+    },
+  });
+  core.addCommand<Filters>("tasks ls", {
+    description: "List the open tasks of your project, those in work and the most important ones first",
+    options: FILTERS,
+    run: async (filters, context) => describeFound(await ask<Found>(context, "/tasks/find", { wanted: toFilter(filters) })),
+  });
+  core.addCommand<Filters & { words: string[] }>("tasks search <words...>", {
+    description: "Find tasks by the words in all their texts, also finished ones",
+    options: FILTERS,
+    async run({ words, ...filters }, context) {
+      return describeFound(await ask<Found>(context, "/tasks/find", { wanted: { ...toFilter(filters), words } }));
+    },
+  });
+  core.addCommand<{ number?: string; log?: boolean }>("tasks show [number]", {
+    description:
+      "Show a task with its State, steps and all other texts. Without a number: the task that you work on. " +
+      "Run it after your context was compacted or your chat started again",
+    options: { log: { description: "The whole log, not only its end" } },
+    async run({ number, log = false }, context) {
+      if (number) {
+        const task = await ask<Full>(context, "/tasks/read", { number });
+        return { text: describe(task, log), json: withLog(task, log) };
+      }
+      const own = await ask<Own>(context, "/tasks/own");
+      return { text: describeOwn(own, log), json: { ...own, task: own.task && withLog(own.task, log), note: noteOf(own) } };
+    },
+  });
+  core.addCommand<Fields & { number: string }>("tasks edit <number>", {
+    description: "Change a task. A text replaces the old one, and this needs the version from `hc tasks show`",
+    options: {
+      title: { value: "TEXT", description: "A new title" },
+      status: { value: "STATUS", description: "next or backlog. This also opens a finished task again" },
+      ...FIELDS,
+      unlabel: { value: "LABEL", multiple: true, description: "Take a label away" },
+      unlink: { value: "NUMBER", multiple: true, description: "Take all links to this task away" },
+      state: { value: "TEXT", description: "Where the work is now, for you after a compaction or for the next agent" },
+      findings: { value: "TEXT", description: "What you learned that others need" },
+      deviations: { value: "TEXT", description: "Where the work differs from the description, and why" },
+      verification: { value: "TEXT", description: "How you checked the result" },
+      append: { description: "Add the texts to the end of the old ones. This needs no version" },
+      version: { value: "VERSION", description: "The version of the texts that you read" },
+    },
+    async run({ number, ...fields }, context) {
+      return changed(await ask<Full>(context, "/tasks/edit", { number, wanted: toEdit(fields) }), "Changed");
+    },
+  });
+  core.addCommand<{ number: string; text: string }>("tasks note <number> <text>", {
+    description: "Write a line into the log of a task, such as a milestone or a decision",
+    options: {},
+    run: async (args, context) => changed(await ask<Full>(context, "/tasks/note", args), "Noted in"),
+  });
+  core.addCommand<{ number: string }>("tasks take <number>", {
+    description: "Begin to work on a task. Your chat has one task at most, and a task has one chat at most",
+    options: {},
+    async run({ number }, context) {
+      const task = await ask<Full>(context, "/tasks/take", { number });
+      return { text: describe(task, false), json: withLog(task, false) };
+    },
+  });
+  core.addCommand("tasks leave", {
+    description: "Let your task go, unfinished. Its State and steps stay for the next agent",
+    options: {},
+    run: async (_, context) => changed(await ask<Full>(context, "/tasks/leave"), "You left"),
+  });
+  core.addCommand<{ verification?: string }>("tasks done", {
+    description: "Finish your task. It needs a Verification",
+    options: { verification: { value: "TEXT", description: "How you checked the result. It replaces the old one" } },
+    run: async ({ verification }, context) =>
+      changed(await ask<Full>(context, "/tasks/end", { as: "done", verification }), "Finished"),
+  });
+  core.addCommand<{ reason: string }>("tasks cancel <reason>", {
+    description: "End your task without a result",
+    options: {},
+    run: async ({ reason }, context) =>
+      changed(await ask<Full>(context, "/tasks/end", { as: "canceled", reason }), "Canceled"),
+  });
+
+  const todo = async (context: Context, wanted?: object) => {
+    const { steps } = await ask<{ steps: Step[] }>(context, "/todo", { wanted: wanted ?? null });
+    return { text: describeSteps(steps) || "You have no steps. Add some with `hc todo add TEXT...`.", json: { steps } };
+  };
+  core.addCommand("todo", {
+    description: "Show the steps of your work. They belong to your task, or to your chat while it has none",
+    options: {},
+    run: (_, context) => todo(context),
+  });
+  core.addCommand<{ texts: string[]; after?: string }>("todo add <texts...>", {
+    description: "Add steps, one for each text",
+    options: { after: { value: "STEP", description: "Put them behind this step, or behind 0 (default: at the end)" } },
+    run: ({ texts, after }, context) =>
+      todo(context, { do: "add", texts, after: after === undefined ? undefined : toCount(after) }),
+  });
+  core.addCommand<{ step: string }>("todo start <step>", {
+    description: "Mark the step that you work on now",
+    options: {},
+    run: ({ step }, context) => todo(context, { do: "start", step: toCount(step) }),
+  });
+  core.addCommand<{ steps: string[]; all?: boolean; undo?: boolean }>("todo done [steps...]", {
+    description: "Mark steps as done",
+    options: { all: { description: "All steps" }, undo: { description: "Take the mark away" } },
+    run({ steps, all, undo }, context) {
+      if (all ? steps.length || undo : !steps.length) throw refusal("Name the steps by their numbers, or use --all");
+      return todo(context, all ? { do: "done_all" } : { do: undo ? "undone" : "done", steps: steps.map(toCount) });
+    },
+  });
+  core.addCommand<{ step: string; text: string }>("todo edit <step> <text>", {
+    description: "Change the text of a step",
+    options: {},
+    run: ({ step, text }, context) => todo(context, { do: "edit", step: toCount(step), text }),
+  });
+  core.addCommand<{ steps: string[] }>("todo rm <steps...>", {
+    description: "Remove steps. The numbers of the later ones change",
+    options: {},
+    run: ({ steps }, context) => todo(context, { do: "remove", steps: steps.map(toCount) }),
+  });
+}
+
+function toEdit({ version, "blocked-by": blocked_by, ...fields }: Fields): object {
+  check("status", fields.status, STATUSES);
+  check("priority", fields.priority, PRIORITIES);
+  return { ...fields, blocked_by, version: version === undefined ? undefined : toCount(version) };
+}
+
+function toFilter({ limit, ...filters }: Filters): object {
+  filters.status?.forEach((status) => check("status", status, STATUSES));
+  return { ...filters, limit: limit === undefined ? undefined : toCount(limit) };
+}
+
+function check(name: string, value: string | undefined, known: string[]) {
+  if (value !== undefined && !known.includes(value)) throw refusal(`There is no ${name} ${value}. Choose one of: ${known.join(", ")}`);
+}
+
+function toCount(text: string): number {
+  if (!/^\d+$/.test(text)) throw refusal(`${text} is no number`);
+  return Number(text);
+}
+
+function withLog(task: Full, all: boolean): Full & { log_entries: number } {
+  return { ...task, log: all ? task.log : task.log.slice(-LOG_ENTRIES), log_entries: task.log.length };
+}
+
+function line({ number, title, status, priority, chat, steps: [done, all], waits_for }: Brief): string {
+  const facts = [
+    chat ? `“${chat.name}” works on it` : status,
+    priority,
+    all > 0 && `${done} of ${all} steps`,
+    waits_for?.length && `waits for ${waits_for.join(", ")}`,
+  ];
+  return `${number} ${title} (${facts.filter(Boolean).join(", ")})`;
+}
+
+function describeFound({ tasks, count, notes }: Found) {
+  const rows = tasks.map((task) => `- ${line(task)}${task.quote ? `\n  ${task.quote}` : ""}`).join("\n");
+  const more = count > tasks.length && `These are ${tasks.length} of ${count}. Use --limit for more.`;
+  const text = [rows || "No task matches.", more, ...notes].filter(Boolean).join("\n\n");
+  return { text, json: { tasks, count, notes } };
+}
+
+function describeSteps(steps: Step[]): string {
+  return steps.map(({ number, text, state }) => `${number}. ${MARKS[state]} ${text}`).join("\n");
+}
+
+function describe(task: Full, allLog: boolean): string {
+  const links = [
+    ["Blocked by", task.blocked_by],
+    ["Blocks", task.blocks],
+    ["Related", task.related],
+  ] as [string, Linked[]][];
+  const { reason, milestone, labels, project } = task;
+  const facts = { Reason: reason, Milestone: milestone, Labels: labels?.join(", "), Project: project };
+  const { log } = withLog(task, allLog);
+  const parts = [
+    [line(task), ...Object.entries(facts).flatMap(([name, value]) => (value ? [`${name}: ${value}`] : []))].join("\n"),
+    ...TEXTS.flatMap((name) => (task[name] ? [`## ${name[0].toUpperCase()}${name.slice(1)}\n${task[name]}`] : [])),
+    task.todo.length > 0 && `## Steps\n${describeSteps(task.todo)}`,
+    ...links.flatMap(([name, tasks]) =>
+      tasks.length ? [`## ${name}\n${tasks.map(({ number, title, status }) => `- ${number} ${title} (${status})`).join("\n")}`] : [],
+    ),
+    `## Log\n${log.map(({ time, by, text }) => `- ${time} ${by}: ${text}`).join("\n")}`,
+    `Version of the texts: ${task.version}`,
+  ];
+  return parts.filter(Boolean).join("\n\n");
+}
+
+function noteOf({ task, is_helper, former }: Own): string {
+  if (task) return is_helper ? "The agent that you work for has this task. You can read it" : "You work on this task";
+  if (!former) return "You have no task. `hc tasks ls` lists the open ones";
+  const now = former.chat ? `“${former.chat.name}” works on it now` : `it is ${former.status} now`;
+  return `You had ${former.number} ${former.title}, and ${now}. Do not go on with it`;
+}
+
+function describeOwn(own: Own, allLog: boolean): string {
+  const steps = own.todo.length > 0 && `Your steps:\n${describeSteps(own.todo)}`;
+  return [`${noteOf(own)}.`, own.task && describe(own.task, allLog), steps].filter(Boolean).join("\n\n");
+}
+
+function refusal(message: string): Error {
+  return Object.assign(new Error(message), { kind: "invalid_params", hint: "see `hc tasks --help` and `hc todo --help`" });
+}
