@@ -33,14 +33,16 @@ use self::{
 };
 use crate::{
     agent_process::{self, Started},
-    agents::AgentSpec,
+    agents::{AgentSpec, Program},
+    codemode::Toolset,
     convert::{
-        LETTER, folder_of,
+        LETTER, folder_of, notice,
         opening::OpeningLocks,
         sink::{Failure, Outcome, Sink, Told},
     },
     extensions::Switches,
     journal::AgentLog,
+    process::agent_environment,
     summaries::SettingsFile,
     waiting::waiting,
 };
@@ -56,6 +58,7 @@ struct Shared {
     log: AgentLog,
     sink: Sink,
     switches: Switches,
+    settings: Arc<SettingsFile>,
     members: Arc<Members>,
     /// The process without a session.
     lobby: tokio::sync::Mutex<Arc<Member>>,
@@ -74,14 +77,15 @@ impl AcpAgent {
         settings: Arc<SettingsFile>,
     ) -> Result<Self> {
         let (sink, members) = (Sink::new(sender), Arc::new(Members::default()));
-        let started = agent_process::start_child(&agent.command, None, &log)?;
+        let started = agent_process::start_child(&agent.command, None, &agent_environment(), &log)?;
         let lobby = Member::new(agent.protocol, None, started, log.clone(), sink.clone(), members.clone());
         Ok(Self {
             shared: Arc::new(Shared {
                 agent: agent.clone(),
                 log,
                 sink,
-                switches: Switches::new(agent.extensions.clone(), settings),
+                switches: Switches::new(agent.extensions.clone(), settings.clone()),
+                settings,
                 members,
                 lobby: tokio::sync::Mutex::new(lobby),
                 hello: Mutex::default(),
@@ -214,7 +218,7 @@ impl Shared {
     async fn open_new(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let key = Uuid::now_v7().to_string();
         let member = self.start_process(&key, &message["params"]).await?;
-        member.forward(&self.instruct(&member, message), cause, Purpose::Open);
+        member.open(self.instruct(&member, message), cause);
         Ok(())
     }
 
@@ -222,12 +226,12 @@ impl Shared {
         let session = session_of(message);
         let _opening = self.opening.lock(session).await;
         if let Some(member) = self.members.of_session(session) {
-            member.forward(message, cause, Purpose::Open);
+            member.open(message.clone(), cause);
             return Ok(());
         }
         let member = self.start_process(session, &message["params"]).await?;
         self.members.learn_session(session, &member);
-        member.forward(&self.instruct(&member, message), cause, Purpose::Open);
+        member.open(self.instruct(&member, message), cause);
         Ok(())
     }
 
@@ -286,7 +290,8 @@ impl Shared {
     async fn ask_lobby(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let mut lobby = self.lobby.lock().await;
         if !lobby.is_alive() {
-            let started = agent_process::start_child(&self.agent.command, None, &self.log)?;
+            let command = &self.agent.command;
+            let started = agent_process::start_child(command, None, &agent_environment(), &self.log)?;
             *lobby = self.add(None, started);
         }
         if message["method"] != "initialize" {
@@ -310,10 +315,27 @@ impl Shared {
     }
 
     async fn open_process(&self, name: &str, folder: &Path) -> Result<Arc<Member>> {
-        let program = self.agent.program(&[], folder);
         let keepers = self.agent.keepers.as_ref();
-        let started = agent_process::open(keepers, name, &program, &self.log).await?;
-        Ok(self.add(Some(name), started))
+        if let Some(found) = agent_process::find(keepers, name, &self.log).await? {
+            return Ok(self.add(Some(name), found));
+        }
+        let toolset = self.choose_toolset().await;
+        let failure = toolset.as_ref().err().map(|error| format!("{error:#}"));
+        let program = Program { toolset: toolset.unwrap_or_default(), ..self.agent.program(&[], folder) };
+        let member = self.add(Some(name), agent_process::start(keepers, name, &program, &self.log).await?);
+        if let Some(failure) = failure {
+            let title = format!("{} works with its own tools", self.agent.name);
+            member.tell_when_open(notice("warning", &title, Some(&failure)));
+        }
+        Ok(member)
+    }
+
+    /// An error means that the user wants codemode and it does not work.
+    async fn choose_toolset(&self) -> Result<Toolset> {
+        match &self.agent.codemode {
+            Some(codemode) if self.settings.get().codemode_agents.contains(&self.agent.id) => codemode.toolset().await,
+            _ => Ok(Toolset::default()),
+        }
     }
 
     fn add(&self, name: Option<&str>, started: Started) -> Arc<Member> {

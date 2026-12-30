@@ -15,6 +15,13 @@ type Core = {
 const PROGRAMS = join(import.meta.dirname, "../../programs/bin");
 
 export default function programs(core: Core) {
+  // The installer does not bring it to Windows.
+  if (process.platform !== "win32") {
+    core.addProgram("codemode", {
+      description: "Run JavaScript that reads and changes files, runs commands and asks language servers",
+      start: async () => ({ ...(await installed("codemode")), args: ["codemode"] }),
+    });
+  }
   core.addProgram("browser", {
     description: "Use web pages in a browser of your own",
     start: async (context) => ({

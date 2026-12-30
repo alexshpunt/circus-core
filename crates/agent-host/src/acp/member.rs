@@ -18,6 +18,7 @@ use super::{dialect::Dialect, members::Members};
 use crate::{
     agent_process::{AgentProcess, Started},
     agents::Protocol,
+    codemode::Toolset,
     convert::sink::{Converted, Failure, Sink},
     journal::{AgentLog, Direction, Entry},
     json_line,
@@ -31,6 +32,7 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(5);
 
 pub struct Member {
     process: Arc<AgentProcess>,
+    toolset: Toolset,
     log: AgentLog,
     sink: Sink,
     members: Arc<Members>,
@@ -60,6 +62,8 @@ struct State {
     unanswered: Vec<Value>,
     /// What the user typed in the terminal before the session was open here. Empty after that.
     typed: Option<Vec<Typed>>,
+    /// An update of the host itself, for the moment when the session is open.
+    notice: Option<Value>,
     /// How many lines the process printed since the host found or started it.
     printed: usize,
     /// How many of them the last checkpoint stands for.
@@ -99,7 +103,7 @@ impl Member {
         sink: Sink,
         members: Arc<Members>,
     ) -> Arc<Self> {
-        let Started { process, output, past } = started;
+        let Started { process, output, past, toolset } = started;
         let process = Arc::new(process);
         let mut dialect = match protocol {
             Protocol::AcpV1 => Dialect::v1(process.clone(), log.clone()),
@@ -125,11 +129,12 @@ impl Member {
             questions: HashMap::new(),
             unanswered: past.as_ref().map_or_else(Vec::new, unanswered),
             typed: Some(Vec::new()),
+            notice: None,
             printed: past.as_ref().map_or(0, Past::output_lines),
             covered: 0,
         };
-        let member =
-            Arc::new(Self { process, log, sink, members, state: Mutex::new(state), ended: watch::Sender::new(false) });
+        let (state, ended) = (Mutex::new(state), watch::Sender::new(false));
+        let member = Arc::new(Self { process, toolset, log, sink, members, state, ended });
         member.members.add(&member);
         tokio::spawn(member.clone().read(output));
         member
@@ -176,6 +181,17 @@ impl Member {
 
     pub fn takes_instructions(&self) -> bool {
         self.state().takes_instructions
+    }
+
+    /// Tells the user something in the chat as soon as the session is open.
+    pub fn tell_when_open(&self, notice: Value) {
+        self.state().notice = Some(notice);
+    }
+
+    /// Passes a request that opens a session to the agent, with the tools of this process.
+    pub fn open(self: &Arc<Self>, mut request: Value, cause: Option<usize>) {
+        self.toolset.add_to(&mut request);
+        self.forward(&request, cause, Purpose::Open);
     }
 
     /// Passes a message of the interface to the agent. The answer goes to the interface.
@@ -398,6 +414,9 @@ impl Member {
                     self.take_name(state, session);
                 }
                 self.sink.send(message, cause);
+                if let (Some(notice), Some(name)) = (state.notice.take(), &state.name) {
+                    self.sink.update(name, notice, None);
+                }
                 // A replay removes the open questions from every window that shows the session.
                 for question in state.questions.values().filter(|asked| !asked.is_cancelled) {
                     self.sink.send(question.request.clone(), None);

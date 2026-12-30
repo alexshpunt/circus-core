@@ -104,25 +104,44 @@ Circus brings the extension `voice`, which turns a recording into text and makes
 
 ### Programs for the agents
 
-Agents can use five programs without an install by the user, as commands of `hc`. After its start, the host installs them in the background ([programs](./src/programs/mod.rs), [install.mjs](./src/programs/install.mjs)), and the built-in extension [programs](./src/extensions/commands/built-in/programs/core.ts) adds the commands.
+Agents can use six programs without an install by the user, as commands of `hc`. After its start, the host installs them in the background ([programs](./src/programs/mod.rs), [install.mjs](./src/programs/install.mjs)), and the built-in extension [programs](./src/extensions/commands/built-in/programs/core.ts) adds the commands.
 
 | Command | Program | For |
 | --- | --- | --- |
 | `hc browser` | [agent-browser](https://github.com/vercel-labs/agent-browser) | web pages |
+| `hc codemode` | [agent-ide-axi](https://github.com/alexshpunt/pi-agent-ide/tree/modern-axi/packages/agent-ide-axi) | scripts that work with files and commands, only on Linux. See [Codemode](#codemode) |
 | `hc desktop` | [desktop-axi](https://github.com/alexshpunt/desktop-axi) | the windows of Windows, only on Windows and in WSL |
 | `hc github` | [gh-axi](https://github.com/alexshpunt/gh-axi), with [gh](https://cli.github.com) | GitHub |
 | `hc linear` | [linear-axi](https://github.com/alexshpunt/linear-axi) | Linear |
 | `hc websearch` | [websearch-axi](https://github.com/alexshpunt/websearch-axi), with a key of [Serper](https://serper.dev), Brave, Tavily, Exa or Parallel | the web and pictures |
 
-- **Each program has only one name.** The programs are not in `PATH`, and `hc` always starts its own fixed version. Another version that the user installed stays as it is. Our four programs name the commands of `hc` in their texts, and the text for the agents explains this for agent-browser.
+- **Each program has only one name.** The programs are not in `PATH`, and `hc` always starts its own fixed version. Another version that the user installed stays as it is. Our programs name the commands of `hc` in their texts, and the text for the agents explains this for agent-browser.
 - **Downloads** have a fixed version and a checksum. They need Node.js 24 or later and about 1 GB, mostly for Chrome and the driver of desktop-axi. After a failure the host tries again, first after a minute and later once a day. The command tells the reason to the agent, and `agents.log` has it too.
 - **The web search** needs a key of one service. The user adds it on the page **Web search** in Settings of Circus or with `hc search-services connect`, and chooses there which service searches. The keys are in `~/.circus/websearch-keys.json`, see [`core.keys`](../../docs/extensions.md). If the chosen service has no pictures, another one with a key finds them.
 - **On Windows** the host takes the Node.js of the user from `PATH`. If there is none, or if it is too old for what starts, it takes the newest one from `%LOCALAPPDATA%\Programs\circus-node\<version>`. Circus puts it there and does not add it to `PATH`.
 - **On Windows** a command is a small script for Node.js in place of one for `sh`, because `cmd` changes line breaks and percent signs in the words of the caller. `hc` passes the output of the program on, so a browser in the background does not keep the output of `hc` open.
 - **Chrome** needs libraries and fonts that a small Linux does not have. The installer takes them with `apt-get` from the servers of the distribution and unpacks them into its own folder. This needs no password and does not change the system. On a Linux without `apt-get`, `hc browser` is there only if the system has these libraries.
 - **Each chat has a browser and windows of its own.** An agent without a chat has them for its terminal. The browser ends after 30 minutes without a command. `AGENT_BROWSER_SESSION`, `AGENT_BROWSER_IDLE_TIMEOUT_MS` and `DESKTOP_AXI_SESSION` change this.
-- **The text for the agents** is an extension with the name `programs`. It names only programs that are there.
+- **The text for the agents** is an extension with the name `programs`. It names only programs that are there, and not `hc codemode`: an agent has it as a tool or works with its own tools.
+- **An update** keeps the old version of a program as long as a process runs from it. A later start of the host removes it.
 - The host installs only on Linux and Windows, x86_64. `programs` in `extensions_off` turns off the commands and the text and, from the next start, the install. `HC_NO_PROGRAMS=1` in the environment of the core turns off only the install.
+
+### Codemode
+
+With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent works with files and commands only through one tool, `codemode`. A script in it has the functions `read`, `write`, `edit`, `bash`, `tmux` and `lsp` of [Pi Agent IDE](https://github.com/alexshpunt/pi-agent-ide), so the same work goes the same way in each agent. The list is empty at first. Pi does not need it: it has the functions as an extension.
+
+| Agent | How it gets the tool | How it loses its own tools |
+| --- | --- | --- |
+| Claude Code | `mcpServers` of the request that opens the session | `disallowedTools` in the same request |
+| Codex | `mcpServers` of the same request | `features` in the variable `CODEX_CONFIG` |
+| OpenCode | the variable `OPENCODE_CONFIG_CONTENT` | a [plugin](./src/codemode/opencode.js) in the same variable |
+
+- [codemode](./src/codemode/mod.rs) makes these additions. Settings of the user in the same variables stay.
+- **A change of the setting** counts from the next start of an agent. The start file of the keeper has the additions, so the next host repeats them for an agent that runs. With other servers in a later request, Claude Code would start its session again.
+- **Before each start of an agent** the host runs a small script with the program. If this fails, the agent keeps its own tools, and the chat gets a notice with the reason.
+- The program tells the chat about each edit and command with [`POST /calls`](#requests). The variable `CODEMODE_CALLS_SOCKET` has the socket.
+- After an update of an agent, run its scenario `codemode`: new names of tools or settings could give the agent its own tools back, or leave it without any.
+- The program is only for Linux. On Windows without WSL, `codemode` of `GET /agents` is `false` for all agents.
 
 ### History
 
@@ -277,7 +296,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 
 | Request | Result |
 | --- | --- |
-| `GET /agents` | The agents, their protocols, and which of them run |
+| `GET /agents` | The agents, their protocols, which of them run, and which of them can work with [codemode](#codemode) |
 | `POST /agents/{id}/messages` | Sends one JSON-RPC message. Starts the agent if it does not run. The ID of a request must be unique, such as a UUID |
 | `POST /agents/{id}/stop` | Ends all processes of the agent |
 | `GET /agents/{id}/context?session=…` | [What fills the context](./protocol/README.md#what-fills-the-context) of an open session: the parts with their sizes and their text, and what was only in the last request. `null` if the agent tells only the total or does not run. The journal does not have the answer |
@@ -309,7 +328,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /list/restore` | The last copy of a window after a damage, as `GET /list` gave it. The answer has `ids`: the rows that have another ID now |
 | `POST /search` | The messages and steps with some words in many chats, see [History](#history) |
 | `GET /sessions/{session}/terminal` | `{terminal}`: the address of the agent of this session, for `hc send` and the other commands. Status 404 if the session has no agent |
-| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine and the prompt for the lines about finished work. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |
+| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine, such as [`codemode_agents`](#codemode), and the prompt for the lines about finished work. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |
 | `PUT /settings` | Replaces the settings |
 | `PUT /transcripts` | What the interface knows about the words of a voice message: `{agent, session, transcript}`. `transcript.recording` is the path of the recording. If it has a `text` and the recording is one of the host, the host also writes the text next to it. The rest belongs to the interface. The last page of the [history](#history) has all of them as `transcripts` |
 | `POST /terminals/{id}/attach?cols=100&rows=30` | The terminal itself, for a window that shows it. The answer goes on with the output, and the body of the request goes on with the keys. Both are [frames of the core](../../schema/README.md#framed-mode) without the channel: DATA, CREDIT, CLOSE, RESIZE, FOCUS and AUTOMATIC_INPUT from the window, and SIZE_CONTROL, DATA and CLOSE to it. The core paints the screen and its history first, so a window that lost its connection clears its screen and asks again. An answer that ends without CLOSE is such a loss. Of a program that ended the core keeps only the text, so the window gets it without colors, and CLOSE. The window that types or changes its size decides on the size of the terminal |

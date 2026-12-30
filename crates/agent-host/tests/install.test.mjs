@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,7 @@ import { setTimeout } from "node:timers/promises";
 // The installer reads the home folder when it loads.
 const home = mkdtempSync(join(tmpdir(), "circus-home-"));
 process.env[process.platform === "win32" ? "USERPROFILE" : "HOME"] = home;
-const { download, installChrome, writeCommand } = await import("../src/programs/install.mjs");
+const { download, installChrome, removeOthers, writeCommand } = await import("../src/programs/install.mjs");
 test.after(() => rmSync(home, { recursive: true }));
 
 test("a file with another checksum does not stay, and a good one is not downloaded again", async (t) => {
@@ -112,8 +112,27 @@ test("a command gives the program its settings and every word of the caller", as
   assert.deepEqual(started("program", [script, ...words]), [["mine", "caller", null, null], words, false]);
 });
 
-// The stand-in for agent-browser is a script of the shell.
+// Windows keeps the files of a running program itself.
 const needsShell = { skip: process.platform === "win32" };
+test("an update removes the old version only when nothing of it runs", needsShell, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "circus-install-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  for (const folder of ["tool-1", "tool-2", "tool-3", "other-1"]) mkdirSync(join(root, folder));
+  const script = join(root, "tool-1/main.js");
+  writeFileSync(script, "console.log('runs'); setTimeout(() => {}, 60_000);");
+  const child = spawn(process.execPath, [script]);
+  await once(child.stdout, "data");
+  const left = () => readdirSync(root).sort();
+
+  await removeOthers(root, "tool-3");
+  assert.deepEqual(left(), ["other-1", "tool-1", "tool-3"]);
+  child.kill();
+  await once(child, "close");
+  await removeOthers(root, "tool-3");
+  assert.deepEqual(left(), ["other-1", "tool-3"]);
+});
+
+// The stand-in for agent-browser is a script of the shell.
 test("a Chrome that an interrupted install left is replaced, and one of the user stays", needsShell, async () => {
   const chrome = join(home, ".agent-browser/browsers/chrome-1/chrome");
   const unpack = (text) => {

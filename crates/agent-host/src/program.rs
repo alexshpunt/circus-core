@@ -14,6 +14,7 @@ use tokio::{sync::oneshot, time::sleep};
 
 use crate::{
     agents::{AgentSpec, known_agents},
+    codemode::{self, Places},
     extensions::{
         Extensions, Switches,
         commands::{Commands, Reach},
@@ -72,7 +73,15 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let extensions = Extensions::open(folder.join("extensions.json"), programs.clone());
     let bridge = write_bridge(folder)?;
     let recordings = folder.join("recordings");
-    let extend = |agent: AgentSpec| agent.extended_by(extensions.clone(), &bridge).recording_to(recordings.clone());
+    let places = Places {
+        program: programs.codemode(),
+        calls: socket.to_owned(),
+        opencode_plugin: codemode::write_opencode_plugin(folder)?,
+    };
+    let extend = |agent: AgentSpec| {
+        let agent = agent.extended_by(extensions.clone(), &bridge);
+        agent.recording_to(recordings.clone()).with_codemode(&places)
+    };
 
     let settings = Arc::new(SettingsFile::open(&folder.join("settings.json"))?);
     tokio::spawn(packages::keep(Switches::new(extensions.clone(), settings.clone())));

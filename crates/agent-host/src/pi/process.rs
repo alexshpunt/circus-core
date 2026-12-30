@@ -27,6 +27,6 @@ pub async fn open_pi(
     session: &str,
     log: AgentLog,
 ) -> Result<StartedPi, Failure> {
-    let Started { process, output, past } = agent_process::open(keepers, session, program, &log).await?;
+    let Started { process, output, past, .. } = agent_process::open(keepers, session, program, &log).await?;
     Ok(StartedPi { rpc: Rpc::new(process, log, session.to_owned()), output, past })
 }
