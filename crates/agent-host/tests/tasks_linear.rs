@@ -244,10 +244,8 @@ async fn linear_gets_a_copy_only_when_the_user_wants_it_and_one_request_for_many
     assert_eq!(sent.len(), 2);
     let new =
         sent.iter().map(|request| &request["variables"]["fields"]).find(|fields| fields["id"].is_string()).unwrap();
-    assert_eq!(
-        [&new["title"], &new["stateId"], &new["projectId"]],
-        [&json!(format!("{number} Paint the red door")), "unstarted", "till"]
-    );
+    let head = json!([new["title"], new["stateId"], new["projectId"]]);
+    assert_eq!(head, json!([format!("{number} Paint the red door"), "unstarted", "till"]));
     assert_eq!(new["priority"], 1);
     let text = new["description"].as_str().unwrap();
     assert!(text.contains("## State\n\nThe paint is here") && text.contains("SHO-1 Task 1"), "{text}");

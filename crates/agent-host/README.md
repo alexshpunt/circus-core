@@ -281,6 +281,11 @@ The agents keep their tasks and the steps of their work in [`work.sqlite`](./src
 - The texts of a task have a `version`. An agent replaces a text only with the version that it read. Status 409 tells that another agent was faster.
 - The number has a prefix from the name of the project, such as `SHO-12`. It is unique on one machine. The ID behind it is unique everywhere.
 - An agent finds only the tasks of the projects that it [can read](#private-projects). A chat of a private project that works on a task outside of it has no name there. A window shows all and changes nothing. It reads them again after the note `_circus/work_changed` with the topic `tasks`.
+- `hc tasks import` brings the tasks of a [Linear project](./src/tasks/linear) with their links and comments, each one once. They keep their numbers. If a task of Circus has the same number, it gets a new one, and its log tells the old one. The requests go through `hc linear`, so they use the account that the user selected for the folder of the chat.
+- After the import, Circus is the main place of these tasks. Only the new tasks of the GitHub receiver still come from Linear: every five minutes one request for each workspace asks for them. A change of a task in Linear does not come here.
+- A project with an import shares its tasks with the projects in it, but not with a private one. `linked` of `GET /tasks` names the projects with an import.
+- `hc tasks copy on` gives Linear a copy of the tasks of a project. It is off at first. Once in a minute the host sends each changed task with one request. If Linear refuses it, `linear.fault` of the task has the reason, and the host tries again later, at most six hours after the last try. The copy of a new task has a number of its own in Linear, and its title begins with the number of Circus. An imported task has its copy in the issue that it came from.
+- A private project has no copy. The copy goes off when the user makes the project private, and it stays off when the project is open again. What is in Linear stays there.
 - The host adds a short text about the tasks to the system prompt of each agent ([words.rs](./src/tasks/words.rs)), so the agent knows after a compaction where to look.
 
 ### Agents that outlive the host
@@ -458,7 +463,9 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /shells` | The [terminals that the user started](#terminals-of-the-user), in all chats: `[{id, chat, number, started_at, ended_at, exit_code}]`. The answer is `null` until Herdr Core told them, such as right after the start of the host. After that and after each change the journal has the note `_circus/shells_changed` |
 | `POST /shells` | Starts the shell of the user in a chat: `{id, chat, folder}`. The window chooses the UUID `id`, so that it can show the terminal before the answer. A second request with the same ID starts nothing. The answer is the entry in the list |
 | `DELETE /shells/{id}` | Ends such a terminal, or takes away one that failed. Status 404 if it is gone |
-| `GET /tasks`, `GET /tasks/{number}` | [Tasks](#tasks) for a window: `{tasks: [{id, number, title, status, priority, project, project_id, chat, steps, …}]}`, or one with its texts, its steps in `todo`, its links and its log. `steps` is `[done, all]` |
+| `GET /tasks`, `GET /tasks/{number}` | [Tasks](#tasks) for a window: `{tasks: [{id, number, title, status, priority, project, project_id, chat, steps, linear, …}], linked}`, or one with its texts, its steps in `todo`, its links and its log. `steps` is `[done, all]` |
+| `POST /tasks/import` | `{terminal, linear, project}`: brings the tasks of a Linear project. The answer is `{project, linear, added, known, renumbered}` |
+| `POST /tasks/copy` | `{terminal, wanted: {copies, project, to}}`: turns the copy in Linear on or off, or tells its state without `copies`. The answer is `{project, linear, copies}` |
 | `POST /tasks/{own,read,find,new,edit,note,take,leave,end}` | What `hc tasks` asks for an agent: `{terminal, …}`. Status 400 if the agent has to do something else, 404 for a task that it cannot see, 409 if another agent was faster |
 | `GET /todo?agent=…&session=…` | `{task, todo}`: the task of a chat, and the steps of a chat without one |
 | `POST /todo` | What `hc todo` asks for an agent: `{terminal, wanted}` |
