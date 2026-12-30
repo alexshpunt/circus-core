@@ -84,7 +84,7 @@ For all extensions:
 - A model call that failed because of a used up limit ends with the ACP error `-32003`. Pi passes on only the words of the provider, so the host knows such an error by its words ([limits.rs](./src/pi/limits.rs)).
 - An extension of Pi can write a message in the name of the user, such as Plannotator after an approval. Directly before such a message, the bridge stores a `custom` entry `circus:extension-message` with the time of the message. The message gets `_meta["app.circus/fromExtension"]`. A message without it counts as one of the user.
 - `_app.circus/entries` gives the interface the `custom` entries of the session whose type is in `circus.entries`. The host keeps a copy of them, and the last page of the history has it as `entries`. So the interface has them while the agent sleeps.
-- An extension can also store data in a chat without the agent, so this works for each kind of agent: `POST /entries`. Such an entry has the form of a `custom` entry of Pi, and the interface gets it in the same way. Entries are only added, and they go away when the chat is closed.
+- An extension can also store data in a chat without the agent, so this works for each kind of agent: `POST /entries`. Such an entry has the form of a `custom` entry of Pi, and the interface gets it in the same way. Entries are only added, and a closed chat takes no new ones.
 
 #### Commands of `hc`
 
@@ -179,7 +179,7 @@ Work with more calls than `summaries.part_size` in the settings, 10 at first, al
 
 For a step that the interface knows already, a line comes as an update without `content` and `status`.
 
-`session/delete` does not delete the history yet.
+The history stays, also when an agent [closes its helper](#requests) and after `session/delete`. A closed helper is only out of sight: the windows do not show its chat, and a host that starts later does not bring it back. What its agent still says while it ends goes to the history too.
 
 ### List of projects and chats
 
@@ -327,7 +327,8 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /commands` | The commands of the extensions that are on, and the extensions that do not work: `{commands: [{extension, words, usage, description, help}], problems: [{extension, message}]}` |
 | `POST /commands` | Runs one: `{argv, folder, terminal, caller}`, with the words after `hc`. The answer is `{done: {text, json}}`, `{help}`, `{failed: {kind, message, hint}}` or `{unknown: {problems}}`. Status 200 in all cases, because the failure is for the caller of `hc` |
 | `GET /helpers/closed` | The helpers that their owners closed in the last year: `[{agent, session}]`. A window takes these chats away, also one that was closed meanwhile. After each change the journal has the note `_circus/helpers_changed`. A `session/resume` takes the session out of the list |
-| `POST /helpers/closed` | Closes a helper with all helpers under it and deletes their conversations: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
+| `GET /chats/closed` | All closed helpers for the search of the user, the newest first: `[{agent, session, time, title, folder, owner}]`. `title`, `folder` and `owner` are `null` if an older host closed the helper. The other requests about a conversation take such a session like any other, and none of them starts its agent |
+| `POST /helpers/closed` | Closes a helper with all helpers under it and takes their chats away from the windows: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. Their history stays. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. The header `circus-journal-first` of the answer is the number from which no line is missing. An interface that comes back with an older `last-event-id` missed lines and has to ask for replays. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `GET /list?after=17` | The [list](#list-of-projects-and-chats), or what changed after this `rev`: `{list, generation, rev, rows, parts, removed, imports}`. `removed` has IDs, and a removed part has the value `null`. With another `list` or `generation` the numbers of the window are not valid |

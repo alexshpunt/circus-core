@@ -199,7 +199,7 @@ enum AgentsCmd {
     /// Stop following a helper. It works on, for nobody.
     Release { terminal: String },
     /// Close your helper and all helpers under it for good. Their chats go away
-    /// from Circus, also after `hc kill`. Only the agents keep their sessions.
+    /// from Circus, also after `hc kill`. Their history stays.
     Close { terminal: String },
     /// Give a helper back to its owner after a person talked with it.
     GiveBack { terminal: String },
