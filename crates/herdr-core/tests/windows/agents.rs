@@ -1,5 +1,8 @@
 //! Agents on Windows: they start, and they work on while the core restarts, crashes or gets an update.
 
+use std::io::{BufRead, BufReader, Write};
+use std::process::Stdio;
+
 use super::window::Window;
 use super::*;
 
@@ -157,16 +160,14 @@ fn hc_starts_the_program_of_an_extension_in_its_own_place() {
         console.error("bad");
         process.exitCode = 7;
     "#;
-    let start = json!({ "file": NODE, "args": [s.file("tool.mjs", script)] });
+    let start = format!("{{ file: process.execPath, args: [{}] }}", json!(s.file("tool.mjs", script)));
     let code = format!(
         "export default (core: any) => core.addProgram('tool', {{ description: 'A tool', start: () => ({start}) }});"
-    )
-    .replace(&json!(NODE).to_string(), "process.execPath");
+    );
     std::fs::write(folder.join("core.ts"), code).unwrap();
 
     let words = ["--json", "two\nlines", "Привет \"q\" %PATH%"];
-    let mut tool = at(Path::new(env!("CARGO_BIN_EXE_herdr-core")), &s)
-        .env("USERPROFILE", &s.root)
+    let mut tool = at(Path::new(BIN), &s)
         .arg("tool")
         .args(words)
         .stdin(Stdio::piped())
@@ -186,6 +187,3 @@ fn hc_starts_the_program_of_an_extension_in_its_own_place() {
     assert!(alive(left), "the process in the background works on");
     Command::new("taskkill").args(["/F", "/PID", &left.to_string()]).output().unwrap();
 }
-
-/// Stands for the Node.js that runs the extensions.
-const NODE: &str = "node";
