@@ -149,6 +149,7 @@ With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent 
 - **A change of the setting** counts from the next start of an agent. The start file of the keeper has the additions, so the next host repeats them for an agent that runs. With other servers in a later request, Claude Code would start its session again.
 - **Before each start of an agent** the host runs a small script with the program. If this fails, the agent keeps its own tools, and the chat gets a notice with the reason.
 - The program tells the chat about each edit and command with [`POST /calls`](#requests). The variable `CODEMODE_CALLS_SOCKET` has the socket.
+- **After the end of a script**, a new error in a file and the end of a background command wake the agent with [`POST /notices`](#requests). If the host does not take the notice, the result of the next script has it.
 - After an update of an agent, run [its scenarios](./scenarios/codemode.mjs) with codemode, `run.mjs claude codemode`: new names of tools or settings could give the agent its own tools back, or leave it without any.
 - The program is only for Linux. On Windows without WSL, `codemode` of `GET /agents` is `false` for all agents.
 
