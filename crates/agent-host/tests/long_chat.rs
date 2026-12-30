@@ -10,7 +10,7 @@ use agent_host::{
     history::{Conversation, Store},
 };
 use common::{Run, hosts::Hosts, resident_bytes, status_bytes};
-use serde_json::json;
+use serde_json::{Value, json};
 
 const MESSAGES: usize = 6000;
 const MESSAGE_BYTES: usize = 20_000;
@@ -27,22 +27,25 @@ async fn prompt(run: &Run, id: u64, session: &str, text: &str) {
     run.request(id, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
 }
 
-/// How many updates of the kind the store has. Each of the old messages must have its whole text.
-fn count(store: &Store, session: &str, kind: &str) -> usize {
+/// The updates of the kind that the store has, without the text of the old messages. Each of these must be whole.
+fn stored(store: &Store, session: &str, kind: &str) -> Vec<Value> {
     let of = Conversation { agent: "fake", session };
-    let mut count = 0;
+    let mut found = Vec::new();
     let mut before = None;
     loop {
         let page = store.page(of, before.as_deref()).unwrap();
-        for update in page.updates.iter().filter(|update| update["sessionUpdate"] == kind) {
+        for mut update in page.updates.into_iter().filter(|update| update["sessionUpdate"] == kind) {
             let text = update["content"][0]["text"].as_str().unwrap_or_default();
             let is_old = text.starts_with(|first: char| first.is_ascii_digit());
             assert!(!is_old || text.len() > MESSAGE_BYTES);
-            count += 1;
+            if is_old {
+                update["content"] = Value::Null;
+            }
+            found.push(update);
         }
         before = page.before;
         if before.is_none() {
-            return count;
+            return found;
         }
     }
 }
@@ -65,7 +68,7 @@ async fn history_of_a_long_chat_is_whole_and_not_in_memory() {
     second.resume(session).await;
     let grown = status_bytes("VmHWM").saturating_sub(before);
     assert!(grown < LIMIT, "the replay takes {grown} bytes");
-    assert_eq!(count(&store, session, "user_message"), MESSAGES + 1);
+    assert_eq!(stored(&store, session, "user_message").len(), MESSAGES + 1);
 
     // After a compaction the host asks for all entries again.
     forget_peak();
@@ -82,8 +85,9 @@ async fn history_of_a_long_chat_is_whole_and_not_in_memory() {
 
     let third = hosts.start_with_history(3, store.clone()).await;
     third.resume(session).await;
-    assert_eq!(count(&store, session, "user_message"), MESSAGES + 2);
-    assert_eq!(count(&store, session, "compaction_update"), 1);
+    assert_eq!(stored(&store, session, "user_message").len(), MESSAGES + 2);
+    let compactions = stored(&store, session, "compaction_update");
+    assert_eq!(compactions.len(), 1, "{compactions:#?}");
     assert!(third.problems().is_empty(), "{:?}", third.problems());
     third.agent.leave().await;
     drop(third);
