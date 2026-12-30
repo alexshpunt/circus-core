@@ -38,7 +38,6 @@ pub fn resident_bytes() -> usize {
 }
 
 /// A number that Linux tells about the memory of this process.
-#[cfg(target_os = "linux")]
 pub fn status_bytes(name: &str) -> usize {
     let status = fs::read_to_string("/proc/self/status").unwrap();
     let line = status.lines().find(|line| line.strip_prefix(name).is_some_and(|rest| rest.starts_with(':')));

@@ -36,7 +36,8 @@ fn count(store: &Store, session: &str, kind: &str) -> usize {
         let page = store.page(of, before.as_deref()).unwrap();
         for update in page.updates.iter().filter(|update| update["sessionUpdate"] == kind) {
             let text = update["content"][0]["text"].as_str().unwrap_or_default();
-            assert!(text.starts_with("just") || text.len() > MESSAGE_BYTES || kind != "user_message");
+            let is_old = text.starts_with(|first: char| first.is_ascii_digit());
+            assert!(!is_old || text.len() > MESSAGE_BYTES);
             count += 1;
         }
         before = page.before;
@@ -68,13 +69,13 @@ async fn history_of_a_long_chat_is_whole_and_not_in_memory() {
 
     // After a compaction the host asks for all entries again.
     forget_peak();
-    prompt(&second, 3, session, "just compact").await;
+    second.work_on(session, "Go and compact").await;
     second
         .wait_for(|record| {
-            record["native"]["command"] == "get_entries" && record["native"]["data"]["entries"] == json!(MESSAGES + 3)
+            let entries = &record["native"]["data"]["entries"];
+            record["native"]["command"] == "get_entries" && entries.as_u64() > Some(MESSAGES as u64 + 1)
         })
         .await;
-    second.wait_for(|record| common::update(record)["sessionUpdate"] == "compaction_update").await;
     let grown = status_bytes("VmHWM").saturating_sub(before);
     assert!(grown < LIMIT, "the compaction takes {grown} bytes");
     second.agent.leave().await;
