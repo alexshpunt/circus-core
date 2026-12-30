@@ -100,14 +100,20 @@ async function toldLater(talk, rest, wait) {
         `look at it. ${rest} As soon as you learn that the command ended, answer with its output.`,
     ),
   );
-  const isNotice = (update) => JSON.stringify(update.content)?.includes('<hc from=\\"Codemode\\">');
-  const notice = await talk.update("user_message", before, isNotice);
-  for (let i = 0; i < 120 && !talk.lastAnswer(before)?.includes("secret-42"); i++) await sleep(500);
+  // Some agents tell a message in one piece, others in chunks.
+  const noticeOf = (line) => {
+    const update = line.seq > before && updateOf(line);
+    if (!update || !update.sessionUpdate.startsWith("user_message")) return;
+    const content = JSON.stringify(update.content);
+    return content?.includes('<hc from=\\"Codemode\\">') ? { id: update.messageId, content } : undefined;
+  };
+  const line = await talk.host.until("notice of codemode", (line) => noticeOf(line));
+  includes(noticeOf(line).content, "secret-42");
+  for (let i = 0; i < 120 && !talk.lastAnswer(line.seq).includes("secret-42"); i++) await sleep(500);
   includes(talk.lastAnswer(before), "secret-42");
+  // A second notice of the same end would come now.
   await sleep(3000);
-  const notices = talk.host.lines.filter((line) => line.seq > before && isNotice(updateOf(line) ?? {}));
-  equal(new Set(notices.map((line) => updateOf(line).messageId)).size, 1);
-  includes(JSON.stringify(updateOf(notice).content), "secret-42");
+  equal(new Set(talk.host.lines.flatMap((line) => noticeOf(line)?.id ?? [])).size, 1);
 }
 
 const fileOf = async (talk, name) => (await readFile(join(talk.folder, name), "utf8")).trim();

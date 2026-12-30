@@ -112,13 +112,16 @@ async fn notice_reaches_the_agent_of_an_open_chat() {
         });
         notices.collect()
     };
+    let is_answered = |id: u64| {
+        records(&journal).iter().any(|record| record["message"]["id"] == id && !record["message"]["result"].is_null())
+    };
     let states = |state: &str| records(&journal).iter().filter(|record| update(record)["state"] == state).count();
     let call = json!({ "call": "t1" });
     let in_session = json!({ "session": SESSION, "code": "await bash('make')" });
 
     assert_eq!(notice(call.clone(), "early").await, 409);
     send(1, "session/new", json!({ "cwd": folder, "mcpServers": [] })).await;
-    until("the session", || records(&journal).iter().any(|record| record["message"]["id"] == 1)).await;
+    until("the session", || is_answered(1)).await;
 
     send(2, "session/prompt", prompt("ask")).await;
     until("the call", || records(&journal).iter().any(|record| update(record)["toolCallId"] == "t1")).await;
@@ -140,10 +143,7 @@ async fn notice_reaches_the_agent_of_an_open_chat() {
     ask(address, "POST", "/agents/fake/messages", &stop.to_string()).await;
     until("the end of the new turn", || states("idle") > idle).await;
     send(3, "session/close", json!({ "sessionId": SESSION })).await;
-    until("the end of the session", || {
-        records(&journal).iter().any(|record| record["message"]["id"] == 3 && !record["message"]["result"].is_null())
-    })
-    .await;
+    until("the end of the session", || is_answered(3)).await;
     for script in [call, in_session] {
         assert_eq!(notice(script, "too late").await, 409);
     }
