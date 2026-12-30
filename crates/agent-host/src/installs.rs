@@ -6,7 +6,7 @@ use std::{path::Path, time::Duration};
 use serde::Serialize;
 use tokio::time::timeout;
 
-use crate::{platform, process::agent_environment};
+use crate::{platform, process::agent_environment, programs::adapters};
 
 /// The first start after an install can be slow, because Windows checks each new program.
 const VERSION_LIMIT: Duration = Duration::from_secs(20);
@@ -15,8 +15,9 @@ const VERSION_LIMIT: Duration = Duration::from_secs(20);
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Installed {
     id: String,
+    /// The agent, or else the adapter of the user that runs it.
     program: Option<String>,
-    /// `None` if nobody asked for it, or if the program does not start or tells no version.
+    /// That of the agent itself. `None` if nobody asked for it, or if the program does not start or tells no version.
     version: Option<String>,
     /// What [`shell_command`] runs, so that the user can run it too.
     command: String,
@@ -79,7 +80,7 @@ pub async fn look(agent: &str, with_version: bool) -> Option<Installed> {
         Some(program) if with_version => version_of(program).await,
         _ => None,
     };
-    let program = program.map(|path| path.to_string_lossy().into_owned());
+    let program = program.or_else(|| adapters::of_user(agent)).map(|path| path.to_string_lossy().into_owned());
     Some(Installed { id: agent.to_owned(), program, version, command })
 }
 
