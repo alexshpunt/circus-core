@@ -323,7 +323,7 @@ async fn a_deleted_chat_leaves_nothing_of_its_agent() {
     let news = chats.news();
     let deletion = json!({ "agent": "fake", "session": chat["session"], "forks": [] });
     assert_eq!(chats.post("/chats/deleted", &deletion).await, "");
-    assert!(!is_there(&chat));
+    until("the agent ends", || !is_there(&chat)).await;
     assert_eq!(chats.conversation(&chat).await, [Value::Null; 0]);
     assert_eq!(chats.listed("/chats/closed").await, [Value::Null; 0]);
     assert_eq!(chats.news(), news + 1, "the windows ask for the lists again");
