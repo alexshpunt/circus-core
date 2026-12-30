@@ -3,12 +3,14 @@
 
 mod change;
 mod holder;
+mod linear;
 mod numbers;
 mod read;
 mod steps;
 mod words;
 
 use std::{
+    collections::HashSet,
     error::Error,
     fmt::{self, Display, Formatter},
     sync::Arc,
@@ -23,6 +25,7 @@ use uuid::Uuid;
 
 pub use self::{
     change::{Edit, End},
+    linear::{CopyChange, CopyState, Imported, Linear},
     read::{Filter, Found, Full, Own},
     steps::StepsChange,
     words::extension,
@@ -93,7 +96,7 @@ pub const TASKS: Topic = Topic {
             UNIQUE (agent, session)
         ) STRICT;
         CREATE TABLE task_prefixes (prefix TEXT PRIMARY KEY, project TEXT NOT NULL UNIQUE, next INTEGER NOT NULL) STRICT;
-    "],
+    ", linear::TABLES],
 };
 
 /// The project of a task that is in none.
@@ -163,6 +166,7 @@ pub struct Tasks {
     store: Arc<Store>,
     /// Without them, no agent can have a task.
     keepers: Option<Keepers>,
+    linear: Linear,
 }
 
 /// Who asks, and what this one can see.
@@ -171,6 +175,8 @@ pub struct Reader {
     view: View,
     /// The caller works for this chat.
     owner: Option<Chat>,
+    /// The projects that have a project in Linear.
+    linked: HashSet<String>,
 }
 
 impl Reader {
@@ -209,11 +215,17 @@ impl Reader {
         self.chat().map_or_else(|| Ok("The user".to_owned()), |chat| self.name_in(database, task, chat))
     }
 
+    /// The project whose tasks a chat has. The parts of a project that came from Linear share its tasks.
+    fn home_of(&self, chat: &Chat) -> &str {
+        let mut around = self.view.open_projects_of(chat);
+        let linked = around.find(|id| self.linked.contains(*id));
+        linked.or_else(|| self.view.project_of(chat).map(|(id, _)| id)).unwrap_or(NO_PROJECT)
+    }
+
     /// The row of the project with this name, or of the one around the caller.
     fn project(&self, name: Option<&str>) -> Result<String> {
         let Some(name) = name else {
-            let around = self.chat().and_then(|chat| self.view.project_of(chat));
-            return Ok(around.map_or(NO_PROJECT, |(id, _)| id).to_owned());
+            return Ok(self.chat().map_or(NO_PROJECT, |chat| self.home_of(chat)).to_owned());
         };
         if name == "none" {
             return Ok(NO_PROJECT.to_owned());
@@ -237,8 +249,8 @@ impl Reader {
 }
 
 impl Tasks {
-    pub fn new(work: Arc<Work>, list: Arc<List>, store: Arc<Store>, keepers: Option<Keepers>) -> Self {
-        Self { work, list, store, keepers }
+    pub fn new(work: Arc<Work>, list: Arc<List>, store: Arc<Store>, keepers: Option<Keepers>, linear: Linear) -> Self {
+        Self { work, list, store, keepers, linear }
     }
 
     /// The agent in this terminal, or someone who is no agent.
@@ -264,7 +276,8 @@ impl Tasks {
             _ => None,
         };
         let view = self.list.view(helpers, self.store.closed_chats()?)?;
-        Ok(Reader { caller, view, owner })
+        let linked = self.work.read(linear::linked_projects)?;
+        Ok(Reader { caller, view, owner, linked })
     }
 
     /// Makes the record at the first use. It has the row at once, because the chat can get a new session at any time.

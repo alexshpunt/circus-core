@@ -159,6 +159,11 @@ impl Programs {
         self.command(Program::Codemode)
     }
 
+    /// The command of `hc linear`, also before its install.
+    pub fn linear(&self) -> PathBuf {
+        self.command(Program::Linear)
+    }
+
     fn command(&self, program: Program) -> PathBuf {
         // install.mjs writes a script for Node.js there.
         let ending = if cfg!(windows) { ".mjs" } else { "" };

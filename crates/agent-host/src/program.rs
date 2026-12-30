@@ -32,7 +32,7 @@ use crate::{
     schema::Schema,
     server::{self, Host},
     summaries::SettingsFile,
-    tasks::{TASKS, Tasks},
+    tasks::{Linear, TASKS, Tasks},
     waiting::waiting,
     work::Work,
 };
@@ -112,8 +112,10 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
     let list = Arc::new(List::new(folder.join("list.sqlite")));
-    let tasks = Arc::new(Tasks::new(work, list.clone(), store.clone(), Some(keepers.clone())));
+    let linear = Linear::new(programs.linear());
+    let tasks = Arc::new(Tasks::new(work, list.clone(), store.clone(), Some(keepers.clone()), linear));
     tokio::spawn(tasks.clone().follow());
+    tokio::spawn(tasks.clone().follow_linear());
     let host = Arc::new(Host::new(
         known_agents(Some(keepers.clone())).into_iter().map(extend).collect(),
         extensions,

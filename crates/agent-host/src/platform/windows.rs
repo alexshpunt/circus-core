@@ -247,6 +247,11 @@ pub fn end_group(process: u32) {
     let _ = system_command("taskkill").args(["/T", "/F", "/PID", &process.to_string()]).spawn();
 }
 
+/// The name that the user gave the machine.
+pub fn machine_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
 /// Names the present start of the machine: Windows counts them. Empty if it does not tell.
 pub fn machine_start() -> String {
     let mut number = 0_u32;

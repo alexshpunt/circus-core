@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::{Failure, MAX_MESSAGE_BYTES, SessionName};
 use crate::{
     list::Chat,
-    tasks::{Edit, End, Filter, Found, Full, Own, Reader, StepsChange, Tasks},
+    tasks::{CopyChange, CopyState, Edit, End, Filter, Found, Full, Imported, Own, Reader, StepsChange, Tasks},
     waiting::waiting,
 };
 
@@ -33,6 +33,8 @@ pub fn router(tasks: Arc<Tasks>) -> Router {
         .route("/tasks/take", post(take))
         .route("/tasks/leave", post(leave))
         .route("/tasks/end", post(end))
+        .route("/tasks/import", post(import))
+        .route("/tasks/copy", post(change_copy))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
         .with_state(tasks)
 }
@@ -60,6 +62,14 @@ struct Note {
     text: String,
 }
 
+#[derive(Deserialize)]
+struct Import {
+    /// The name, the ID or the address of the project in Linear.
+    linear: String,
+    /// The name or the ID of the project in Circus, or that of the caller.
+    project: Option<String>,
+}
+
 /// Apart from the terminal and the number, because it refuses names that it does not know.
 #[derive(Deserialize)]
 struct Wanted<T> {
@@ -85,8 +95,8 @@ async fn answer<T: Serialize + Send + 'static>(
 }
 
 async fn list(State(tasks): State<Arc<Tasks>>) -> Answer<Value> {
-    let tasks = waiting(move || tasks.list()).await?;
-    Ok(Json(json!({ "tasks": tasks })))
+    let (tasks, linked) = waiting(move || anyhow::Ok((tasks.list()?, tasks.linked()?))).await?;
+    Ok(Json(json!({ "tasks": tasks, "linked": linked })))
 }
 
 async fn show(State(tasks): State<Arc<Tasks>>, Path(number): Path<String>) -> Answer<Full> {
@@ -136,6 +146,17 @@ async fn leave(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Nothing>
 
 async fn end(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<End>>) -> Answer<Full> {
     answer(tasks, asked.terminal, move |tasks, reader| tasks.end(reader, &asked.wanted)).await
+}
+
+async fn import(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Import>>) -> Answer<Imported> {
+    Ok(Json(tasks.import(asked.terminal, asked.wanted.linear, asked.wanted.project).await?))
+}
+
+async fn change_copy(
+    State(tasks): State<Arc<Tasks>>,
+    Json(asked): Json<Asked<Wanted<CopyChange>>>,
+) -> Answer<CopyState> {
+    Ok(Json(tasks.change_copy(asked.terminal, asked.wanted.wanted).await?))
 }
 
 async fn change_steps(

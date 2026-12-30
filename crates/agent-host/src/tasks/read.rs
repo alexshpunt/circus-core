@@ -7,7 +7,9 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    NO_PROJECT, Priority, Reader, Status, Tasks, head, record_of,
+    NO_PROJECT, Priority, Reader, Status, Tasks, head,
+    linear::{self, Copied},
+    record_of,
     steps::{self, Step, StepState},
     word,
 };
@@ -45,6 +47,9 @@ pub struct Brief {
     pub changed: String,
     /// How many steps are done, and all of them.
     pub steps: (usize, usize),
+    /// The issue in Linear that the task came from, or its copy there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub linear: Option<Copied>,
     /// The open tasks that must end first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub waits_for: Vec<String>,
@@ -304,6 +309,7 @@ impl Stored {
             changed: self.changed,
             steps: (done, steps.len()),
             waits_for: waits_for.into_iter().filter(|task| task.status.is_open()).map(|task| task.number).collect(),
+            linear: linear::copied(database, &self.id)?,
             id: self.id,
         })
     }

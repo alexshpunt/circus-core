@@ -13,7 +13,7 @@ use agent_host::{
     schema::Schema,
     server::{self, Host},
     summaries::SettingsFile,
-    tasks::{TASKS, Tasks},
+    tasks::{Linear, TASKS, Tasks},
     work::Work,
 };
 use serde_json::{Value, json};
@@ -71,7 +71,13 @@ impl Core {
         let list = Arc::new(List::new(file("list.sqlite")));
         let work = Arc::new(Work::new(file("work.sqlite"), &[TASKS], journal.clone()));
         let agent = self.hosts.agent();
-        let tasks = Arc::new(Tasks::new(work, list.clone(), store.clone(), agent.keepers.clone()));
+        let tasks = Arc::new(Tasks::new(
+            work,
+            list.clone(),
+            store.clone(),
+            agent.keepers.clone(),
+            Linear::new(file("no-linear")),
+        ));
         tokio::spawn(tasks.clone().follow());
         let schema = Arc::new(Schema::pinned());
         let host = Arc::new(Host::new(vec![agent], Extensions::default(), journal.clone(), schema, store, settings));

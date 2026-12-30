@@ -187,6 +187,18 @@ impl View {
         Some((id, self.places[id].name.as_deref().unwrap_or_default()))
     }
 
+    /// The projects around the chat, the nearest one first. They end at a private one: what is in it does not get into
+    /// the projects around it.
+    pub fn open_projects_of(&self, chat: &Chat) -> impl Iterator<Item = &str> {
+        let mut is_closed = false;
+        let way = self.way_to(chat).unwrap_or_default().into_iter().filter(|id| self.places[*id].is_project);
+        way.take_while(move |id| {
+            let is_within = !is_closed;
+            is_closed |= self.places[*id].is_private == Some(true);
+            is_within
+        })
+    }
+
     /// The names of all projects around the chat. The nearest one is the first.
     pub fn projects_of(&self, chat: &Chat) -> Vec<&str> {
         let way = self.way_to(chat).unwrap_or_default();
