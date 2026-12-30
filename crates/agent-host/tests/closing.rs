@@ -205,6 +205,14 @@ async fn a_helper_closes_with_all_helpers_under_it() {
     let resume = json!({ "jsonrpc": "2.0", "id": "again", "method": "session/resume", "params": params });
     chats.post("/agents/fake/messages", &resume).await;
     assert_eq!(chats.listed("/helpers/closed").await, [under["session"].clone()]);
+    // Its terminal starts meanwhile. The end of the test removes the files that this start waits for.
+    let answer = || {
+        let is_answer = |record: &Value| record["message"]["id"] == "again" && record["direction"] == "from_agent";
+        records(&chats.journal).into_iter().find(is_answer)
+    };
+    until("the session opens again", || answer().is_some()).await;
+    let answer = answer().unwrap();
+    assert!(answer["message"]["error"].is_null(), "{answer}");
     chats.stop().await;
 }
 
