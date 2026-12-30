@@ -8,6 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Deserialize;
@@ -69,7 +70,26 @@ struct Known {
     content: Content,
     /// The services that get each change of the issue, such as GitHub.
     synced_with: Option<Vec<Service>>,
+    /// Only the request for one issue asks for it.
+    document_content: Option<Document>,
 }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Document {
+    content_state: Option<String>,
+}
+
+impl Known {
+    /// The text that Linear gives has only the name of a mentioned person. If it goes back, the mention is gone.
+    fn mentions_person(&self) -> bool {
+        let state = self.document_content.as_ref().and_then(|document| document.content_state.as_ref());
+        let state = state.and_then(|state| STANDARD.decode(state).ok()).unwrap_or_default();
+        state.windows(PERSON.len()).any(|part| part == PERSON)
+    }
+}
+
+const PERSON: &[u8] = b"suggestion_userMentions";
 
 #[derive(Deserialize)]
 struct Service {
@@ -83,6 +103,8 @@ struct Sent {
     in_step: InStep,
     /// The fields that somebody changed in Linear. The copy leaves them as they are.
     newer: Vec<&'static str>,
+    /// The text of the issue mentions a person, so it stays as it is.
+    keeps_text: bool,
 }
 
 /// A task that Linear does not have, or not as it is now.
@@ -224,12 +246,13 @@ impl Tasks {
         );
         let Known { url, content, .. } = self.change(task, &query, json!({ "fields": fields })).await?;
         let in_step = InStep { linear: content, status: brief.status, priority: brief.priority };
-        Ok(Sent { url, in_step, newer: Vec::new() })
+        Ok(Sent { url, in_step, newer: Vec::new(), keeps_text: false })
     }
 
     /// Changes only what is different, and nothing that is newer in Linear.
     async fn update(&self, task: &Waiting, state: Option<&str>, there: Known) -> Result<Sent> {
         let brief = &task.task.brief;
+        let mentions_person = there.mentions_person();
         let Known { mut url, content: mut now, .. } = there;
         let mut in_step = task.in_step.clone().unwrap_or_else(|| InStep {
             linear: now.clone(),
@@ -242,13 +265,14 @@ impl Tasks {
         let old = &in_step.linear;
         // The name, the field of the request, whether it needs a change, and whether Linear has what it had before.
         let is_same = |one: f64, other: f64| (one - other).abs() < 0.5;
+        let is_other_text = now.description.as_ref() != Some(&text);
         let parts = [
             ("title", "title", json!(title), now.title != title, now.title == old.title),
             (
                 "text",
                 "description",
                 json!(text),
-                now.description.as_ref() != Some(&text),
+                is_other_text && !mentions_person,
                 now.description.as_deref().unwrap_or_default() == old.description.as_deref().unwrap_or_default(),
             ),
             (
@@ -296,7 +320,7 @@ impl Tasks {
         if !newer.contains(&"status") && in_step.status != brief.status {
             (in_step.linear.state, in_step.status) = (now.state, brief.status);
         }
-        Ok(Sent { url, in_step, newer })
+        Ok(Sent { url, in_step, newer, keeps_text: is_other_text && mentions_person })
     }
 
     async fn change(&self, task: &Waiting, query: &str, variables: Value) -> Result<Known> {
@@ -332,7 +356,9 @@ impl Tasks {
         }
         let query = format!(
             "query($id: ID!) {{
-                issues(filter: {{ id: {{ eq: $id }} }}, includeArchived: true) {{ nodes {{ {KNOWN} }} }}
+                issues(filter: {{ id: {{ eq: $id }} }}, includeArchived: true) {{
+                    nodes {{ {KNOWN} documentContent {{ contentState }} }}
+                }}
             }}"
         );
         let mut answer = self.linear.ask::<Data>(&task.account, &query, json!({ "id": task.issue })).await?;
@@ -346,10 +372,15 @@ impl Tasks {
             let version = change.replace("task_linear", &task.id, from.context("the copy has a record")?)?;
             match result {
                 // A change that came meanwhile has another version and goes next time.
-                Ok(Sent { url, in_step, newer }) => {
-                    let fault = (!newer.is_empty()).then(|| {
-                        format!("somebody changed the {} there, and the copy left it", newer.join(" and the "))
-                    });
+                Ok(Sent { url, in_step, newer, keeps_text }) => {
+                    let mut left = Vec::new();
+                    if !newer.is_empty() {
+                        left.push(format!("somebody changed the {} there", newer.join(" and the ")));
+                    }
+                    if keeps_text {
+                        left.push("its text mentions a person, and a copy would break that".to_owned());
+                    }
+                    let fault = (!left.is_empty()).then(|| format!("{}. The copy left it as it is", left.join(". ")));
                     let set = "UPDATE task_linear SET version = ?, url = ?, team = ?, sent = ?, copied = ?, fault = ?,
                         known = ?, tries = 0, later = NULL WHERE id = ?";
                     change.execute(

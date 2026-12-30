@@ -11,6 +11,7 @@ use agent_host::{
     tasks::{CopyChange, CopyState, Edit, Filter, Full, Linear, TASKS, Tasks},
     work::Work,
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
@@ -311,6 +312,20 @@ async fn an_issue_that_linear_sends_to_github_gets_no_copy() {
     circus.tasks.clone().copy_changes().await.unwrap();
     assert!(circus.sent().is_empty());
     assert!(circus.show("SHO-1")["linear"]["fault"].as_str().unwrap().contains("github"));
+}
+
+#[tokio::test]
+async fn a_text_that_mentions_a_person_stays_as_it_is() {
+    // The first bytes of such a text as Linear keeps it.
+    let state = STANDARD.encode(b"\x01\x02suggestion_userMentions(");
+    let mention = json!({ "description": "Ask @ada", "documentContent": { "contentState": state } });
+    let circus = Circus::start("linear-mention", &[issue(1, mention)]);
+    circus.import().await;
+    circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap();
+    circus.edit("SHO-1", json!({ "state": "Asked", "priority": "low" }));
+    circus.tasks.clone().copy_changes().await.unwrap();
+    assert_eq!(circus.sent()[0]["variables"]["fields"], json!({ "priority": 4 }));
+    assert!(circus.show("SHO-1")["linear"]["fault"].as_str().unwrap().contains("mentions a person"));
 }
 
 #[tokio::test]
