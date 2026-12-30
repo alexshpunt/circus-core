@@ -142,6 +142,23 @@ async fn session_can_be_forked_after_its_answer_live_and_after_a_replay() {
     run.agent.stop().await;
 }
 
+/// The host asks for the place before the message at the start of the answer, and Pi can be slow.
+#[tokio::test]
+async fn late_entries_from_the_middle_of_the_work_are_no_place_after_its_answer() {
+    let (run, _, question) = until_question_after("pi-late-entries", "answer late").await;
+    let is_command = |record: &Value, kind| record["direction"] == "to_agent" && record["native"]["type"] == kind;
+    let prompt = run.wait_for(|record| is_command(record, "prompt")).await;
+    run.wait_for(|record| is_command(record, "get_entries") && record["seq"].as_u64() > prompt["seq"].as_u64()).await;
+    answer(&run, &question, true);
+    run.wait_until_idle().await;
+    run.wait_for(|record| update(record)["anchor"]["position"] == "after").await;
+
+    // The user, the call, its result and the answer.
+    let cursors = cursors_after_answers(&run.records());
+    assert_eq!(cursors.iter().map(|(_, cursor)| cursor.as_str()).collect::<Vec<_>>(), ["after:e3"]);
+    run.agent.stop().await;
+}
+
 /// JSON.stringify writes the half as an escape that is no character, and serde refuses the whole line.
 #[tokio::test]
 async fn session_with_half_of_an_emoji_opens_again() {
