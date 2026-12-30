@@ -189,6 +189,12 @@ pub async fn run(core: &Arc<Core>, p: ExecParams, from_afar: bool) -> Result<Exe
     if core.lock().stopping {
         return Err(RpcError::new("unavailable", "the core stopped during the exec", ""));
     }
+    if !timed_out
+        && status.is_some_and(|s| !s.success())
+        && let Some(hint) = p.line.as_deref().and_then(crate::platform::wrong_shell)
+    {
+        stderr.extend_from_slice(format!("hc: {hint}\n").as_bytes());
+    }
     Ok(ExecResult {
         code: status.and_then(|s| s.code()),
         signal: status.as_ref().and_then(crate::platform::exit_signal),
