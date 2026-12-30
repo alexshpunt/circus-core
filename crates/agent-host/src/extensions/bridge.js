@@ -1,7 +1,10 @@
 // Runs in each Pi of Circus and passes on what the host sends to the extensions there.
-// The host writes `/circus-switch`, `/circus-send`, `/circus-fork`, `/circus-rewind` and `/circus-context` with JSON to
-// the input of Pi.
+// The host writes `/circus-switch`, `/circus-send`, `/circus-fork`, `/circus-rewind`, `/circus-context` and
+// `/circus-limits` with JSON to the input of Pi.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createLimits } from './circus-limits.js';
 
 const SWITCHES = Symbol.for('circus:switches');
 const INSTRUCTIONS = Symbol.for('circus:instructions');
@@ -11,10 +14,15 @@ const EXTENSION_MESSAGE = 'circus:extension-message';
 const VOICE = 'circus:voice';
 // The same for a model that a subscription pays.
 const SUBSCRIPTION = 'circus:subscription';
+// The same for the limits of the provider of the model.
+const LIMITS = 'circus:limits';
+// Whether the user wants them. Nothing asks a provider before the host says so.
+const WANTS_LIMITS = Symbol.for('circus:wants-limits');
+const MINUTE = 60_000;
 
 const RECORDING = /^<voice-message path="([^"\r\n]+)\.wav"\/>$/gm;
 
-export default function (pi) {
+export default function (pi, limitsOf = createLimits({ folder: join(dirname(fileURLToPath(import.meta.url)), 'limits') })) {
   // A reload of the extensions makes them forget their switch, and the host does not know of the reload.
   const switches = globalThis[SWITCHES] ??= new Map();
   const instructions = globalThis[INSTRUCTIONS] ??= new Map();
@@ -24,6 +32,29 @@ export default function (pi) {
     subscription = isOnSubscription(ctx);
     ui?.setStatus(SUBSCRIPTION, subscription ? 'true' : undefined);
   };
+  let look = 0, lookedAt, told;
+  const tellLimits = async (ctx, isAsked) => {
+    if (!globalThis[WANTS_LIMITS]) return;
+    const own = ++look;
+    lookedAt = { provider: ctx.model?.provider, time: Date.now() };
+    const limits = JSON.stringify(await limitsOf(ctx));
+    // The model can change during the question.
+    if (own !== look || !globalThis[WANTS_LIMITS] || (!isAsked && limits === told)) return;
+    told = limits;
+    ui?.setStatus(LIMITS, limits);
+  };
+  pi.registerCommand('circus-limits', {
+    description: 'Circus shows the limits of the provider',
+    handler: async (args, ctx) => {
+      globalThis[WANTS_LIMITS] = JSON.parse(args).on;
+      await tellLimits(ctx, true);
+    },
+  });
+  // The work does not wait for the limits.
+  pi.on('turn_end', (event, { model, modelRegistry }) => {
+    if (lookedAt?.provider === model?.provider && Date.now() - lookedAt?.time < MINUTE) return;
+    void tellLimits({ model, modelRegistry });
+  });
   pi.registerCommand('circus-switch', {
     description: 'Circus turned one of its extensions on or off',
     handler: async (args, ctx) => {
@@ -83,7 +114,10 @@ export default function (pi) {
     tellSubscription(ctx);
     for (const [name, on] of switches) pi.events.emit('circus:switch', { name, on });
   });
-  pi.on('model_select', ({ model }, { modelRegistry }) => tellSubscription({ model, modelRegistry }));
+  pi.on('model_select', ({ model }, { modelRegistry }) => {
+    tellSubscription({ model, modelRegistry });
+    void tellLimits({ model, modelRegistry });
+  });
   // A model that does not hear gets the words of a recording. The session keeps the recording, for a model that hears.
   pi.on('context', ({ messages }) => {
     if (voice?.message === true) return;
