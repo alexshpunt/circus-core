@@ -69,6 +69,22 @@ pub fn via_command(target: &str, line: &str) -> io::Result<std::process::Command
 }
 
 #[cfg(test)]
+mod shell_tests {
+    use super::wrong_shell;
+
+    #[test]
+    fn only_a_line_for_powershell_gets_the_hint() {
+        for line in ["Get-ChildItem C:\\", "dir | Select-Object -First 1", "$env:PATH", "cd x; Remove-Item y"] {
+            assert!(wrong_shell(line).is_some(), "{line}");
+        }
+        for line in ["git-lfs pull", "apt-get x", "npm run Build-All", "powershell -Command \"Get-Item x | Out-Null\""]
+        {
+            assert!(wrong_shell(line).is_none(), "{line}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod via_tests {
     use super::*;
 
@@ -109,6 +125,25 @@ pub fn drop_unreachable_displays(_env: &mut std::collections::BTreeMap<String, S
 pub fn shell_line(line: &str) -> Vec<String> {
     let cmd = std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into());
     vec![cmd, "/d".into(), "/s".into(), "/c".into(), line.into()]
+}
+
+/// What to say when a failed line is for PowerShell. The messages and exit codes of cmd do not tell it: they have the
+/// language of the user, and 1 is also the code of other failures.
+pub fn wrong_shell(line: &str) -> Option<&'static str> {
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("powershell") || lower.contains("pwsh") {
+        return None;
+    }
+    let is_cmdlet = |word: &str| {
+        word.split_once('-').is_some_and(|(verb, noun)| {
+            let is_name = |part: &str| part.len() > 1 && part.chars().all(|c| c.is_ascii_alphanumeric());
+            is_name(verb) && is_name(noun) && noun.starts_with(|c: char| c.is_ascii_uppercase())
+        })
+    };
+    line.split(['|', '&', ';', '('])
+        .filter_map(|command| command.split_whitespace().next())
+        .any(|word| word.starts_with('$') || is_cmdlet(word))
+        .then_some("cmd ran this line. For PowerShell: hc exec powershell -NoProfile -Command \"<line>\"")
 }
 
 /// Whether `argv` is a `shell_line`: cmd itself, which never reads the

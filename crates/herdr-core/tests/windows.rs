@@ -869,6 +869,10 @@ fn a_shell_line_runs_in_cmd_quotes_and_all_and_no_program_is_powershell() {
     assert_eq!(out.stdout, b"\"a  b\"\r\n");
     let out = cmd(&s.name, &s.root).args(["exec", r"echo %OS% a^^b C:\dir\"]).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "Windows_NT a^b C:\\dir\\\r\n", "cmd's own rules");
+    let out = cmd(&s.name, &s.root).args(["exec", "Get-ChildItem C:\\"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains("hc exec powershell"), "{out:?}");
+    let out = cmd(&s.name, &s.root).args(["exec", "dir no-such-folder & exit 1"]).output().unwrap();
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("hc:"), "{out:?}");
 
     let mut conn = cmd(&s.name, &s.root)
         .arg("connect")

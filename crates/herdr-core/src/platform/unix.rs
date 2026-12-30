@@ -476,6 +476,11 @@ pub fn shell_line(line: &str) -> Vec<String> {
     vec!["sh".into(), "-c".into(), line.into()]
 }
 
+/// Only Windows has two shells with different commands.
+pub fn wrong_shell(_line: &str) -> Option<&'static str> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
