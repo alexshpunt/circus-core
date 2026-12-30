@@ -3,8 +3,7 @@
 use super::window::Window;
 use super::*;
 
-/// Starts a core that finds a fake Pi first. It is a script for cmd in a folder of a
-/// user with a Russian name.
+/// Starts a core that finds a fake Pi first. It is a script for cmd in a folder of a user with a Russian name.
 fn start_with_pi(exe: &Path, s: &Session) {
     let bin = s.root.join("Мои программы");
     std::fs::create_dir(&bin).unwrap();
@@ -135,3 +134,58 @@ fn a_program_can_save_its_work_when_its_terminal_ends() {
     s.json(&["kill", &t]);
     wait_until("the end of a deaf program", || !alive(pid));
 }
+
+/// On Unix `hc` becomes the program. Here it must look the same: the caller gets the output while the program runs, and
+/// its exit code. What the program leaves in the background does not keep the caller.
+#[test]
+fn hc_starts_the_program_of_an_extension_in_its_own_place() {
+    let s = Session::new();
+    let folder = s.root.join(".circus/extensions/tool");
+    std::fs::create_dir_all(&folder).unwrap();
+    let script = r#"
+        import { spawn } from "node:child_process";
+        import { createInterface } from "node:readline";
+        const wait = "setTimeout(() => {}, 60_000)";
+        const left = spawn(process.execPath, ["-e", wait], { detached: true, stdio: ["ignore", "inherit", "inherit"] });
+        left.unref();
+        console.log(left.pid);
+        for await (const line of createInterface({ input: process.stdin })) {
+            console.log(JSON.stringify([line, ...process.argv.slice(2)]));
+            break;
+        }
+        console.log("x".repeat(300_000));
+        console.error("bad");
+        process.exitCode = 7;
+    "#;
+    let start = json!({ "file": NODE, "args": [s.file("tool.mjs", script)] });
+    let code = format!(
+        "export default (core: any) => core.addProgram('tool', {{ description: 'A tool', start: () => ({start}) }});"
+    )
+    .replace(&json!(NODE).to_string(), "process.execPath");
+    std::fs::write(folder.join("core.ts"), code).unwrap();
+
+    let words = ["--json", "two\nlines", "Привет \"q\" %PATH%"];
+    let mut tool = at(Path::new(env!("CARGO_BIN_EXE_herdr-core")), &s)
+        .env("USERPROFILE", &s.root)
+        .arg("tool")
+        .args(words)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(tool.stdout.take().unwrap()).lines().map(Result::unwrap);
+    let left: u64 = lines.next().unwrap().parse().unwrap();
+    writeln!(tool.stdin.take().unwrap(), "typed").unwrap();
+    let got: Value = serde_json::from_str(&lines.next().unwrap()).unwrap();
+    assert_eq!(got, json!(["typed", words[0], words[1], words[2]]));
+    assert_eq!(lines.next().unwrap().len(), 300_000);
+    assert_eq!(lines.next(), None, "the end of the output");
+    let output = tool.wait_with_output().unwrap();
+    assert_eq!((output.status.code(), output.stderr.as_slice()), (Some(7), b"bad\n".as_slice()));
+    assert!(alive(left), "the process in the background works on");
+    Command::new("taskkill").args(["/F", "/PID", &left.to_string()]).output().unwrap();
+}
+
+/// Stands for the Node.js that runs the extensions.
+const NODE: &str = "node";

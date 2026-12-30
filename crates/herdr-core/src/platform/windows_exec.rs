@@ -12,11 +12,6 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
 use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::Threading::*;
 
-/// Runs the program in this console and gives its exit code. On Unix it replaces this process.
-pub fn run_in_place(cmd: &mut std::process::Command) -> io::Result<i32> {
-    Ok(cmd.status()?.code().unwrap_or(1))
-}
-
 pub fn split_command_line(mut line: Vec<u16>) -> io::Result<Vec<std::ffi::OsString>> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::Foundation::LocalFree;
