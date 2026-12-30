@@ -597,8 +597,9 @@ async fn history_gets_the_system_prompt_of_a_turn_and_a_failure_stops_no_turn() 
     let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
     let session = opened["sessionId"].as_str().unwrap().to_owned();
     let kept = || store.prompt_versions(Conversation { agent: "fake", session: &session }).unwrap();
+    // The answer to this prompt asks for no permission, so the turn ends.
     let ask = async |id: u64| {
-        let prompt = json!({ "sessionId": session, "prompt": [{ "type": "text", "text": "hello" }] });
+        let prompt = json!({ "sessionId": session, "prompt": [{ "type": "text", "text": "flood 1" }] });
         run.request(id, "session/prompt", prompt).await;
     };
     assert_eq!(kept(), [], "an opened session had no request yet");
