@@ -426,7 +426,8 @@ impl Core {
     }
 
     async fn wait_for_save(&self) -> Result<io::Result<()>, crate::rpc::RpcError> {
-        tokio::time::timeout(Duration::from_secs(10), self.registry_writer.flush()).await.map_err(|_| {
+        let limit = crate::input::env_ms("HC_REGISTRY_WAIT_MS", 10_000);
+        tokio::time::timeout(limit, self.registry_writer.flush()).await.map_err(|_| {
             crate::rpc::RpcError::new(
                 "unavailable",
                 "registry persistence timed out; the operation may already have completed",

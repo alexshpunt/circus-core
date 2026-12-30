@@ -540,13 +540,17 @@ async fn server_stop_succeeds_even_when_the_registry_flush_times_out() {
     })
     .unwrap();
     let call = crate::api::Call { core: &core, conn: None, peer: None, plain: None, can_wait: true };
-    let started = Instant::now();
+    // The disk is stuck, so nothing but the clock can end the wait: it jumps to the limit.
+    tokio::time::pause();
+    let started = tokio::time::Instant::now();
     let stop = crate::api::dispatch(&call, "server.stop", json!({})).await;
+    let waited = started.elapsed();
+    tokio::time::resume();
     release.send(()).unwrap();
     core.flush_saved().await.unwrap();
     drop(core);
     remove_root(&root);
-    assert!(started.elapsed() >= Duration::from_secs(10), "stuck disks must still time out");
+    assert!(waited >= Duration::from_secs(10), "stuck disks must still time out");
     assert_eq!(stop.unwrap()["stopped"], true);
 }
 

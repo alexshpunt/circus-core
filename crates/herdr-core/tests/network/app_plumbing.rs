@@ -114,7 +114,8 @@ fn hosted_relay_status_reports_cut_and_recovers_when_a_ticket_is_issued() {
     let signer = SecretKey::generate();
     let relay = HostedRelay::start(&rt.handle(), signer.public());
     let cloud = MockCloud::start(&rt.handle(), relay.url.clone(), signer);
-    let session = Session::new();
+    let mut session = Session::new();
+    session.env.push(("HC_TICKET_WAIT_MS".into(), "5000".into()));
     cloud.cut_relay(true);
     cloud.set_first_login_ttl(60);
     session.json(&["login", "--cloud", &cloud.url]);
@@ -125,10 +126,10 @@ fn hosted_relay_status_reports_cut_and_recovers_when_a_ticket_is_issued() {
     let started = std::time::Instant::now();
     let refreshed = session.connect().call(1, "network.reload", json!({}));
     assert!(refreshed.get("error").is_none(), "{refreshed}");
-    super::wait_until_for("background ticket recovery", std::time::Duration::from_secs(40), || {
+    super::wait_until_for("background ticket recovery", std::time::Duration::from_secs(15), || {
         cloud.ticket_refresh_calls() > calls
     });
-    assert!(started.elapsed() >= std::time::Duration::from_secs(29), "reload bypassed Cut backoff");
+    assert!(started.elapsed() >= std::time::Duration::from_secs(4), "reload bypassed Cut backoff");
     wait_until("relay ticket renewed", || session.json(&["network", "status"])["relay_state"] == "ok");
 }
 

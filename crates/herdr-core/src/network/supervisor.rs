@@ -24,7 +24,7 @@ const RATE_LIMIT_MAX_WAIT: Duration = Duration::from_secs(3600);
 const HELLO_SYNC_INTERVAL: Duration = Duration::from_secs(60);
 const EXPIRED_RECHECK_INTERVAL: Duration = Duration::from_secs(60);
 const TICKET_REFRESH_LEAD_SECS: u64 = 3600;
-const TICKET_MIN_WAIT_SECS: u64 = 30;
+const TICKET_MIN_WAIT_MS: u64 = 30_000;
 
 enum PollOutcome {
     Continue { retry_after: Option<Duration> },
@@ -77,12 +77,17 @@ pub(super) fn notify_core_socket(socket: &std::path::Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The shortest time between two requests for a relay ticket. A test makes it shorter.
+fn ticket_min_wait() -> Duration {
+    crate::input::env_ms("HC_TICKET_WAIT_MS", TICKET_MIN_WAIT_MS)
+}
+
 pub(super) fn ticket_refresh_delay(now: u64, exp: u64) -> Duration {
     let remaining = exp.saturating_sub(now);
     let secs = if remaining > TICKET_REFRESH_LEAD_SECS * 2 {
         remaining - TICKET_REFRESH_LEAD_SECS
     } else {
-        (remaining / 2).max(TICKET_MIN_WAIT_SECS)
+        (remaining / 2).max(ticket_min_wait().as_secs())
     };
     Duration::from_secs(secs)
 }
@@ -1019,7 +1024,7 @@ async fn ticket_refresh_cycle(
     relays_active: bool,
     configured: &[RelayEndpoint],
 ) -> Result<Option<u64>, RunError> {
-    let mut err_backoff = Duration::from_secs(TICKET_MIN_WAIT_SECS);
+    let mut err_backoff = ticket_min_wait();
     let mut retry_delay: Option<Duration> = None;
     loop {
         let changed = network.link_changed.notified();
@@ -1109,7 +1114,7 @@ async fn ticket_refresh_cycle(
             }
             Err(ClientError::RateLimited { retry_after, message }) => {
                 eprintln!("core: hosted relay ticket refresh rate-limited: {message}");
-                retry_delay = Some(rate_limit_wait(retry_after, Duration::from_secs(TICKET_MIN_WAIT_SECS)));
+                retry_delay = Some(rate_limit_wait(retry_after, ticket_min_wait()));
             }
             Err(err) => {
                 eprintln!("core: hosted relay ticket refresh failed (keeping current endpoint alive): {err}");

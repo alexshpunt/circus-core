@@ -234,7 +234,8 @@ fn failed_environment_and_stderr_writes_do_not_block_restart() {
 
 #[test]
 fn server_stop_replies_when_its_registry_flush_times_out() {
-    let s = Session::new();
+    let mut s = Session::new();
+    s.env.push(("HC_REGISTRY_WAIT_MS".into(), "2000".into()));
     let state = s.root.join("state/herdr-core/test");
     fs::create_dir_all(&state).unwrap();
     symlink("/dev/full", state.join("core.log")).unwrap();
@@ -248,8 +249,8 @@ fn server_stop_replies_when_its_registry_flush_times_out() {
     let mut stop = s.cmd();
     stop.args(["server", "stop"]).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
     let mut stop = stop.spawn().unwrap();
-    // Past the stop's 10 s flush timeout, before the final flush's.
-    std::thread::sleep(std::time::Duration::from_secs(15));
+    // Past the stop's 2 s flush timeout, before the final flush's.
+    std::thread::sleep(std::time::Duration::from_secs(3));
     assert!(stop.try_wait().unwrap().is_none(), "the registry write must still be stalled");
     let reader = fs::File::open(&tmp).unwrap();
     let stop = stop.wait_with_output().unwrap();
