@@ -18,9 +18,16 @@ const MODEL_LINE: &str = "The current model is ";
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Prompt {
     pub parts: Vec<PromptPart>,
-    /// What the agent does not tell, in words for a person.
     #[serde(default)]
-    pub missing: Vec<String>,
+    pub missing: Vec<Missing>,
+}
+
+/// What the agent does not tell.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Missing {
+    pub kind: Kind,
+    /// In words for a person.
+    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -78,8 +85,12 @@ impl Prompt {
         }
     }
 
-    pub(super) fn miss(&mut self, what: &str) {
-        self.missing.push(what.to_owned());
+    pub(super) fn miss(&mut self, kind: Kind, name: &str) {
+        self.missing.push(Missing { kind, name: name.to_owned() });
+    }
+
+    pub fn missing_names(&self) -> Vec<&str> {
+        self.missing.iter().map(|missing| missing.name.as_str()).collect()
     }
 
     /// What changed since the older prompt, without the passing parts. A part that one of the two does not know is no
@@ -105,7 +116,7 @@ impl Prompt {
     }
 
     fn knows(&self, kind: Kind) -> bool {
-        self.missing.is_empty() || self.parts.iter().any(|part| part.kind == kind)
+        self.missing.iter().all(|missing| missing.kind != kind) || self.parts.iter().any(|part| part.kind == kind)
     }
 }
 
@@ -136,12 +147,12 @@ mod tests {
 
     use super::*;
 
-    fn prompt(parts: &[(Kind, &str, &str)], missing: &[&str]) -> Prompt {
+    fn prompt(parts: &[(Kind, &str, &str)], missing: &[Kind]) -> Prompt {
         let mut prompt = Prompt::default();
         for (kind, name, text) in parts {
             prompt.add(*kind, *name, *text);
         }
-        missing.iter().for_each(|what| prompt.miss(what));
+        missing.iter().for_each(|kind| prompt.miss(*kind, "unknown"));
         prompt
     }
 
@@ -177,9 +188,18 @@ mod tests {
     #[test]
     fn part_that_is_not_known_is_no_change() {
         let whole = prompt(&[(Kind::Prompt, "Base prompt", "a"), (Kind::Tools, "bash", "1")], &[]);
-        let hole = prompt(&[(Kind::Prompt, "Base prompt", "b")], &["Tools"]);
+        let hole = prompt(&[(Kind::Prompt, "Base prompt", "b")], &[Kind::Tools]);
         assert_eq!(names(&hole.changes_since(&whole)), [("Base prompt", true, true)]);
         assert_eq!(names(&whole.changes_since(&hole)), [("Base prompt", true, true)]);
+    }
+
+    /// OpenCode never tells its tools, and the user can add the first rules later.
+    #[test]
+    fn first_file_is_a_change_also_when_the_tools_are_not_known() {
+        let old = prompt(&[(Kind::Prompt, "date", "Monday")], &[Kind::Tools]);
+        let new = prompt(&[(Kind::Prompt, "date", "Monday"), (Kind::Files, "AGENTS.md", "a")], &[Kind::Tools]);
+        assert_eq!(names(&new.changes_since(&old)), [("AGENTS.md", false, true)]);
+        assert_eq!(names(&old.changes_since(&new)), [("AGENTS.md", true, false)]);
     }
 
     #[test]

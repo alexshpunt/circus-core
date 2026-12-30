@@ -196,7 +196,7 @@ fn prompt_has_the_instructions_and_no_conversation() {
         assert!(names.contains(&name), "{name} is not in {names:?}");
     }
     assert!(told.prompt.parts.iter().all(|part| !part.text.contains("Fix the shop")));
-    assert_eq!(told.prompt.missing, Vec::<String>::new());
+    assert_eq!(told.prompt.missing, []);
 
     transcript.attach(
         json!({ "type": "instructions", "files": [{ "path": "/shop/CLAUDE.md", "content": "Use spaces." }] }),
@@ -212,7 +212,7 @@ fn request_of_an_unknown_format_names_what_is_missing() {
     let mut transcript = Transcript::started();
     transcript.rows[1]["shape"] = json!({ "system": [text("You help.")] });
     transcript.ask("first", "sdk", None);
-    assert_eq!(kept(&transcript).prompt.missing, ["Tools"]);
+    assert_eq!(kept(&transcript).prompt.missing_names(), ["Tools"]);
 }
 
 #[test]

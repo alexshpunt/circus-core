@@ -5,6 +5,7 @@ pub mod acp;
 mod acp_v1;
 mod agent_process;
 pub mod agents;
+pub mod clowns;
 pub mod codemode;
 pub mod connection;
 pub mod context;
