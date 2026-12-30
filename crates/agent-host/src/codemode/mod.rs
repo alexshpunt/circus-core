@@ -164,6 +164,14 @@ impl Toolset {
     pub fn add_to(&self, request: &mut Value) {
         merge(&mut request["params"], &self.opening);
     }
+
+    /// Adds settings to a variable of the process. Those of the user and of codemode in it stay.
+    pub fn add_settings(&mut self, name: &str, settings: &Value) -> Result<()> {
+        let mut environment = agent_environment();
+        environment.extend(self.environment.clone());
+        self.environment.insert(name.to_owned(), with_settings(&environment, name, settings)?);
+        Ok(())
+    }
 }
 
 /// OpenCode takes only a folder.

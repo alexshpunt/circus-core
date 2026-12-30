@@ -17,7 +17,7 @@ use anyhow::{Context, Result};
 use uuid::Uuid;
 
 use self::transcript::Found;
-use super::Report;
+use super::{Report, Told};
 
 /// A transcript only grows, and the context is at its end. So the host reads this much of the end first, and more only if
 /// a part of the request is not there.
@@ -50,6 +50,20 @@ pub fn read(projects: &Path, session: &str) -> Result<Option<Report>> {
     }
 }
 
+pub fn read_prompt(projects: &Path, session: &str) -> Result<Option<Told>> {
+    let Some(path) = find(projects, session)? else {
+        return Ok(None);
+    };
+    for window in WINDOWS {
+        let (bytes, is_whole) = end_of(&path, window)?;
+        if let Some(shape) = transcript::last_shape(&bytes, is_whole) {
+            let is_known = !shape.system.is_empty() || !shape.tools.is_empty();
+            return Ok(is_known.then(|| Told { prompt: parts::prompt(&shape), since: shape.since }));
+        }
+    }
+    Ok(None)
+}
+
 /// Claude Code names the folder of a project after its path, but a session can move. So the name of the file decides.
 fn find(projects: &Path, session: &str) -> Result<Option<PathBuf>> {
     // Anything else could name a file outside.
@@ -74,20 +88,26 @@ fn find(projects: &Path, session: &str) -> Result<Option<PathBuf>> {
 }
 
 fn read_end(path: &Path, windows: &[u64]) -> Result<Found> {
-    let context = || format!("read {}", path.display());
-    let mut file = File::open(path).with_context(context)?;
-    let length = file.metadata().with_context(context)?.len();
     for window in windows {
-        let start = length.saturating_sub(*window);
-        file.seek(SeekFrom::Start(start)).with_context(context)?;
-        let mut bytes = Vec::new();
-        file.by_ref().take(length - start).read_to_end(&mut bytes).with_context(context)?;
-        let found = transcript::last_request(&bytes, start == 0);
-        if start == 0 || !matches!(found, Found::Incomplete) {
+        let (bytes, is_whole) = end_of(path, *window)?;
+        let found = transcript::last_request(&bytes, is_whole);
+        if is_whole || !matches!(found, Found::Incomplete) {
             return Ok(found);
         }
     }
     Ok(Found::Incomplete)
+}
+
+/// The last bytes, at most so many, and if they are the whole file.
+fn end_of(path: &Path, window: u64) -> Result<(Vec<u8>, bool)> {
+    let context = || format!("read {}", path.display());
+    let mut file = File::open(path).with_context(context)?;
+    let length = file.metadata().with_context(context)?.len();
+    let start = length.saturating_sub(window);
+    file.seek(SeekFrom::Start(start)).with_context(context)?;
+    let mut bytes = Vec::new();
+    file.take(length - start).read_to_end(&mut bytes).with_context(context)?;
+    Ok((bytes, start == 0))
 }
 
 /// After a rewind, the adapter keeps the new end of the conversation in a file until the next message. The transcript

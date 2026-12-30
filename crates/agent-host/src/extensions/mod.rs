@@ -40,6 +40,15 @@ const CONTEXT: &str = include_str!("circus-context.js");
 /// The part of the bridge that asks the providers for their limits.
 const LIMITS: &str = include_str!("circus-limits.js");
 
+/// Without it, agents look for the work of others in the session files of their own kind, and find nothing.
+const HISTORY: &str =
+    "Circus keeps the history of all chats of your user with agents of all kinds. When you need what you or \
+another agent found, decided or did before, search it first. Your own session files have only a part of it.
+
+- `hc history search port 5432` finds the messages and steps with all these words, so take few and exact ones. `--own` \
+searches only your own chat, also what a compaction took out of your context.
+- `hc history show <id>` shows a result whole, with the steps around it.";
+
 /// The part `circus` of a `package.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Extension {
@@ -213,9 +222,18 @@ impl Sources {
         let installed = installed::find(&self.home.join(".pi/agent"), &self.home);
         let mut names = HashSet::new();
         let programs = self.programs.as_ref().and_then(|programs| programs.extension());
-        let all = brought.into_iter().chain(installed).chain(programs);
+        // Only the host of the user has programs. Another one has no commands either.
+        let history = self.programs.as_ref().map(|_| history());
+        let all = brought.into_iter().chain(installed).chain(programs).chain(history);
         all.filter(|extension| names.insert(extension.name.clone())).collect()
     }
+}
+
+/// Tells the agents about the built-in command with this name.
+fn history() -> Extension {
+    let name = Name::try_from("history".to_owned()).expect("it has only small letters");
+    let instructions = HISTORY.lines().map(str::to_owned).collect();
+    Extension { name, entries: Vec::new(), instructions, packages: BTreeMap::new() }
 }
 
 /// Writes the extension that connects Pi to the host. Pi reads it again when it reloads its extensions.

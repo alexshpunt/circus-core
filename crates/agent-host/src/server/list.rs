@@ -23,11 +23,11 @@ use crate::{
 const LIST_CHANGED: &str = "_circus/list_changed";
 
 struct Shared {
-    list: List,
+    list: Arc<List>,
     journal: Arc<Journal>,
 }
 
-pub fn router(list: List, journal: Arc<Journal>) -> Router {
+pub fn router(list: Arc<List>, journal: Arc<Journal>) -> Router {
     Router::new()
         .route("/list", get(read))
         .route("/list/changes", post(change))

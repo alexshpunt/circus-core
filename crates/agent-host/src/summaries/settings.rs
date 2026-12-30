@@ -16,7 +16,7 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 use super::models::small_model;
-use crate::{profiles::Profile, stored::write_json};
+use crate::{list::Reads, profiles::Profile, stored::write_json};
 
 const PART_SIZE: NonZeroUsize = NonZeroUsize::new(10).unwrap();
 /// A line needs little thought.
@@ -34,6 +34,8 @@ pub struct Settings {
     pub provider_limits: bool,
     /// The IDs of the agents that work with [`crate::codemode`] in place of their own tools.
     pub codemode_agents: Vec<String>,
+    /// Which chats an agent finds with `hc history`.
+    pub agents_read: Reads,
     /// The options of a new session by the ID of the agent and of the option. One that is not here keeps the value of the
     /// agent. The model and the effort are not here, because the user chooses them for each chat.
     pub agent_options: BTreeMap<String, BTreeMap<String, Value>>,
@@ -47,6 +49,7 @@ impl Default for Settings {
             profiles: Vec::new(),
             provider_limits: true,
             codemode_agents: Vec::new(),
+            agents_read: Reads::All,
             agent_options: BTreeMap::new(),
         }
     }
