@@ -193,7 +193,7 @@ impl Tasks {
                 "SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat WHERE ?1 IS NULL OR project = ?1"
             );
             let mut find = database.prepare_cached(&find)?;
-            let found = find.query_map([&project], |row| Stored::read(row))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let found = find.query_map([&project], Stored::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
             let mut access = HashMap::new();
             let mut hits = Vec::new();
             for stored in found {
@@ -236,7 +236,7 @@ impl Tasks {
                 "SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat ORDER BY tasks.id"
             );
             let mut find = database.prepare_cached(&find)?;
-            let found = find.query_map([], |row| Stored::read(row))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let found = find.query_map([], Stored::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
             found.into_iter().map(|stored| stored.brief(database, &reader)).collect()
         })
     }
@@ -321,7 +321,7 @@ impl Stored {
 fn brief(database: &Connection, reader: &Reader, id: &str) -> Result<Option<(Brief, String)>> {
     let find =
         format!("SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat WHERE tasks.id = ?");
-    let Some(stored) = database.query_row(&find, [id], |row| Stored::read(row)).optional()? else { return Ok(None) };
+    let Some(stored) = database.query_row(&find, [id], Stored::read).optional()? else { return Ok(None) };
     let project = stored.project.clone();
     if !reader.can_see(&project) {
         return Ok(None);
@@ -340,7 +340,7 @@ fn task_of(database: &Connection, reader: &Reader, chat: &Chat) -> Result<Option
 fn full(database: &Connection, reader: &Reader, id: &str) -> Result<Full> {
     let find =
         format!("SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat WHERE tasks.id = ?");
-    let brief = database.query_row(&find, [id], |row| Stored::read(row))?.brief(database, reader)?;
+    let brief = database.query_row(&find, [id], Stored::read)?.brief(database, reader)?;
     let mut log = database.prepare_cached("SELECT time, author, text FROM task_log WHERE task = ? ORDER BY id")?;
     let log = log.query_map([id], |row| Ok(Entry { time: row.get(0)?, by: row.get(1)?, text: row.get(2)? }))?;
     let log = log.collect::<rusqlite::Result<_>>()?;
