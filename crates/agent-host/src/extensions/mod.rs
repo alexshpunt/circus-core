@@ -49,6 +49,18 @@ another agent found, decided or did before, search it first. Your own session fi
 searches only your own chat, also what a compaction took out of your context.
 - `hc history show <id>` shows a result whole, with the steps around it.";
 
+const MEMORY: &str =
+    "Circus keeps a memory that all chats of your user share: decisions with their reasons, facts and lessons. What you \
+store there stays when your chat ends.
+
+- `hc memory search payment retry` finds records about a subject. Search when you begin a task, and before you store \
+something. `hc memory show m12` shows a record whole.
+- `hc memory add` stores what another chat of your project needs and cannot see in the code, with its source. Correct a \
+record that is wrong with `hc memory edit`. Before the first change, run `hc memory add --help`.";
+
+/// The built-in commands that agents do not find without a text about them.
+const TOLD: [(&str, &str); 2] = [("history", HISTORY), ("memory", MEMORY)];
+
 /// The part `circus` of a `package.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Extension {
@@ -221,16 +233,16 @@ impl Sources {
         let mut names = HashSet::new();
         let programs = self.programs.as_ref().and_then(|programs| programs.extension());
         // Only the host of the user has programs. Another one has no commands either.
-        let history = self.programs.as_ref().map(|_| history());
-        let all = brought.into_iter().chain(installed).chain(programs).chain(history);
+        let commands = self.programs.iter().flat_map(|_| TOLD.map(|(name, text)| tell_about(name, text)));
+        let all = brought.into_iter().chain(installed).chain(programs).chain(commands);
         all.filter(|extension| names.insert(extension.name.clone())).collect()
     }
 }
 
 /// Tells the agents about the built-in command with this name.
-fn history() -> Extension {
-    let name = Name::try_from("history".to_owned()).expect("it has only small letters");
-    let instructions = HISTORY.lines().map(str::to_owned).collect();
+fn tell_about(command: &str, text: &str) -> Extension {
+    let name = Name::try_from(command.to_owned()).expect("it has only small letters");
+    let instructions = text.lines().map(str::to_owned).collect();
     Extension { name, entries: Vec::new(), instructions, packages: BTreeMap::new() }
 }
 
