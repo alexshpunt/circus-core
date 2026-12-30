@@ -287,7 +287,7 @@ async fn an_agent_starts_a_helper_and_forks_itself() {
     let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
     let schema = Arc::new(Schema::pinned());
     let agents = vec![hosts.agent()];
-    let host = Host::new(agents, Extensions::default(), journal.clone(), schema, empty_history(), settings);
+    let host = Host::new(agents, Extensions::default(), journal.clone(), schema, empty_history(), settings.clone());
     let address = serve(host).await;
     let start = async |wanted: Value| ask(address, "POST", "/helpers", &wanted.to_string()).await;
     let started = |answer: &str| serde_json::from_str::<Value>(answer).unwrap_or_else(|_| panic!("{answer}"));
@@ -299,6 +299,11 @@ async fn an_agent_starts_a_helper_and_forks_itself() {
     let terminal = owner["terminal"].as_str().unwrap();
     assert!(Path::new(terminal).exists(), "{owner}");
 
+    // What the user chose for each new session. The agent refuses the follow-up mode, and the helper starts.
+    let usual =
+        json!({ "auto_compaction": false, "follow_up_mode": "one-at-a-time", "steering_mode": "one-at-a-time" });
+    let chosen = json!({ "agent_options": { "fake": usual, "other": { "auto_compaction": true } } });
+    settings.set(serde_json::from_value(chosen).unwrap()).unwrap();
     let wanted = json!({ "folder": folder.0, "owner": terminal, "model": "large", "options": { "effort": "low" } });
     let helper = started(&start(wanted).await);
     assert_eq!(helper["agent"], "fake", "the agent of the owner");
@@ -307,12 +312,14 @@ async fn an_agent_starts_a_helper_and_forks_itself() {
         let message = &record["message"];
         (message["method"] == "session/set_config_option").then(|| message["params"]["value"].clone())
     };
-    let values: Vec<_> = records(&journal).iter().filter_map(set).collect();
-    assert_eq!(values, ["fake/large", "low"], "the model comes first");
+    let values = || records(&journal).iter().filter_map(set).collect::<Value>();
+    let expected = json!(["fake/large", false, "one-at-a-time", "one-at-a-time", "low"]);
+    assert_eq!(values(), expected, "the model comes first, and the wishes of the owner come last");
 
     let other = Folder::new("helpers-other");
     let forked = started(&start(json!({ "folder": other.0, "owner": terminal, "fork": true })).await);
     assert_eq!(forked["session"], format!("{}-fork", owner["session"].as_str().unwrap()));
+    assert_eq!(values(), expected, "a fork keeps the values of its owner");
 
     // The windows learn about each helper, and which chat it belongs to.
     let news = |record: &Value| record["message"]["method"] == "_circus/helpers_changed";

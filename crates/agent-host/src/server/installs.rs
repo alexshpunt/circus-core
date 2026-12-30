@@ -35,7 +35,14 @@ pub struct Asked {
 
 /// Looks again at each request, because the user can install an agent anywhere.
 pub async fn list(State(host): State<Arc<Host>>, Query(asked): Query<Asked>) -> Json<Vec<Installed>> {
-    let found = host.agents.iter().map(|slot| installs::look(&slot.spec.id, asked.versions));
+    let found = host.agents.iter().map(async |slot| {
+        let mut found = installs::look(&slot.spec.id, asked.versions).await?;
+        if asked.versions {
+            found.chat_version =
+                slot.spec.programs.as_ref().and_then(|programs| programs.bundled_version(&slot.spec.id));
+        }
+        Some(found)
+    });
     let found = future::join_all(found).await;
     Json(found.into_iter().flatten().collect())
 }
