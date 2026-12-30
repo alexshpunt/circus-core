@@ -23,7 +23,7 @@ use common::{
 };
 
 /// How many messages and steps each session has itself, in the order of the sessions.
-fn stored(history: &Path) -> Vec<(String, usize)> {
+fn stored(history: &Path) -> Vec<(String, i64)> {
     let database = Connection::open(history).unwrap();
     let mut query = database
         .prepare(
@@ -158,7 +158,7 @@ async fn ten_opened_forks_store_the_shared_part_once() {
 
 /// An agent that tells what the test says. The IDs of its messages are their texts.
 struct Agent {
-    recorder: Recorder,
+    recorder: Arc<Recorder>,
     history: std::path::PathBuf,
 }
 
@@ -200,7 +200,7 @@ impl Agent {
         let log = AgentLog::new("fake", Arc::new(Journal::create(&folder).unwrap()));
         let history = folder.join("history.sqlite");
         let recorder = Recorder::new("fake", Arc::new(Store::open(&history).unwrap()), log, has_dated_replays);
-        Self { recorder, history }
+        Self { recorder: Arc::new(recorder), history }
     }
 
     fn tell(&self, session: &str, updates: &[Value]) {
@@ -237,7 +237,7 @@ impl Agent {
         updates.iter().map(id).collect::<Vec<_>>().join(" ")
     }
 
-    fn own(&self, session: &str) -> usize {
+    fn own(&self, session: &str) -> i64 {
         stored(&self.history).into_iter().find(|(name, _)| name == session).map_or(0, |(_, count)| count)
     }
 }
