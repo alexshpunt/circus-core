@@ -100,6 +100,11 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
     find_in(folders_in_path(), name).or_else(|| find_in(super::folders_of_agents(), name))
 }
 
+/// Only on Windows an agent comes through npm.
+pub fn folder_of_npm() -> Option<PathBuf> {
+    None
+}
+
 fn folders_in_path() -> Vec<PathBuf> {
     env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect()
 }
