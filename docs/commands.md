@@ -923,6 +923,134 @@ Options:
   -h, --help  Print help
 ```
 
+## hc routines edit
+
+```text
+Change a routine
+
+Usage: hc routines edit [OPTIONS] <name>
+
+Options:
+  --rename <NAME>  A new name
+  --task <TEXT>    What to do. It replaces the old text
+  --at <TIME>      The time of day, such as 08:30, together with --days or --date
+  --days <DAYS>    daily, weekdays, weekend or days such as mon,thu
+  --date <DATE>    Only once, on this day, such as 2027-01-31
+  --every <TIME>   An interval, such as 30m or 2h, instead of --at
+  --tell <WHAT>    all, important or failures: which results your user gets in the chat (default: all). Change it only if your user asks
+  --start <HOW>    fork or clean: whether a run knows your chat (default: fork)
+  --model <MODEL>  Another model than yours, or default
+  --level <LEVEL>  Another reasoning level than yours, or default
+  --reason <TEXT>  Why you do it by yourself. Your user sees it. Leave it out if your user asked
+  --json           JSON output even in a terminal
+  --help           Print help
+```
+
+## hc routines failed
+
+```text
+In a run of a routine: you cannot do the task. Your user sees the reason. Three failures in a row turn the routine off
+
+Usage: hc routines failed [OPTIONS] <reason>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc routines important
+
+```text
+In a run of a routine: your user must see its result soon
+
+Usage: hc routines important [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc routines ls
+
+```text
+List your routines, if you are a clown, with their next start and their last run
+
+Usage: hc routines ls [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc routines new
+
+```text
+Make a routine: work that you do at set times, also while your user is away. Each run is a chat of its own, and its last message comes into this chat. It is on at once
+
+Usage: hc routines new [OPTIONS] <name> <task>
+
+Options:
+  --at <TIME>      The time of day, such as 08:30, together with --days or --date
+  --days <DAYS>    daily, weekdays, weekend or days such as mon,thu
+  --date <DATE>    Only once, on this day, such as 2027-01-31
+  --every <TIME>   An interval, such as 30m or 2h, instead of --at
+  --tell <WHAT>    all, important or failures: which results your user gets in the chat (default: all). Change it only if your user asks
+  --start <HOW>    fork or clean: whether a run knows your chat (default: fork)
+  --model <MODEL>  Another model than yours, or default
+  --level <LEVEL>  Another reasoning level than yours, or default
+  --reason <TEXT>  Why you do it by yourself. Your user sees it. Leave it out if your user asked
+  --json           JSON output even in a terminal
+  --help           Print help
+```
+
+## hc routines off
+
+```text
+Stop the starts of a routine. It stays in the list, and a run that works goes on
+
+Usage: hc routines off [OPTIONS] <name>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc routines on
+
+```text
+Let a routine start by itself again
+
+Usage: hc routines on [OPTIONS] <name>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc routines rm
+
+```text
+Delete a routine and its runs
+
+Usage: hc routines rm [OPTIONS] <name>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc routines run
+
+```text
+Start a routine now, also one that is off
+
+Usage: hc routines run [OPTIONS] <name>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
 ## hc run
 
 ```text

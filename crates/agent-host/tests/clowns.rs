@@ -15,11 +15,13 @@ use agent_host::{
     extensions::Extensions,
     journal::Journal,
     keeper::Keepers,
+    routines::{ROUTINES, Routines},
     schema::Schema,
-    server::{self, Host},
+    server::{self, Host, runs::Runner},
     summaries::SettingsFile,
     work::Work,
 };
+use jiff::ZonedDateTime;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -43,12 +45,15 @@ impl Circus {
     async fn new(name: &str, agents: Vec<AgentSpec>, keepers: Keepers) -> Self {
         let folder = Folder::new(name);
         let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
-        let work = Arc::new(Work::new(folder.0.join("work.sqlite"), &[CLOWNS], journal.clone()));
-        let clowns = Arc::new(Clowns::new(work, folder.0.join("clowns")));
+        let work = Arc::new(Work::new(folder.0.join("work.sqlite"), &[CLOWNS, ROUTINES], journal.clone()));
+        let clowns = Arc::new(Clowns::new(work.clone(), folder.0.join("clowns")));
         let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
         let schema = Arc::new(Schema::pinned());
+        let routines = Arc::new(Routines::new(work, Arc::new(ZonedDateTime::now)));
         let host = Host::new(agents, Extensions::default(), journal.clone(), schema, empty_history(), settings);
-        let router = server::router(Arc::new(host)).merge(server::clowns::router(clowns.clone(), keepers));
+        let host = Arc::new(host);
+        let runner = Runner::new(host.clone(), clowns.clone(), routines, keepers.clone());
+        let router = server::router(host).merge(server::clowns::router(clowns.clone(), keepers, runner));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, server::service(router)).await });
