@@ -421,7 +421,10 @@ async fn people_see_on_the_desktop_which_chat_works_there() {
     let core = r#"#!/usr/bin/env node
         process.stdin.resume().on("end", () => console.log(JSON.stringify({ id: 1, result: { status: "working" } })));"#;
     write_core(&home.folder, core);
-    let chat = |title: Value| get(async || Json(json!({ "agent": "claude", "session": "s1", "title": title })));
+    let chat = |title: Value| {
+        let chat = json!({ "agent": "claude", "session": "s1", "title": title });
+        get(async || Json(chat))
+    };
     let chats = Router::new().route("/terminals/t1/chat", chat(json!("Fix the login")));
     home.answer_with(chats.route("/terminals/t2/chat", chat(Value::Null)));
     let bin = home.folder.join("host/programs/bin");
