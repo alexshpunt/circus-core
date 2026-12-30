@@ -157,13 +157,16 @@ impl Pages {
         while start.elapsed() < LONGEST_CHANGE
             && let Some(number) = dirty.pop()
         {
-            for (number, parts) in unused(&change, free, number, self.usable)?.into_iter().flatten() {
+            let parts = unused(&change, free, number, self.usable)?.unwrap_or_default();
+            for parts in of_each_page(&parts) {
+                let number = parts[0].0;
                 let mut page = read(&change, number)?;
-                if clear_parts(&mut page, &parts) {
-                    change
-                        .prepare_cached("UPDATE sqlite_dbpage SET data = ?2 WHERE pgno = ?1")?
-                        .execute(params![number, page])?;
+                for (_, part) in parts {
+                    page[part.clone()].fill(0);
                 }
+                change
+                    .prepare_cached("UPDATE sqlite_dbpage SET data = ?2 WHERE pgno = ?1")?
+                    .execute(params![number, page])?;
             }
         }
         Ok(change.commit()?)
@@ -194,16 +197,17 @@ fn version(database: &Connection) -> Result<i64> {
     Ok(database.pragma_query_value(None, "data_version", |row| row.get(0))?)
 }
 
-type Parts = Vec<(u32, Vec<Range<usize>>)>;
+/// Some bytes of a page.
+type Part = (u32, Range<usize>);
 
 /// The unused parts of the page, and those at the end of its long rows. An overflow page has none of its own, because
 /// only the page with the row knows where the row ends. Returns nothing if the page is not as expected.
-fn unused(database: &Connection, free: &Free, number: u32, usable: usize) -> Result<Option<Parts>> {
+fn unused(database: &Connection, free: &Free, number: u32, usable: usize) -> Result<Option<Vec<Part>>> {
     if free.pages.contains(&number) {
-        return Ok(Some(vec![(number, vec![0..usable])]));
+        return Ok(Some(vec![(number, 0..usable)]));
     }
     if let Some((_, entries)) = free.lists.iter().find(|(list, _)| *list == number) {
-        return Ok(Some(vec![(number, vec![8 + 4 * entries..usable])]));
+        return Ok(Some(vec![(number, 8 + 4 * entries..usable)]));
     }
     let page = read(database, number)?;
     let is_overflow = number != 1 && page[0] < 2;
@@ -211,7 +215,7 @@ fn unused(database: &Connection, free: &Free, number: u32, usable: usize) -> Res
         return Ok(Some(Vec::new()));
     }
     let Some(layout) = page::layout(&page, number, usable) else { return Ok(None) };
-    let mut parts = vec![(number, layout.unused)];
+    let mut parts: Vec<_> = layout.unused.into_iter().map(|part| (number, part)).collect();
     for overflow in layout.overflows {
         let Some(end) = end_of(database, &overflow, usable)? else { return Ok(None) };
         parts.push(end);
@@ -220,7 +224,7 @@ fn unused(database: &Connection, free: &Free, number: u32, usable: usize) -> Res
 }
 
 /// The last page of a long row, and the part behind the row.
-fn end_of(database: &Connection, row: &Overflow, usable: usize) -> Result<Option<(u32, Vec<Range<usize>>)>> {
+fn end_of(database: &Connection, row: &Overflow, usable: usize) -> Result<Option<Part>> {
     let mut number = row.first;
     let mut left = row.bytes;
     loop {
@@ -229,32 +233,25 @@ fn end_of(database: &Connection, row: &Overflow, usable: usize) -> Result<Option
         }
         let next = page_number(&read(database, number)?, 0);
         if left <= usable - 4 {
-            return Ok((next == Some(0)).then(|| (number, vec![4 + left..usable])));
+            return Ok((next == Some(0)).then(|| (number, 4 + left..usable)));
         }
         left -= usable - 4;
         number = next.unwrap_or(0);
     }
 }
 
-fn is_clear(database: &Connection, parts: &Parts) -> Result<bool> {
-    for (number, parts) in parts {
-        let page = read(database, *number)?;
-        if parts.iter().any(|part| page[part.clone()].iter().any(|byte| *byte != 0)) {
+fn is_clear(database: &Connection, parts: &[Part]) -> Result<bool> {
+    for parts in of_each_page(parts) {
+        let page = read(database, parts[0].0)?;
+        if parts.iter().any(|(_, part)| page[part.clone()].iter().any(|byte| *byte != 0)) {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
-/// Returns whether something was there.
-fn clear_parts(page: &mut [u8], parts: &[Range<usize>]) -> bool {
-    let mut had_something = false;
-    for part in parts {
-        let part = &mut page[part.clone()];
-        had_something |= part.iter().any(|byte| *byte != 0);
-        part.fill(0);
-    }
-    had_something
+fn of_each_page(parts: &[Part]) -> impl Iterator<Item = &[Part]> {
+    parts.chunk_by(|(one, _), (other, _)| one == other)
 }
 
 fn read(database: &Connection, number: u32) -> Result<Vec<u8>> {

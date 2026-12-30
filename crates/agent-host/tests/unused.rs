@@ -45,16 +45,17 @@ fn old_history(path: &Path) -> Store {
     database.pragma_update(None, "synchronous", "OFF").unwrap();
     let change = database.transaction().unwrap();
     change.execute_batch("CREATE TABLE of_an_older_host (id INTEGER PRIMARY KEY, text TEXT)").unwrap();
-    for number in 0..6000 {
+    for number in 0..6000_usize {
         let session = format!("chat {}", number * 7919 % 20);
         let word = if session == "chat 3" { DELETED } else { "otherword" };
         let key = format!("messageId/{}", number * 6007 % 6000);
+        let position = i64::try_from(number).unwrap();
         let update = |word| json!({ "content": text(word, number) }).to_string();
         let mut put = change.prepare_cached("INSERT OR REPLACE INTO items VALUES ('fake', ?, ?, ?, ?)").unwrap();
         if number % 5 == 0 {
-            put.execute(params![session, key, number, update(FORMER)]).unwrap();
+            put.execute(params![session, key, position, update(FORMER)]).unwrap();
         }
-        put.execute(params![session, key, number, update(word)]).unwrap();
+        put.execute(params![session, key, position, update(word)]).unwrap();
         let entry = json!({ "text": text(word, number) }).to_string();
         change.execute("INSERT INTO entries VALUES ('fake', ?, ?, ?)", params![session, key, entry]).unwrap();
         change.execute("INSERT INTO of_an_older_host (text) VALUES (?)", [text(FREED, number)]).unwrap();
