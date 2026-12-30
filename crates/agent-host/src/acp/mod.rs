@@ -185,6 +185,7 @@ impl Shared {
                 "session/resume" => agent.resume(&message, cause).await,
                 "session/close" | "session/delete" => agent.close(&message, cause).await,
                 "auth/login" => agent.log_in(&message, cause).await,
+                "quota/status" => agent.ask_for_limits(&message, cause).await,
                 _ => agent.ask_lobby(&message, cause).await,
             };
             if let Err(failure) = handled
@@ -256,6 +257,15 @@ impl Shared {
         // The process without a session did not see the login, and every chat of the agent waits for it.
         let status = json!({ "state": "authenticated" });
         self.sink.send(json!({ "jsonrpc": "2.0", "method": "auth/status_update", "params": status }), cause);
+        Ok(())
+    }
+
+    /// The limits belong to no session, but Claude Code can read them only in a process with one.
+    async fn ask_for_limits(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
+        let Some(member) = self.members.newest_open() else {
+            return self.ask_lobby(message, cause).await;
+        };
+        member.forward(message, cause, Purpose::Interface);
         Ok(())
     }
 
