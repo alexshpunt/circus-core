@@ -76,7 +76,7 @@ const votes = await core.host("GET", `/entries?${new URLSearchParams({ ...chat, 
 
 - Each entry is `{ type: "custom", customType: "vote", id, timestamp, data }`, and the list has the order in which they came.
 - Nobody can change or delete an entry. To take one back, add another one that says so, and let the last one count.
-- They stay until the chat is closed.
+- They stay with the history of the chat, also after it is closed. A closed chat takes no new ones.
 - The half of the extension in the window reads them with `circus.chat.entries("vote")`.
 - `POST /agents/<agent>/history` with `{ session: chat.session }` gives the last part of the conversation, with the IDs of the messages.
 

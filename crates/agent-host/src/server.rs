@@ -188,6 +188,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/agents/{id}/stop", post(stop_agent))
         .route("/branch", get(branch::tell))
         .route("/calls", post(calls::show))
+        .route("/chats/closed", get(closing::tell))
         .route("/chats/done", get(done::list).post(done::mark))
         .route("/blocks", post(tell_blocks))
         .route("/entries", get(entries::list).post(entries::add))
