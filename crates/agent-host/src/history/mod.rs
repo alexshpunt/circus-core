@@ -1,6 +1,7 @@
 //! Our own history of the conversations, for the screen. It keeps what an agent told us and later forgot,
 //! such as the messages before a compaction. It never reads the files of an agent.
 
+mod forks;
 mod item;
 mod merge;
 mod rewind;
@@ -24,6 +25,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::Notify, time::sleep};
 
+pub use forks::Last;
 pub use item::Item;
 pub use search::{Found, Search};
 pub use store::{About, ClosedChat, Conversation, Message, Owner, Page, Store};
@@ -90,6 +92,7 @@ pub struct Recorder {
 /// A message to the agent that the history needs.
 enum Sent {
     ReplayRequest { id: String, session: String },
+    ForkRequest { id: String, source: String, cursor: Option<String> },
     FromCore { session: String, text: String },
 }
 
@@ -112,6 +115,8 @@ struct State {
     sessions: HashMap<String, Session>,
     /// Requests for a replay without an answer, with their sessions.
     requests: HashMap<String, String>,
+    /// Requests for a fork without an answer, with what the fork shares.
+    forks: HashMap<String, Last>,
     saves_soon: bool,
     /// Work whose line failed.
     failed_work: HashSet<WorkId>,
@@ -128,6 +133,7 @@ struct Session {
     replay: Option<Retold>,
     /// Where the part begins that the interface has. Without it, the interface has everything.
     start: Option<String>,
+    works: bool,
     /// The last turn reached its end. A stopped one did not.
     is_over: bool,
     /// Something changed since the last look for work without a line.
@@ -196,6 +202,10 @@ impl Recorder {
             let text = blocks.filter_map(|block| block["text"].as_str()).collect();
             sent.push(Sent::FromCore { session: session.to_owned(), text });
         }
+        if message["method"] == "session/fork" {
+            let cursor = params["cursorId"].as_str().map(str::to_owned);
+            sent.push(Sent::ForkRequest { id: message["id"].to_string(), source: session.to_owned(), cursor });
+        }
         if !params["replayFrom"].is_null() {
             sent.push(Sent::ReplayRequest { id: message["id"].to_string(), session: session.to_owned() });
         }
@@ -205,7 +215,13 @@ impl Recorder {
     /// get the message itself.
     pub fn take(self: &Arc<Self>, message: &Value) -> Option<Vec<Value>> {
         if message["method"].is_null() {
-            let session = self.state().requests.remove(&message["id"].to_string())?;
+            let id = message["id"].to_string();
+            let mut state = self.state();
+            if let (Some(last), Some(fork)) = (state.forks.remove(&id), message["result"]["sessionId"].as_str()) {
+                self.note_failure(self.store.link(self.of(fork), &last));
+            }
+            let session = state.requests.remove(&id)?;
+            drop(state);
             let mut messages = self.end_replay(&session)?;
             messages.push(message.clone());
             return Some(messages);
@@ -366,7 +382,6 @@ impl Recorder {
     /// The newest finished work that the interface has and that has no line yet. A block with more calls than
     /// `part_size` has parts.
     pub fn next_work(&self, part_size: NonZeroUsize) -> Option<Work> {
-        self.save();
         loop {
             let (id, start, is_over, failed) = {
                 let mut state = self.state();
@@ -375,6 +390,8 @@ impl Recorder {
                 let (id, session) = changed.find(|(_, session)| session.may_have_work)?;
                 // It can change again while its items are read.
                 session.may_have_work = false;
+                // Under the same lock as `is_over`: else the turn can end between them, and its last steps are missing.
+                self.save_session(id, session);
                 (id.clone(), session.start.clone(), session.is_over, failed_work.clone())
             };
             let items = self
@@ -405,7 +422,7 @@ impl Recorder {
             Extent::Block => step.set_line(line),
             Extent::Part => step.set_part_line(line, work.steps[work.steps.len() - 1].id()),
         };
-        self.store.save(of, &[step])?;
+        self.store.save_known(of, &step)?;
         Ok(Some(tell(&work.session, &update)))
     }
 
@@ -456,6 +473,7 @@ impl Recorder {
         let is_over = update["state"] == "idle" && update["stopReason"] != "cancelled";
         let mut state = self.state();
         let session = state.sessions.entry(id.to_owned()).or_default();
+        session.works = update["state"] != "idle";
         session.is_over = is_over;
         if is_over {
             self.look_for_work(session);
@@ -563,6 +581,17 @@ impl Recorder {
                     // Two windows can ask one after the other. The past comes only once.
                     let replay = &mut state.sessions.entry(session).or_default().replay;
                     replay.get_or_insert_with(|| Retold::new(self.store.folder()));
+                }
+                // The source can go on before the agent answers, and the fork does not know that part.
+                Sent::ForkRequest { id, source, cursor } => {
+                    let works = state.sessions.get_mut(&source).is_some_and(|session| {
+                        self.save_session(&source, session);
+                        session.works
+                    });
+                    let last = self.store.last_shared(self.of(&source), cursor.as_deref(), works);
+                    if let Some(last) = last.unwrap_or_else(|error| self.failed(&error)) {
+                        state.forks.insert(id, last);
+                    }
                 }
                 Sent::FromCore { session, text } => {
                     if let Err(error) = self.store.keep_core_message(self.of(&session), &text) {

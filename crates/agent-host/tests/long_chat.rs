@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{fs, sync::Arc, time::Duration};
+use std::{env, fs, sync::Arc, time::Duration};
 
 use agent_host::{
     agents::Protocol,
@@ -18,6 +18,8 @@ const MESSAGE_BYTES: usize = 20_000;
 const LIMIT: usize = MESSAGES * MESSAGE_BYTES / 2;
 /// A build for tests goes through the whole history slowly.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// A slow disk makes the host keep the history in memory. This test is about a disk that works, however busy it is.
+const DISK_LIMIT_MS: &str = "60000";
 
 /// Forgets the highest use of memory until now.
 fn forget_peak() {
@@ -25,7 +27,7 @@ fn forget_peak() {
 }
 
 async fn open(run: &Run, session: &str) {
-    let params = json!({ "sessionId": session, "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
+    let params = json!({ "sessionId": session, "cwd": env::temp_dir(), "replayFrom": { "type": "start" } });
     run.send(1, "session/resume", params);
     let is_answer = |record: &Value| record["message"]["id"] == 1 && record["message"]["method"].is_null();
     let answer = run.wait_within(PATIENCE, is_answer).await;
@@ -62,11 +64,16 @@ fn stored(store: &Store, session: &str, kind: &str) -> Vec<Value> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn history_of_a_long_chat_is_whole_and_not_in_memory() {
+    // SAFETY: nextest gives each test a process of its own, and no other thread reads the environment now.
+    unsafe {
+        env::set_var("HC_SPOOL_DISK_MS", DISK_LIMIT_MS);
+        env::set_var("HC_KEEPER_WRITE_MS", DISK_LIMIT_MS);
+    }
     let hosts = Hosts::new("long", Protocol::PiRpc, "fake-pi.mjs");
     let file = hosts.folder().with_file_name(format!("circus-long-{}.sqlite", std::process::id()));
     let store = Arc::new(Store::open(&file).unwrap());
     let first = hosts.start_with_history(1, store.clone()).await;
-    let opened = first.request(1, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
+    let opened = first.request(1, "session/new", json!({ "cwd": env::temp_dir() })).await;
     let session = opened["sessionId"].as_str().unwrap();
     prompt(&first, 2, session, &format!("just past {MESSAGES} {MESSAGE_BYTES}")).await;
     first.wait_for(|record| record["native"]["type"] == "agent_settled").await;

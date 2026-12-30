@@ -11,7 +11,6 @@ use uuid::Uuid;
 use super::{
     Answer, List, NewIds, Row, StoredPart, about,
     edit::{Edit, Fields, Part},
-    file,
 };
 
 /// The list of a window from before the host had one.
@@ -57,7 +56,7 @@ impl List {
     /// Adds the rows that this import did not bring before. The answer has the row of each old ID, and the parts that a
     /// chat already had with another value.
     pub fn import(&self, import: Import) -> Result<Answer> {
-        self.with(|database| file::back_up(database, &self.path))?;
+        self.file.with(|database| self.file.back_up(database))?;
         let id = Uuid::now_v7().to_string();
         self.edit(&id, None, "import", |edit| edit.import(import))
     }
@@ -73,7 +72,7 @@ impl List {
 
     /// Adds what is missing and takes what is newer. Removes nothing.
     pub fn restore(&self, copy: Copy) -> Result<Answer> {
-        self.with(|database| file::back_up(database, &self.path))?;
+        self.file.with(|database| self.file.back_up(database))?;
         let id = Uuid::now_v7().to_string();
         self.edit(&id, None, "restore", |edit| edit.restore(copy))
     }

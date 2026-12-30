@@ -12,14 +12,21 @@
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
 // With the file "crashes-in-fork" in its folder, a Pi that makes a fork ends with an error.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
 
 const print = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
 const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
 // Pi opens a session of another folder only after a question in the terminal, but it copies one without a question.
-const sessionId = process.argv.includes("--fork") ? `${flag("--fork")}-fork` : flag("--session-id");
+const sessionId = process.argv.includes("--fork") ? copySession(flag("--fork")) : flag("--session-id");
+
+function copySession(source) {
+  let copy = `${source}-fork`;
+  for (let number = 2; existsSync(`${copy}.entries`); number++) copy = `${source}-fork${number}`;
+  if (existsSync(`${source}.entries`)) copyFileSync(`${source}.entries`, `${copy}.entries`);
+  return copy;
+}
 
 const crash = () => {
   console.error("Error: This extension ctx is stale\n    at tick (timer.ts:7:3)");

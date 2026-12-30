@@ -28,6 +28,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | `journal/` | The [journal](#journal) |
 | `history.sqlite` | The [history](#history) |
 | `list.sqlite`, `list-backups/` | The [list of projects and chats](#list-of-projects-and-chats) and its backups |
+| `work.sqlite`, `work-backups/` | The [data about the work of agents](./src/work/README.md), such as tasks, and its backups |
 | `sessions/` | The [running sessions](#agents-that-outlive-the-host) |
 | `settings.json` | The settings of the interface. An edit of the file counts too |
 | `recordings/` | The voice messages, with their words in a `.txt` next to each one |
@@ -49,6 +50,8 @@ The journal and the history hold your real messages. The errors of the host are 
 | [entries.rs](./src/entries.rs) | Gives the stored entries of a Pi session one at a time |
 | [history](./src/history) | Keeps the conversations of all agents for the screen |
 | [list](./src/list) | Keeps the projects and chats of all windows, with their order, names and drafts |
+| [work](./src/work/README.md) | Keeps data about the work of agents that is no conversation, such as tasks |
+| [safe_file.rs](./src/safe_file.rs) | Makes the backups of the list and the work, and replaces a damaged file |
 | [agent_process.rs](./src/agent_process.rs) | Opens the process of a session: a kept one, or a child of the host |
 | [keeper](./src/keeper) | Keeps an agent and its last output while no host runs |
 | [terminal](./src/terminal) | What the terminal of a session shows and takes: the status, the title, the text and the typed messages |
@@ -121,7 +124,7 @@ Agents can use six programs without an install by the user, as commands of `hc`.
 - **On Windows** the host takes the Node.js of the user from `PATH`. If there is none, or if it is too old for what starts, it takes the newest one from `%LOCALAPPDATA%\Programs\circus-node\<version>`. Circus puts it there and does not add it to `PATH`.
 - **On Windows** a command is a small script for Node.js in place of one for `sh`, because `cmd` changes line breaks and percent signs in the words of the caller. `hc` passes the output of the program on, so a browser in the background does not keep the output of `hc` open.
 - **Chrome** needs libraries and fonts that a small Linux does not have. The installer takes them with `apt-get` from the servers of the distribution and unpacks them into its own folder. This needs no password and does not change the system. On a Linux without `apt-get`, `hc browser` is there only if the system has these libraries.
-- **Each chat has a browser and windows of its own.** An agent without a chat has them for its terminal. The browser ends after 30 minutes without a command. `AGENT_BROWSER_SESSION`, `AGENT_BROWSER_IDLE_TIMEOUT_MS` and `DESKTOP_AXI_SESSION` change this.
+- **Each chat has a browser and windows of its own.** An agent without a chat has them for its terminal. The browser ends after 30 minutes without a command. `AGENT_BROWSER_SESSION`, `AGENT_BROWSER_IDLE_TIMEOUT_MS` and `DESKTOP_AXI_SESSION` change this. On the desktop, people see the title of the chat and the number of its terminal, such as `Fix the login · t33n3`.
 - **The text for the agents** is an extension with the name `programs`. It names only programs that are there, and not `hc codemode`: an agent has it as a tool or works with its own tools.
 - **An update** keeps the old version of a program as long as a process runs from it. A later start of the host removes it.
 - The host installs only on Linux and Windows, x86_64. `programs` in `extensions_off` turns off the commands and the text and, from the next start, the install. `HC_NO_PROGRAMS=1` in the environment of the core turns off only the install.
@@ -164,6 +167,14 @@ When the interface asks for a replay, the agent tells its conversation to the ho
 - Pi does not change what it stored. So the host marks the last item that is complete, and the next replay compares only the part from there.
 
 The history of a long chat can have hundreds of megabytes, so it is not in memory during a replay. The entries that Pi sends and the items that the host makes from them wait in files without a name ([spool.rs](./src/spool.rs)), and the host reads them one at a time. The system deletes such a file when the host closes it or ends. If the disk fails or is too slow, the rest stays in memory, and `agents.log` tells it.
+
+A fork [has only its own part](./src/history/forks.rs) in the file. The table `forks` has its source and the last item that both share, and the host reads the shared part from the source:
+
+- A call without a result is not shared, and neither is a message that the agent still writes. The fork gets its own copy of them.
+- Some agents give the shared messages other IDs in the fork. The interface gets the IDs of the source. The table `fork_cursors` has the cursors of the fork next to these messages, because the agent takes no others.
+- If the source goes back to an earlier message, its forks first get a copy of what it loses.
+- If a fork has something between the shared messages that the source does not have, it gets its own copy from there on.
+- The search finds a shared message in the source. It finds it in the fork only if the request does not have the source.
 
 The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
 
