@@ -69,7 +69,7 @@ mod terminal {
     use std::{
         ffi::OsStr,
         fs::{self, OpenOptions},
-        io::{self, Read, Write},
+        io::{self, Read, Seek, SeekFrom},
         os::windows::io::{AsRawHandle, RawHandle},
         path::Path,
         ptr::{null, null_mut},
@@ -96,6 +96,10 @@ mod terminal {
     pub fn run(terminal: &str, program: &[String]) -> io::Result<()> {
         let part = |name| format!("{terminal}.{name}");
         let screen = OpenOptions::new().create(true).append(true).open(part("screen"))?;
+        // The tests only add to this file, and nobody empties it. So no key is lost between a read and the next one. A
+        // terminal that wakes does not get the keys of the last program again.
+        let mut typed = OpenOptions::new().create(true).read(true).append(true).open(part("keys"))?;
+        typed.seek(SeekFrom::End(0))?;
         let (input, mut keys) = io::pipe()?;
         let console = open_console()?;
         let child = start(console, program, input.as_raw_handle(), screen.as_raw_handle())?;
@@ -105,9 +109,7 @@ mod terminal {
 
         // SAFETY: the handle stays open until the end of this process.
         while unsafe { WaitForSingleObject(child.hProcess, LOOK_AGAIN_MS) } == WAIT_TIMEOUT {
-            if let Some(typed) = take(&part("keys")) {
-                keys.write_all(&typed)?;
-            }
+            io::copy(&mut typed, &mut keys)?;
             if Path::new(&part("stop")).exists() {
                 fs::remove_file(part("stop"))?;
                 // Windows tells the program about the end of its console and gives it some seconds. Old versions
@@ -117,13 +119,6 @@ mod terminal {
             }
         }
         Ok(())
-    }
-
-    /// The content of the file, which goes away.
-    fn take(path: &str) -> Option<Vec<u8>> {
-        let content = fs::read(path).ok().filter(|content| !content.is_empty())?;
-        fs::remove_file(path).ok()?;
-        Some(content)
     }
 
     fn open_console() -> io::Result<HPCON> {

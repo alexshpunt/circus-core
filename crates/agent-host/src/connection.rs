@@ -17,7 +17,7 @@ use tokio::{
 use uuid::Uuid;
 
 use crate::{
-    acp::AcpAgent,
+    acp::{self, AcpAgent},
     agents::{AgentSpec, Protocol},
     convert::{
         DELIVERY, LETTER, WITHDRAW,
@@ -184,7 +184,7 @@ impl Connection {
         }
         let entry = Entry {
             problems: self.check_outgoing(&message),
-            message: Some(message.clone()),
+            message: Some(acp::without_secrets(&message)),
             ..self.log.entry(Direction::ToAgent)
         };
         let seq = self.log.add(&entry);
@@ -311,7 +311,12 @@ impl Connection {
             "protocolVersion": PROTOCOL_VERSION,
             "info": { "name": env!("CARGO_PKG_NAME"), "title": "Circus", "version": env!("CARGO_PKG_VERSION") },
             // The cursors are the places where the user can fork a conversation or go back to.
-            "capabilities": { "elicitation": { "form": {}, "url": {} }, "session": { "cursors": {}, "rewind": {} } },
+            "capabilities": {
+                // The host runs the login command of an agent, see `acp::login`.
+                "auth": { "terminal": {} },
+                "elicitation": { "form": {}, "url": {} },
+                "session": { "cursors": {}, "rewind": {} },
+            },
         });
         let answer = self.ask("initialize", params, HANDSHAKE_LIMIT).await?;
         let name = &self.agent.name;
@@ -327,6 +332,9 @@ impl Connection {
             match told {
                 Told::Message(Converted { mut message, cause, is_past }) => {
                     self.offer_outbox(&mut message);
+                    if let Peer::Acp(agent) = &self.peer {
+                        agent.offer_logins(&mut message);
+                    }
                     // The outbox hears the message first: the interface can answer it at once.
                     let is_kept = self.outbox().hear(&message);
                     if is_past {
@@ -347,6 +355,10 @@ impl Connection {
                 }
                 Told::Waiting { session, content } => self.keep_waiting(&session, content.as_ref()),
                 Told::Room(room) => self.log.release(room),
+                Told::Reached(reached) => {
+                    // Whoever waited can be gone together with its session.
+                    let _ = reached.send(());
+                }
             }
         }
         // Wakes everyone who waits for an answer which cannot come any more.

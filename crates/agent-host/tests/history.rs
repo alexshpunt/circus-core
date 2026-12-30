@@ -173,9 +173,7 @@ async fn conversation_that_the_agent_forgot_is_still_there() {
     let first = start("history-first").await;
     first.resume(SESSION).await;
     first.work(SESSION).await;
-    // Pi tells the place of the answer after the end of the work.
-    let is_place = |record: &Value| update(record)["sessionUpdate"] == "cursor_update";
-    until("the place of the answer", || first.records().into_iter().filter(is_place).count() == 2).await;
+    wait_for_places(&first).await;
     first.agent.stop().await;
 
     let second = start("history-second").await;
@@ -226,6 +224,7 @@ async fn page_comes_without_the_agent() {
     let run = Run::start_with_history("history-asleep", agent, store.clone()).await;
     run.resume(SESSION).await;
     run.work(SESSION).await;
+    wait_for_places(&run).await;
     run.agent.stop().await;
 
     // It would start for a message only.
@@ -320,6 +319,12 @@ async fn blocks_of_a_language_with_a_strange_name_are_refused() {
         let answer = exchange(address, "POST", "/blocks", "", &request).await;
         assert!(answer.starts_with("HTTP/1.1 422"), "{language}: {answer}");
     }
+}
+
+/// Pi tells the place of the answer after the end of the work.
+async fn wait_for_places(run: &Run) {
+    let is_place = |record: &Value| update(record)["sessionUpdate"] == "cursor_update";
+    until("the place of the answer", || run.records().into_iter().filter(is_place).count() == 2).await;
 }
 
 fn text(value: &Value) -> &str {

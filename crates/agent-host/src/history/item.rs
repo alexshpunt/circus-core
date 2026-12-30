@@ -3,6 +3,7 @@
 use base64::{Engine, engine::general_purpose::STANDARD};
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::convert::meta::{CUSTOM_TYPE, DURATION, FROM_EXTENSION, INPUT_CHUNK, TIME, WORK_LINE, WORK_PART, add_meta};
 
@@ -15,9 +16,9 @@ pub struct Item {
     pub update: Value,
 }
 
-/// What stays the same if an agent gives an item another ID in a replay.
-#[derive(Debug, PartialEq, Eq, Hash)]
-pub struct Likeness(String);
+/// What stays the same if an agent gives an item another ID in a replay. It is a hash, because the text can be long.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Likeness([u8; 32]);
 
 /// What an item is for the blocks of work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +31,7 @@ pub enum Role {
 }
 
 /// The item next to a cursor.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Anchor {
     pub key: String,
     /// The cursor stands before the item, not after it.
@@ -255,7 +256,10 @@ impl Item {
             _ => return None,
         };
         let text = text.trim();
-        (!text.is_empty()).then(|| Likeness(format!("{}\n{text}", update["sessionUpdate"])))
+        (!text.is_empty()).then(|| {
+            let kind = update["sessionUpdate"].to_string();
+            Likeness(Sha256::new().chain_update(kind).chain_update(text).finalize().into())
+        })
     }
 
     fn set_fields(&mut self, update: &Value) {

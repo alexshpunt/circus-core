@@ -129,21 +129,9 @@ impl Hosts {
     }
 
     pub fn type_keys(&self, keys: &str) {
-        let file = format!("{}.keys", self.terminal());
-        #[cfg(unix)]
-        fs::write(file, keys).unwrap();
-        // A file and no pipe: the fake Core removes it after it read the keys, so they must not get new text before.
-        #[cfg(windows)]
-        {
-            let start = std::time::Instant::now();
-            while Path::new(&file).exists() {
-                assert!(start.elapsed() < PATIENCE, "nobody reads the keys");
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            let new = format!("{file}.new");
-            fs::write(&new, keys).unwrap();
-            fs::rename(new, file).unwrap();
-        }
+        let path = format!("{}.keys", self.terminal());
+        let mut typed = OpenOptions::new().append(true).open(path).unwrap();
+        typed.write_all(keys.as_bytes()).unwrap();
     }
 
     /// Runs a command of the fake Core for the terminal.

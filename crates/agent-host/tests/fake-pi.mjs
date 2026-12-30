@@ -3,6 +3,7 @@
 // "jump <folder>" first moves the session to that folder. After one with "more", an extension and then the user in
 // the terminal write a message each, in the same millisecond. One that starts with "just" is a turn without work.
 // The answer to one with "half" ends in the middle of an emoji, as when a program cuts a text by its UTF-16 units.
+// "just past <count> <length>" first stores so many long messages, as if the session were old.
 // With the bridge, an extension takes voice messages after a change of the model, and a subscription pays the new model.
 // A compaction by itself keeps what follows from the last message on.
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
@@ -166,6 +167,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "prompt" && settles) return;
   if (type === "prompt" && compacts) return print({ type: "response", id, command: type, success: false, error: "Pi compacts" });
   if (type === "compact") return compactSlowly().then(() => respond({ summary: "Went" }));
+  if (type === "prompt" && rest.message === "without login") {
+    const error = "No API key found for the selected model.\n\nUse /login to log into a provider via OAuth or API key.";
+    return print({ type: "response", id, command: type, success: false, error });
+  }
   if (type === "prompt" && rest.message.includes("queue")) {
     // The end of a background command wakes Pi. It works already, but tells it later.
     queued = true;
@@ -208,6 +213,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "prompt" && rest.message.startsWith("just")) {
     respond({ disposition: "started" });
     print({ type: "agent_start" });
+    const [, count = 0, length] = /^just past (\d+) (\d+)$/.exec(rest.message) ?? [];
+    for (let number = 0; number < count; number++) {
+      const text = `${number} "${"x".repeat(length)}"`;
+      keep({ type: "message", message: { ...user, content: [{ type: "text", text }], timestamp: 1000 + number } });
+    }
     show({ ...user, content: rest.message, timestamp: 600 + entries.length });
     if (rest.message === "just slow") return settleSlowly();
     return print({ type: "agent_settled", aborted: false });
