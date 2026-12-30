@@ -153,6 +153,8 @@ async fn ten_opened_forks_store_the_shared_part_once() {
     assert_eq!(chats.search("done", &sessions).await, [(source, 1)]);
     assert_eq!(chats.search("done", &sessions[3..4]).await, [(sessions[3].clone(), 1)], "without its source");
     assert_eq!(chats.search("just", &sessions).await.len(), 10);
+    let family = [sessions[3].clone(), chats.fork(&sessions[3]).await];
+    assert_eq!(chats.search("done", &family).await, [(sessions[3].clone(), 1)], "a fork and its fork");
     ask(chats.address, "POST", "/agents/fake/stop", "").await;
 }
 

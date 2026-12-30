@@ -192,11 +192,11 @@ fn look_in(
         WHERE agent = ?1 AND session = ?2 AND position <= ?3 AND position < ?4 {only}
         ORDER BY position DESC"
     ))?;
-    // A source that is searched too shows what it shares.
+    // A source that is searched too shows what it shares, also what it shares with its own source.
     let is_searched = |session: &str| search.sessions.iter().any(|of| of.agent == *agent && of.session == session);
     for (index, Part { session, until }) in parts.iter().enumerate().skip(end.part) {
         if index > 0 && is_searched(session) {
-            continue;
+            break;
         }
         let from_core = core_messages(database, Conversation { agent, session })?;
         let mut rows = query.query(params![agent, session, until, end.end_in(index)])?;
