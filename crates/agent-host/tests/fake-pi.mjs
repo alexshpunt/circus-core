@@ -16,7 +16,8 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const print = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
 const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
-const sessionId = flag("--session-id");
+// Pi opens a session of another folder only after a question in the terminal, but it copies one without a question.
+const sessionId = process.argv.includes("--fork") ? `${flag("--fork")}-fork` : flag("--session-id");
 
 // The bridge of Circus registers its commands. The rest of an entry repeats what the bridge got.
 const isExtended = process.argv.includes("--extension");
@@ -254,7 +255,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return startRun(rest.message.includes("compact"), rest.message.includes("archive"));
   }
   if (type === "set_session_name") print({ type: "session_info_changed", name: rest.name });
-  if (type === "clone") answers.get_state = { ...answers.get_state, sessionId: `${flag("--session")}-fork` };
   if (type === "abort") {
     aborts += 1;
     print({ type: "agent_settled", aborted: true });

@@ -332,9 +332,12 @@ impl Shared {
     /// so that the original session stays open.
     async fn fork(&self, params: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         let source = params["sessionId"].as_str().unwrap_or_default();
+        let cursor = params["cursorId"].as_str();
+        // The new session can be in another folder. Pi copies a whole session there at its start, but it asks a question
+        // in the terminal before it opens the session of another folder.
+        let how = if cursor.is_some() { "--session" } else { "--fork" };
         let StartedPi { rpc, mut output, .. } =
-            open_pi(None, &self.agent.program(&["--session", source], &folder_of(params)?), source, self.log.clone())
-                .await?;
+            open_pi(None, &self.agent.program(&[how, source], &folder_of(params)?), source, self.log.clone()).await?;
         let rpc = Arc::new(rpc);
         let reader = rpc.clone();
         tokio::spawn(async move {
@@ -357,22 +360,21 @@ impl Shared {
             reader.fail_calls();
         });
 
-        let cursor = params["cursorId"].as_str();
-        let command = match cursor.map(|cursor| (cursor, cursor.strip_prefix(AFTER_ENTRY))) {
-            None => json!({ "type": "clone" }),
-            // Pi RPC forks only before a message of the user.
-            Some((_, Some(entry))) => session::extensions::fork_after(entry),
-            Some((entry, None)) => json!({ "type": "fork", "entryId": entry }),
-        };
         let forked = async {
-            let before = rpc.call(json!({ "type": "get_state" }), cause).await?;
+            let opened = rpc.call(json!({ "type": "get_state" }), cause).await?;
+            let Some(cursor) = cursor else { return Ok(opened) };
+            let command = match cursor.strip_prefix(AFTER_ENTRY) {
+                // Pi RPC forks only before a message of the user.
+                Some(entry) => session::extensions::fork_after(entry),
+                None => json!({ "type": "fork", "entryId": cursor }),
+            };
             let outcome = rpc.call(command, cause).await?;
             if outcome.result["cancelled"] == true {
                 return Err(Failure::internal(NO_FORK));
             }
             let after = rpc.call(json!({ "type": "get_state" }), cause).await?;
             // A command of an extension does not tell its failure in the answer.
-            if after.result["sessionId"] == before.result["sessionId"] {
+            if after.result["sessionId"] == opened.result["sessionId"] {
                 return Err(Failure::internal(NO_FORK));
             }
             Ok(after)
