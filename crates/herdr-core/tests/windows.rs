@@ -4,13 +4,11 @@
 //! these cover what Windows does differently: pipes, ConPTY, job objects,
 //! Ctrl+C, handle inheritance, the console attach runs in.
 
-use herdr_core::platform::ProcessIdentity;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 use session::*;
 
@@ -260,13 +258,8 @@ fn sleeping_terminal_retains_distinct_failed_wake_attempts() {
 #[test]
 fn document_deletion_replaces_the_checkpoint_and_preserves_the_version_floor() {
     let s = Session::new();
-    let state = s.root.join("state/herdr-core").join(&s.name);
-    let (run, prefix) = herdr_core::platform::endpoints(&state);
-    let socket = run.join(format!("{prefix}{}.sock", s.name));
-    let call = |method, params| {
-        let stream = herdr_core::platform::connect(&socket).unwrap();
-        herdr_core::client::call(&stream, method, params)
-    };
+    let state = s.state();
+    let call = |method, params| s.ask(method, params);
     let set = |version| call("doc.set", json!({"name": "app", "value": null, "version": version}));
     let delete = |version| call("doc.delete", json!({"name": "app", "version": version}));
     std::fs::create_dir_all(&state).unwrap();

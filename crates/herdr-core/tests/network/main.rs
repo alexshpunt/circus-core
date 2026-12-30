@@ -535,7 +535,7 @@ fn hosted_ticket_refresh_and_revoked_403() {
     });
 
     cloud.set_force_403_not_live(true, 1);
-    b.connect().call(1, "network.reload", json!({}));
+    let _ = b.ask("network.reload", json!({}));
     wait_until("cloud refusal parks relays", || {
         let st = b.json(&["network", "status"]);
         st["relay_state"] == "cut" && st["sync_state"] == "offline"
@@ -650,8 +650,7 @@ fn ticket_refresh_reload_preserves_pending_invites() {
 
     // Trigger a reload that fetches a refreshed ticket and rebuilds Network + Endpoint.
     cloud.set_refresh_ticket_ttl(7200);
-    let mut conn = a.connect();
-    let _ = conn.call(1, "network.reload", json!({}));
+    let _ = a.ask("network.reload", json!({}));
     wait_until_for("admin reloaded with refreshed ticket", Duration::from_secs(10), || {
         let st = a.json(&["network", "status"]);
         cloud.ticket_refresh_calls() >= 2
