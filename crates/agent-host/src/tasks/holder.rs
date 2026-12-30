@@ -8,7 +8,8 @@ use rusqlite::{OptionalExtension, Row};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::{
-    Full, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head, log, record_of, steps, text_of, touch,
+    Full, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head, log, read::full, record_of, steps, text_of,
+    touch,
 };
 use crate::{
     keeper::Life,
@@ -205,6 +206,9 @@ impl Tasks {
             }
             let rename = "UPDATE task_chats SET agent = ?, session = ? WHERE id = ?";
             change.execute(rename, [&chat.agent, &chat.session, &record.id])?;
+            if let Some(task) = &record.task {
+                touch(change, "tasks", task)?;
+            }
             touch(change, "task_chats", &record.id)
         })
     }
@@ -252,14 +256,13 @@ impl Tasks {
 
     /// The agent stops to work on its task, which is not finished.
     pub fn leave(&self, reader: &Reader) -> Result<Full> {
-        let number = self.work.change(&TASKS, |change| {
-            let (id, number) = own_task(change, reader)?;
+        self.work.change(&TASKS, |change| {
+            let (id, _) = own_task(change, reader)?;
             change.execute("UPDATE tasks SET chat = NULL, status = ? WHERE id = ?", [&text_of(Status::Next), &id])?;
             log(change, &id, &reader.author(change, &id)?, "Left the task")?;
             touch(change, "tasks", &id)?;
-            Ok(number)
-        })?;
-        self.show(reader, &number)
+            full(change, reader, &id)
+        })
     }
 }
 

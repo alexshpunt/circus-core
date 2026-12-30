@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use super::{
     Full, Head, Priority, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head, holder::own_task, log, now,
-    numbers, text_of, touch,
+    numbers, read::full, text_of, touch,
 };
 use crate::work::Change;
 
@@ -115,7 +115,7 @@ impl Tasks {
 
     /// Only the agent of the task ends it.
     pub fn end(&self, reader: &Reader, end: &End) -> Result<Full> {
-        let number = self.work.change(&TASKS, |change| {
+        self.work.change(&TASKS, |change| {
             let (id, number) = own_task(change, reader)?;
             let (status, what) = match end {
                 End::Done { verification } => {
@@ -140,9 +140,8 @@ impl Tasks {
             change.execute(finish, [&text_of(status), &now(), &author, &id])?;
             log(change, &id, &author, &what)?;
             touch(change, "tasks", &id)?;
-            Ok(number)
-        })?;
-        self.show(reader, &number)
+            full(change, reader, &id)
+        })
     }
 }
 

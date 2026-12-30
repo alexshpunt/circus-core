@@ -323,7 +323,8 @@ fn task_of(database: &Connection, reader: &Reader, chat: &Chat) -> Result<Option
     id.map(|id| full(database, reader, &id)).transpose()
 }
 
-fn full(database: &Connection, reader: &Reader, id: &str) -> Result<Full> {
+/// Without a check, for a task that the reader has or had in this moment.
+pub fn full(database: &Connection, reader: &Reader, id: &str) -> Result<Full> {
     let brief =
         database.query_row(&format!("{FIND} WHERE tasks.id = ?"), [id], Stored::read)?.brief(database, reader)?;
     let mut log = database.prepare_cached("SELECT time, author, text FROM task_log WHERE task = ? ORDER BY id")?;

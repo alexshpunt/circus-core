@@ -5,6 +5,8 @@ use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 
 const PREFIX_CHARS: usize = 3;
+/// Another project can have the short one already.
+const MAX_PREFIX_CHARS: usize = 6;
 /// For a project without a name that has Latin letters.
 const PLAIN: &str = "TASK";
 
@@ -39,7 +41,8 @@ fn candidates(name: &str) -> impl Iterator<Item = String> {
     let letters: String = name.chars().filter(char::is_ascii_alphabetic).collect::<String>().to_ascii_uppercase();
     let letters = if letters.len() < 2 { PLAIN.to_owned() } else { letters };
     let short = letters[..letters.len().min(PREFIX_CHARS)].to_owned();
-    let longer = (PREFIX_CHARS + 1..=letters.len().min(6)).map(move |length| letters[..length].to_owned());
+    let longer =
+        (PREFIX_CHARS + 1..=letters.len().min(MAX_PREFIX_CHARS)).map(move |length| letters[..length].to_owned());
     let counted = (2..).map({
         let short = short.clone();
         move |number: u32| format!("{short}{number}")

@@ -284,7 +284,8 @@ impl Tasks {
     }
 }
 
-/// The task with this number, if the reader can see it.
+/// The task with this number. The reader can see its project, or works on the task: the user can move a chat out of the
+/// project of its task.
 struct Head {
     id: String,
     number: String,
@@ -302,8 +303,9 @@ fn head(database: &Connection, reader: &Reader, number: &str) -> Result<Head> {
             Head { id: row.get(0)?, number: row.get(1)?, status: word(row, 2)?, texts: row.get(3)?, chat: row.get(4)? };
         Ok((head, row.get::<_, String>(5)?))
     });
+    let own = reader.chat().map(|chat| record_of(database, chat)).transpose()?.flatten().and_then(|(_, task)| task);
     match found.optional()? {
-        Some((head, project)) if reader.can_see(&project) => Ok(head),
+        Some((head, project)) if reader.can_see(&project) || own.as_ref() == Some(&head.number) => Ok(head),
         _ => {
             let message = format!("There is no task {number} that you can see. `hc tasks search` finds tasks");
             Err(Refused { why: Why::Missing, message }.into())

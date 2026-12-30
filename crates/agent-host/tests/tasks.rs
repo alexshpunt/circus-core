@@ -490,6 +490,14 @@ async fn an_agent_finds_the_tasks_that_it_can_see() {
     assert!(!loose.to_string().contains("Notes"), "{loose}");
     assert_eq!(core.task("TAS-1").await.1.as_deref(), Some("Notes"));
 
+    // The user can move a chat out of the private project of its task. The agent can still end its work.
+    core.ask(&diary, "/tasks/leave", json!({})).await.unwrap();
+    core.take(&diary, "DIA-1").await.unwrap();
+    core.change(&json!({ "op": "move", "id": "Notes", "parent": "shop" }));
+    core.edit(&diary, "DIA-1", json!({ "state": "Half" })).await.unwrap();
+    assert_eq!(core.ask(&diary, "/tasks/leave", json!({})).await.unwrap()["state"], "Half");
+    assert_eq!(core.take(&diary, "DIA-1").await.unwrap_err().0, 404);
+
     // Both ends show the link, and a circle is refused.
     let first = core.ask(&pay, "/tasks/read", json!({ "number": "SHO-1" })).await.unwrap();
     assert_eq!(numbers(&first["blocks"]), ["SHO-2"]);
