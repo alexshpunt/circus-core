@@ -106,13 +106,21 @@ impl Run {
     }
 
     pub async fn work_on(&self, session: &str, request: &str) {
+        let question = self.work_until_the_question(session, request).await;
+        self.accept(&question);
+        self.wait_until_idle().await;
+    }
+
+    pub async fn work_until_the_question(&self, session: &str, request: &str) -> Value {
         let prompt = json!([{ "type": "text", "text": request }]);
         let params = json!({ "sessionId": session, "prompt": prompt });
         self.request(2, "session/prompt", params).await;
-        let question = self.wait_for(|record| record["message"]["method"] == "elicitation/create").await;
+        self.wait_for(|record| record["message"]["method"] == "elicitation/create").await
+    }
+
+    pub fn accept(&self, question: &Value) {
         let answer = json!({ "action": "accept", "content": { "answer": true } });
         self.agent.send(json!({ "jsonrpc": "2.0", "id": question["message"]["id"], "result": answer })).unwrap();
-        self.wait_until_idle().await;
     }
 
     pub async fn wait_until_idle(&self) -> Value {

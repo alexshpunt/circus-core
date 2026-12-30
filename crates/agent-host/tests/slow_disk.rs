@@ -115,7 +115,8 @@ async fn next(reader: &mut Reader) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn agents_work_on_while_the_disk_stops() {
-    const PARTS: usize = 2000;
+    // One each 10 ms, so the agents still write after the disk goes on.
+    const PARTS: usize = 700;
     let _alone = ONE_TEST.lock().await;
     let (hosts, folder) = (Hosts::new("slow-disk", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("slow-disk"));
     let run = start(&hosts, &folder, &format!("flood {PARTS}")).await;
