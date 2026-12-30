@@ -25,7 +25,7 @@ use crate::convert::meta::TIME;
 /// The disk and the memory do not get faster with more.
 const MAX_READERS: usize = 8;
 /// So many items take about a tenth of a second. Smaller pieces only cost more queries.
-const PIECE_ITEMS: usize = 1000;
+const PIECE_ITEMS: i64 = 1000;
 /// A quote fills two lines of a list, and its first word stands near its start.
 const QUOTE_CHARS: usize = 160;
 const LEAD_CHARS: usize = 34;
@@ -416,7 +416,7 @@ mod tests {
     fn long_chat_is_searched_in_pieces_as_one_chat() {
         let folder = tempfile::tempdir().unwrap();
         let store = Store::open(&folder.path().join("history.sqlite")).unwrap();
-        let add = |session: &str, position: usize| {
+        let add = |session: &str, position: i64| {
             let id = format!("{session}-{position}");
             let item = serde_json::json!({
                 "sessionUpdate": "agent_message",
@@ -435,7 +435,7 @@ mod tests {
         (0..2 * PIECE_ITEMS).for_each(|position| add("even", position));
         (0..PIECE_ITEMS + 2).for_each(|position| add("odd", position));
 
-        let find = |before: Option<&str>, limit| {
+        let find = |before: Option<&str>, limit: i64| {
             let place = |session: &str, before: Option<&str>| Place {
                 agent: "pi".to_owned(),
                 session: session.to_owned(),
@@ -446,26 +446,27 @@ mod tests {
                 messages: true,
                 steps: true,
                 sessions: vec![place("odd", None), place("even", before)],
-                limit,
+                limit: usize::try_from(limit).unwrap(),
                 since: None,
                 until: None,
                 failed: false,
                 without_searches: false,
             };
             let found = store.search(&search, &AtomicBool::new(false)).unwrap();
+            let number = |count: usize| i64::try_from(count).unwrap();
             found
                 .into_iter()
                 .map(|one| {
                     let ids: Vec<_> = one.hits.into_iter().map(|hit| hit.id).collect();
-                    (one.session, one.count, one.places, ids)
+                    (one.session, number(one.count), number(one.places), ids)
                 })
                 .collect::<Vec<_>>()
         };
-        let ids = |session: &str, end: usize, count: usize| -> Vec<String> {
+        let ids = |session: &str, end: i64, count: i64| -> Vec<String> {
             (end - count..end).rev().map(|position| format!("{session}-{position}")).collect()
         };
 
-        let (odd, even) = (PIECE_ITEMS + 2, 2 * PIECE_ITEMS);
+        let (odd, even): (i64, i64) = (PIECE_ITEMS + 2, 2 * PIECE_ITEMS);
         let limit = PIECE_ITEMS + 1;
         assert_eq!(
             find(None, limit),
