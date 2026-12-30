@@ -11,7 +11,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use rusqlite::{Connection, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -180,8 +180,12 @@ pub(super) fn prepare(database: &Connection) -> Result<()> {
 pub(super) fn empty_log(path: &Path) -> Result<bool> {
     let database = Connection::open(path)?;
     database.busy_timeout(Duration::ZERO)?;
-    let is_busy: bool = database.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
-    Ok(!is_busy)
+    match database.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get::<_, bool>(0)) {
+        Ok(is_busy) => Ok(!is_busy),
+        // Another process holds the whole file, such as a host that ends. Then there is no row.
+        Err(error) if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn tables_to_clear(database: &Connection) -> Result<Vec<String>> {
