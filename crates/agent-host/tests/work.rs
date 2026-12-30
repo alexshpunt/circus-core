@@ -262,7 +262,8 @@ fn a_damaged_file_makes_no_backup() {
     // Only the table of the plans is damaged, so the notes do not see it.
     core.work.read(|_| Ok(())).unwrap();
     fs::write(core.file(), bytes).unwrap();
-    Connection::open(core.file()).unwrap().execute("UPDATE about SET file = file", []).unwrap();
+    // A real change from outside, or SQLite goes on with the good pages in its memory.
+    Connection::open(core.file()).unwrap().execute("UPDATE about SET file = 'other'", []).unwrap();
     core.add("Lost");
     assert_eq!(core.backups(), [good.clone()]);
 
