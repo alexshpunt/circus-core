@@ -114,7 +114,19 @@ impl Chats {
         let of = of(session);
         self.store.keep_entries(of, &[json!({ "id": word, "customType": "note", "data": word })]).unwrap();
         self.store.keep_transcript(of, word, &json!({ "recording": word, "text": word })).unwrap();
+        for (rules, time) in [("shared rules", "2026-01-01T00:00:00Z"), (word, "2026-01-01T00:00:01Z")] {
+            let parts = json!([{ "kind": "prompt", "name": "rules", "text": rules }]);
+            let prompt = serde_json::from_value(json!({ "parts": parts })).unwrap();
+            self.store.keep_prompt(of, &prompt, &[time.parse().unwrap()]).unwrap();
+        }
         self.store.keep_waiting(of, Some(&json!([{ "type": "text", "text": word }])), word).unwrap();
+    }
+
+    /// The system prompts, also those that no chat has.
+    fn prompts(&self) -> Vec<String> {
+        let database = Connection::open(self.history()).unwrap();
+        let mut query = database.prepare("SELECT prompt FROM prompts").unwrap();
+        query.query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect()
     }
 
     fn page(&self, session: &str) -> Vec<Value> {
@@ -233,6 +245,7 @@ async fn nothing_of_a_deleted_chat_is_left() {
         assert!(!is_in_file(&history, word) && !is_in_file(&log, word), "{word}");
     }
     assert!(is_in_file(&history, "otherword"));
+    assert_eq!(chats.prompts().len(), 2, "one of the other chat, and the one that both had");
     assert_eq!(chats.closed().await, ["other", "other fork"]);
     let gone = sessions(&chats.get("/helpers/closed").await);
     assert_eq!(gone, ["gone", "gone fork", "other", "other fork"], "each window still takes the chat away");
@@ -288,6 +301,7 @@ async fn late_words_of_a_deleted_chat_do_not_come_back() {
     chats.fork("source", "f");
     assert_eq!(chats.tables_with("s"), ["closed", "deleted"]);
     assert_eq!(chats.tables_with("f"), ["closed", "deleted"]);
+    assert_eq!(chats.prompts(), [""; 0]);
 
     // The user opens the session again that the agent kept.
     let params = json!({ "sessionId": "s", "cwd": chats.folder.0, "mcpServers": [] });

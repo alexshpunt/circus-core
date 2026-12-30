@@ -16,8 +16,18 @@ use std::process::Command;
 /// In the home of the user.
 const FOLDER: &str = ".circus/extensions";
 /// The commands of the built-in extensions begin with these words.
-const BUILT_IN_WORDS: [&str; 9] =
-    ["agents", "browser", "clowns", "codemode", "desktop", "github", "linear", "search-services", "websearch"];
+const BUILT_IN_WORDS: [&str; 10] = [
+    "agents",
+    "browser",
+    "clowns",
+    "codemode",
+    "desktop",
+    "github",
+    "history",
+    "linear",
+    "search-services",
+    "websearch",
+];
 const REPOSITORY: &str = "https://github.com/alexshpunt/circus-core/blob/develop";
 
 pub(super) enum Answer {
@@ -172,9 +182,10 @@ mod tests {
         for extension in fs::read_dir(folder).unwrap() {
             let code = fs::read_to_string(extension.unwrap().path().join("core.ts")).unwrap();
             let after = |call| code.split(call).skip(1);
-            for command in after("core.addCommand(").chain(after("core.addProgram(")) {
-                let name = command.trim_start().trim_start_matches('"');
-                let word = name.split([' ', '"']).next().unwrap();
+            for command in after("core.addCommand").chain(after("core.addProgram")) {
+                // The types of the arguments can stand before the name.
+                let name = command.split('"').nth(1).unwrap();
+                let word = name.split(' ').next().unwrap();
                 assert!(BUILT_IN_WORDS.contains(&word), "{word}");
             }
         }

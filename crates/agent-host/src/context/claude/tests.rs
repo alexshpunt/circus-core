@@ -178,6 +178,43 @@ fn request_is_sorted_into_its_parts() {
     assert_eq!(sizes.map(|item| item["tokens"].as_u64().unwrap()).sum::<u64>(), 2000);
 }
 
+fn kept(transcript: &Transcript) -> crate::context::Told {
+    let projects = TempDir::new().unwrap();
+    transcript.save(projects.path());
+    read_prompt(projects.path(), SESSION).unwrap().unwrap()
+}
+
+#[test]
+fn prompt_has_the_instructions_and_no_conversation() {
+    let mut transcript = Transcript::started();
+    transcript.ask("first", "sdk", None);
+    let told = kept(&transcript);
+    let names: Vec<_> = told.prompt.parts.iter().map(|part| part.name.as_str()).collect();
+    for name in
+        ["Base prompt", "Memory", "Bash", "/shop/CLAUDE.md", "/home/ada/CLAUDE.md", "Environment", "bake", "sell"]
+    {
+        assert!(names.contains(&name), "{name} is not in {names:?}");
+    }
+    assert!(told.prompt.parts.iter().all(|part| !part.text.contains("Fix the shop")));
+    assert_eq!(told.prompt.missing, []);
+
+    transcript.attach(
+        json!({ "type": "instructions", "files": [{ "path": "/shop/CLAUDE.md", "content": "Use spaces." }] }),
+        "Contents of /shop/CLAUDE.md (project):\n\nUse spaces.",
+    );
+    transcript.ask("second", "sdk", Some(1));
+    let changes = kept(&transcript).prompt.changes_since(&told.prompt);
+    assert_eq!(changes.iter().map(|change| change.name.as_str()).collect::<Vec<_>>(), ["/shop/CLAUDE.md"]);
+}
+
+#[test]
+fn request_of_an_unknown_format_names_what_is_missing() {
+    let mut transcript = Transcript::started();
+    transcript.rows[1]["shape"] = json!({ "system": [text("You help.")] });
+    transcript.ask("first", "sdk", None);
+    assert_eq!(kept(&transcript).prompt.missing_names(), ["Tools"]);
+}
+
 #[test]
 fn picture_is_one_message_with_the_row_that_names_it() {
     let mut transcript = Transcript::started();

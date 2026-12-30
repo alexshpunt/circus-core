@@ -7,9 +7,10 @@ use std::{
 };
 
 use anyhow::{Result, ensure};
+use jiff::Timestamp;
 use pulldown_cmark::{Event, Options, Parser, TagEnd};
 use regex::{Regex, RegexBuilder};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -39,6 +40,18 @@ pub struct Search {
     pub sessions: Vec<Place>,
     /// How many hits of each conversation come back. The numbers count all of them.
     pub limit: usize,
+    /// Only what began at this time or later. An item without a time does not count then.
+    #[serde(default)]
+    pub since: Option<Timestamp>,
+    /// Only what began before this time.
+    #[serde(default)]
+    pub until: Option<Timestamp>,
+    /// Only the calls that failed.
+    #[serde(default)]
+    pub failed: bool,
+    /// Leaves out the calls that search the history. An agent would find its own search first, and then the former ones.
+    #[serde(skip)]
+    pub without_searches: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -71,6 +84,11 @@ pub struct Hit {
     pub quote: String,
     /// Nothing if the agent did not tell it.
     pub time: Value,
+    /// Only a call has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -81,7 +99,12 @@ pub enum Writer {
     Step,
     /// Core or an extension wrote it in the name of the user.
     Circus,
+    /// The summary that took the place of the older part of the conversation for the agent.
+    Compaction,
 }
+
+/// The commands that an agent searches the history with.
+const HISTORY_COMMAND: &str = "hc history ";
 
 const ONLY_MESSAGES: &str = "AND key GLOB 'messageId/*'";
 /// The messages are a fiftieth of the file and stand between the long results of the calls. This copy has them
@@ -98,8 +121,9 @@ struct Words {
 }
 
 impl Words {
-    fn new(words: &[String]) -> Result<Self> {
-        ensure!(words.iter().any(|word| !word.is_empty()), "a search needs a word");
+    /// Without words, everything that the rest of the search wants has them.
+    fn new(words: &[String], can_be_none: bool) -> Result<Self> {
+        ensure!(can_be_none || words.iter().any(|word| !word.is_empty()), "a search needs a word");
         let words: Vec<_> = words.iter().filter(|word| !word.is_empty()).collect();
         let pattern = |text: &str| RegexBuilder::new(text).case_insensitive(true).build();
         let in_json = |word: &str| {
@@ -118,7 +142,6 @@ impl Words {
         self.each.iter().all(|word| word.is_match(text))
     }
 
-    /// Most steps end here, before anything reads their JSON.
     fn can_be_in(&self, json: &str) -> bool {
         self.each_in_json.iter().all(|word| word.is_match(json))
     }
@@ -134,10 +157,47 @@ impl Words {
     }
 }
 
+impl Search {
+    /// Most items end here, before anything reads their JSON.
+    fn can_be(&self, key: &str, json: &str, words: &Words) -> bool {
+        if key.starts_with("messageId/") {
+            return !self.failed;
+        }
+        key.starts_with("toolCallId/")
+            && (!self.failed || json.contains(r#""failed""#))
+            && !(self.without_searches && json.contains(HISTORY_COMMAND) && is_history_search(json))
+            // The output of a terminal is in another item.
+            && (words.can_be_in(json) || json.contains(r#""terminalId""#))
+    }
+
+    fn wants(&self, item: &Item, from: Writer) -> bool {
+        let is_wanted = if from == Writer::Step { self.steps } else { self.messages };
+        let is_in_time = (self.since.is_none() && self.until.is_none())
+            || item.time().is_some_and(|time| {
+                self.since.is_none_or(|since| time >= since) && self.until.is_none_or(|until| time < until)
+            });
+        is_wanted && is_in_time && (!self.failed || item.has_failed())
+    }
+}
+
+fn is_history_search(json: &str) -> bool {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Call {
+        #[serde(default)]
+        raw_input: Value,
+    }
+    let mut texts = Vec::new();
+    if let Ok(call) = serde_json::from_str::<Call>(json) {
+        add_texts(&call.raw_input, &mut texts);
+    }
+    texts.iter().any(|text| text.contains(HISTORY_COMMAND))
+}
+
 impl Store {
     /// The conversations that have the words, in the order of the search. Ends early after a cancellation.
     pub fn search(&self, search: &Search, is_cancelled: &AtomicBool) -> Result<Vec<Found>> {
-        let words = Words::new(&search.words)?;
+        let words = Words::new(&search.words, search.failed)?;
         self.database().execute_batch(MESSAGES_INDEX)?;
         let readers =
             thread::available_parallelism().map_or(1, usize::from).min(MAX_READERS).min(search.sessions.len());
@@ -198,46 +258,72 @@ fn look_in(
         if index > 0 && is_searched(session) {
             break;
         }
-        let from_core = core_messages(database, Conversation { agent, session })?;
+        let part = Conversation { agent, session };
+        let from_core = core_messages(database, part)?;
         let mut rows = query.query(params![agent, session, until, end.end_in(index)])?;
         while let Some(row) = rows.next()? {
             if is_cancelled.load(Relaxed) {
                 return Ok(found);
             }
             let (key, json) = (row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
-            if !key.starts_with("messageId/") && !words.can_be_in(json) {
+            if !search.can_be(key, json, words) {
                 continue;
             }
             let item = read(key.to_owned(), json)?;
-            let Some((from, text)) = text_of(&item, &from_core) else {
+            let Some((from, mut text)) = text_of(&item, &from_core) else {
                 continue;
             };
-            let is_wanted = if from == Writer::Step { search.steps } else { search.messages };
-            if !is_wanted || !words.are_in(&text) {
+            if !search.wants(&item, from) {
+                continue;
+            }
+            for terminal in item.terminals() {
+                text.push('\n');
+                text.push_str(&output_of(database, part, &terminal)?);
+            }
+            if !words.are_in(&text) {
                 continue;
             }
             found.count += 1;
             found.places += words.any.find_iter(&text).count();
             if found.hits.len() < search.limit {
                 let time = item.update["_meta"][TIME].clone();
-                found.hits.push(Hit { id: item.id().to_owned(), from, quote: words.quote(&text), time });
+                found.hits.push(Hit {
+                    id: item.id().to_owned(),
+                    from,
+                    quote: words.quote(&text),
+                    time,
+                    title: item.title().map(str::to_owned),
+                    failed: item.has_failed(),
+                });
             }
         }
     }
     Ok(found)
 }
 
+/// What the terminal with this key showed. Nothing if the history does not have it.
+pub(super) fn output_of(database: &Connection, of: super::Conversation, terminal: &str) -> Result<String> {
+    let mut query = database.prepare_cached("SELECT item FROM items WHERE agent = ? AND session = ? AND key = ?")?;
+    let text: Option<String> = query.query_row(params![of.agent, of.session, terminal], |row| row.get(0)).optional()?;
+    Ok(text.map(|text| read(terminal.to_owned(), &text)).transpose()?.map(|item| item.output()).unwrap_or_default())
+}
+
+pub(super) fn writer_of(item: &Item, from_core: &HashSet<String>) -> Writer {
+    match item.role() {
+        Role::Request if item.is_from_extension() || from_core.contains(item.text().trim()) => Writer::Circus,
+        Role::Request => Writer::User,
+        Role::Reply => Writer::Agent,
+        _ if item.is_compaction() => Writer::Compaction,
+        Role::Step | Role::Detail => Writer::Step,
+    }
+}
+
 /// What the screen shows of the item. Nothing if it is no message and no step.
 fn text_of(item: &Item, from_core: &HashSet<String>) -> Option<(Writer, String)> {
     match item.role() {
-        Role::Request => {
-            let text = item.text();
-            let is_ours = item.is_from_extension() || from_core.contains(text.trim());
-            Some((if is_ours { Writer::Circus } else { Writer::User }, plain(&text)))
-        }
-        Role::Reply => Some((Writer::Agent, plain(&item.text()))),
+        Role::Request | Role::Reply => Some((writer_of(item, from_core), plain(&item.text()))),
         Role::Step if item.is_call() => {
-            let mut parts = vec![item.update["title"].as_str().unwrap_or_default().to_owned()];
+            let mut parts = vec![item.title().unwrap_or_default().to_owned()];
             add_texts(&item.update["rawInput"], &mut parts);
             parts.push(item.text());
             Some((Writer::Step, parts.join("\n")))
@@ -284,7 +370,7 @@ mod tests {
 
     #[test]
     fn quote_begins_with_a_whole_word_near_the_first_hit() {
-        let words = Words::new(&["ПЛАН".to_owned()]).unwrap();
+        let words = Words::new(&["ПЛАН".to_owned()], false).unwrap();
         assert_eq!(words.quote("Новый план"), "Новый план");
         let long = format!("{} план {}", "слово ".repeat(20), "конец ".repeat(60));
         let quote = words.quote(&long);

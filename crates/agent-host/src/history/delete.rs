@@ -16,6 +16,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{
+    prompts,
     search::MESSAGES_INDEX,
     store::{About, Conversation, Store},
 };
@@ -127,6 +128,7 @@ impl Store {
                     query.execute(params![of.agent, session])?;
                 }
             }
+            prompts::drop_unused(&change)?;
             for session in &sessions {
                 change.execute(
                     "INSERT OR REPLACE INTO deleted (agent, session, time) VALUES (?, ?, datetime('now'))",

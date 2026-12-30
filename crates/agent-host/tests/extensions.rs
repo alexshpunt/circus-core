@@ -15,7 +15,7 @@ use std::{
 use agent_host::{
     agents::{AgentSpec, Protocol},
     extensions::{Extension, Extensions, Switches, packages},
-    history::Store,
+    history::{Conversation, Store},
     journal::Journal,
     schema::Schema,
     server::Host,
@@ -388,6 +388,28 @@ fn instructions(folder: &Folder) -> Value {
 }
 
 #[tokio::test]
+async fn open_code_reads_the_instructions_from_a_file() {
+    let folder = Folder::new("instructions-file");
+    let agent = AgentSpec { id: "opencode".to_owned(), ..fake_agent(Protocol::AcpV1, "fake-opencode.mjs") };
+    let run = Run::start_agent("instructions-file", extended(agent).instructed_in(&folder.0)).await;
+    let settings =
+        || -> Value { serde_json::from_str(&fs::read_to_string(folder.0.join("settings")).unwrap()).unwrap() };
+    let opened = run.request(1, "session/new", json!({ "cwd": folder.0 })).await;
+    let file = folder.0.join("opencode-instructions.md");
+    assert_eq!(settings()["instructions"], json!([file]));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "Move\nthe cards");
+    assert_eq!(instructions(&folder), Value::Null);
+
+    // The sessions that run read the file again, so it must not keep what the user turned off.
+    run.request(2, "session/close", json!({ "sessionId": opened["sessionId"] })).await;
+    run.settings.set(Settings { extensions_off: vec![NAME.to_owned()], ..Settings::default() }).unwrap();
+    run.request(3, "session/new", json!({ "cwd": folder.0 })).await;
+    assert_eq!(settings()["instructions"], Value::Null);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "");
+    run.agent.stop().await;
+}
+
+#[tokio::test]
 async fn an_acp_agent_gets_the_instructions_when_its_process_opens_a_session() {
     let hosts = Hosts::new("instructions", Protocol::AcpV2, "fake-codex.mjs");
     let folder = Folder::new("instructions");
@@ -572,7 +594,7 @@ async fn window_gets_what_fills_the_context_and_the_journal_does_not() {
     let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
     let session = opened["sessionId"].as_str().unwrap();
     let report = run.agent.context(session).await.unwrap().unwrap();
-    assert_eq!(report["parts"][0]["items"][0]["text"], "Go");
+    assert_eq!(report["parts"][1]["items"][0]["text"], "Go");
 
     let asked = |record: &Value| {
         record["native"]["message"].as_str().and_then(|text| text.strip_prefix("/circus-context ")).map(str::to_owned)
@@ -583,6 +605,39 @@ async fn window_gets_what_fills_the_context_and_the_journal_does_not() {
     assert!(!records.iter().any(|record| record.to_string().contains("\"parts\"")), "the journal has the report");
 
     assert!(run.agent.context("unknown").await.is_err());
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn history_gets_the_system_prompt_of_a_turn_and_a_failure_stops_no_turn() {
+    let name = "extensions-prompt";
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).unwrap();
+    let store = Arc::new(Store::open(&folder.join("history.sqlite")).unwrap());
+    let run = Run::start_with_history(name, extended_pi(), store.clone()).await;
+    let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
+    let session = opened["sessionId"].as_str().unwrap().to_owned();
+    let kept = || store.prompt_versions(Conversation { agent: "fake", session: &session }).unwrap();
+    // The answer to this prompt asks for no permission, so the turn ends.
+    let ask = async |id: u64| {
+        let prompt = json!({ "sessionId": session, "prompt": [{ "type": "text", "text": "flood 1" }] });
+        run.request(id, "session/prompt", prompt).await;
+    };
+    assert_eq!(kept(), [], "an opened session had no request yet");
+
+    ask(2).await;
+    until("the first version", || kept().len() == 1).await;
+    fs::write(run.folder.join("rules.txt"), "").unwrap();
+    ask(3).await;
+    until("the note about the failure", || {
+        run.records().iter().any(|record| record.to_string().contains("is not in the history"))
+    })
+    .await;
+    fs::write(run.folder.join("rules.txt"), "Be short").unwrap();
+    ask(4).await;
+    until("the second version", || kept().len() == 2).await;
+    assert_eq!(kept()[1].prompt.parts[0].text, "Be short");
     run.agent.stop().await;
 }
 

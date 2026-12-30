@@ -12,6 +12,7 @@ mod members;
 pub mod observer;
 
 use std::{
+    fs,
     path::Path,
     sync::{
         Arc, Mutex, MutexGuard,
@@ -19,7 +20,7 @@ use std::{
     },
 };
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use futures_util::future;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -329,7 +330,11 @@ impl Shared {
         }
         let toolset = self.choose_toolset().await;
         let failure = toolset.as_ref().err().map(|error| format!("{error:#}"));
-        let program = Program { toolset: toolset.unwrap_or_default(), ..self.agent.program(&[], folder) };
+        let mut toolset = toolset.unwrap_or_default();
+        if let Err(error) = self.instruct_by_file(&mut toolset) {
+            self.log.note(format!("{} gets no instructions of the extensions: {error:#}", self.agent.name));
+        }
+        let program = Program { toolset, ..self.agent.program(&[], folder) };
         let member = self.add(Some(name), agent_process::start(keepers, name, &program, &self.log).await?);
         if let Some(failure) = failure {
             let title = format!("{} works with its own tools", self.agent.name);
@@ -344,6 +349,19 @@ impl Shared {
             Some(codemode) if self.settings.get().codemode_agents.contains(&self.agent.id) => codemode.toolset().await,
             _ => Ok(Toolset::default()),
         }
+    }
+
+    /// All sessions share the file, and OpenCode reads it before each turn.
+    fn instruct_by_file(&self, toolset: &mut Toolset) -> Result<()> {
+        let Some(file) = &self.agent.instructions_file else { return Ok(()) };
+        let text = self.switches.instructions().unwrap_or_default();
+        if fs::read_to_string(file).ok().as_ref() != Some(&text) {
+            fs::write(file, &text).with_context(|| format!("write {}", file.display()))?;
+        }
+        if text.is_empty() {
+            return Ok(());
+        }
+        toolset.add_settings("OPENCODE_CONFIG_CONTENT", &json!({ "instructions": [file] }))
     }
 
     fn add(&self, name: Option<&str>, started: Started) -> Arc<Member> {
