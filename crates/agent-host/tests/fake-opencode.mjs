@@ -3,6 +3,7 @@
 //   "ask"     a call that waits for a permission
 //   "exit"    the process ends in the middle of the work
 //   "away"    one part of the answer, the next one after the file `go-on` appears, then a permission
+// The file `settings` has the variable OPENCODE_CONFIG_CONTENT of the process that opened the last session.
 // A steering message "late" comes when the work is already over.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -82,6 +83,7 @@ const requests = {
   "session/new": ({ cwd, systemPrompt = null }) => {
     folder = cwd;
     writeFileSync(join(folder, "instructions"), JSON.stringify(systemPrompt));
+    writeFileSync(join(folder, "settings"), process.env.OPENCODE_CONFIG_CONTENT ?? "null");
     return { sessionId: SESSION, configOptions: options };
   },
   "session/close": () => ({}),
