@@ -38,13 +38,13 @@ fn text(folder: &Path, system: System) -> String {
 #[test]
 fn the_text_names_only_programs_that_are_there_and_work_on_this_system() {
     let folder = Folder::new("programs-text");
-    assert_eq!(text(&folder.0, System::Wsl), "");
+    assert_eq!(text(&folder.0, System::WindowsOrWsl), "");
 
     let command = |name| folder.0.join("programs/bin").join(name);
     add(&command("desktop"), "");
     assert_eq!(text(&folder.0, System::Other), "");
-    assert!(text(&folder.0, System::Wsl).contains("hc desktop"));
-    assert!(!text(&folder.0, System::Wsl).contains("hc linear"));
+    assert!(text(&folder.0, System::WindowsOrWsl).contains("hc desktop"));
+    assert!(!text(&folder.0, System::WindowsOrWsl).contains("hc linear"));
 
     add(&command("linear"), "");
     assert!(text(&folder.0, System::Other).contains("hc linear"));
@@ -59,7 +59,7 @@ async fn one_failed_install_leaves_its_reason_and_does_not_stop_the_others() {
     // SAFETY: nextest gives each test a process of its own, and no other thread reads the environment now.
     unsafe { env::set_var("PATH", path) };
     let bin: PathBuf = folder.0.join("programs/bin");
-    let programs = Arc::new(Programs::new(&folder.0, System::Wsl));
+    let programs = Arc::new(Programs::new(&folder.0, System::WindowsOrWsl));
 
     // It tries the browser again later, so it does not end.
     assert!(timeout(Duration::from_secs(5), programs.keep_installed(|| {})).await.is_err());

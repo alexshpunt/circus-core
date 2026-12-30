@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const MINUTE = 60_000;
+const IS_WINDOWS = process.platform === "win32";
 
 /** For a new version, change the address, the checksum and the name of the folder. */
 const PROGRAMS = {
@@ -25,10 +26,15 @@ const PROGRAMS = {
   websearch: { folder: "websearch-axi-0.2.1", install: installWebsearch },
 };
 const FILES = {
-  browser: {
-    url: "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-x64",
-    sha256: "02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603",
-  },
+  browser: IS_WINDOWS
+    ? {
+        url: "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-win32-x64.exe",
+        sha256: "a90d64f8b010b0fcba570b4835ccbf8e5b6ca3b0ac9bc325ecb03fa96b19fa29",
+      }
+    : {
+        url: "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-x64",
+        sha256: "02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603",
+      },
   browserPackage: {
     url: "https://registry.npmjs.org/agent-browser/-/agent-browser-0.45.1.tgz",
     sha256: "a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526",
@@ -41,10 +47,15 @@ const FILES = {
     url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.3.0/hc-github.tgz",
     sha256: "3039b04be318451bb65765fb75e2e90365ca94a57e3c0736df7c01805af14c0f",
   },
-  gh: {
-    url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
-    sha256: "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
-  },
+  gh: IS_WINDOWS
+    ? {
+        url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip",
+        sha256: "fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7",
+      }
+    : {
+        url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
+        sha256: "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
+      },
   linear: {
     url: "https://github.com/alexshpunt/linear-axi/releases/download/v0.4.4/hc-linear.tgz",
     sha256: "0a5f48869be94f6a80c10db3b0e4178455300213ec58736a1b2bd28246fbb7b4",
@@ -70,14 +81,14 @@ export async function install(root, name) {
   const program = PROGRAMS[name];
   const folder = path.join(root, program.folder);
   const complete = path.join(folder, "complete");
-  const command = path.join(folder, name);
+  const command = path.join(folder, commandFile(name));
   // An older Circus installed the same version with another name of the command.
   if (!existsSync(complete) || !existsSync(command)) {
     await mkdir(folder, { recursive: true });
     await program.install(folder, command);
     await writeFile(complete, "");
   }
-  await writeCommand(path.join(root, "bin", name), [`exec ${quoted(command)} "$@"`]);
+  await writeCommand(path.join(root, "bin", commandFile(name)), { start: command });
   await removeOthers(root, program.folder);
 }
 
@@ -85,15 +96,20 @@ export async function install(root, name) {
 async function removeOthers(root, current) {
   const name = current.slice(0, current.lastIndexOf("-") + 1);
   const others = (await readdir(root)).filter((folder) => folder.startsWith(name) && folder !== current);
-  for (const folder of others) await rm(path.join(root, folder), { recursive: true, force: true });
+  for (const folder of others) {
+    await rm(path.join(root, folder), { recursive: true, force: true }).catch((error) => {
+      // Windows does not remove a program that runs. The next start of the host does.
+      if (!IS_WINDOWS) throw error;
+    });
+  }
 }
 
 async function installDesktop(folder, command) {
   await unpack(await download(FILES.desktop, folder), folder);
-  await writeCommand(command, [`exec node ${quoted(path.join(folder, "package/bin/desktop-axi"))} "$@"`]);
+  await writeCommand(command, { script: path.join(folder, "package/bin/desktop-axi") });
   // The first command downloads the driver of 159 MB. Later it would let an agent wait. Without a desktop, such as
   // before the user logs in, it fails, and the next command of an agent downloads the driver.
-  await run(command, [], { timeout: 20 * MINUTE, env: { ...process.env, DESKTOP_AXI_SESSION: "circus-install" } }).catch(
+  await runCommand(command, [], { timeout: 20 * MINUTE, env: { ...process.env, DESKTOP_AXI_SESSION: "circus-install" } }).catch(
     (error) => console.error(`desktop-axi has no driver yet: ${reason(error)}`),
   );
 }
@@ -102,29 +118,27 @@ async function installGitHub(folder, command) {
   await unpack(await download(FILES.github, folder), folder);
   const archive = await download(FILES.gh, folder);
   await unpack(archive, folder);
-  const gh = path.join(folder, path.basename(archive, ".tar.gz"), "bin");
-  await writeCommand(command, [
-    // A `gh` of the user comes first.
-    `export PATH="$PATH:"${quoted(gh)}`,
-    `exec node ${quoted(path.join(folder, "package/dist/bin.js"))} "$@"`,
-  ]);
-  await run(command, ["--help"], { timeout: MINUTE });
+  // The archive for Windows has no folder of its own.
+  const gh = IS_WINDOWS ? path.join(folder, "bin") : path.join(folder, path.basename(archive, ".tar.gz"), "bin");
+  // A `gh` of the user comes first.
+  await writeCommand(command, { lastInPath: gh, script: path.join(folder, "package/dist/bin.js") });
+  await runCommand(command, ["--help"], { timeout: MINUTE });
 }
 
 async function installLinear(folder, command) {
   await unpack(await download(FILES.linear, folder), folder);
-  await writeCommand(command, [`exec node ${quoted(path.join(folder, "package/dist/bin.js"))} "$@"`]);
-  await run(command, ["--help"], { timeout: MINUTE });
+  await writeCommand(command, { script: path.join(folder, "package/dist/bin.js") });
+  await runCommand(command, ["--help"], { timeout: MINUTE });
 }
 
 async function installWebsearch(folder, command) {
   await unpack(await download(FILES.websearch, folder), folder);
-  await writeCommand(command, [
+  await writeCommand(command, {
     // Its texts show this name.
-    "export WEBSEARCH_COMMAND='hc websearch'",
-    `exec node ${quoted(path.join(folder, "package/bin/websearch-axi"))} "$@"`,
-  ]);
-  await run(command, ["--help"], { timeout: MINUTE });
+    env: { WEBSEARCH_COMMAND: "hc websearch" },
+    script: path.join(folder, "package/bin/websearch-axi"),
+  });
+  await runCommand(command, ["--help"], { timeout: MINUTE });
 }
 
 async function installBrowser(folder, command) {
@@ -133,15 +147,23 @@ async function installBrowser(folder, command) {
   await unpack(await download(FILES.browserPackage, folder), folder);
   const chrome = await installChrome(program, folder);
 
-  const libraries = path.join(folder, "libraries");
-  const lines = [
-    `export AGENT_BROWSER_SKILLS_DIR=${quoted(path.join(folder, "package/skill-data"))}`,
-    // The user cannot update this copy.
-    "export AGENT_BROWSER_NO_VERSION_CHECK=1",
+  await writeCommand(command, {
+    env: {
+      AGENT_BROWSER_SKILLS_DIR: path.join(folder, "package/skill-data"),
+      // The user cannot update this copy.
+      AGENT_BROWSER_NO_VERSION_CHECK: "1",
+    },
     // By default all agents share one browser, and it never ends.
-    'export AGENT_BROWSER_SESSION="${AGENT_BROWSER_SESSION:-${HC_TERMINAL_ID:-default}}"',
-    'export AGENT_BROWSER_IDLE_TIMEOUT_MS="${AGENT_BROWSER_IDLE_TIMEOUT_MS:-1800000}"',
-  ];
+    defaults: { AGENT_BROWSER_SESSION: ["$HC_TERMINAL_ID", "default"], AGENT_BROWSER_IDLE_TIMEOUT_MS: ["1800000"] },
+    lines: IS_WINDOWS ? [] : await linesForChrome(chrome, path.join(folder, "libraries")),
+    start: program,
+  });
+  await tryBrowser(folder, command);
+}
+
+/** Brings the libraries and fonts that this Linux does not have, and tells how the command finds them. */
+async function linesForChrome(chrome, libraries) {
+  const lines = [];
   const lacksLibraries = (await missingLibraries(chrome)).length > 0;
   const lacksFonts = !existsSync("/etc/fonts/fonts.conf") || !(await hasFonts());
   if (lacksLibraries || lacksFonts) {
@@ -163,8 +185,7 @@ async function installBrowser(folder, command) {
     if (!text.includes(own)) await writeFile(settings, text.replace("<dir>", `${own}\n\t<dir>`));
     lines.push(`export FONTCONFIG_FILE=${quoted(settings)}`);
   }
-  await writeCommand(command, [...lines, `exec ${quoted(program)} "$@"`]);
-  await tryBrowser(folder, command);
+  return lines;
 }
 
 /**
@@ -194,10 +215,10 @@ async function tryBrowser(folder, command) {
   const options = { timeout: MINUTE, env: { ...process.env, ...own } };
   const picture = path.join(folder, "try.png");
   try {
-    await run(command, ["open", "data:text/html,<h1>Circus</h1>"], options);
-    await run(command, ["screenshot", picture], options);
+    await runCommand(command, ["open", "data:text/html,<h1>Circus</h1>"], options);
+    await runCommand(command, ["screenshot", picture], options);
   } finally {
-    await run(command, ["close"], options).catch(() => {});
+    await runCommand(command, ["close"], options).catch(() => {});
     await rm(picture, { force: true });
   }
 }
@@ -207,7 +228,8 @@ async function browsers() {
 }
 
 async function findChrome() {
-  return (await browsers()).map((version) => path.join(CHROME_FOLDER, version, "chrome")).find((file) => existsSync(file));
+  const file = IS_WINDOWS ? "chrome.exe" : "chrome";
+  return (await browsers()).map((version) => path.join(CHROME_FOLDER, version, file)).find((file) => existsSync(file));
 }
 
 async function missingLibraries(program, folders = "") {
@@ -286,21 +308,80 @@ async function sha256Of(file) {
 }
 
 async function unpack(archive, folder) {
-  await run("tar", ["--extract", "--gzip", "--file", archive, "--directory", folder]);
+  // The one of Windows knows zip too. Git can bring another one that takes the drive in a path for a computer.
+  const [tar, kind] = IS_WINDOWS ? [systemProgram("tar.exe"), []] : ["tar", ["--gzip"]];
+  await run(tar, ["--extract", ...kind, "--file", archive, "--directory", folder]);
 }
 
-/** An agent can start the command at the same moment, so the file changes at once. */
-async function writeCommand(file, lines) {
+function systemProgram(name) {
+  return path.join(process.env.SystemRoot, "System32", name);
+}
+
+/** Windows starts no scripts of a shell without cmd, which changes the arguments. So a command there is for Node.js. */
+function commandFile(name) {
+  return IS_WINDOWS ? `${name}.mjs` : name;
+}
+
+function runCommand(command, args, options) {
+  return IS_WINDOWS ? run(process.execPath, [command, ...args], options) : run(command, args, options);
+}
+
+/**
+ * Writes a command that starts the program `start` or the `script` of Node.js, with the arguments of its caller. The
+ * first value of `defaults` that is not empty counts, if the caller has none. `lines` are only for the shell. An agent
+ * can start the command at the same moment, so the file changes at once.
+ */
+export async function writeCommand(file, command) {
   await mkdir(path.dirname(file), { recursive: true });
   const next = `${file}.next`;
-  await writeFile(next, ["#!/bin/sh", ...lines, ""].join("\n"), { mode: 0o755 });
+  await writeFile(next, IS_WINDOWS ? nodeCommand(command) : shellCommand(command), { mode: 0o755 });
   await rename(next, file);
+}
+
+function shellCommand({ env = {}, defaults = {}, lastInPath, lines = [], start, script }) {
+  const orElse = (values) => values.reduceRight((rest, value) => (value[0] === "$" ? `\${${value.slice(1)}:-${rest}}` : value));
+  return [
+    "#!/bin/sh",
+    ...Object.entries(env).map(([name, value]) => `export ${name}=${quoted(value)}`),
+    ...Object.entries(defaults).map(([name, values]) => `export ${name}="${orElse([`$${name}`, ...values])}"`),
+    ...(lastInPath ? [`export PATH="$PATH:"${quoted(lastInPath)}`] : []),
+    ...lines,
+    `exec ${start ? "" : "node "}${quoted(start ?? script)} "$@"`,
+    "",
+  ].join("\n");
+}
+
+function nodeCommand({ env = {}, defaults = {}, lastInPath, start, script }) {
+  const value = (text) => (text[0] === "$" ? `process.env.${text.slice(1)}` : JSON.stringify(text));
+  const module = script ?? (start.endsWith(".mjs") ? start : undefined);
+  const imported = `process.argv[1] = ${JSON.stringify(module)};\nawait import(${JSON.stringify(module && pathToFileURL(module).href)});`;
+  // Ctrl+C goes to the program too, and it decides what to do.
+  const spawned = `const { spawn } = await import("node:child_process");
+process.on("SIGINT", () => {});
+const program = spawn(${JSON.stringify(start)}, process.argv.slice(2), { stdio: "inherit", windowsHide: true });
+program.on("error", (error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
+program.on("exit", (code) => (process.exitCode = code ?? 1));`;
+  return [
+    ...Object.entries(env).map(([name, text]) => `process.env.${name} = ${value(text)};`),
+    ...Object.entries(defaults).map(([name, texts]) => `process.env.${name} ||= ${texts.map(value).join(" || ")};`),
+    ...(lastInPath ? [`process.env.PATH += ${JSON.stringify(path.delimiter + lastInPath)};`] : []),
+    module ? imported : spawned,
+    "",
+  ].join("\n");
 }
 
 /** The host holds the other end of the input. The installer leads a process group, so its programs end too. */
 export function endWithHost() {
-  process.stdin.on("end", () => process.kill(0, "SIGKILL")).resume();
+  process.stdin.on("end", endWithPrograms).resume();
   process.stdin.unref();
+}
+
+function endWithPrograms() {
+  if (!IS_WINDOWS) return process.kill(0, "SIGKILL");
+  execFile(systemProgram("taskkill.exe"), ["/F", "/T", "/PID", `${process.pid}`]);
 }
 
 function quoted(text) {
