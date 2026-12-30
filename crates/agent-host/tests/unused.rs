@@ -60,8 +60,8 @@ fn old_history(path: &Path) -> Store {
         change.execute("INSERT INTO entries VALUES ('fake', ?, ?, ?)", params![session, key, entry]).unwrap();
         change.execute("INSERT INTO of_an_older_host (text) VALUES (?)", [text(FREED, number)]).unwrap();
     }
-    change.execute_batch("DROP TABLE of_an_older_host").unwrap();
     change.commit().unwrap();
+    database.execute_batch("DROP TABLE of_an_older_host").unwrap();
     drop(database);
     Store::open(path).unwrap()
 }

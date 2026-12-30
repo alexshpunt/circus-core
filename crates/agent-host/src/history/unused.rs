@@ -107,7 +107,10 @@ impl Pages {
         let reserved = usize::from(header[20]);
         let has_pointer_maps = page_number(&header, 52) != Some(0);
         ensure!(!has_pointer_maps, "the file has pages of a kind that the host does not know");
-        Ok(Self { usable: header.len() - reserved, database })
+        let usable = header.len() - reserved;
+        // In larger pages, a place of a row looks like text.
+        ensure!(usable <= 4096, "the pages of the file are too large");
+        Ok(Self { database, usable })
     }
 
     fn clear(&mut self) -> Result<()> {
@@ -126,7 +129,7 @@ impl Pages {
         bail!("the chats write too much")
     }
 
-    /// Reads the whole file as it is at one moment, while the chats go on. Returns the pages with something in their
+    /// Reads the whole file as it is at one moment, while the chats go on. Returns the pages with text in their
     /// unused parts, and the number of those that it does not understand.
     fn look(&mut self) -> Result<(Vec<u32>, u32)> {
         let usable = self.usable;
@@ -139,7 +142,7 @@ impl Pages {
         for number in 1..=count {
             match unused(&moment, &free, number, usable)? {
                 None => unknown += 1,
-                Some(parts) if !is_clear(&moment, &parts)? => dirty.push(number),
+                Some(parts) if has_text(&moment, &parts, usable)? => dirty.push(number),
                 Some(_) => {}
             }
         }
@@ -240,14 +243,20 @@ fn end_of(database: &Connection, row: &Overflow, usable: usize) -> Result<Option
     }
 }
 
-fn is_clear(database: &Connection, parts: &[Part]) -> Result<bool> {
+fn has_text(database: &Connection, parts: &[Part], usable: usize) -> Result<bool> {
     for parts in of_each_page(parts) {
         let page = read(database, parts[0].0)?;
-        if parts.iter().any(|(_, part)| page[part.clone()].iter().any(|byte| *byte != 0)) {
-            return Ok(false);
+        if parts.iter().any(|(_, part)| is_text(&page[part.clone()], usable)) {
+            return Ok(true);
         }
     }
-    Ok(true)
+    Ok(false)
+}
+
+/// While the chats write, SQLite leaves places of former rows in the unused parts all the time. Such a place has two
+/// bytes, and the first one is small. So two larger bytes next to each other are text.
+fn is_text(bytes: &[u8], usable: usize) -> bool {
+    bytes.windows(2).any(|pair| pair.iter().all(|byte| usize::from(*byte) > usable >> 8))
 }
 
 fn of_each_page(parts: &[Part]) -> impl Iterator<Item = &[Part]> {
