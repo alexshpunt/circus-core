@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = Join-Path ([IO.Path]::GetTempPath()) ('hc-fork-test-' + [Guid]::NewGuid().ToString('N'))
 $installer = Join-Path $PSScriptRoot '..\distribution\fork-install.ps1'
 $oldInstall = $env:HC_INSTALL_DIR
+$oldPath = $env:PATH
 $oldBase = $env:HC_FORK_RELEASE_BASE
 $oldSession = $env:HC_SESSION
 $oldState = $env:XDG_STATE_HOME
@@ -36,9 +37,16 @@ try {
     $stamp = [IO.File]::GetLastWriteTimeUtc($old)
     & $installer
     if ([IO.File]::GetLastWriteTimeUtc($old) -ne $stamp) { throw 'unchanged binary was replaced' }
-    Remove-Item $old
+    Remove-Item $old, (Join-Path $dir 'hc.exe') -ErrorAction SilentlyContinue
+    # Another hc in PATH does not take the name from a folder that the user chose.
+    $other = Join-Path $root 'other'
+    New-Item -ItemType Directory -Force $other | Out-Null
+    [IO.File]::WriteAllText((Join-Path $other 'hc.cmd'), '@exit /b 0')
+    $env:PATH = "$other;$oldPath"
     & $installer
+    $env:PATH = $oldPath
     if ((Get-FileHash $old).Hash -ne $before) { throw 'fresh installation does not contain the verified binary' }
+    if ((Get-FileHash (Join-Path $dir 'hc.exe')).Hash -ne $before) { throw 'fresh installation has no hc.exe' }
 
     # A changed binary must use the planned update path and keep a real terminal alive.
     $env:HC_SESSION = 'forktest-' + [Guid]::NewGuid().ToString('N')
@@ -84,5 +92,6 @@ try {
     $env:HC_SOCKET = $oldSocket
     $env:HC_INSTALLER_ENV_PROBE = $oldMarker
     $env:HC_FORK_RELEASE_BASE = $oldBase
+    $env:PATH = $oldPath
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }

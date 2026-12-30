@@ -139,7 +139,7 @@ export default function websearch(core: Core) {
       const there = await ready();
       const env = Object.fromEntries(there.map(({ service, key }) => [`${service.id.toUpperCase()}_API_KEY`, key]));
       // Without a key of Circus, the program looks for one of its own.
-      return { file: program, env: { WEBSEARCH_KEY_HINT: WHERE, ...env, ...(there[0] && { WEBSEARCH_SERVICE: there[0].service.id }) } };
+      return { ...program, env: { WEBSEARCH_KEY_HINT: WHERE, ...env, ...(there[0] && { WEBSEARCH_SERVICE: there[0].service.id }) } };
     },
   });
   core.addCommand("search-services show", {

@@ -310,12 +310,13 @@ impl Connection {
         let params = json!({
             "protocolVersion": PROTOCOL_VERSION,
             "info": { "name": env!("CARGO_PKG_NAME"), "title": "Circus", "version": env!("CARGO_PKG_VERSION") },
-            // The cursors are the places where the user can fork a conversation or go back to.
+            // An agent sends some messages only to a client that announces them. The cursors are the places where the user
+            // can fork a conversation or go back to. The prompt suggestions stand above the message field.
             "capabilities": {
                 // The host runs the login command of an agent, see `acp::login`.
                 "auth": { "terminal": {} },
                 "elicitation": { "form": {}, "url": {} },
-                "session": { "cursors": {}, "rewind": {} },
+                "session": { "cursors": {}, "rewind": {}, "promptSuggestions": {} },
             },
         });
         let answer = self.ask("initialize", params, HANDSHAKE_LIMIT).await?;
