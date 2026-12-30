@@ -91,6 +91,28 @@ you repeat work: `hc history search port 5432 --own` looks only in your own chat
 user lets you read. All words have to be in the same place, so take few and exact ones, such as an error text or a file
 name. `hc history show <id>` shows a result with the steps around it. In an answer, `[words](#step-<id>)` is a link to it.
 
+### Keep your task and its steps
+
+Circus keeps the tasks of each project and the steps of your work. They outlive a compaction, a restart and you.
+
+```sh
+hc tasks ls                                  # the open tasks of your project
+hc tasks new "Fix the login" --priority high --description "..." --take
+hc tasks show                                # your task: its texts, steps and log. Run it after a compaction
+hc todo add "Find the cause" "Fix it" "Test"
+hc todo start 1
+hc todo done 1
+hc tasks edit CIR-1 --state "..." --version 17   # the version is from `hc tasks show`
+hc tasks done --verification "All tests pass"
+```
+
+- You have one task at most, and a task has one chat at most. If the chat of a task is closed or its agent crashes, the
+  task is free again with its State and steps, and `hc tasks take` lets another agent go on.
+- Without a task the steps belong to your chat. They move into the task that you take.
+- `hc tasks edit` replaces a text only with the version that you read, so nobody loses what another one wrote. With
+  `--append` it adds to the text and needs no version.
+- A helper takes no task. It reads the one of its owner with `hc tasks show`.
+
 ### An agent without a chat
 
 `hc agents start` works on this machine and for the four agents above. For another agent program, for a template of
@@ -264,6 +286,9 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents done` | Tells your user that the task is finished |
 | `hc history search <words>`, `hc history show <id>` | Finds what happened in the chats of your user, shows it with the steps around it |
 | `hc history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
+| `hc tasks ls`, `search`, `show`, `new`, `edit`, `note` | Finds, reads, makes and changes tasks |
+| `hc tasks take`, `leave`, `done`, `cancel` | Begins and ends the work on a task |
+| `hc todo`, `hc todo add`, `start`, `done`, `edit`, `rm` | Shows and changes the steps of your work |
 | `hc browser <args>` | Uses web pages in a browser of your own. `hc browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
 | `hc codemode [args]` | Runs JavaScript that reads and changes files, runs commands and asks language servers. `hc codemode` is its guide |
 | `hc desktop <args>` | Uses the windows of programs on the Windows desktop of your user, see `hc desktop --help` |
