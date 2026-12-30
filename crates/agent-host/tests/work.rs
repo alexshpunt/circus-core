@@ -170,7 +170,8 @@ fn a_damaged_file_comes_back_from_the_newest_good_backup() {
     let mut core = Core::new("damage");
     let New { id, version } = core.add("Kept");
     let lost = core.save(&id, version, "Lost").unwrap();
-    let [backup] = &core.backups()[..] else { panic!("the first change of a day makes one") };
+    let backups = core.backups();
+    let [backup] = &backups[..] else { panic!("the first change of a day makes one") };
     fs::write(backup.with_file_name("2999-01-01T00-00-00.000000Z.sqlite"), "damaged too").unwrap();
     let told = core.told().len();
 
@@ -198,7 +199,8 @@ fn each_day_has_one_backup_and_seven_stay() {
     let core = Core::new("backups");
     core.add("Today");
     core.add("Also today");
-    let [today] = &core.backups()[..] else { panic!("one for each day") };
+    let first = core.backups();
+    let [today] = &first[..] else { panic!("one for each day") };
     for day in 1..=8 {
         fs::copy(today, today.with_file_name(format!("2020-01-0{day}T00-00-00.000000Z.sqlite"))).unwrap();
     }

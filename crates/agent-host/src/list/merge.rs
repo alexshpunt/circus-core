@@ -11,7 +11,6 @@ use uuid::Uuid;
 use super::{
     Answer, List, NewIds, Row, StoredPart, about,
     edit::{Edit, Fields, Part},
-    file,
 };
 
 /// The list of a window from before the host had one.

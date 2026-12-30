@@ -82,11 +82,13 @@ impl Work {
     /// Stores everything that the work does, or nothing if it fails. Then it tells the windows.
     pub fn change<T>(&self, topic: &Topic, work: impl FnOnce(&mut Change) -> Result<T>) -> Result<T> {
         self.file.with(|database| {
-            let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut change = Change { transaction, changed: Vec::new() };
-            let result = work(&mut change)?;
-            let Change { transaction, changed } = change;
-            transaction.commit()?;
+            let (result, changed) = {
+                let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let mut change = Change { transaction, changed: Vec::new() };
+                let result = work(&mut change)?;
+                change.transaction.commit()?;
+                (result, change.changed)
+            };
             if !changed.is_empty() {
                 self.file.content().tell(json!({ "topic": topic.name, "ids": changed }));
                 self.file.back_up_daily(database);
@@ -108,7 +110,7 @@ impl Change<'_> {
     /// the record with the new version, or removes it. The table has the columns `id` and `version`.
     pub fn replace(&mut self, table: &'static str, id: &str, from: i64) -> Result<i64> {
         let find = format!("SELECT version FROM {table} WHERE id = ?");
-        let current = self.transaction.query_row(&find, [id], |row| row.get(0)).optional()?;
+        let current: Option<i64> = self.transaction.query_row(&find, [id], |row| row.get(0)).optional()?;
         if current != Some(from) {
             return Err(Stale { id: id.to_owned(), current }.into());
         }
