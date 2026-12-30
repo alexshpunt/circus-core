@@ -1,5 +1,7 @@
 //! One running agent as the interface sees it: the ACP v2 handshake and the messages in both directions.
 
+mod prompts;
+
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, Weak},
@@ -35,6 +37,7 @@ use crate::{
     summaries::{self, SettingsFile},
     waiting::waiting,
 };
+use prompts::Prompts;
 
 const PROTOCOL_VERSION: u64 = 2;
 /// Starts the IDs of the requests that the host makes for itself.
@@ -62,6 +65,7 @@ pub struct Connection {
     open_requests: Mutex<OpenRequests>,
     /// The requests of the host itself without an answer, by their ID.
     own_requests: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+    prompts: Prompts,
 }
 
 /// What stands on the other side of the connection and speaks ACP v2.
@@ -150,6 +154,7 @@ impl Connection {
             itself: itself.clone(),
             open_requests: Mutex::new(open_requests),
             own_requests: Mutex::default(),
+            prompts: Prompts::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
         // A thread of its own, because the history waits for the disk after each message.
@@ -414,6 +419,7 @@ impl Connection {
     fn receive(&self, message: Value, cause: Option<usize>) {
         self.learn_models(&message["result"]["configOptions"]);
         let Some(messages) = self.recorder.take(&message) else {
+            self.look_at_prompt(&message);
             return self.deliver(message, cause);
         };
         if messages.is_empty() {

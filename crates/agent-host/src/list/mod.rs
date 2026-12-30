@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use self::{
-    access::{Access, Caller, Chat, LEFT_OUT, View},
+    access::{Access, Caller, Chat, LEFT_OUT, Reads, View},
     merge::{Copy, Import},
 };
 use self::{

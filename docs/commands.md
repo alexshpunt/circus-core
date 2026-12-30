@@ -432,6 +432,57 @@ Usage: hc github [ARGS]...
 The program reads its arguments itself.
 ```
 
+## hc history prompt
+
+```text
+Show which system prompt, tools, instruction files and skills a chat had, and when they changed. Without AGENT/CHAT it shows your own chat
+
+Usage: hc history prompt [OPTIONS] [chat]
+
+Options:
+  --at <WHEN>    At this time, at the ID of a step, or at the start (default: now)
+  --diff <WHEN>  Only what changed from then until --at, as a diff
+  --part <NAME>  The text of one part. Without it, only the names and sizes are shown
+  --page <N>     The next page of a long part
+  --json         JSON output even in a terminal
+  --help         Print help
+```
+
+## hc history search
+
+```text
+Find what happened in the chats of your user: in messages, commands and their results. It also finds what your own chat lost when its context was compacted
+
+Usage: hc history search [OPTIONS] <words...>
+
+Options:
+  --own             Only your own chat
+  --project <NAME>  Only a project with this in its name
+  --chat <CHAT>     Only chats with this in their name, or one chat as AGENT/CHAT
+  --agent <AGENT>   Only chats of claude, codex, opencode or pi
+  --since <TIME>    From this time: 30m, 12h, 3d, 2w, 2026-12-24 or 2026-12-24T18:30
+  --until <TIME>    Before this time, in the same forms
+  --messages        Only messages, without commands and other steps
+  --failed          Only steps that failed
+  --limit <N>       How many results to print (default: 10, at most 100)
+  --json            JSON output even in a terminal
+  --help            Print help
+```
+
+## hc history show
+
+```text
+Show a step or a message that `hc history search` found, with the steps around it
+
+Usage: hc history show [OPTIONS] <id>
+
+Options:
+  --around <N>  How many steps to show before and after it (default: 3, at most 30)
+  --part <N>    The next part of a long step
+  --json        JSON output even in a terminal
+  --help        Print help
+```
+
 ## hc interrupt
 
 ```text
