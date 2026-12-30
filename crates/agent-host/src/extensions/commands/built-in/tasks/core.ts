@@ -81,7 +81,7 @@ const FILTERS: Record<string, Option> = {
   status: { value: "STATUS", multiple: true, description: `One of: ${STATUSES.join(", ")}` },
   label: { value: "LABEL", multiple: true, description: "Only tasks with this label" },
   milestone: { value: "NAME", description: "Only tasks of this milestone" },
-  project: { value: "NAME", description: "Another project, or none (default: the project of your chat)" },
+  project: { value: "NAME", description: "Another project, or none (default: the outermost project around your chat, with all projects in it)" },
   all: { description: "The tasks of all projects" },
   limit: { value: "N", description: "How many to print (default: 50)" },
 };

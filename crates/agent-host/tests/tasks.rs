@@ -514,3 +514,26 @@ async fn an_agent_finds_the_tasks_that_it_can_see() {
     assert_eq!(windows["tasks"].as_array().unwrap().len(), 4, "the user sees everything");
     core.stop().await;
 }
+
+#[tokio::test]
+async fn the_chats_of_all_inner_projects_share_one_list_until_a_project_is_private() {
+    let core = Core::start("tasks-inner").await;
+    for project in ["door", "window"] {
+        let fields = json!({ "name": project });
+        core.change(&json!({ "op": "add", "id": project, "kind": "project", "parent": "shop", "fields": fields }));
+    }
+    let (door, window) = (core.chat("Door", "door").await, core.chat("Window", "window").await);
+    let paint = core.add(&door, json!({ "title": "Paint the door" })).await;
+    assert_eq!(paint["project"], "door", "a new task belongs to the project of the chat");
+    let paint = paint["number"].as_str().unwrap().to_owned();
+    assert_eq!(core.find(&window, json!({})).await, [paint.clone()]);
+    assert_eq!(core.find(&window, json!({ "project": "shop" })).await, [paint.clone()]);
+    assert!(core.find(&window, json!({ "project": "window" })).await.is_empty());
+    let shared_in = async || core.send("GET", "/tasks", "").await.unwrap()["tasks"][0]["shared_in"].clone();
+    assert_eq!(shared_in().await, "shop");
+
+    core.change(&json!({ "op": "set", "id": "door", "fields": { "private": true } }));
+    assert!(core.find(&window, json!({})).await.is_empty());
+    assert_eq!(core.find(&door, json!({})).await, [paint], "its own chats still have it");
+    assert_eq!(shared_in().await, "door");
+}

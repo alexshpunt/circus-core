@@ -1253,7 +1253,7 @@ Options:
   --status <STATUS>   One of: backlog, next, working, done, canceled
   --label <LABEL>     Only tasks with this label
   --milestone <NAME>  Only tasks of this milestone
-  --project <NAME>    Another project, or none (default: the project of your chat)
+  --project <NAME>    Another project, or none (default: the outermost project around your chat, with all projects in it)
   --all               The tasks of all projects
   --limit <N>         How many to print (default: 50)
   --json              JSON output even in a terminal
@@ -1306,7 +1306,7 @@ Options:
   --status <STATUS>   One of: backlog, next, working, done, canceled
   --label <LABEL>     Only tasks with this label
   --milestone <NAME>  Only tasks of this milestone
-  --project <NAME>    Another project, or none (default: the project of your chat)
+  --project <NAME>    Another project, or none (default: the outermost project around your chat, with all projects in it)
   --all               The tasks of all projects
   --limit <N>         How many to print (default: 50)
   --json              JSON output even in a terminal
