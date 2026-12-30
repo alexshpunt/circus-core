@@ -300,7 +300,8 @@ async fn an_agent_starts_a_helper_and_forks_itself() {
     assert!(Path::new(terminal).exists(), "{owner}");
 
     // What the user chose for each new session. The agent refuses the follow-up mode, and the helper starts.
-    let usual = json!({ "auto_compaction": false, "follow_up_mode": "one-at-a-time", "steering_mode": "one-at-a-time" });
+    let usual =
+        json!({ "auto_compaction": false, "follow_up_mode": "one-at-a-time", "steering_mode": "one-at-a-time" });
     let chosen = json!({ "agent_options": { "fake": usual, "other": { "auto_compaction": true } } });
     settings.set(serde_json::from_value(chosen).unwrap()).unwrap();
     let wanted = json!({ "folder": folder.0, "owner": terminal, "model": "large", "options": { "effort": "low" } });
