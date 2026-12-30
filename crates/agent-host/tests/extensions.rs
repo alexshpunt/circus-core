@@ -486,6 +486,19 @@ async fn a_recording_reaches_pi_as_a_file_when_an_extension_takes_it() {
 }
 
 #[tokio::test]
+async fn the_usage_tells_that_a_subscription_pays_the_new_model() {
+    let run = Run::start_agent("extensions-subscription", extended_pi()).await;
+    let session = open_session(&run, 1).await;
+    let option = json!({ "sessionId": session, "configId": "model", "type": "id", "value": "fake/large" });
+    run.send(2, "session/set_config_option", option);
+    let told = |record: &Value| record["message"]["params"]["update"]["_meta"]["app.circus/subscription"] == true;
+    let record = run.wait_for(told).await;
+    let update = &record["message"]["params"]["update"];
+    assert_eq!(update["sessionUpdate"], "usage_update");
+    assert!(update["cost"]["amount"].is_number(), "{update}");
+}
+
+#[tokio::test]
 async fn window_gets_what_fills_the_context_and_the_journal_does_not() {
     let run = Run::start_agent("extensions-context", extended_pi()).await;
     let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;

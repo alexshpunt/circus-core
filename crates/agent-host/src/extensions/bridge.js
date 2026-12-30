@@ -9,6 +9,8 @@ const INSTRUCTIONS = Symbol.for('circus:instructions');
 const EXTENSION_MESSAGE = 'circus:extension-message';
 // The status line that tells the host which voice this Pi takes. The host does not show it.
 const VOICE = 'circus:voice';
+// The same for a model that a subscription pays.
+const SUBSCRIPTION = 'circus:subscription';
 
 const RECORDING = /^<voice-message path="([^"\r\n]+)\.wav"\/>$/gm;
 
@@ -16,17 +18,22 @@ export default function (pi) {
   // A reload of the extensions makes them forget their switch, and the host does not know of the reload.
   const switches = globalThis[SWITCHES] ??= new Map();
   const instructions = globalThis[INSTRUCTIONS] ??= new Map();
-  let voice, ui;
+  let voice, ui, subscription;
   const tellVoice = () => ui?.setStatus(VOICE, voice?.message === true ? JSON.stringify({ message: true }) : undefined);
+  const tellSubscription = ctx => {
+    subscription = isOnSubscription(ctx);
+    ui?.setStatus(SUBSCRIPTION, subscription ? 'true' : undefined);
+  };
   pi.registerCommand('circus-switch', {
     description: 'Circus turned one of its extensions on or off',
-    handler: async args => {
+    handler: async (args, ctx) => {
       const { name, on, instructions: text } = JSON.parse(args);
       switches.set(name, on);
       instructions.set(name, text);
       pi.events.emit('circus:switch', { name, on });
       // A new host turns on all extensions again, and it does not know what this Pi said before.
       tellVoice();
+      tellSubscription(ctx);
     },
   });
   pi.registerCommand('circus-send', {
@@ -73,15 +80,19 @@ export default function (pi) {
     if (ctx.mode === 'rpc') ui = ctx.ui;
     // Also without a voice: before a reload an extension could have one.
     tellVoice();
+    tellSubscription(ctx);
     for (const [name, on] of switches) pi.events.emit('circus:switch', { name, on });
   });
+  pi.on('model_select', ({ model }, { modelRegistry }) => tellSubscription({ model, modelRegistry }));
   // A model that does not hear gets the words of a recording. The session keeps the recording, for a model that hears.
   pi.on('context', ({ messages }) => {
     if (voice?.message === true) return;
     return { messages: messages.map(message => message.role === 'user' ? withWords(message) : message) };
   });
   // A section of its own keeps the rest of the prompt in the cache of the provider.
-  pi.on('before_agent_start', ({ systemPromptOptions: options }) => {
+  pi.on('before_agent_start', ({ systemPromptOptions: options }, ctx) => {
+    // The user can sign in or out between two messages.
+    if (isOnSubscription(ctx) !== subscription) tellSubscription(ctx);
     options.sections ??= {};
     for (const [name, on] of switches) {
       const section = `circus_${name}`;
@@ -105,6 +116,10 @@ export default function (pi) {
     pi.appendEntry(EXTENSION_MESSAGE, { timestamp: message.timestamp });
   });
 }
+
+// Pi knows which sign-ins are subscriptions. An API key can belong to a plan too, so without this sign-in nobody knows.
+const isOnSubscription = ({ model, modelRegistry }) => !!model && modelRegistry.isUsingOAuth(model)
+  && modelRegistry.getProvider(model.provider)?.auth?.oauth?.isSubscription === true;
 
 const withWords = message => {
   const { content } = message;

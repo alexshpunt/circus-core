@@ -10,7 +10,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-use crate::{keeper::Typed, platform};
+use crate::{entries::Entries, keeper::Typed, platform};
 
 /// How long a process may finish its work after its input closes.
 const EXIT_LIMIT: Duration = Duration::from_secs(5);
@@ -24,6 +24,12 @@ pub type Environment = HashMap<String, String>;
 
 pub enum Output {
     Line(String),
+    /// The answer of Pi to `get_entries` of a long session. The line has an empty list in the place of the entries.
+    /// Only for a process with a keeper.
+    LongAnswer {
+        line: String,
+        entries: Entries,
+    },
     ErrorLine(String),
     /// Only for a process with a terminal of its own.
     Typed(Typed),

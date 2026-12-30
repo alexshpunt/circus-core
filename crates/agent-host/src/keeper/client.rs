@@ -12,15 +12,16 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::{
-    io::AsyncWriteExt,
+    io::{AsyncWriteExt, BufReader},
     sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch},
     time::{Instant, sleep, timeout},
 };
 
 use super::{
-    Frame, Knock, LOST, Order, PROGRAM, Pipe, Record, Report, STOPPED, Size, SocketLines, View, control_line,
+    Frame, Knock, LOST, Order, PROGRAM, Pipe, Record, Report, STOPPED, Size, View, control_line,
     core::Core,
     files::{SessionFiles, Start, helpers, session_in},
+    incoming::Incoming,
     keep_command, record_line,
     shells::Shell,
     split,
@@ -28,8 +29,9 @@ use super::{
 };
 use crate::{
     agents::Program,
+    entries::{Entries, Spooled},
     json_line,
-    platform::{self, Writer},
+    platform::{self, Reader, Writer},
     process::{Output, agent_environment},
 };
 
@@ -272,6 +274,7 @@ impl Keepers {
         // The session can get another name later, so the files count now.
         let terminal = files.start().ok().and_then(|start| Some((start.terminal?, start.label)));
         let end = SilentEnd { core: self.core.clone(), terminal };
+        let lines = Incoming::new(lines.into_inner(), self.folder.clone());
         Some(Connection { lines, writer, end, room: self.room.clone() })
     }
 
@@ -324,7 +327,7 @@ impl Keepers {
 
 /// A connection from which nothing is read yet.
 struct Connection {
-    lines: SocketLines,
+    lines: Incoming<BufReader<Reader>>,
     writer: Writer,
     end: SilentEnd,
     room: Arc<Semaphore>,
@@ -370,7 +373,7 @@ impl Connection {
         let mut opened = self.follow(None);
         let (sender, output) = mpsc::unbounded_channel();
         for record in past.records {
-            send_printed(record, &sender);
+            send_printed(record, None, &sender);
         }
         let mut live = mem::replace(&mut opened.output, output);
         tokio::spawn(async move {
@@ -383,8 +386,9 @@ impl Connection {
 
     async fn read_past(&mut self) -> Result<Past> {
         let mut past = Past { state: None, records: Vec::new() };
-        while let Some(line) = self.lines.next_line().await? {
-            match Frame::parse(&line) {
+        // The answers of the past are for the host that asked, so their entries are not needed.
+        while let Some(line) = self.lines.next().await? {
+            match Frame::parse(&line.text) {
                 Some(Frame::Control(Report::Attached { state })) => past.state = state,
                 Some(Frame::Control(Report::Live)) => return Ok(past),
                 Some(Frame::Control(Report::Exited { note })) => bail!(note),
@@ -465,9 +469,12 @@ impl KeptProcess {
     }
 }
 
-fn send_printed(Record { pipe, line }: Record, output: &mpsc::UnboundedSender<Output>) {
+fn send_printed(Record { pipe, line }: Record, entries: Option<Spooled>, output: &mpsc::UnboundedSender<Output>) {
     let _ = match pipe {
-        Pipe::Output => output.send(Output::Line(line)),
+        Pipe::Output => output.send(match entries {
+            Some(entries) => Output::LongAnswer { line, entries: Entries::Spooled(entries) },
+            None => Output::Line(line),
+        }),
         Pipe::Error => output.send(Output::ErrorLine(line)),
         Pipe::Input => return,
     };
@@ -481,10 +488,10 @@ struct Share {
 }
 
 impl Share {
-    /// Waits for room for the line. Returns nothing if the line comes in without it.
-    async fn take(&mut self, line: &str) -> Option<OwnedSemaphorePermit> {
+    /// Waits for room for a line that takes so many bytes. Returns nothing if the line comes in without it.
+    async fn take(&mut self, bytes: usize) -> Option<OwnedSemaphorePermit> {
         // A longer line than the whole room comes in alone.
-        let kilobytes = (line.len() / 1024 + 1).min(ROOM_KILOBYTES);
+        let kilobytes = (bytes / 1024 + 1).min(ROOM_KILOBYTES);
         let wanted = kilobytes.try_into().expect("the room is small");
         // The last free line can be longer than the rest. If it waited, the buffer of the socket could stay full.
         let is_free = self.free_kilobytes > 0;
@@ -501,13 +508,18 @@ impl Share {
 }
 
 /// Returns the note about the end, if the keeper told it.
-async fn read_live(mut lines: SocketLines, output: &mpsc::UnboundedSender<Output>, mut share: Share) -> Option<String> {
-    while let Ok(Some(line)) = lines.next_line().await {
-        match Frame::parse(&line) {
+async fn read_live(
+    mut lines: Incoming<BufReader<Reader>>,
+    output: &mpsc::UnboundedSender<Output>,
+    mut share: Share,
+) -> Option<String> {
+    while let Ok(Some(line)) = lines.next().await {
+        match Frame::parse(&line.text) {
             Some(Frame::Control(Report::Exited { note })) => return Some(note),
             Some(Frame::Record(record)) => {
-                let taken = share.take(&record.line).await;
-                send_printed(record, output);
+                let in_memory = line.entries.as_ref().map_or(0, Spooled::bytes_in_memory);
+                let taken = share.take(record.line.len() + in_memory).await;
+                send_printed(record, line.entries, output);
                 if let Some(room) = taken {
                     let _ = output.send(Output::Room(room));
                 }

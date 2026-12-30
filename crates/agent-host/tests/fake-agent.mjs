@@ -5,13 +5,19 @@ const behavior = process.argv[2];
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
 const update = (update) => send({ method: 'session/update', params: { sessionId: 's1', update } });
 
+let isOpen = false;
 const answers = {
   'initialize': () => ({
     protocolVersion: behavior === 'version-1' ? 1 : 2,
     capabilities: { session: {} },
     info: { name: 'fake', version: '1.0.0' },
   }),
-  'session/new': () => ({ sessionId: 's1' }),
+  'session/new': () => {
+    isOpen = true;
+    return { sessionId: 's1' };
+  },
+  // Like Claude Code, it knows its limits only with a session.
+  'quota/status': () => ({ pools: isOpen ? [{ poolId: 'plan', state: 'available', meters: [] }] : [] }),
   'session/prompt': () => {
     update({ sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: 'Hello' } });
     update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'No message ID' } });
