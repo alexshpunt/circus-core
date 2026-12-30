@@ -253,6 +253,7 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents rename <title>` | Names your own chat |
 | `hc agents done` | Tells your user that the task is finished |
 | `hc browser <args>` | Uses web pages in a browser of your own. `hc browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
+| `hc codemode [args]` | Runs JavaScript that reads and changes files, runs commands and asks language servers. `hc codemode` is its guide |
 | `hc desktop <args>` | Uses the windows of programs on the Windows desktop of your user, see `hc desktop --help` |
 | `hc github <args>` | Works with GitHub, see `hc github --help` |
 | `hc linear <args>` | Works with Linear, see `hc linear --help` |
