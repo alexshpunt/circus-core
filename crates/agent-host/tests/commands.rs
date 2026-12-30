@@ -415,6 +415,27 @@ async fn an_extension_knows_the_chat_of_the_agent_that_calls_it() {
 }
 
 #[tokio::test]
+async fn people_see_on_the_desktop_which_chat_works_there() {
+    let home = Home::new("desktop");
+    // Three agents: with a title, without one, and without a chat.
+    let core = r#"#!/usr/bin/env node
+        process.stdin.resume().on("end", () => console.log(JSON.stringify({ id: 1, result: { status: "working" } })));"#;
+    write_core(&home.folder, core);
+    let chat = |title: Value| get(async || Json(json!({ "agent": "claude", "session": "s1", "title": title })));
+    let chats = Router::new().route("/terminals/t1/chat", chat(json!("Fix the login")));
+    home.answer_with(chats.route("/terminals/t2/chat", chat(Value::Null)));
+    let bin = home.folder.join("host/programs/bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::write(bin.join(if cfg!(windows) { "desktop.mjs" } else { "desktop" }), "").unwrap();
+
+    for (terminal, title) in [("t1", Some("Fix the login")), ("t2", None), ("t3", None)] {
+        let Outcome::Program { env, .. } = home.run_in(Some(terminal), "desktop").await else { panic!("{terminal}") };
+        assert_eq!(env.get("DESKTOP_AXI_TITLE").map(String::as_str), title, "{terminal}");
+        assert_eq!(env.get("DESKTOP_AXI_NUMBER").map(String::as_str), Some(terminal));
+    }
+}
+
+#[tokio::test]
 async fn an_extension_keeps_a_key_that_only_the_user_can_read() {
     let home = Home::new("keys");
     let code = "
