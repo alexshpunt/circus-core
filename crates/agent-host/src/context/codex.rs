@@ -12,12 +12,11 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{Kind, Prompt, PromptPart, Told, tool_text};
+use super::{Kind, Prompt, Told, tool_text};
 use crate::json_line;
 
 const BASE: &str = "Base prompt";
 const ADDED: &str = "Developer instructions";
-const REMOVED: &str = "This tool is not there any more.";
 /// Only lines with one of these can have a part of the prompt. Most lines are the conversation, and they can be long.
 const WORTH: [&str; 5] =
     ["\"session_meta\"", "\"compacted\"", "\"developer\"", "# AGENTS.md instructions", "<environment_context>"];
@@ -156,11 +155,13 @@ impl Reader {
             self.take_definitions(text);
         } else if text.starts_with(REMOVALS) {
             for name in text.lines().filter_map(|line| line.strip_prefix("- Tool: ")) {
-                self.prompt.set(Kind::Tools, name.trim().trim_start_matches("tools."), REMOVED);
+                let name = name.trim().trim_start_matches("tools.");
+                self.remove_tools(|tool| tool == name);
             }
         } else if text.starts_with(NAMESPACE_REMOVALS) {
             for space in text.lines().filter_map(|line| line.strip_prefix("- ")) {
-                self.remove_namespace(space.trim());
+                let start = format!("{}.", space.trim());
+                self.remove_tools(|tool| tool.starts_with(&start));
             }
         } else if text.starts_with("You are Codex") {
             self.prompt.set(Kind::Prompt, BASE, text);
@@ -178,10 +179,8 @@ impl Reader {
         true
     }
 
-    fn remove_namespace(&mut self, space: &str) {
-        let start = format!("{space}.");
-        let is_inside = |part: &&mut PromptPart| part.kind == Kind::Tools && part.name.starts_with(&start);
-        self.prompt.parts.iter_mut().filter(is_inside).for_each(|part| REMOVED.clone_into(&mut part.text));
+    fn remove_tools(&mut self, is_removed: impl Fn(&str) -> bool) {
+        self.prompt.parts.retain(|part| part.kind != Kind::Tools || !is_removed(&part.name));
     }
 
     /// Each tool stands below a heading with its name.
