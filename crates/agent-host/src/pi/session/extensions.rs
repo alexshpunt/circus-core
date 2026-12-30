@@ -1,6 +1,10 @@
 //! What passes between the extensions of Circus and the ones in this Pi. The bridge in Pi takes the commands.
 
+use std::env;
+
 use serde_json::{Value, json};
+use tokio::fs;
+use uuid::Uuid;
 
 use super::{Session, State};
 use crate::{
@@ -12,6 +16,7 @@ const SWITCH_COMMAND: &str = "circus-switch";
 const SEND_COMMAND: &str = "circus-send";
 const FORK_COMMAND: &str = "circus-fork";
 const REWIND_COMMAND: &str = "circus-rewind";
+const CONTEXT_COMMAND: &str = "circus-context";
 
 /// What this Pi knows of the switches.
 #[derive(Default)]
@@ -20,6 +25,8 @@ pub struct Bridge {
     is_there: bool,
     /// A Pi from before the rewind has an older bridge.
     rewinds: bool,
+    /// A Pi from before the report about the context has an older bridge.
+    tells_context: bool,
     told: Vec<Switch>,
 }
 
@@ -28,6 +35,7 @@ impl Bridge {
         let has = |name| commands.iter().any(|command| command["name"] == name);
         self.is_there = has(SWITCH_COMMAND);
         self.rewinds = has(REWIND_COMMAND);
+        self.tells_context = has(CONTEXT_COMMAND);
     }
 
     pub fn rewinds(&self) -> bool {
@@ -70,6 +78,22 @@ impl Session {
         Ok(Outcome { result: json!({}), cause: answer.cause })
     }
 
+    /// What fills the context of the model. `None` if this Pi does not tell it.
+    /// The report has the whole conversation, so it comes in a file: the journal keeps each line that Pi prints.
+    pub async fn context(&self) -> Result<Option<Value>, Failure> {
+        if !self.state().bridge.tells_context {
+            return Ok(None);
+        }
+        let path = env::temp_dir().join(format!("circus-context-{}.json", Uuid::now_v7()));
+        self.call(command(CONTEXT_COMMAND, &json!({ "path": path })), None).await?;
+        // A command of an extension does not tell its failure in the answer.
+        let report = fs::read(&path).await.map_err(|_| Failure::internal("Pi did not tell what fills its context"))?;
+        let _ = fs::remove_file(&path).await;
+        let report = serde_json::from_slice(&report)
+            .map_err(|error| Failure::internal(format!("The report about the context is damaged: {error}")))?;
+        Ok(Some(report))
+    }
+
     /// Gives the interface the entries that an extension of Circus reads.
     pub(super) fn tell_entries<'a>(&self, entries: impl Iterator<Item = &'a Value>, cause: Option<usize>) {
         let wanted: Vec<_> = entries.filter(|entry| self.switches.want(entry)).collect();
@@ -86,7 +110,10 @@ impl Session {
 pub fn is_for_bridge(prompt: &Value) -> bool {
     let message = prompt["message"].as_str().unwrap_or_default();
     let name = message.split(' ').next().unwrap_or_default();
-    matches!(name.strip_prefix('/'), Some(SWITCH_COMMAND | SEND_COMMAND | FORK_COMMAND | REWIND_COMMAND))
+    matches!(
+        name.strip_prefix('/'),
+        Some(SWITCH_COMMAND | SEND_COMMAND | FORK_COMMAND | REWIND_COMMAND | CONTEXT_COMMAND)
+    )
 }
 
 /// Changes this Pi to a copy of its session that ends with the entry. Only for a Pi that this host started, because an

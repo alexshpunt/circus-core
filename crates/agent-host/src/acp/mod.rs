@@ -169,6 +169,7 @@ impl Shared {
                 "session/new" | "session/fork" => agent.open_new(&message, cause).await,
                 "session/resume" => agent.resume(&message, cause).await,
                 "session/close" | "session/delete" => agent.close(&message, cause).await,
+                "quota/status" => agent.ask_for_limits(&message, cause).await,
                 _ => agent.ask_lobby(&message, cause).await,
             };
             if let Err(failure) = handled
@@ -229,6 +230,15 @@ impl Shared {
         // A session without a process is closed already.
         let result = json!({});
         self.sink.answer(&message["id"], Ok(Outcome { result, cause }));
+        Ok(())
+    }
+
+    /// The limits belong to no session, but Claude Code can read them only in a process with one.
+    async fn ask_for_limits(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
+        let Some(member) = self.members.newest_open() else {
+            return self.ask_lobby(message, cause).await;
+        };
+        member.forward(message, cause, Purpose::Interface);
         Ok(())
     }
 

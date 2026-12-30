@@ -36,6 +36,11 @@ impl Members {
         member.filter(|member| member.is_alive())
     }
 
+    /// The newest process with an open session.
+    pub fn newest_open(&self) -> Option<Arc<Member>> {
+        self.all().into_iter().rev().find(|member| member.is_alive() && member.is_open())
+    }
+
     pub fn all(&self) -> Vec<Arc<Member>> {
         self.running().all.clone()
     }

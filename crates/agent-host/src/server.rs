@@ -182,6 +182,7 @@ pub fn router(host: Arc<Host>) -> Router {
     Router::new()
         .route("/agents", get(list_agents))
         .route("/agents/{id}/messages", post(send_message))
+        .route("/agents/{id}/context", get(tell_context))
         .route("/agents/{id}/history", post(tell_history))
         .route("/agents/{id}/stop", post(stop_agent))
         .route("/branch", get(branch::tell))
@@ -272,6 +273,26 @@ async fn tell_history(
     });
     let page = page.await.expect("no code panics while it reads a page")?;
     Ok(Json(page))
+}
+
+#[derive(Deserialize)]
+struct ContextRequest {
+    session: String,
+}
+
+/// Goes only to the window that asks, because the report has the whole conversation. An agent that does not run
+/// stays as it is.
+async fn tell_context(
+    State(host): State<Arc<Host>>,
+    Path(id): Path<String>,
+    Query(ContextRequest { session }): Query<ContextRequest>,
+) -> Result<Json<Option<Value>>, Failure> {
+    let Some(connection) = host.slot(&id)?.connection_now() else {
+        return Ok(Json(None));
+    };
+    // A window that leaves must not leave the file of the report behind.
+    let report = tokio::spawn(async move { connection.context(&session).await });
+    Ok(Json(report.await.expect("no code panics while it asks for the context")?))
 }
 
 #[derive(Deserialize)]
