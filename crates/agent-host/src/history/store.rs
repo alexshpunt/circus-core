@@ -16,6 +16,7 @@ use serde_json::Value;
 use super::{
     item::{Item, Role},
     merge::{merge, tell_again},
+    prompts,
     rewind::{cursor_key, removed},
     told::{Outline, Told},
 };
@@ -611,6 +612,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(CLOSED_CHATS_TABLE)?;
     database.execute_batch(DONE_TABLE)?;
     database.execute_batch(WAITING_TABLE)?;
+    database.execute_batch(prompts::TABLES)?;
     Ok(database)
 }
 

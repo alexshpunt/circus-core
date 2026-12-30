@@ -8,14 +8,21 @@ use std::{
 };
 
 use anyhow::Result;
-use axum::{Json, Router, extract::State, routing::post};
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    routing::{get, post},
+};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use similar::TextDiff;
+
 use super::{Cancel, Failure, Host};
 use crate::{
-    history::{ClosedChat, Conversation, Hit, Place, Search, Step, Writer},
+    context::{Change, Kind, Prompt},
+    history::{ClosedChat, Conversation, Hit, Place, PromptVersion, Search, Step, Writer},
     list::{Caller, Chat, LEFT_OUT, List, Reads, View},
     waiting::waiting,
 };
@@ -40,6 +47,9 @@ pub fn router(host: Arc<Host>, list: Arc<List>) -> Router {
     Router::new()
         .route("/history/search", post(search))
         .route("/history/show", post(show))
+        .route("/history/prompt", post(show_prompt))
+        .route("/agents/{id}/prompts", get(list_prompts))
+        .route("/agents/{id}/prompts/changes", get(tell_changes))
         .with_state(Arc::new(Shared { host, list }))
 }
 
@@ -79,9 +89,8 @@ struct Answer {
 
 #[derive(Serialize)]
 struct Told {
-    /// Names the step for `hc history show` and for a link in an answer.
-    id: String,
     chat: ToldChat,
+    /// Its ID names the chat too, for `hc history show` and for a link in an answer.
     #[serde(flatten)]
     hit: Hit,
 }
@@ -124,7 +133,158 @@ async fn show(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedStep>)
     waiting(move || shared.show(&wanted)).await.map(Json)
 }
 
+#[derive(Deserialize)]
+struct WantedPrompt {
+    terminal: Option<String>,
+    /// `AGENT/CHAT`. Without it, the chat of the agent that asks.
+    chat: Option<String>,
+    at: Option<Moment>,
+    /// Shows what changed since the version of this moment.
+    since: Option<Moment>,
+    /// The name of one part, to read its text.
+    part: Option<String>,
+    /// Which page of a long text. The first one is 1.
+    page: Option<usize>,
+}
+
+/// Names the version that the session had then.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Moment {
+    Start,
+    Time(Timestamp),
+    /// The ID of a step, as `hc history search` prints it.
+    Step(String),
+}
+
+async fn show_prompt(
+    State(shared): State<Arc<Shared>>,
+    Json(wanted): Json<WantedPrompt>,
+) -> Result<Json<Value>, Failure> {
+    waiting(move || shared.show_prompt(&wanted)).await.map(Json)
+}
+
+#[derive(Deserialize)]
+struct OfSession {
+    session: String,
+}
+
+/// The versions for the window of the user: when each began, and what changed in it.
+async fn list_prompts(
+    State(shared): State<Arc<Shared>>,
+    Path(agent): Path<String>,
+    Query(OfSession { session }): Query<OfSession>,
+) -> Result<Json<Value>, Failure> {
+    let versions = waiting(move || {
+        let versions = shared.host.store.prompt_versions(Conversation { agent: &agent, session: &session })?;
+        anyhow::Ok(brief_versions(&versions))
+    });
+    Ok(Json(json!({ "versions": versions.await? })))
+}
+
+#[derive(Deserialize)]
+struct OfVersion {
+    session: String,
+    since: Timestamp,
+}
+
+/// The texts of the parts that changed in the version from this time.
+async fn tell_changes(
+    State(shared): State<Arc<Shared>>,
+    Path(agent): Path<String>,
+    Query(OfVersion { session, since }): Query<OfVersion>,
+) -> Result<Json<Vec<Change>>, Failure> {
+    let versions =
+        waiting(move || shared.host.store.prompt_versions(Conversation { agent: &agent, session: &session })).await?;
+    let place = versions.iter().position(|version| version.since == since).filter(|place| *place > 0);
+    let place = place.ok_or_else(|| Failure::refused("The system prompt did not change at this time"))?;
+    Ok(Json(versions[place].prompt.changes_since(&versions[place - 1].prompt)))
+}
+
 impl Shared {
+    fn show_prompt(&self, wanted: &WantedPrompt) -> Result<Value, Failure> {
+        self.host.save_all();
+        let reader = self.reader(wanted.terminal.as_deref())?;
+        let chat = match (&wanted.chat, &reader.caller) {
+            (Some(name), _) => {
+                let (agent, session) = name
+                    .split_once('/')
+                    .ok_or_else(|| Failure::refused("Name the chat as AGENT/CHAT, as `hc history search` prints it"))?;
+                Chat { agent: agent.to_owned(), session: session.to_owned() }
+            }
+            (None, Caller::Agent(chat)) => chat.clone(),
+            (None, _) => return Err(Failure::refused("You are not in a chat of Circus, so name the chat")),
+        };
+        let name = format!("{}/{}", chat.agent, chat.session);
+        let of = Conversation { agent: &chat.agent, session: &chat.session };
+        // A closed chat answers in the same way as one that is not there.
+        let versions = if reader.can_read(&chat) { self.host.store.prompt_versions(of)? } else { Vec::new() };
+        let Some(newest) = versions.last() else {
+            let notes: String = reader.notes().iter().map(|note| format!(" {note}")).collect();
+            return Err(Failure::refused(format!("There is no system prompt of {name} that you can read.{notes}")));
+        };
+        let version = wanted.at.as_ref().map_or(Ok(newest), |at| self.version_at(of, &versions, at))?;
+        let mut answer = json!({
+            "chat": self.tell_chat(&reader, &chat)?,
+            "versions": brief_versions(&versions),
+            "since": version.since,
+            "missing": version.prompt.missing,
+        });
+        let texts: Vec<(Kind, String, String)> = match &wanted.since {
+            Some(since) => {
+                let older = self.version_at(of, &versions, since)?;
+                answer["compared_with"] = json!(older.since);
+                let changes = version.prompt.changes_since(&older.prompt).into_iter();
+                changes.map(|change| (change.kind, change.name.clone(), diff_of(&change))).collect()
+            }
+            None => parts_of(&version.prompt),
+        };
+        match &wanted.part {
+            None => {
+                let parts = texts.iter().map(
+                    |(kind, name, text)| json!({ "kind": kind, "name": name, "characters": text.chars().count() }),
+                );
+                answer["parts"] = parts.collect();
+            }
+            Some(part) => {
+                let found: Vec<_> = texts.iter().filter(|(_, name, _)| name == part).collect();
+                let Some((_, name, _)) = found.first() else {
+                    return Err(Failure::refused(format!(
+                        "There is no part {part}. Leave out --part to see the names"
+                    )));
+                };
+                // Some parts of Pi share a name.
+                let whole = found.iter().map(|(_, _, text)| text.as_str()).collect::<Vec<_>>().join("\n\n");
+                let (text, pages) = page_of(&whole, wanted.page)?;
+                answer["part"] =
+                    json!({ "name": name, "text": text, "page": wanted.page.unwrap_or(1), "pages": pages });
+            }
+        }
+        Ok(answer)
+    }
+
+    fn version_at<'a>(
+        &self,
+        of: Conversation,
+        versions: &'a [PromptVersion],
+        moment: &Moment,
+    ) -> Result<&'a PromptVersion, Failure> {
+        let time = match moment {
+            Moment::Start => return Ok(&versions[0]),
+            Moment::Time(time) => *time,
+            Moment::Step(name) => {
+                let id = name.trim_start_matches("#step-").strip_prefix(&format!("{}/{}/", of.agent, of.session));
+                let found = id.map(|id| self.host.store.around(of, id, 0, 0)).transpose()?.flatten();
+                let found = found.ok_or_else(|| Failure::refused(format!("This chat has no step {name}")))?;
+                let time = found.step.time.as_str().and_then(|time| time.parse().ok());
+                time.ok_or_else(|| Failure::refused("The agent told no time for this step. Name a time"))?
+            }
+        };
+        versions.iter().rfind(|version| version.since <= time).ok_or_else(|| {
+            Failure::refused(format!("The system prompt of this chat is known only since {}", versions[0].since))
+        })
+    }
+
     fn reader(&self, terminal: Option<&str>) -> Result<Reader> {
         let keepers = self.host.keepers();
         let caller = keepers.map_or(Caller::Unknown, |keepers| Caller::in_terminal(keepers, terminal));
@@ -171,11 +331,12 @@ impl Shared {
         hits.truncate(limit);
 
         let mut told = HashMap::new();
-        let hits = hits.into_iter().map(|(chat, hit)| {
+        let hits = hits.into_iter().map(|(chat, mut hit)| {
             if !told.contains_key(&chat) {
                 told.insert(chat.clone(), self.tell_chat(&reader, &chat)?);
             }
-            Ok(Told { id: format!("{}/{}/{}", chat.agent, chat.session, hit.id), chat: told[&chat].clone(), hit })
+            hit.id = format!("{}/{}/{}", chat.agent, chat.session, hit.id);
+            Ok(Told { chat: told[&chat].clone(), hit })
         });
         let hits = hits.collect::<Result<_>>()?;
         Ok(Answer { hits, count, chats, notes: reader.notes() })
@@ -259,12 +420,8 @@ impl Shared {
         };
 
         let whole = whole_text(&found.step);
-        let count = whole.chars().count().div_ceil(PART_CHARS).max(1);
+        let (text, count) = page_of(&whole, wanted.part)?;
         let part = wanted.part.unwrap_or(1);
-        if !(1..=count).contains(&part) {
-            return Err(Failure::refused(format!("The step has only the parts 1 to {count}")));
-        }
-        let text: String = whole.chars().skip((part - 1) * PART_CHARS).take(PART_CHARS).collect();
         let tell = |step: &Step, text: String| {
             json!({
                 "id": format!("{agent}/{session}/{}", step.id),
@@ -307,6 +464,37 @@ impl Reader {
         };
         limit.into_iter().chain(self.view.has_closed_to(&self.caller).then_some(LEFT_OUT)).collect()
     }
+}
+
+/// Without the texts, because a whole prompt has about 100 KB. The first version has no changes.
+fn brief_versions(versions: &[PromptVersion]) -> Vec<Value> {
+    let olders = [None].into_iter().chain(versions.iter().map(Some));
+    let brief = versions.iter().zip(olders).map(|(version, older)| {
+        let changes = older.map(|older| version.prompt.changes_since(&older.prompt)).unwrap_or_default();
+        let changed: Vec<_> =
+            changes.iter().map(|change| json!({ "kind": change.kind, "name": change.name })).collect();
+        json!({ "since": version.since, "changed": changed, "missing": version.prompt.missing })
+    });
+    brief.collect()
+}
+
+fn parts_of(prompt: &Prompt) -> Vec<(Kind, String, String)> {
+    prompt.parts.iter().map(|part| (part.kind, part.name.clone(), part.text.clone())).collect()
+}
+
+fn diff_of(change: &Change) -> String {
+    let (before, after) = (change.before.as_deref().unwrap_or_default(), change.after.as_deref().unwrap_or_default());
+    TextDiff::from_lines(before, after).unified_diff().context_radius(2).missing_newline_hint(false).to_string()
+}
+
+/// A page of a long text, and how many it has.
+fn page_of(whole: &str, page: Option<usize>) -> Result<(String, usize), Failure> {
+    let count = whole.chars().count().div_ceil(PART_CHARS).max(1);
+    let page = page.unwrap_or(1);
+    if !(1..=count).contains(&page) {
+        return Err(Failure::refused(format!("The text has only the parts 1 to {count}")));
+    }
+    Ok((whole.chars().skip((page - 1) * PART_CHARS).take(PART_CHARS).collect(), count))
 }
 
 /// What the agent gave to the tool, and what came back.

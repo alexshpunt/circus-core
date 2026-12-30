@@ -209,7 +209,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   if (type === "prompt" && rest.message.startsWith("/circus-context ")) {
     const { path } = JSON.parse(rest.message.slice("/circus-context ".length));
-    writeFileSync(path, JSON.stringify({ used: 10, size: 100, parts: [{ kind: "talk", items: [{ name: "user", role: "user", tokens: 10, text: "Go" }] }] }));
+    // A test changes the system prompt with this file, and breaks the report with an empty one.
+    const rules = existsSync("rules.txt") ? readFileSync("rules.txt", "utf8") : "Be kind";
+    if (!rules) return respond({ disposition: "handled" });
+    const prompt = { kind: "prompt", items: [{ name: "rules", tokens: 2, text: rules }] };
+    writeFileSync(path, JSON.stringify({ used: 10, size: 100, parts: [prompt, { kind: "talk", items: [{ name: "user", role: "user", tokens: 10, text: "Go" }] }] }));
     return respond({ disposition: "handled" });
   }
   if (type === "prompt" && rest.message.startsWith("/circus-limits ")) {

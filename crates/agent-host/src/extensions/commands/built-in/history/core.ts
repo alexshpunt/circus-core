@@ -19,6 +19,17 @@ type Hit = Step & { chat: Chat; quote: string };
 type Found = { hits: Hit[]; count: number; chats: number; notes: string[] };
 type Shown = Step & { text: string };
 type Around = { chat: Chat; before: Shown[]; step: Shown; part: number; parts: number; after: Shown[] };
+type Part = { kind: string; name: string };
+type Version = { since: string; changed: Part[] };
+type Prompt = {
+  chat: Chat;
+  versions: Version[];
+  since: string;
+  compared_with?: string;
+  missing: string[];
+  parts?: (Part & { characters: number })[];
+  part?: { name: string; text: string; page: number; pages: number };
+};
 type Search = {
   words: string[];
   project?: string;
@@ -33,6 +44,12 @@ type Search = {
 };
 
 const UNITS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
+const KINDS: Record<string, string> = {
+  prompt: "System prompt",
+  tools: "Tools",
+  files: "Instruction files",
+  skills: "Skills",
+};
 const WRITERS: Record<string, string> = {
   user: "User",
   agent: "Agent",
@@ -85,6 +102,28 @@ export default function history(core: Core) {
       return { text: describeStep(shown), json: shown };
     },
   });
+  core.addCommand<{ chat?: string; at?: string; diff?: string; part?: string; page?: string }>("history prompt [chat]", {
+    description:
+      "Show which system prompt, tools, instruction files and skills a chat had, and when they changed. " +
+      "Without AGENT/CHAT it shows your own chat",
+    options: {
+      at: { value: "WHEN", description: "At this time, at the ID of a step, or at the start (default: now)" },
+      diff: { value: "WHEN", description: "Only what changed from then until --at, as a diff" },
+      part: { value: "NAME", description: "The text of one part. Without it, only the names and sizes are shown" },
+      page: { value: "N", description: "The next page of a long part" },
+    },
+    async run({ chat, at, diff, part, page }, context) {
+      const prompt = await core.host<Prompt>("POST", "/history/prompt", {
+        chat,
+        at: at && toMoment(at),
+        since: diff && toMoment(diff),
+        part,
+        page: page === undefined ? undefined : toCount(page, "page"),
+        terminal: await core.ownAgent(context),
+      });
+      return { text: describePrompt(prompt), json: prompt };
+    },
+  });
 }
 
 /** A length of time counts back from now. A time without a zone is one of this computer. */
@@ -94,6 +133,11 @@ function toTime(text: string): string {
   const time = length ? new Date(Date.now() - Number(length[1]) * UNITS[length[2]]) : new Date(day ? `${text}T00:00` : text);
   if (Number.isNaN(time.getTime())) throw refusal(`${text} is no time. Write it as 3d or 2026-12-24T18:30`);
   return time.toISOString();
+}
+
+function toMoment(text: string): "start" | { step: string } | { time: string } {
+  if (text === "start") return text;
+  return text.includes("/") ? { step: text } : { time: toTime(text) };
 }
 
 function toCount(text: string, option: string): number {
@@ -145,6 +189,33 @@ function describeStep({ chat, before, step, part, parts, after }: Around): strin
     `>>> ${describe(step)}\n${step.text}`,
     parts > 1 && `Part ${part} of ${parts}.${next}`,
     after.length && `After it:\n${brief(after)}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function describePrompt({ chat, versions, since, compared_with, missing, parts, part }: Prompt): string {
+  const title = compared_with
+    ? `Changes from ${toLocal(compared_with)} to ${toLocal(since)}`
+    : `The version since ${toLocal(since)}`;
+  if (part) {
+    const { name, text, page, pages } = part;
+    const next = page < pages ? ` Continue with --page ${page + 1}.` : "";
+    return [`${title}, ${name}:`, text, pages > 1 && `Page ${page} of ${pages}.${next}`].filter(Boolean).join("\n\n");
+  }
+  const kinds = [...Map.groupBy(parts ?? [], ({ kind }) => kind)].map(([kind, parts]) =>
+    [`${KINDS[kind]}:`, ...parts.map(({ name, characters }) => `- ${name} (${characters} characters)`)].join("\n"),
+  );
+  const changes = versions.slice(1).map(({ since, changed }) =>
+    `- ${toLocal(since)}: ${changed.map(({ name }) => name).join(", ")}`,
+  );
+  return [
+    describeChat(chat),
+    `${title}.${parts?.length ? "" : " There is no difference."}`,
+    ...kinds,
+    missing.length && `${chat.agent} does not tell: ${missing.join(", ")}.`,
+    changes.length ? `Changes since the start:\n${changes.join("\n")}` : "It did not change since the start.",
+    parts?.length && "Read a part with --part NAME.",
   ]
     .filter(Boolean)
     .join("\n\n");

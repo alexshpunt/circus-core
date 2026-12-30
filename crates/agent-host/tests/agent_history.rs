@@ -96,6 +96,15 @@ impl Core {
         self.store.save(Conversation { agent: "fake", session }, items).unwrap();
     }
 
+    fn keep_prompt(&self, session: &str, rules: &str, time: &str) {
+        let parts = json!([
+            { "kind": "prompt", "name": "rules", "text": rules },
+            { "kind": "tools", "name": "bash", "text": "Runs a command" },
+        ]);
+        let prompt = serde_json::from_value(json!({ "parts": parts, "missing": ["Skills"] })).unwrap();
+        self.store.keep_prompt(Conversation { agent: "fake", session }, &prompt, &[time.parse().unwrap()]).unwrap();
+    }
+
     fn change(&self, change: &Value) {
         let operation = json!({ "id": uuid::Uuid::now_v7().to_string(), "name": "test", "changes": [change] });
         self.list.change(serde_json::from_value(operation).unwrap()).unwrap();
@@ -291,5 +300,75 @@ async fn a_step_comes_with_the_steps_around_it_and_a_long_one_in_parts() {
     assert_eq!(whole, format!("command: seq\n\n{long}"));
     core.post("/history/show", json!({ "id": id("c3"), "part": part + 1 })).await.unwrap_err();
     core.post("/history/show", json!({ "id": "c3" })).await.unwrap_err();
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_reads_the_system_prompt_of_a_moment_and_what_changed() {
+    let core = Core::start("agent-prompt").await;
+    core.keep_prompt(&core.own, "Be kind\nzebra", "2026-12-20T10:00:00.500Z");
+    core.keep_prompt(&core.own, "Be short\nzebra", "2026-12-20T10:00:02.500Z");
+    let show = async |request: Value| core.post("/history/prompt", request).await;
+
+    let newest = show(json!({})).await.unwrap();
+    assert_eq!(newest["parts"][0], json!({ "kind": "prompt", "name": "rules", "characters": 14 }));
+    assert_eq!(newest["missing"], json!(["Skills"]));
+    assert_eq!(newest["versions"][0]["changed"], json!([]), "the first version is no change");
+    assert_eq!(newest["versions"][1]["changed"], json!([{ "kind": "prompt", "name": "rules" }]));
+
+    let step = |id: &str| json!({ "step": format!("fake/{}/{id}", core.own) });
+    let moments = [
+        (json!("start"), "Be kind\nzebra"),
+        (json!({ "time": "2026-12-20T10:00:02Z" }), "Be kind\nzebra"),
+        (step("c2"), "Be kind\nzebra"),
+        (step("k1"), "Be short\nzebra"),
+    ];
+    for (at, expected) in moments {
+        let shown = show(json!({ "at": at, "part": "rules" })).await.unwrap();
+        assert_eq!(shown["part"]["text"], expected, "{at}");
+    }
+    let changes = show(json!({ "since": "start", "part": "rules" })).await.unwrap();
+    let diff = changes["part"]["text"].as_str().unwrap();
+    assert!(diff.contains("-Be kind\n+Be short\n zebra"), "{diff}");
+    show(json!({ "at": { "time": "2026-12-20T09:00:00Z" } })).await.unwrap_err();
+    show(json!({ "part": "nothing" })).await.unwrap_err();
+
+    assert!(core.find(&["zebra"], json!({})).await.is_empty(), "the search leaves the prompts out");
+
+    let path = format!("/agents/fake/prompts?session={}", core.own);
+    let listed: Value = serde_json::from_str(&ask(core.address, "GET", &path, "").await).unwrap();
+    assert_eq!(listed["versions"], newest["versions"]);
+    let since = listed["versions"][1]["since"].as_str().unwrap();
+    let path = format!("/agents/fake/prompts/changes?session={}&since={since}", core.own);
+    let changed: Value = serde_json::from_str(&ask(core.address, "GET", &path, "").await).unwrap();
+    let rules = json!({ "kind": "prompt", "name": "rules", "before": "Be kind\nzebra", "after": "Be short\nzebra" });
+    assert_eq!(changed, json!([rules]));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn the_system_prompt_of_a_chat_is_open_like_its_messages() {
+    let core = Core::start("agent-prompt-limits").await;
+    for session in [core.own.as_str(), "payments", "roses", "secrets"] {
+        core.keep_prompt(session, "Be kind", "2026-12-20T10:00:00Z");
+    }
+    let limits = [
+        (Reads::All, vec!["own", "payments", "roses"]),
+        (Reads::Project, vec!["own", "payments"]),
+        (Reads::Own, vec!["own"]),
+    ];
+    for (reads, expected) in limits {
+        core.let_read(reads);
+        let mut open = Vec::new();
+        for (name, session) in
+            [("own", core.own.as_str()), ("payments", "payments"), ("roses", "roses"), ("secrets", "secrets")]
+        {
+            // All of them have the same version, and only the chat decides.
+            if core.post("/history/prompt", json!({ "chat": format!("fake/{session}") })).await.is_ok() {
+                open.push(name);
+            }
+        }
+        assert_eq!(open, expected, "{reads:?}");
+    }
     core.stop().await;
 }

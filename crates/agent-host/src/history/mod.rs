@@ -4,6 +4,7 @@
 mod around;
 mod item;
 mod merge;
+mod prompts;
 mod rewind;
 mod search;
 mod store;
@@ -27,6 +28,7 @@ use tokio::{sync::Notify, time::sleep};
 
 pub use around::{Around, Step};
 pub use item::Item;
+pub use prompts::PromptVersion;
 pub use search::{Found, Hit, Place, Search, Writer};
 pub use store::{About, ClosedChat, Conversation, Message, Owner, Page, Store};
 pub use work::{Work, told_part_length};

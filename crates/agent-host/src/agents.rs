@@ -73,7 +73,7 @@ pub struct AgentSpec {
     /// Where Pi finds the voice messages. The other agents take the sound itself.
     #[serde(skip)]
     pub recordings: Option<Recordings>,
-    /// What tells the parts of the context. `None` if only the total is known. Pi tells them itself.
+    /// What tells the parts of the context and the system prompt. Pi tells them itself.
     #[serde(skip)]
     pub context: Option<context::Source>,
     /// Answers one question and keeps no session, for [`crate::summaries`]. Empty if the agent cannot do this.
@@ -168,21 +168,23 @@ impl AgentSpec {
 /// The agents of the product.
 pub fn known_agents(keepers: Option<Keepers>) -> Vec<AgentSpec> {
     let agents = [
-        AgentSpec::new("codex", "Codex", Protocol::AcpV2, &["codex-acp"]).asked_by(&[
-            "codex",
-            "exec",
-            "--ephemeral",
-            "--skip-git-repo-check",
-            "--sandbox",
-            "read-only",
-            "--color",
-            "never",
-            "--model",
-            "{model}",
-            "--effort",
-            "{effort}",
-            "-",
-        ]),
+        AgentSpec::new("codex", "Codex", Protocol::AcpV2, &["codex-acp"])
+            .telling_context(context::Source::CodexSessions(context::codex_sessions()))
+            .asked_by(&[
+                "codex",
+                "exec",
+                "--ephemeral",
+                "--skip-git-repo-check",
+                "--sandbox",
+                "read-only",
+                "--color",
+                "never",
+                "--model",
+                "{model}",
+                "--effort",
+                "{effort}",
+                "-",
+            ]),
         AgentSpec::new("claude", "Claude Code", Protocol::AcpV2, &["claude-agent-acp"])
             .telling_context(context::Source::ClaudeTranscripts(context::claude_projects()))
             .asked_by(&[
@@ -220,6 +222,7 @@ pub fn known_agents(keepers: Option<Keepers>) -> Vec<AgentSpec> {
             "{effort}",
         ]),
         AgentSpec::new("opencode", "OpenCode", Protocol::AcpV1, &["opencode", "acp"])
+            .telling_context(context::Source::OpenCodeDatabase(context::opencode_database()))
             // It has no way to keep no session, so the session is at least not in the lists.
             .asked_by(&["opencode", "run", "--standalone", "--archived", "--model", "{model}#{effort}"]),
     ];
