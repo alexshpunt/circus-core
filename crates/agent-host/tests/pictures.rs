@@ -61,8 +61,8 @@ fn open(folder: &Folder) -> Arc<Store> {
     Arc::new(Store::open(&folder.0.join("history.sqlite")).unwrap())
 }
 
-fn stored(store: &Store, session: &str) -> Vec<Value> {
-    store.since(chat(session), None).unwrap().into_iter().map(|item| item.update).collect()
+fn stored(store: &Store, session: &str) -> Vec<Item> {
+    store.since(chat(session), None).unwrap()
 }
 
 /// Whether the call still has its pictures.
@@ -117,13 +117,13 @@ async fn a_chat_that_the_user_deletes_loses_only_the_pictures_of_its_steps() {
     until("the pictures go", || !has_pictures(&store, "gone") && !has_pictures(&store, "under")).await;
 
     let [request, _] = turn(DATA);
-    assert_eq!(stored(&store, "gone"), [request, call("t1", "")]);
+    assert_eq!(stored(&store, "gone"), items(&[request, call("t1", "")]));
     // The chat of another computer only has the same name here.
     assert!(has_pictures(&store, "archived") && has_pictures(&store, "far"));
 
     // The agent can still tell something while it ends.
     store.save(chat("gone"), &items(&[call("t2", DATA)])).unwrap();
-    assert_eq!(stored(&store, "gone")[2], call("t2", ""));
+    assert_eq!(stored(&store, "gone")[2..], items(&[call("t2", "")]));
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn a_chat_that_is_opened_again_gets_its_pictures_from_the_agent() {
     assert!(!has_pictures(&store, "s"));
     assert!(store.reopen(chat("s")).unwrap());
     replay();
-    assert_eq!(stored(&store, "s"), updates);
+    assert_eq!(stored(&store, "s"), items(&updates));
     // They stay now.
     store.empty_pictures().unwrap();
     assert!(has_pictures(&store, "s"));
