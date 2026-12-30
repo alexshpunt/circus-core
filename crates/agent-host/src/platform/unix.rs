@@ -101,6 +101,14 @@ pub fn separate(command: &mut Command) -> &mut Command {
     command.process_group(0)
 }
 
+/// Asks a separate command and everything that it started to end.
+pub fn end_group(process: u32) {
+    if let Ok(group) = libc::pid_t::try_from(process) {
+        // SAFETY: the call takes only numbers. It fails when the processes are gone already.
+        unsafe { libc::killpg(group, libc::SIGTERM) };
+    }
+}
+
 /// Names the present start of the machine. Empty where the system does not tell it.
 pub fn machine_start() -> String {
     let id = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();

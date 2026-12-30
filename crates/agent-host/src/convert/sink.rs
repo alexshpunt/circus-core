@@ -11,6 +11,8 @@ pub const INVALID_REQUEST: i32 = -32600;
 pub const METHOD_NOT_FOUND: i32 = -32601;
 pub const INVALID_PARAMS: i32 = -32602;
 pub const INTERNAL_ERROR: i32 = -32603;
+/// The agent has no account to work with, so the user has to log in.
+pub const AUTH_REQUIRED: i32 = -32000;
 pub const REQUEST_CANCELLED: i32 = -32800;
 pub const NOT_FOUND: i32 = -32002;
 
