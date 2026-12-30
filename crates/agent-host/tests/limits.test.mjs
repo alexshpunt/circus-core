@@ -26,7 +26,7 @@ const PROVIDERS = {
       rate_limit: { primary_window: { used_percent: 86, limit_window_seconds: 18000, reset_at: EPOCH }, secondary_window: { used_percent: 12, limit_window_seconds: 604800, reset_at: EPOCH } },
       additional_rate_limits: [{ limit_name: "Small model", metered_feature: "small", rate_limit: { primary_window: { used_percent: 5, limit_window_seconds: 2592000 } } }],
     },
-    expected: [["plan", "PT5H", 86, RESET, "warning"], ["plan", "P7D", 12, RESET, "ok"], ["model-small", "P30D", 5, undefined, "ok"]],
+    expected: [["plan", "PT5H", 86, RESET, "warning"], ["plan", "P7D", 12, RESET, "ok"], ["model-small-primary", undefined, 5, undefined, "ok"]],
   },
   "github-copilot": {
     baseUrl: "https://api.individual.githubcopilot.com", asks: "https://api.github.com/copilot_internal/user",

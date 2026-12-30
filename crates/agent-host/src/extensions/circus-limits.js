@@ -47,6 +47,7 @@ const lengthOf = seconds => {
   if (!isNumber(seconds) || seconds <= 0) return undefined;
   return seconds % 86400 ? `PT${Math.round(seconds / 3600)}H` : `P${seconds / 86400}D`;
 };
+const LENGTHS = { PT5H: '5 hours', P7D: 'week', P30D: 'month' };
 const codex = answer => {
   const read = limit => ['primary', 'secondary'].flatMap(name => {
     const window = limit?.[`${name}_window`];
@@ -54,7 +55,10 @@ const codex = answer => {
   });
   const more = list(answer.additional_rate_limits).flatMap(limit => {
     const name = limit?.limit_name ?? limit?.metered_feature;
-    return typeof name === 'string' ? pool(`model-${limit.metered_feature ?? name}`, name, read(limit.rate_limit)) : [];
+    if (typeof name !== 'string') return [];
+    // Each one has a name of its own and no window, so nobody takes it for the limit of the whole plan.
+    return read(limit.rate_limit).flatMap(({ window, ...limitOfModel }) =>
+      pool(`model-${limit.metered_feature ?? name}-${limitOfModel.meterId}`, [name, LENGTHS[window]].filter(Boolean).join(', '), [limitOfModel]));
   });
   return [...pool('plan', 'Plan', read(answer.rate_limit)), ...more];
 };
