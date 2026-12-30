@@ -3,6 +3,7 @@
 mod branch;
 mod calls;
 mod closing;
+pub mod clowns;
 pub mod commands;
 mod done;
 mod entries;
