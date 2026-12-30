@@ -305,7 +305,7 @@ async fn fork_keeps_what_its_source_goes_back_from() {
     agent.replay("f", &two_turns());
     assert_eq!((agent.ids("f").as_str(), agent.own("f")), ("u1 c1 a1 u2 c2 a2", 2));
     agent.rewind("s", "c1");
-    assert_eq!(agent.ids("s"), "u9");
+    assert_eq!(agent.ids("s"), "");
     assert_eq!(agent.ids("f"), "u1 c1 a1 u2 c2 a2");
     assert_eq!(agent.ids("early"), "u1 a1");
 }
