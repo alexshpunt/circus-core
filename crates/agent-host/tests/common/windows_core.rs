@@ -119,7 +119,7 @@ mod terminal {
         Ok(())
     }
 
-    /// The content of the file, which goes away. A test can be in the middle of writing it.
+    /// The content of the file, which goes away.
     fn take(path: &str) -> Option<Vec<u8>> {
         let content = fs::read(path).ok().filter(|content| !content.is_empty())?;
         fs::remove_file(path).ok()?;
