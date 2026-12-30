@@ -20,6 +20,9 @@ pub const WORK_LINE: &str = "app.circus/workLine";
 pub const WORK_PART: &str = "app.circus/workPart";
 /// What a command of Pi is: `skill`, `prompt` or `extension`.
 pub const SOURCE: &str = "app.circus/source";
+/// What an agent tells about a model, on its option: `size` of the context in tokens, `input` and `output` in dollars per
+/// million tokens, and whether it reads `images`. A fact that the agent does not tell is absent.
+pub const MODEL: &str = "app.circus/model";
 /// Where the agent works now. It can move to another folder and keep its session.
 pub const FOLDER: &str = "app.circus/folder";
 
