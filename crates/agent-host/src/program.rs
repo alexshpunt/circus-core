@@ -3,7 +3,7 @@
 use std::{
     fs::{File, TryLockError},
     io,
-    path::Path,
+    path::{self, Path},
     sync::Arc,
     thread,
     time::Duration,
@@ -77,6 +77,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         program: programs.codemode(),
         calls: socket.to_owned(),
         opencode_plugin: codemode::write_opencode_plugin(folder)?,
+        codex_models: path::absolute(folder.join("codex-models.json"))?,
     };
     let extend = |agent: AgentSpec| {
         let agent = agent.extended_by(extensions.clone(), &bridge);

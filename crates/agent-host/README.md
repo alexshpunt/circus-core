@@ -133,7 +133,7 @@ With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent 
 | Agent | How it gets the tool | How it loses its own tools |
 | --- | --- | --- |
 | Claude Code | `mcpServers` of the request that opens the session | `disallowedTools` in the same request |
-| Codex | `mcpServers` of the same request | `features` in the variable `CODEX_CONFIG` |
+| Codex | `mcpServers` of the same request | `features` and a [list of models](./src/codemode/codex.rs) without `apply_patch`, both in the variable `CODEX_CONFIG` |
 | OpenCode | the variable `OPENCODE_CONFIG_CONTENT` | a [plugin](./src/codemode/opencode.js) in the same variable |
 
 - [codemode](./src/codemode/mod.rs) makes these additions. Settings of the user in the same variables stay.

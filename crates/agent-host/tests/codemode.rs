@@ -26,7 +26,12 @@ fn agent(hosts: &Hosts, folder: &Folder, program: &str) -> AgentSpec {
     let path = folder.0.join("codemode");
     fs::write(&path, program).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    let places = Places { program: path, calls: "/calls.sock".into(), opencode_plugin: "/plugin".into() };
+    let places = Places {
+        program: path,
+        calls: "/calls.sock".into(),
+        opencode_plugin: "/plugin".into(),
+        codex_models: "/models.json".into(),
+    };
     AgentSpec { id: "claude".to_owned(), ..hosts.agent() }.with_codemode(&places)
 }
 

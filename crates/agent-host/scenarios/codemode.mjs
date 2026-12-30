@@ -1,8 +1,10 @@
 // Agents that work with files and commands only through codemode: node crates/agent-host/scenarios/run.mjs codex codemode
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { equal, includes } from "./checks.mjs";
 import { updateOf } from "./talk.mjs";
@@ -38,7 +40,10 @@ export const codemodeScenarios = {
         "Start one subagent with your tool for subagents and wait for it. Its task: create the file helper.txt with the " +
           "word helped. Do not create the file yourself. If you have no such tool, say NO SUBAGENTS and create the file.",
       ),
+      // OpenCode tells nothing about the work of its helpers, and they can go on after the turn.
+      { isHidden: talk.agent === "opencode" },
     );
+    for (let i = 0; i < 60 && !existsSync(join(talk.folder, "helper.txt")); i++) await sleep(500);
     equal(await fileOf(talk, "helper.txt"), "helped");
   },
 
@@ -70,20 +75,22 @@ export const codemodeScenarios = {
     await talk.resume();
     const notice = await talk.update("notice", before);
     includes(updateOf(notice).description, "broken on purpose");
+    // The earlier calls came again with the session.
+    const opened = talk.host.last;
     await talk.turn("Create own-tools.txt with the word yes. Your tools changed: use the ones that you have now.");
     equal(await fileOf(talk, "own-tools.txt"), "yes");
-    equal(callsAfter(talk, before).some(({ parent }) => parent), false);
+    equal(callsAfter(talk, opened).some(({ parent }) => parent), false);
   },
 };
 
 const fileOf = async (talk, name) => (await readFile(join(talk.folder, name), "utf8")).trim();
 
 /** An agent that changed its tools could have them next to codemode, and nobody would see it. */
-async function onlyThroughScripts(talk, work) {
+async function onlyThroughScripts(talk, work, { isHidden = false } = {}) {
   const before = talk.host.last;
   await work();
   const calls = callsAfter(talk, before);
-  if (!calls.some(({ parent }) => parent)) throw new Error("No call of a script came");
+  if (!isHidden && !calls.some(({ parent }) => parent)) throw new Error("No call of a script came");
   const own = calls.filter(({ parent, isScript, kind }) => !parent && !isScript && REPLACED.includes(kind));
   if (own.length) throw new Error(`The agent has tools of its own: ${own.map(({ title }) => title).join(", ")}`);
 }

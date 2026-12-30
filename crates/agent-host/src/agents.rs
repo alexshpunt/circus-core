@@ -135,7 +135,7 @@ impl AgentSpec {
     }
 
     pub fn with_codemode(self, places: &Places) -> Self {
-        Self { codemode: Codemode::for_agent(&self.id, places), ..self }
+        Self { codemode: Codemode::for_agent(&self.id, &self.command, places), ..self }
     }
 
     pub fn kept_by(self, keepers: Option<Keepers>) -> Self {

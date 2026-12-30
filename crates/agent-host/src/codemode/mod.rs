@@ -4,6 +4,8 @@
 //! The program is an MCP server. Each agent learns about it in another way and loses its own tools in another way: with
 //! the request that opens the session, or with the environment of its process.
 
+mod codex;
+
 use std::{
     collections::BTreeMap,
     fs,
@@ -50,6 +52,8 @@ const CLAUDE_TOOLS: [&str; 13] = [
 #[derive(Clone, Debug)]
 pub struct Codemode {
     way: Way,
+    /// The command that starts the agent.
+    agent: Vec<String>,
     places: Places,
 }
 
@@ -60,6 +64,8 @@ pub struct Places {
     /// The socket of the host.
     pub calls: PathBuf,
     pub opencode_plugin: PathBuf,
+    /// The file for the models of Codex, which this module writes.
+    pub codex_models: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -79,7 +85,7 @@ pub struct Toolset {
 
 impl Codemode {
     /// Nothing if the agent cannot work with the tool, or if the program does not run on this system.
-    pub fn for_agent(id: &str, places: &Places) -> Option<Self> {
+    pub fn for_agent(id: &str, command: &[String], places: &Places) -> Option<Self> {
         let way = match id {
             _ if !cfg!(target_os = "linux") => return None,
             "claude" => Way::Claude,
@@ -87,13 +93,18 @@ impl Codemode {
             "opencode" => Way::OpenCode,
             _ => return None,
         };
-        Some(Self { way, places: places.clone() })
+        Some(Self { way, agent: command.to_vec(), places: places.clone() })
     }
 
     /// An agent without tools cannot work, so this fails if the program does not run a script now.
     pub async fn toolset(&self) -> Result<Toolset> {
-        self.places.check().await?;
-        self.toolset_in(&agent_environment())
+        let environment = agent_environment();
+        self.places.check(&environment).await?;
+        if let Way::Codex = self.way {
+            let write = codex::write_models(&self.agent, &environment, &self.places.codex_models);
+            timeout(CHECK_LIMIT, write).await.context("Codex did not tell its models in time")??;
+        }
+        self.toolset_in(&environment)
     }
 
     fn toolset_in(&self, environment: &Environment) -> Result<Toolset> {
@@ -113,7 +124,7 @@ impl Codemode {
                 json!({ "mcpServers": servers, "_meta": { "claudeCode": { "options": options } } })
             }
             Way::Codex => {
-                add_settings("CODEX_CONFIG", codex_settings())?;
+                add_settings("CODEX_CONFIG", codex::settings(text(&self.places.codex_models)?))?;
                 json!({ "mcpServers": servers })
             }
             Way::OpenCode => {
@@ -127,13 +138,13 @@ impl Codemode {
 }
 
 impl Places {
-    async fn check(&self) -> Result<()> {
+    async fn check(&self, environment: &Environment) -> Result<()> {
         if !platform::is_program(&self.program) {
             let failure = fs::read_to_string(self.program.with_extension("failed"));
             bail!("codemode is not installed: {}", failure.as_deref().unwrap_or("Circus still installs it"));
         }
         let mut check = platform::command(&self.program);
-        check.arg("check").env_clear().envs(agent_environment()).stdin(Stdio::null()).kill_on_drop(true);
+        check.arg("check").env_clear().envs(environment).stdin(Stdio::null()).kill_on_drop(true);
         let limit = || format!("codemode did not run a script in {} s", CHECK_LIMIT.as_secs());
         let output = timeout(CHECK_LIMIT, check.output()).await.with_context(limit)?.context("run codemode")?;
         if !output.status.success() {
@@ -158,23 +169,6 @@ pub fn write_opencode_plugin(folder: &Path) -> Result<PathBuf> {
     fs::write(plugin.join("index.js"), OPENCODE_PLUGIN).with_context(context)?;
     // OpenCode runs in the folder of its project.
     path::absolute(&plugin).with_context(context)
-}
-
-/// Without its shell, Codex offers other tools only inside its own code mode, except the ones of these servers.
-fn codex_settings() -> Value {
-    json!({
-        "features": {
-            "shell_tool": false,
-            "code_mode": { "enabled": true, "direct_only_tool_namespaces": [format!("mcp__{SERVER}")] },
-        },
-        "mcp_servers": {
-            SERVER: {
-                "default_tools_approval_mode": "approve",
-                // Codex gives a server only the variables that it names.
-                "env_vars": ["HC_TERMINAL_ID", "HC_SOCKET", "HC_SESSION", CALLS_SOCKET],
-            },
-        },
-    })
 }
 
 fn opencode_settings(program: &str, plugin: &str) -> Value {
@@ -218,10 +212,14 @@ mod tests {
     use super::*;
 
     fn toolset(agent: &str, environment: &[(&str, &str)]) -> Result<Toolset> {
-        let places =
-            Places { program: "/bin/codemode".into(), calls: "/calls".into(), opencode_plugin: "/plugin".into() };
+        let places = Places {
+            program: "/bin/codemode".into(),
+            calls: "/calls".into(),
+            opencode_plugin: "/plugin".into(),
+            codex_models: "/models.json".into(),
+        };
         let environment = environment.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned()));
-        Codemode::for_agent(agent, &places).unwrap().toolset_in(&environment.collect())
+        Codemode::for_agent(agent, &[], &places).unwrap().toolset_in(&environment.collect())
     }
 
     #[test]
