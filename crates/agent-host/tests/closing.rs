@@ -317,13 +317,20 @@ async fn a_deleted_chat_leaves_nothing_of_its_agent() {
     chats.work(&chat).await;
     assert_eq!(chats.conversation(&chat).await.len(), 4);
     let of_chat = json!({ "agent": "fake", "session": chat["session"] });
+    let params = json!({ "sessionId": chat["session"] });
+    let stop = json!({ "jsonrpc": "2.0", "id": "stop", "method": "session/close", "params": params });
+    chats.post("/agents/fake/messages", &stop).await;
+    let is_answer = |record: &Value| record["message"]["id"] == "stop" && record["message"]["result"].is_object();
+    until("the agent ends", || records(&chats.journal).iter().any(is_answer)).await;
+    // The last words that no host read.
+    let transcript = chats.hosts.folder().join(chat["session"].as_str().unwrap());
+    fs::write(&transcript, "words").unwrap();
     chats.post("/chats/closed", &json!([of_chat])).await;
     assert_eq!(chats.listed("/helpers/closed").await, [chat["session"].clone()]);
 
     let news = chats.news();
     let deletion = json!({ "agent": "fake", "session": chat["session"], "forks": [] });
     assert_eq!(chats.post("/chats/deleted", &deletion).await, "");
-    until("the agent ends", || !is_there(&chat)).await;
     assert_eq!(chats.conversation(&chat).await, [Value::Null; 0]);
     assert_eq!(chats.listed("/chats/closed").await, [Value::Null; 0]);
     assert_eq!(chats.news(), news + 1, "the windows ask for the lists again");
