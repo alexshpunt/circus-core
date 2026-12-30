@@ -6,7 +6,7 @@
 use std::{
     collections::{HashMap, HashSet},
     str,
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use jiff::Timestamp;
@@ -38,6 +38,7 @@ pub struct Request {
     pub is_last_answer: bool,
 }
 
+#[derive(Clone)]
 pub struct Message {
     pub role: String,
     pub content: Vec<Value>,
@@ -107,7 +108,7 @@ pub fn last_request(bytes: &[u8], is_whole: bool) -> Found {
         (None, None) => (last, None),
     };
     let request = rows.request(chosen, answer, is_whole).map(|request| Request {
-        asked_at: newest.timestamp.map(SystemTime::from),
+        asked_at: newest.timestamp.and_then(system_time),
         is_last_answer,
         ..request
     });
@@ -231,16 +232,11 @@ impl<'a> Rows<'a> {
 
     fn messages(&self, hashes: &[&str]) -> Option<Vec<Message>> {
         let wanted: HashSet<&str> = hashes.iter().copied().filter(|hash| !self.blobs.contains_key(*hash)).collect();
-        let mut rows = self.rows_with(&wanted);
+        let rows = self.rows_with(&wanted);
         let find = |hash: &&str| match self.blobs.get(*hash) {
             Some(place) => message_of(&self.value(*place)?),
             // The same message can be there twice, such as a short word of the user.
-            None => rows.get_mut(*hash).map(|message| Message {
-                role: message.role.clone(),
-                content: message.content.clone(),
-                is_summary: message.is_summary,
-                thinking: message.thinking,
-            }),
+            None => rows.get(*hash).cloned(),
         };
         hashes.iter().map(find).collect()
     }
@@ -298,6 +294,11 @@ struct Joined {
     id: Value,
     content: Vec<Value>,
     thinking: Option<u64>,
+}
+
+fn system_time(time: Timestamp) -> Option<SystemTime> {
+    let since = u64::try_from(time.as_millisecond()).ok()?;
+    Some(SystemTime::UNIX_EPOCH + Duration::from_millis(since))
 }
 
 fn message_of(row: &Value) -> Option<Message> {
