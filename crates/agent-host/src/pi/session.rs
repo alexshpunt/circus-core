@@ -55,6 +55,8 @@ pub struct Session {
 }
 
 struct State {
+    /// The process is gone, and the interface knows it.
+    has_ended: bool,
     translator: Translator,
     queue: Queue,
     dialogs: Dialogs,
@@ -111,6 +113,7 @@ impl Session {
         let was_running = past.is_some();
         let printed = past.as_ref().map_or(0, Past::output_lines);
         let state = State {
+            has_ended: false,
             translator: Translator::new(folder),
             queue: Queue::default(),
             dialogs: Dialogs::default(),
@@ -459,6 +462,7 @@ impl Session {
     fn end(&self) {
         self.rpc.fail_calls();
         let mut state = self.state();
+        state.has_ended = true;
         for prompt in state.queue.withdraw_all() {
             let failure = Failure::internal(EXITED);
             self.sink.answer(&prompt.request, Err(failure));
@@ -871,6 +875,16 @@ impl Session {
 
     fn update(&self, update: Value, cause: Option<usize>) {
         self.sink.update(&self.id, update, cause);
+    }
+
+    /// For the slow tasks that no event waits for. The history takes what comes after the end of the session for new.
+    fn update_while_open(&self, updates: Vec<Value>, cause: Option<usize>) -> Result<(), Failure> {
+        let state = self.state();
+        if state.has_ended {
+            return Err(Failure::internal(EXITED));
+        }
+        updates.into_iter().for_each(|update| self.update(update, cause));
+        Ok(())
     }
 
     async fn call(&self, command: Value, cause: Option<usize>) -> Result<Outcome, Failure> {

@@ -114,10 +114,9 @@ impl Session {
         let mut end = Value::Null;
         for entry in stored.entries.iter() {
             let entry = entry?;
-            for update in replay.take(translator, &entry) {
-                bytes += json_line::size(&update);
-                self.update(update, stored.cause);
-            }
+            let updates = replay.take(translator, &entry);
+            bytes += updates.iter().map(json_line::size).sum::<usize>();
+            self.update_while_open(updates, stored.cause)?;
             if bytes >= REPLAY_BYTES {
                 self.sink.wait_until_told();
                 bytes = 0;
@@ -216,12 +215,9 @@ impl Session {
                 "compactionId": compaction,
                 "_meta": { FIRST_KEPT: message },
             });
-            self.update(update, cause);
+            self.update_while_open(vec![update], cause)?;
         }
-        let mut state = self.state();
-        for lost in history::lost_cursors(&mut state.translator, count, &outlines) {
-            self.update(lost, cause);
-        }
-        Ok(())
+        let lost = history::lost_cursors(&mut self.state().translator, count, &outlines);
+        self.update_while_open(lost, cause)
     }
 }
