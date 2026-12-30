@@ -309,6 +309,12 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents rename <title>` | Names your own chat |
 | `hc agents done` | Tells your user that the task is finished |
 | `hc clowns icon <file>` | Gives you an icon of your own, if you are a clown, a permanent agent of your user |
+| `hc routines ls` | Your routines, if you are a clown: work that you do at set times, each run in a chat of its own |
+| `hc routines new <name> <task>` | Makes one, such as with `--at 08:30 --days weekdays` or `--every 2h` |
+| `hc routines edit <name>`, `hc routines rm <name>` | Changes or deletes one |
+| `hc routines on <name>`, `hc routines off <name>` | Lets it start by itself, or not |
+| `hc routines run <name>` | Starts it now |
+| `hc routines important`, `hc routines failed <reason>` | In a run: your user must see the result soon, or you cannot do the task |
 | `hc history search <words>`, `hc history show <id>` | Finds what happened in the chats of your user, shows it with the steps around it |
 | `hc history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
 | `hc memory search <words>`, `hc memory ls [catalog]`, `hc memory show <id>` | Finds and reads what agents and your user stored for later |

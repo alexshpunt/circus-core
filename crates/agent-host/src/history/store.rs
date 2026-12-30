@@ -377,6 +377,15 @@ impl Store {
     /// Remembers that the conversation is closed, so that no window shows its chat. Its history stays without the pictures
     /// of its steps, and what its agent still tells goes there too. [`Self::empty_pictures`] removes the pictures.
     pub fn close(&self, of: Conversation, about: &About) -> Result<()> {
+        self.close_chat(of, about, false)
+    }
+
+    /// The same for a chat that the user can still open from another place. [`Self::let_pictures_go`] ends that.
+    pub fn close_with_pictures(&self, of: Conversation, about: &About) -> Result<()> {
+        self.close_chat(of, about, true)
+    }
+
+    fn close_chat(&self, of: Conversation, about: &About, keeps_pictures: bool) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
         change.execute("DELETE FROM done WHERE agent = ? AND session = ?", params![of.agent, of.session])?;
@@ -388,7 +397,9 @@ impl Store {
             "INSERT OR REPLACE INTO closed_chats (agent, session, about) VALUES (?, ?, ?)",
             params![of.agent, of.session, serde_json::to_string(about)?],
         )?;
-        pictures::let_go(&change, of)?;
+        if !keeps_pictures {
+            pictures::let_go(&change, of)?;
+        }
         Ok(change.commit()?)
     }
 

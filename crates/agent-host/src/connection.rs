@@ -212,7 +212,10 @@ impl Connection {
         Ok(())
     }
 
-    fn give(&self, message: Value, cause: Option<usize>) {
+    fn give(&self, mut message: Value, cause: Option<usize>) {
+        if let Some(routines) = &self.agent.routines {
+            routines.add_results(&self.agent.id, &mut message);
+        }
         match &self.peer {
             Peer::Acp(agent) => agent.receive(message, cause),
             Peer::Pi(pi) => pi.receive(message, cause),
@@ -366,6 +369,11 @@ impl Connection {
             match told {
                 Told::Message(Converted { mut message, cause, is_past }) => {
                     self.offer_outbox(&mut message);
+                    if let Some(routines) = &self.agent.routines
+                        && let Err(error) = routines.hear(&self.agent.id, &mut message)
+                    {
+                        self.log.note(format!("A clown gets the results of its routines again: {error:#}"));
+                    }
                     if let Peer::Acp(agent) = &self.peer {
                         agent.offer_logins(&mut message);
                     }

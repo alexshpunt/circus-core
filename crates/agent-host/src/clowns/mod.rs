@@ -108,6 +108,15 @@ impl Clowns {
         })
     }
 
+    pub fn find(&self, id: &str) -> Result<Option<Clown>> {
+        self.work.read(|database| find(database, "id = ?", &[id]))
+    }
+
+    /// The clown with this chat.
+    pub fn of_chat(&self, agent: &str, session: &str) -> Result<Option<Clown>> {
+        self.work.read(|database| of_session(database, agent, session))
+    }
+
     pub fn create(&self, wanted: Wanted) -> Result<Clown> {
         let Wanted { name, task, agent, model, level, icon, color } = wanted;
         let name = name_of(&name)?;
@@ -184,7 +193,10 @@ impl Clowns {
         let found = waiting(move || {
             clowns.work.read(|database| match (named, session) {
                 (Some(id), _) => find(database, "id = ?", &[&id]),
-                (None, Some(session)) => of_session(database, &agent, &session),
+                (None, Some(session)) => match of_session(database, &agent, &session)? {
+                    Some(clown) => Ok(Some(clown)),
+                    None => of_run(database, &agent, &session),
+                },
                 (None, None) => Ok(None),
             })
         });
@@ -282,6 +294,13 @@ fn find(database: &Connection, condition: &str, values: &[&str]) -> Result<Optio
 
 fn of_session(database: &Connection, agent: &str, session: &str) -> Result<Option<Clown>> {
     find(database, "agent = ? AND session = ?", &[agent, session])
+}
+
+/// The clown that does its routine in this chat, see [`crate::routines`].
+fn of_run(database: &Connection, agent: &str, session: &str) -> Result<Option<Clown>> {
+    let of_run = "id = (SELECT clown FROM routines JOIN runs ON runs.routine = routines.id
+        WHERE runs.agent = ? AND runs.session = ?)";
+    find(database, of_run, &[agent, session])
 }
 
 fn save(database: &Connection, Clown { id, version, about, .. }: &Clown) -> Result<()> {
