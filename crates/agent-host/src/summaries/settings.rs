@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 use super::models::small_model;
-use crate::{profiles::Profile, stored::write_json};
+use crate::{list::Reads, profiles::Profile, stored::write_json};
 
 const PART_SIZE: NonZeroUsize = NonZeroUsize::new(10).unwrap();
 /// A line needs little thought.
@@ -33,6 +33,8 @@ pub struct Settings {
     pub provider_limits: bool,
     /// The IDs of the agents that work with [`crate::codemode`] in place of their own tools.
     pub codemode_agents: Vec<String>,
+    /// Which chats an agent finds with `hc history`.
+    pub agents_read: Reads,
 }
 
 impl Default for Settings {
@@ -43,6 +45,7 @@ impl Default for Settings {
             profiles: Vec::new(),
             provider_limits: true,
             codemode_agents: Vec::new(),
+            agents_read: Reads::All,
         }
     }
 }

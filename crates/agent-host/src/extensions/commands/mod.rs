@@ -32,9 +32,10 @@ const RUNNER: [(&str, &str); 3] = [
 /// In the home of the user, with a folder for each extension.
 const FOLDER: &str = ".circus/extensions";
 /// They come with `hc`. An extension of the user with the same name stands in place of one.
-const BUILT_IN: [(&str, &str); 4] = [
+const BUILT_IN: [(&str, &str); 5] = [
     ("done", include_str!("built-in/done/core.ts")),
     ("helpers", include_str!("built-in/helpers/core.ts")),
+    ("history", include_str!("built-in/history/core.ts")),
     ("programs", include_str!("built-in/programs/core.ts")),
     ("websearch", include_str!("built-in/websearch/core.ts")),
 ];

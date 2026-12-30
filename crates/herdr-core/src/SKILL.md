@@ -84,6 +84,13 @@ When you stop, your user sees only that you stopped. You can also wait for a bui
 a result to look at. Leave it out when you only wait, when you ask something, and when another agent gave you the task.
 The next message of your user takes the light away.
 
+### Look into the history
+
+After a compaction you do not know what you did, and another agent may have solved your problem already. So search before
+you repeat work: `hc history search port 5432 --own` looks only in your own chat, without `--own` in all chats that your
+user lets you read. All words have to be in the same place, so take few and exact ones, such as an error text or a file
+name. `hc history show <id>` shows a result with the steps around it. In an answer, `[words](#step-<id>)` is a link to it.
+
 ### An agent without a chat
 
 `hc agents start` works on this machine and for the four agents above. For another agent program, for a template of
@@ -255,6 +262,8 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents close <t>` | Ends a helper with its own helpers, and takes their chats away |
 | `hc agents rename <title>` | Names your own chat |
 | `hc agents done` | Tells your user that the task is finished |
+| `hc history search <words>`, `hc history show <id>` | Finds what happened in the chats of your user, shows it with the steps around it |
+| `hc history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
 | `hc browser <args>` | Uses web pages in a browser of your own. `hc browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
 | `hc codemode [args]` | Runs JavaScript that reads and changes files, runs commands and asks language servers. `hc codemode` is its guide |
 | `hc desktop <args>` | Uses the windows of programs on the Windows desktop of your user, see `hc desktop --help` |

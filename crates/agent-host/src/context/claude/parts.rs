@@ -1,12 +1,12 @@
 //! Sorts what a request has into the kinds of the report. Claude Code joins the texts of many sources into one message.
 //! Its rows of the type `attachment` have the same texts one by one, so they tell where each part comes from.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, slice};
 
 use serde_json::Value;
 
-use super::transcript::{Message, Request};
-use crate::context::{Item, Kind, Label, PICTURE_CHARACTERS, Report, tokens_of};
+use super::transcript::{Message, Request, Shape};
+use crate::context::{Item, Kind, Label, PICTURE_CHARACTERS, Prompt, Report, tokens_of, tool_text};
 
 const OPEN: &str = "<system-reminder>";
 const CLOSE: &str = "</system-reminder>";
@@ -17,12 +17,14 @@ const UNKNOWN: &str = "Added by Claude Code";
 const NOTES: [&str; 4] = ["<local-command-", "<command-name>", "<command-message>", "<task-notification>"];
 /// The words before a list of files or skills.
 const INTRODUCTION: &str = "Introduction";
+/// The rows with a whole state. A later one takes the place of an earlier one.
+const STATES: [&str; 6] = ["instructions", "skill_listing", "environment", "date", "model", "session_context"];
 /// About how many characters the signature of a hidden thought has for each token.
 const SIGNATURE_CHARACTERS_PER_TOKEN: usize = 12;
 
 pub fn report(request: Request) -> Report {
     let mut parts = Parts { sources: sources(&request.attachments), ..Parts::default() };
-    parts.add_prompt(&request);
+    parts.add_prompt(&request.system, &request.attachments);
     for tool in &request.tools {
         // The model does not get the text of such a tool before the tool is loaded.
         if tool["defer_loading"] != true {
@@ -43,6 +45,41 @@ struct Source {
     pieces: Vec<(usize, Kind, Label)>,
 }
 
+/// The system prompt, the tools, the instruction files and the skills. The lists that Claude Code adds to while it works,
+/// such as the tools that load on demand, are not here: after a compaction they are the same in another order.
+pub fn prompt(shape: &Shape) -> Prompt {
+    let mut parts = Parts::default();
+    parts.add_prompt(&shape.system, &shape.attachments);
+    let mut prompt = Prompt::default();
+    for Item { kind, label, text, .. } in parts.items {
+        prompt.add(kind, label.name, text);
+    }
+    if shape.system.is_empty() {
+        prompt.miss("System prompt");
+    }
+    for tool in &shape.tools {
+        let description = tool["description"].as_str().unwrap_or_default();
+        prompt.add(
+            Kind::Tools,
+            tool["name"].as_str().unwrap_or_default(),
+            tool_text(description, &tool["input_schema"]),
+        );
+    }
+    if shape.tools.is_empty() {
+        prompt.miss("Tools");
+    }
+    let is_state =
+        |attachment: &Value| STATES.iter().any(|kind| attachment["type"] == *kind) && attachment["changes"].is_null();
+    for row in shape.attachments.iter().filter(|row| is_state(&row["attachment"])) {
+        for source in sources(slice::from_ref(row)).values() {
+            for Item { kind, label, text, .. } in source.items() {
+                prompt.set(kind, &label.name, &text);
+            }
+        }
+    }
+    prompt
+}
+
 #[derive(Default)]
 struct Parts {
     items: Vec<Item>,
@@ -53,13 +90,13 @@ struct Parts {
 }
 
 impl Parts {
-    fn add_prompt(&mut self, request: &Request) {
-        let snapshot = request.attachments.iter().rev().map(|row| &row["attachment"]);
+    fn add_prompt(&mut self, system: &[Value], attachments: &[Value]) {
+        let snapshot = attachments.iter().rev().map(|row| &row["attachment"]);
         let mut snapshot = snapshot.filter(|attachment| attachment["type"] == "prompt_snapshot");
         let sections = snapshot.next().map_or(&[][..], |snapshot| list(&snapshot["systemPrompt"]));
         let sections = sections.iter().filter_map(Value::as_str).map(str::trim).filter(|section| !section.is_empty());
         let sections: Vec<_> = sections.map(|text| Source::whole(text, Kind::Prompt, prompt_label(text))).collect();
-        for text in request.system.iter().filter_map(|block| block["text"].as_str()) {
+        for text in system.iter().filter_map(|block| block["text"].as_str()) {
             self.items.extend(split(text, sections.iter(), &|gap| (Kind::Prompt, prompt_label(gap))));
         }
     }
@@ -68,14 +105,13 @@ impl Parts {
         let name = tool["name"].as_str().unwrap_or_default();
         self.remove_tool(name);
         let description = tool["description"].as_str().unwrap_or_default();
-        let parameters = serde_json::to_string_pretty(&tool["input_schema"]).unwrap_or_default();
         self.tools.push(Item {
             // The model gets the declaration without the spaces.
             tokens: tokens_of(tool.to_string().chars().count()),
             ..Item::new(
                 Kind::Tools,
                 Label::new(name).with_detail(description),
-                format!("{description}\n\n{parameters}"),
+                tool_text(description, &tool["input_schema"]),
             )
         });
     }

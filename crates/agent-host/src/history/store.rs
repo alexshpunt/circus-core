@@ -17,6 +17,7 @@ use super::{
     forks::{self, FORKS_TABLES, Last, Part, Spot},
     item::{Item, Role, is_cursor},
     merge::{Place, merge, tell_again},
+    prompts,
     rewind::{cursor_key, removed},
     told::{Outline, Told},
 };
@@ -641,6 +642,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(CLOSED_CHATS_TABLE)?;
     database.execute_batch(DONE_TABLE)?;
     database.execute_batch(WAITING_TABLE)?;
+    database.execute_batch(prompts::TABLES)?;
     database.execute_batch(FORKS_TABLES)?;
     Ok(database)
 }

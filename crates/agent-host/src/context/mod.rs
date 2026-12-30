@@ -4,13 +4,19 @@
 //! look complete.
 
 mod claude;
+mod codex;
+mod opencode;
+mod prompt;
 
 use std::path::PathBuf;
 
 use anyhow::Result;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use claude::projects_folder as claude_projects;
+pub use codex::sessions_folder as codex_sessions;
+pub use opencode::database as opencode_database;
+pub use prompt::{Change, Prompt, PromptPart, Told};
 
 /// Pi counts a picture as this many characters too.
 const PICTURE_CHARACTERS: usize = 4800;
@@ -22,6 +28,10 @@ const MAX_DETAIL: usize = 200;
 pub enum Source {
     /// The transcripts of Claude Code in this folder.
     ClaudeTranscripts(PathBuf),
+    /// The sessions of Codex in this folder.
+    CodexSessions(PathBuf),
+    /// The database of OpenCode.
+    OpenCodeDatabase(PathBuf),
 }
 
 impl Source {
@@ -29,6 +39,17 @@ impl Source {
     pub fn read(&self, session: &str) -> Result<Option<Report>> {
         match self {
             Self::ClaudeTranscripts(projects) => claude::read(projects, session),
+            // They tell only the total of the conversation.
+            Self::CodexSessions(_) | Self::OpenCodeDatabase(_) => Ok(None),
+        }
+    }
+
+    /// The system prompt and the tools of the last request. `None` if the agent wrote none of them.
+    pub fn read_prompt(&self, session: &str) -> Result<Option<Told>> {
+        match self {
+            Self::ClaudeTranscripts(projects) => claude::read_prompt(projects, session),
+            Self::CodexSessions(folder) => codex::read_prompt(folder, session),
+            Self::OpenCodeDatabase(path) => opencode::read_prompt(path, session),
         }
     }
 }
@@ -49,15 +70,22 @@ struct Part {
 }
 
 /// In the order of the report.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Kind {
+pub enum Kind {
     Prompt,
     Tools,
     Files,
     Skills,
     Talk,
     Results,
+}
+
+impl Kind {
+    /// The others are the conversation.
+    fn is_prompt(self) -> bool {
+        self < Self::Talk
+    }
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -91,6 +119,11 @@ impl Label {
         let detail = detail.chars().take(MAX_DETAIL).collect::<String>();
         Self { detail: Some(detail).filter(|detail| !detail.is_empty()), ..self }
     }
+}
+
+/// The declaration of a tool, as a person reads it.
+fn tool_text(description: &str, parameters: &serde_json::Value) -> String {
+    format!("{description}\n\n{}", serde_json::to_string_pretty(parameters).unwrap_or_default())
 }
 
 struct Item {
