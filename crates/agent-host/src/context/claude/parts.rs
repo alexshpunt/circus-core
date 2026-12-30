@@ -12,6 +12,9 @@ const OPEN: &str = "<system-reminder>";
 const CLOSE: &str = "</system-reminder>";
 /// For a text of Claude Code whose source is not known.
 const UNKNOWN: &str = "Added by Claude Code";
+/// How the notes of Claude Code begin that have the role of the user: about a command, such as `/compact`, and about work
+/// in the background.
+const NOTES: [&str; 4] = ["<local-command-", "<command-name>", "<command-message>", "<task-notification>"];
 /// The words before a list of files or skills.
 const INTRODUCTION: &str = "Introduction";
 /// About how many characters the signature of a hidden thought has for each token.
@@ -147,6 +150,8 @@ impl Parts {
         } else if role == "system" || text.starts_with(OPEN) {
             let unknown = |_: &str| (Kind::Talk, Label::new(UNKNOWN));
             self.items.extend(split(bare, self.sources.values(), &unknown));
+        } else if NOTES.iter().any(|note| text.starts_with(note)) {
+            self.add(Kind::Talk, Label::new(UNKNOWN), text);
         } else {
             self.add(Kind::Talk, Label::of_role("user"), text);
         }

@@ -215,12 +215,14 @@ fn only_the_rest_is_there_after_a_compaction() {
         .push(json!({ "type": "user", "isCompactSummary": true, "message": { "role": "user", "content": summary } }));
     assert_eq!(transcript.read(), None, "nobody knows what the next request has");
 
-    transcript.messages = vec![hash_of("user", &json!(summary))];
+    let note = "<local-command-stdout>Compacted</local-command-stdout>";
+    transcript.user(json!(note));
+    transcript.messages = vec![hash_of("user", &json!(summary)), hash_of("user", &json!(note))];
     transcript.ask("three", "sdk", None);
     transcript.answer_row("m3", text("Go on"), 500);
     let report = transcript.read().unwrap();
     assert_eq!(report["used"], 500);
-    assert_eq!(names(&report)["talk"], ["summary", "assistant"]);
+    assert_eq!(names(&report)["talk"], ["summary", "Added by Claude Code", "assistant"]);
     assert!(!names(&report).contains_key("results"));
 }
 
