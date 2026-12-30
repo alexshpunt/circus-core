@@ -180,6 +180,21 @@ function tellLimits() {
   if (wantsLimits) print({ type: "extension_ui_request", id: "l1", method: "setStatus", statusKey: "circus:limits", statusText: JSON.stringify({ provider, name: provider, pools: [{ poolId: "plan", label: "Plan", meters }] }) });
 }
 
+// Says only this, without a question.
+function answer(request, text) {
+  print({ type: "agent_start" });
+  const asked = { ...user, content: request, timestamp: 2000 + entries.length };
+  show(asked);
+  print({ type: "message_end", message: asked });
+  const content = [{ type: "text", text }];
+  const message = { ...thinks, content, timestamp: 2000 + entries.length, stopReason: "stop" };
+  show(message);
+  stream({ type: "text_delta", contentIndex: 0, delta: text });
+  stream({ type: "text_end", contentIndex: 0, content: text });
+  print({ type: "message_end", message });
+  print({ type: "agent_settled", aborted: false });
+}
+
 createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, type, ...rest } = JSON.parse(line);
   const respond = (data) => print({ type: "response", id, command: type, success: true, data });
@@ -258,6 +273,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     respond({ disposition: "started" });
     for (let line = Number(rest.message.slice(6)); line > 0; line--) process.stdout.write(`${"x".repeat(140_000)}\n`);
     return;
+  }
+  const [, words] = /say<<(.*?)>>/s.exec(rest.message ?? "") ?? [];
+  if (type === "prompt" && words) {
+    respond({ disposition: "started" });
+    return answer(rest.message, words);
   }
   if (type === "prompt" && /^(<hc[^>]*>)?just/.test(rest.message)) {
     respond({ disposition: "started" });

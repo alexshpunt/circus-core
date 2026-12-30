@@ -18,6 +18,7 @@ use crate::{
     pi::Recordings,
     process::{Environment, agent_environment},
     programs::Programs,
+    routines::Routines,
 };
 
 /// The protocol that the process of the agent speaks.
@@ -90,6 +91,9 @@ pub struct AgentSpec {
     /// The permanent agents of the user. They have to know that they are some.
     #[serde(skip)]
     pub clowns: Option<Arc<Clowns>>,
+    /// Bring the results of the routines to the clowns.
+    #[serde(skip)]
+    pub routines: Option<Arc<Routines>>,
     /// The interface learns only whether the agent can work with it.
     #[serde(serialize_with = "is_there")]
     pub codemode: Option<Codemode>,
@@ -114,6 +118,7 @@ impl AgentSpec {
             ask_once: Vec::new(),
             programs: None,
             clowns: None,
+            routines: None,
             codemode: None,
         }
     }
@@ -169,6 +174,10 @@ impl AgentSpec {
 
     pub fn with_clowns(self, clowns: Arc<Clowns>) -> Self {
         Self { clowns: Some(clowns), ..self }
+    }
+
+    pub fn with_routines(self, routines: Arc<Routines>) -> Self {
+        Self { routines: Some(routines), ..self }
     }
 
     /// What the agent has to know if this session is one of a clown, see [`Clowns::instructions`].

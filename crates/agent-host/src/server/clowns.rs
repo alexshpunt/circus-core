@@ -11,7 +11,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
-use super::Failure;
+use super::{Failure, runs::Runner};
 use crate::{
     clowns::{Clown, Clowns, Wanted},
     keeper::Keepers,
@@ -22,14 +22,16 @@ struct Shared {
     clowns: Arc<Clowns>,
     /// Know which chat a terminal has.
     keepers: Keepers,
+    /// Ends the routines of a clown that goes.
+    runner: Arc<Runner>,
 }
 
-pub fn router(clowns: Arc<Clowns>, keepers: Keepers) -> Router {
+pub fn router(clowns: Arc<Clowns>, keepers: Keepers, runner: Arc<Runner>) -> Router {
     Router::new()
         .route("/clowns", get(list).post(create))
         .route("/clowns/icon", post(set_icon))
         .route("/clowns/{id}", patch(change).delete(remove))
-        .with_state(Arc::new(Shared { clowns, keepers }))
+        .with_state(Arc::new(Shared { clowns, keepers, runner }))
 }
 
 async fn list(State(shared): State<Arc<Shared>>) -> Result<Json<Vec<Clown>>, Failure> {
@@ -65,7 +67,14 @@ async fn remove(
     Path(id): Path<String>,
     Query(Known { version }): Query<Known>,
 ) -> Result<StatusCode, Failure> {
-    waiting(move || shared.clowns.remove(&id, version)).await?;
+    let (clowns, gone) = (shared.clowns.clone(), id.clone());
+    waiting(move || clowns.remove(&gone, version)).await?;
+    // The window does not wait for the end of their chats.
+    tokio::spawn(async move {
+        if let Err(error) = shared.runner.end_clown(&id).await {
+            println!("The routines of a deleted clown stay: {error:#}");
+        }
+    });
     Ok(StatusCode::NO_CONTENT)
 }
 
