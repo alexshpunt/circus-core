@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::{Kind, Prompt, Told, tool_text};
+use super::{Kind, Prompt, PromptPart, Told, tool_text};
 use crate::json_line;
 
 const BASE: &str = "Base prompt";
@@ -26,6 +26,7 @@ const STATE: &str = "command_sessions";
 /// How Codex tells what changed in the tools that work only in a script.
 const DEFINITIONS: &str = "Use these definitions";
 const REMOVALS: &str = "Listed `Tool:` entries are unavailable";
+const NAMESPACE_REMOVALS: &str = "The following namespaces are no longer available";
 const TOOLS_NOTE: &str = "This is an incremental tools update";
 /// A fork of a fork reads its sources too. No real chain is that long.
 const MAX_SOURCES: usize = 50;
@@ -157,6 +158,10 @@ impl Reader {
             for name in text.lines().filter_map(|line| line.strip_prefix("- Tool: ")) {
                 self.prompt.set(Kind::Tools, name.trim().trim_start_matches("tools."), REMOVED);
             }
+        } else if text.starts_with(NAMESPACE_REMOVALS) {
+            for space in text.lines().filter_map(|line| line.strip_prefix("- ")) {
+                self.remove_namespace(space.trim());
+            }
         } else if text.starts_with("You are Codex") {
             self.prompt.set(Kind::Prompt, BASE, text);
         } else if let Some((tag, inner)) = tagged(text) {
@@ -171,6 +176,12 @@ impl Reader {
             return text.starts_with(TOOLS_NOTE);
         }
         true
+    }
+
+    fn remove_namespace(&mut self, space: &str) {
+        let start = format!("{space}.");
+        let is_inside = |part: &&mut PromptPart| part.kind == Kind::Tools && part.name.starts_with(&start);
+        self.prompt.parts.iter_mut().filter(is_inside).for_each(|part| REMOVED.clone_into(&mut part.text));
     }
 
     /// Each tool stands below a heading with its name.

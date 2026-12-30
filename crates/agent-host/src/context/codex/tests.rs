@@ -128,6 +128,19 @@ fn later_texts_change_only_their_parts() {
     assert_eq!(second(&told), 10);
 }
 
+/// Codex writes this when a server of tools goes away.
+#[test]
+fn removed_namespace_takes_its_tools_and_no_other_text() {
+    let mut rows = started();
+    let notice = "The following namespaces are no longer available. Do not call tools in them.\n- clock";
+    rows.push(row("response_item", 7, message("developer", &[notice])));
+    let told = read(&rows);
+    assert_eq!(text(&told, "clock.sleep"), REMOVED);
+    assert_ne!(text(&told, "exec"), REMOVED);
+    assert_eq!(text(&told, "Developer instructions"), "Speak like a person.");
+    assert_eq!(second(&told), 7);
+}
+
 #[test]
 fn compaction_begins_again() {
     let mut rows = started();
