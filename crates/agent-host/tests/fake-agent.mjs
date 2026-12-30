@@ -25,9 +25,15 @@ const answers = {
   },
 };
 
+let announced = {};
 if (behavior === 'ignores-stop') setInterval(() => {}, 1000);
 
 for await (const line of readline.createInterface({ input: process.stdin })) {
-  const { id, method } = JSON.parse(line);
+  const { id, method, params } = JSON.parse(line);
   if (answers[method]) send({ id, result: answers[method]() });
+  // As the protocol wants it, only a client that announced suggestions gets them.
+  if (behavior === 'suggests' && method === 'initialize') announced = params.capabilities.session ?? {};
+  if (behavior === 'suggests' && method === 'session/prompt' && announced.promptSuggestions) {
+    update({ sessionUpdate: 'prompt_suggestions_update', suggestions: [{ prompt: [{ type: 'text', text: 'Run the tests' }] }] });
+  }
 }
