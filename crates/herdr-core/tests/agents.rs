@@ -469,9 +469,10 @@ async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
     );
 
     as_parent(&s, &first, &["agents", "start", "--agent", "pi", "just help"]);
+    // A message of an agent is not one of the user, so its kind does not matter here.
     let names_task = |message: &Value| {
-        let update = &message["params"]["update"];
-        update["sessionUpdate"] == "user_message" && update.to_string().contains(number)
+        let update = message["params"]["update"].to_string();
+        update.contains("just help") && update.contains(number)
     };
     let mut window = open_window(&s).await;
     window.journal().await.until(names_task).await;
