@@ -103,7 +103,9 @@ try {
         Write-Host "Fork core installed into $dir."
     }
     Copy-Item -Recurse -Force "$tmp\hc\THIRD-PARTY-NOTICES" $dir -ErrorAction SilentlyContinue
-    if (-not (Get-Command hc -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $dir 'hc.exe'))) {
+    # A folder of the user's choice is not added to PATH, so its hc cannot hide another one.
+    $isFree = $env:HC_INSTALL_DIR -or -not (Get-Command hc -ErrorAction SilentlyContinue)
+    if ($isFree -and -not (Test-Path (Join-Path $dir 'hc.exe'))) {
         New-Item -ItemType HardLink -Path (Join-Path $dir 'hc.exe') -Target $exe | Out-Null
     }
     if (-not $env:HC_INSTALL_DIR) {

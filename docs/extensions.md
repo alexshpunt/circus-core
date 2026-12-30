@@ -2,7 +2,7 @@
 
 An extension adds commands to `hc`. It is a TypeScript file, so it needs no build. All agents and people on the machine can run its commands, and `hc --skill` and `hc --help` list them. An agent that writes one reads `hc --skill extensions`: [the steps and the usual mistakes](../skills/hc-extensions/SKILL.md), and then this page.
 
-It needs [Node.js](https://nodejs.org) 22.18 or later. Extensions do not work on Windows without WSL.
+It needs [Node.js](https://nodejs.org) 22.18 or later.
 
 ## Write one
 
