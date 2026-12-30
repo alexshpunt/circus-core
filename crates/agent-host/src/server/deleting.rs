@@ -8,7 +8,7 @@ use axum::{
     extract::{Query, State},
     http::StatusCode,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Failure, Host, SessionName};
 use crate::{
@@ -32,6 +32,11 @@ pub struct Wanted {
     forks: Vec<String>,
 }
 
+#[derive(Serialize)]
+pub struct Deletions {
+    clearing: bool,
+}
+
 /// The window already stopped the agents of these chats.
 pub async fn close(State(host): State<Arc<Host>>, Json(chats): Json<Vec<Deleted>>) -> Result<StatusCode, Failure> {
     for Deleted { of, about } in chats {
@@ -52,6 +57,11 @@ pub(super) async fn forks(
     Query(of): Query<SessionName>,
 ) -> Result<Json<Vec<Fork>>, Failure> {
     Ok(Json(waiting(move || host.store.forks(of.conversation())).await?))
+}
+
+/// The chats leave the lists at once, but the file needs longer.
+pub async fn state(State(host): State<Arc<Host>>) -> Result<Json<Deletions>, Failure> {
+    Ok(Json(Deletions { clearing: waiting(move || host.store.is_clearing()).await? }))
 }
 
 /// Goes on when the window closes meanwhile.
@@ -78,6 +88,7 @@ impl Host {
         let recordings = self.agents.iter().find_map(|slot| slot.spec.recordings.clone());
         let store = self.store.clone();
         let of = waiting(move || store.delete(of.conversation(), &forks, recordings.as_ref()).map(|()| of)).await?;
+        self.store.clear_unused_soon();
         for session in &sessions {
             self.announce_helper(&of.agent, session)?;
         }

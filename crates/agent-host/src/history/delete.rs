@@ -1,5 +1,5 @@
 //! The user deletes the history of a closed chat for good. Its forks go with it, because they read its part. SQLite
-//! writes zeros over the rows that it deletes, and the log becomes empty. Pieces can stay in unused parts of the pages.
+//! writes zeros over the rows that it deletes. [`Store::clear_unused`] removes the pieces that this leaves.
 
 use std::{
     collections::HashSet,
@@ -19,6 +19,7 @@ use super::{
     prompts,
     search::MESSAGES_INDEX,
     store::{About, Conversation, Store},
+    unused,
 };
 use crate::pi::Recordings;
 
@@ -110,49 +111,45 @@ impl Store {
         to_delete(&self.database(), of, agreed)
     }
 
-    /// Deletes the conversation and its forks, with the recordings that no other conversation has.
+    /// Deletes the conversation and its forks, with the recordings that no other conversation has. Pieces of the text stay
+    /// in the file until [`Self::clear_unused`].
     pub fn delete(&self, of: Conversation, agreed: &[String], recordings: Option<&Recordings>) -> Result<()> {
-        {
-            let mut database = self.database();
-            // A search makes it too. Without it, each recording needs a look into the whole file.
-            database.execute_batch(MESSAGES_INDEX)?;
-            let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let sessions = to_delete(&change, of, agreed)?;
-            let mut named = HashSet::new();
+        let mut database = self.database();
+        // A search makes it too. Without it, each recording needs a look into the whole file.
+        database.execute_batch(MESSAGES_INDEX)?;
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let sessions = to_delete(&change, of, agreed)?;
+        let mut named = HashSet::new();
+        for session in &sessions {
+            named.extend(recordings_of(&change, Conversation { session, ..of })?);
+        }
+        for table in tables_to_clear(&change)? {
+            let mut query = change.prepare(&format!(r#"DELETE FROM "{table}" WHERE agent = ? AND session = ?"#))?;
             for session in &sessions {
-                named.extend(recordings_of(&change, Conversation { session, ..of })?);
+                query.execute(params![of.agent, session])?;
             }
-            for table in tables_to_clear(&change)? {
-                let mut query = change.prepare(&format!(r#"DELETE FROM "{table}" WHERE agent = ? AND session = ?"#))?;
-                for session in &sessions {
-                    query.execute(params![of.agent, session])?;
+        }
+        prompts::drop_unused(&change)?;
+        for session in &sessions {
+            change.execute(
+                "INSERT OR REPLACE INTO deleted (agent, session, time) VALUES (?, ?, datetime('now'))",
+                params![of.agent, session],
+            )?;
+        }
+        if let Some(recordings) = recordings {
+            for path in named {
+                if !is_named(&change, &path)? {
+                    // If this fails, the chat stays, and the user can delete it again.
+                    recordings.remove(&path).with_context(|| format!("remove {}", path.display()))?;
                 }
             }
-            prompts::drop_unused(&change)?;
-            for session in &sessions {
-                change.execute(
-                    "INSERT OR REPLACE INTO deleted (agent, session, time) VALUES (?, ?, datetime('now'))",
-                    params![of.agent, session],
-                )?;
-            }
-            if let Some(recordings) = recordings {
-                for path in named {
-                    if !is_named(&change, &path)? {
-                        // If this fails, the chat stays, and the user can delete it again.
-                        recordings.remove(&path).with_context(|| format!("remove {}", path.display()))?;
-                    }
-                }
-            }
-            change.commit()?;
         }
-        if !self.empty_log()? {
-            println!("The log of the history still has a deleted chat. The next start of the host empties it");
-        }
-        Ok(())
+        unused::clear_after(&change)?;
+        Ok(change.commit()?)
     }
 
     /// The log keeps the former pages until SQLite writes over them.
-    fn empty_log(&self) -> Result<bool> {
+    pub(super) fn empty_log(&self) -> Result<bool> {
         let end = Instant::now() + WAIT_FOR_READERS;
         while !empty_log(self.path())? {
             if Instant::now() > end {
