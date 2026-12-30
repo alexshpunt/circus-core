@@ -55,7 +55,7 @@ pub fn prompt(shape: &Shape) -> Prompt {
         prompt.add(kind, label.name, text);
     }
     if shape.system.is_empty() {
-        prompt.miss("System prompt");
+        prompt.miss(Kind::Prompt, "System prompt");
     }
     for tool in &shape.tools {
         let description = tool["description"].as_str().unwrap_or_default();
@@ -66,7 +66,7 @@ pub fn prompt(shape: &Shape) -> Prompt {
         );
     }
     if shape.tools.is_empty() {
-        prompt.miss("Tools");
+        prompt.miss(Kind::Tools, "Tools");
     }
     let is_state =
         |attachment: &Value| STATES.iter().any(|kind| attachment["type"] == *kind) && attachment["changes"].is_null();

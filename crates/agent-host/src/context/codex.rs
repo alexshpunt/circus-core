@@ -46,7 +46,7 @@ pub fn read_prompt(folder: &Path, session: &str) -> Result<Option<Told>> {
     }
     for (kind, name) in [(Kind::Prompt, "System prompt"), (Kind::Tools, "Tools")] {
         if prompt.parts.iter().all(|part| part.kind != kind) {
-            prompt.miss(name);
+            prompt.miss(kind, name);
         }
     }
     Ok(Some(Told { prompt, since }))

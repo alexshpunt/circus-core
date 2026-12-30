@@ -100,7 +100,7 @@ fn start_of_a_session_has_all_parts() {
     ];
     assert_eq!(names, expected);
     assert_eq!(text(&told, "Base prompt"), "You are Codex, an agent.");
-    assert_eq!(told.prompt.missing, Vec::<String>::new());
+    assert_eq!(told.prompt.missing, []);
     assert_eq!(second(&told), 4);
 }
 
@@ -184,7 +184,7 @@ fn fork_has_the_prompt_of_its_source_up_to_the_fork() {
 #[test]
 fn unknown_format_names_what_is_missing() {
     let told = read(&started()[..1]);
-    assert_eq!(told.prompt.missing, ["Tools"]);
+    assert_eq!(told.prompt.missing_names(), ["Tools"]);
     let folder = TempDir::new().unwrap();
     save(folder.path(), SESSION, &[json!({ "type": "new" })]);
     assert_eq!(read_prompt(folder.path(), SESSION).unwrap(), None);
