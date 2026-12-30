@@ -3,13 +3,31 @@
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
+use serde::de::DeserializeOwned;
 use serde_json::{Result, Value};
 
 /// Reads a line of an agent. Programs in JavaScript cut a text in the middle of an emoji, and `JSON.stringify` writes
 /// the half as an escape that serde refuses. One such text in a stored conversation would hide all of it, so each half
 /// becomes U+FFFD, as in a browser.
 pub fn parse(line: &str) -> Result<Value> {
+    parse_as(line)
+}
+
+/// As [`parse`], but takes only what the type has.
+pub fn parse_as<T: DeserializeOwned>(line: &str) -> Result<T> {
     serde_json::from_str(line).or_else(|_| serde_json::from_str(&replace_halves(line)))
+}
+
+/// About how many bytes the value takes as JSON, without writing it.
+pub fn size(value: &Value) -> usize {
+    const PUNCTUATION: usize = 4;
+    PUNCTUATION
+        + match value {
+            Value::String(text) => text.len(),
+            Value::Array(items) => items.iter().map(size).sum(),
+            Value::Object(fields) => fields.iter().map(|(name, value)| name.len() + size(value)).sum(),
+            Value::Null | Value::Bool(_) | Value::Number(_) => 0,
+        }
 }
 
 fn replace_halves(line: &str) -> String {

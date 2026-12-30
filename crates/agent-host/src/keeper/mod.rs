@@ -10,6 +10,7 @@ mod core;
 mod door;
 mod family;
 mod files;
+mod incoming;
 mod mail;
 mod recovery;
 mod relations;

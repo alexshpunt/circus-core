@@ -6,12 +6,14 @@ mod merge;
 mod rewind;
 mod search;
 mod store;
+mod told;
 mod work;
 
 use std::{
     collections::{HashMap, HashSet},
     mem,
     num::NonZeroUsize,
+    path::Path,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
@@ -33,8 +35,8 @@ use crate::{
     waiting::waiting,
 };
 use item::key_of;
-use merge::Replay;
 use rewind::rewound_to;
+use told::{Replay, Told};
 use work::{Extent, WorkId};
 
 /// `_meta` of `replay_complete`: where the older part of the conversation ends.
@@ -99,7 +101,6 @@ struct Session {
     may_have_work: bool,
 }
 
-#[derive(Default)]
 struct Retold {
     replay: Replay,
     /// The live updates of items that this host did not see before. They happened while no host was there.
@@ -107,6 +108,11 @@ struct Retold {
 }
 
 impl Retold {
+    /// `folder` is for the files of a long conversation.
+    fn new(folder: &Path) -> Self {
+        Self { replay: Replay::new(folder.to_owned()), events: Replay::new(folder.to_owned()) }
+    }
+
     /// An agent tells an item that is not over by its live updates only, and its replay leaves the item out.
     fn is_only_in_events(&self, key: &str) -> bool {
         self.events.has(key) && !self.replay.has(key)
@@ -116,20 +122,19 @@ impl Retold {
     fn rewind(&mut self, cursor: &str) {
         self.replay.rewind(cursor);
         if !self.events.rewind(cursor) {
-            self.events = Replay::default();
+            self.events.clear();
         }
     }
 
     /// The events know what is not over yet, and a dated replay knows the times.
-    fn into_items(self, is_dated: bool) -> Vec<Item> {
-        let (mut told, events) = (self.replay.into_items(), self.events.into_items());
+    fn finish(self, is_dated: bool) -> Result<Told> {
+        let (mut told, events) = (self.replay.finish(), self.events.finish());
         if is_dated {
-            let merged = merge::merge(told, events);
-            return merged.into_iter().map(|merged| merged.item).collect();
+            return told.merge(&events);
         }
         // Here both use the same IDs and no item is in both. The same text in two items is no reason to join them.
-        told.extend(events);
-        told
+        told.append(&events)?;
+        Ok(told)
     }
 }
 
@@ -208,12 +213,12 @@ impl Recorder {
         if let Some(retold) = &mut known.replay {
             let continues = !self.has_dated_replays && retold.is_only_in_events(&key);
             if !is_live && !continues {
-                retold.replay.take(key, update);
+                self.note_failure(retold.replay.take(key, update));
                 return Some(Vec::new());
             }
             if !known.seen.contains(&key) {
                 // It continues what happened while no host was there.
-                retold.events.take(key, update);
+                self.note_failure(retold.events.take(key, update));
                 return Some(Vec::new());
             }
         }
@@ -244,7 +249,7 @@ impl Recorder {
         let mut state = self.state();
         let known = state.sessions.entry(session.to_owned()).or_default();
         match &mut known.replay {
-            Some(retold) => retold.events.take(key, update),
+            Some(retold) => self.note_failure(retold.events.take(key, update)),
             None => self.record(session, known, key, update),
         }
     }
@@ -420,15 +425,19 @@ impl Recorder {
         let retold = session.replay.take()?;
         self.save_session(id, session);
         let of = self.of(id);
-        let told = retold.into_items(self.has_dated_replays);
-        session.seen.extend(told.iter().map(|item| item.key.clone()));
         let now = self.has_dated_replays.then(|| format!("{:.3}", Timestamp::now()));
-        let page = self.store.merge(of, told.clone(), now.as_deref()).and_then(|()| self.store.page(of, None));
-        let Page { updates, before, .. } = page.unwrap_or_else(|error| {
-            self.failed::<()>(&error);
-            let updates = told.into_iter().map(|item| item.update).collect();
-            Page { updates, before: None, entries: Vec::new(), transcripts: Vec::new() }
+        let told = retold.finish(self.has_dated_replays);
+        let page = told.and_then(|told| {
+            session.seen.extend(told.outlines().iter().map(|item| item.key.clone()));
+            let page = self.store.merge(of, &told, now.as_deref()).and_then(|()| self.store.page(of, None));
+            page.or_else(|error| {
+                self.failed::<()>(&error);
+                // Without the history, the interface gets everything that the agent told.
+                let updates = told.iter().map(|item| Ok(item?.update)).collect::<Result<_>>()?;
+                Ok(Page { updates, ..Page::default() })
+            })
         });
+        let Page { updates, before, .. } = page.unwrap_or_else(|error| self.failed(&error).unwrap_or_default());
         session.start.clone_from(&before);
         self.look_for_work(session);
 
@@ -464,6 +473,12 @@ impl Recorder {
         None
     }
 
+    fn note_failure(&self, result: Result<()>) {
+        if let Err(error) = result {
+            self.failed::<()>(&error);
+        }
+    }
+
     fn of<'a>(&'a self, session: &'a str) -> Conversation<'a> {
         Conversation { agent: &self.agent, session }
     }
@@ -477,7 +492,8 @@ impl Recorder {
                 Sent::ReplayRequest { id, session } => {
                     state.requests.insert(id, session.clone());
                     // Two windows can ask one after the other. The past comes only once.
-                    state.sessions.entry(session).or_default().replay.get_or_insert_default();
+                    let replay = &mut state.sessions.entry(session).or_default().replay;
+                    replay.get_or_insert_with(|| Retold::new(self.store.folder()));
                 }
                 Sent::FromCore { session, text } => {
                     if let Err(error) = self.store.keep_core_message(self.of(&session), &text) {

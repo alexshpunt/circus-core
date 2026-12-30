@@ -1,6 +1,7 @@
 //! One open session: its Pi process, its state and the records in both directions.
 
 pub mod extensions;
+mod stored_entries;
 
 use std::{
     collections::HashMap,
@@ -27,11 +28,12 @@ use super::{
 use crate::{
     agent_process::AgentProcess,
     convert::{
-        meta::{AUDIO, COMPACTION_REASON, FIRST_KEPT, FOLDER, add_meta},
+        meta::{AUDIO, COMPACTION_REASON, FOLDER, SUBSCRIPTION, add_meta},
         notice,
         sink::{Failure, INVALID_REQUEST, NOT_FOUND, Outcome, Sink},
         text_block,
     },
+    entries::{Entries, last_id},
     extensions::Switches,
     journal::Direction,
     json_line,
@@ -53,6 +55,8 @@ pub struct Session {
 }
 
 struct State {
+    /// The process is gone, and the interface knows it.
+    has_ended: bool,
     translator: Translator,
     queue: Queue,
     dialogs: Dialogs,
@@ -61,6 +65,8 @@ struct State {
     bridge: Bridge,
     /// Whether an extension in this Pi takes voice messages.
     takes_audio: bool,
+    /// Whether the bridge says that a subscription pays the model of this Pi.
+    on_subscription: bool,
     title: Option<String>,
     /// The file that told the folder of the session.
     file: Option<String>,
@@ -109,6 +115,7 @@ impl Session {
         let was_running = past.is_some();
         let printed = past.as_ref().map_or(0, Past::output_lines);
         let state = State {
+            has_ended: false,
             translator: Translator::new(folder),
             queue: Queue::default(),
             dialogs: Dialogs::default(),
@@ -116,6 +123,7 @@ impl Session {
             commands: Vec::new(),
             bridge: Bridge::default(),
             takes_audio: false,
+            on_subscription: false,
             title: None,
             file: None,
             last_entry: None,
@@ -187,39 +195,6 @@ impl Session {
         })
     }
 
-    /// Reads the stored conversation, so that new IDs continue the old ones, and sends it if the interface wants it.
-    /// What happened without a host is a part of the replay: the entries know its times, and the events know
-    /// what is not over yet.
-    pub async fn load_history(self: &Arc<Self>, replays: bool, cause: Option<usize>) -> Result<(), Failure> {
-        let answer = self.rpc.read_entries(cause).await?;
-        let (entries, leaf) = (entries_of(&answer.result), &answer.result["leafId"]);
-        self.continue_after(entries, leaf);
-        self.tell_entries(history::active_entries(entries, leaf), answer.cause);
-
-        let mut stored = self.state().translator.empty();
-        if replays {
-            for update in history::replay(&mut stored, entries, leaf) {
-                self.update(update, answer.cause);
-            }
-        }
-        let mut state = self.catch_up(answer.cause);
-        if replays {
-            if !state.translator.is_running() {
-                for update in history::end_open_calls(&mut stored, entries) {
-                    self.update(update, answer.cause);
-                }
-            }
-            self.update(json!({ "sessionUpdate": "replay_complete" }), answer.cause);
-        }
-        if let Some(keepers) = &self.keepers {
-            state.background = None;
-            let commands = background_of(&keepers.terminals().follow().borrow(), &self.id);
-            self.tell_background(&mut state, commands, answer.cause);
-        }
-        self.update(state.translator.state(), answer.cause);
-        Ok(())
-    }
-
     /// Tells the interface each background terminal that changed. Returns whether other terminals run now.
     fn tell_background(&self, state: &mut State, commands: Vec<CommandTerminal>, cause: Option<usize>) -> bool {
         let known = state.background.take().unwrap_or_default();
@@ -265,24 +240,6 @@ impl Session {
         }
     }
 
-    /// Prepares the translator of a new session for the first event after the stored entries.
-    fn continue_after(&self, entries: &[Value], leaf: &Value) {
-        let mut guard = self.state();
-        let state = &mut *guard;
-        if state.last_entry.is_some() || state.translator.is_running() {
-            return;
-        }
-        let (entries, leaf) = match &state.backlog {
-            Some(backlog) => backlog.covered(entries, leaf),
-            None => (entries, leaf),
-        };
-        let mut translator = state.translator.restart();
-        history::replay(&mut translator, entries, leaf);
-        translator.cancel_open_calls();
-        state.translator = translator;
-        state.last_entry = last_id(entries).map(str::to_owned);
-    }
-
     /// Takes the events that Pi sent before the session was ready for them. No event comes in between while the
     /// caller holds the returned state. `cause` is the journal line that stands for the ones from before this host.
     fn catch_up(self: &Arc<Self>, cause: Option<usize>) -> MutexGuard<'_, State> {
@@ -313,8 +270,8 @@ impl Session {
         state
     }
 
-    /// Lets the keeper forget the events up to now, if the stored entries of this answer stand for all of them.
-    fn checkpoint(&self, state: &State, entries: &Value) {
+    /// Lets the keeper forget the events up to now, if the stored entries of an answer stand for all of them.
+    fn checkpoint(&self, state: &State, last_entry: Option<&str>, leaf: &Value) {
         let AgentProcess::Kept(process) = self.rpc.process() else {
             return;
         };
@@ -322,10 +279,9 @@ impl Session {
         if works || state.backlog.is_some() {
             return;
         }
-        let last_entry = last_id(entries_of(entries)).map(str::to_owned);
         let covered = Covered {
-            last_entry: last_entry.or_else(|| state.last_entry.clone()),
-            leaf: entries["leafId"].clone(),
+            last_entry: last_entry.map(str::to_owned).or_else(|| state.last_entry.clone()),
+            leaf: leaf.clone(),
             standing: state.standing.clone(),
         };
         let covered = serde_json::to_value(covered).expect("the state has only text keys");
@@ -420,43 +376,6 @@ impl Session {
         Ok(Outcome { result: json!({ "title": title }), cause: outcome.cause })
     }
 
-    pub async fn tree(&self, cause: Option<usize>) -> Result<Outcome, Failure> {
-        let answer = self.call(json!({ "type": "get_entries" }), cause).await?;
-        Ok(Outcome { result: history::tree(entries_of(&answer.result), &answer.result["leafId"]), cause: answer.cause })
-    }
-
-    /// Goes back to the place before a message of the user, in the same session. The files stay as they are, and so do
-    /// the commands in the background.
-    pub async fn rewind(self: &Arc<Self>, entry: &str, cause: Option<usize>) -> Result<Outcome, Failure> {
-        let has_entry = |stored: &Outcome| {
-            let mut active = history::active_entries(entries_of(&stored.result), &stored.result["leafId"]);
-            active.any(|stored| stored["id"] == entry && stored["message"]["role"] == "user")
-        };
-        if !self.state().bridge.rewinds() || !has_entry(&self.rpc.read_entries(cause).await?) {
-            return Err(Failure::invalid("Pi cannot go back to this place"));
-        }
-        let works = self.state().translator.is_running();
-        if works {
-            self.cancel(cause);
-        }
-        self.call(extensions::rewind_before(entry), cause).await?;
-        // A command of an extension does not tell its failure in the answer.
-        let stored = self.rpc.read_entries(cause).await?;
-        if has_entry(&stored) {
-            return Err(Failure::internal("Pi did not go back. One of its extensions can prevent it"));
-        }
-        {
-            let mut state = self.state();
-            let left = history::active_entries(entries_of(&stored.result), &stored.result["leafId"]);
-            state.translator.rewind(&left.filter_map(|entry| entry["id"].as_str()).collect());
-            state.last_entry = last_id(entries_of(&stored.result)).map(str::to_owned);
-            self.update(json!({ "sessionUpdate": "session_rewound", "cursorId": entry }), stored.cause);
-        }
-        // The model has less in its context now.
-        tokio::spawn(self.clone().refresh(false));
-        Ok(Outcome { result: json!({}), cause: stored.cause })
-    }
-
     /// Runs a command of the user in the shell of the session.
     pub async fn run_shell(&self, request: Value, params: &Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         let command = params["command"].as_str().ok_or_else(|| Failure::invalid("The command is missing"))?;
@@ -522,13 +441,8 @@ impl Session {
     async fn read(self: Arc<Self>, mut output: mpsc::UnboundedReceiver<Output>) {
         while let Some(output) = output.recv().await {
             match output {
-                Output::Line(line) => {
-                    self.state().printed += 1;
-                    match json_line::parse(&line) {
-                        Ok(record) => self.receive(record),
-                        Err(_) => self.rpc.log().text(Direction::FromAgent, line),
-                    }
-                }
+                Output::Line(line) => self.receive_line(line, None),
+                Output::LongAnswer { line, entries } => self.receive_line(line, Some(entries)),
                 Output::Typed(typed) => self.take_typed(typed),
                 Output::Room(room) => self.sink.release(room),
                 Output::ErrorLine(line) => self.rpc.log().text(Direction::Stderr, line),
@@ -551,6 +465,7 @@ impl Session {
     fn end(&self) {
         self.rpc.fail_calls();
         let mut state = self.state();
+        state.has_ended = true;
         for prompt in state.queue.withdraw_all() {
             let failure = Failure::internal(EXITED);
             self.sink.answer(&prompt.request, Err(failure));
@@ -564,9 +479,17 @@ impl Session {
         self.sink.session_ended(&self.id);
     }
 
-    fn receive(self: &Arc<Self>, record: Value) {
+    fn receive_line(self: &Arc<Self>, line: String, entries: Option<Entries>) {
+        self.state().printed += 1;
+        match json_line::parse(&line) {
+            Ok(record) => self.receive(record, entries),
+            Err(_) => self.rpc.log().text(Direction::FromAgent, line),
+        }
+    }
+
+    fn receive(self: &Arc<Self>, record: Value, entries: Option<Entries>) {
         if record["type"] == "response" {
-            return self.receive_answer(record);
+            return self.receive_answer(record, entries);
         }
         if let Some(backlog) = &mut self.state().backlog {
             backlog.live.push(record);
@@ -592,7 +515,7 @@ impl Session {
             "bash_execution_update" => self.receive_shell_output(record, past),
             "entry_appended" if self.switches.want(&record["entry"]) => {
                 let seq = self.log_event(record.clone(), past, None, false);
-                self.tell_entries([&record["entry"]].into_iter(), seq);
+                self.tell_entries(vec![record["entry"].clone()], seq);
             }
             "thinking_level_changed" => {
                 let mut state = self.state();
@@ -676,7 +599,7 @@ impl Session {
                 let compaction = state.translator.compaction().to_owned();
                 tokio::spawn(async move {
                     // After a failure, the next replay takes the cursors back.
-                    let _ = session.read_compacted(&compaction, kept.as_deref()).await;
+                    let _ = session.read_compacted(&compaction, kept).await;
                     session.refresh(false).await;
                 });
             }
@@ -688,21 +611,26 @@ impl Session {
         self.send_next(&mut state);
     }
 
-    fn receive_answer(self: &Arc<Self>, mut record: Value) {
+    fn receive_answer(self: &Arc<Self>, mut record: Value, entries: Option<Entries>) {
         let mut state = self.state();
         if record["command"] == "get_entries" && record["success"] == true {
-            self.checkpoint(&state, &record["data"]);
+            let data = &record["data"];
+            let last_entry = match &entries {
+                Some(entries) => entries.last_id(),
+                None => last_id(data["entries"].as_array().map_or(&[], Vec::as_slice)),
+            };
+            self.checkpoint(&state, last_entry, &data["leafId"]);
         }
         if !state.queue.awaits_answer(&record["id"]) {
             drop(state);
-            self.rpc.receive_answer(record);
+            self.rpc.receive_answer(record, entries);
             return;
         }
 
         let disposition = record["data"]["disposition"].take();
         record["data"]["disposition"] = disposition.clone();
         let error = (record["success"] != true).then(|| record["error"].as_str().unwrap_or("Pi refused").to_owned());
-        let seq = self.rpc.receive_answer(record);
+        let seq = self.rpc.receive_answer(record, entries);
 
         if let Some(error) = error {
             // The prompt and the start of the compaction crossed.
@@ -739,6 +667,13 @@ impl Session {
             if takes_audio != mem::replace(&mut state.takes_audio, takes_audio) {
                 let update = json!({ "sessionUpdate": "session_info_update", "_meta": { AUDIO: takes_audio } });
                 self.update(update, seq);
+            }
+            return;
+        }
+        if let Some(on_subscription) = subscription_told(&record) {
+            self.log_event(record, past, None, false);
+            if on_subscription != mem::replace(&mut state.on_subscription, on_subscription) {
+                tokio::spawn(self.clone().refresh(false));
             }
             return;
         }
@@ -806,7 +741,8 @@ impl Session {
 
     async fn try_refresh(&self, settled: bool) -> Result<(), Failure> {
         let stats = self.call(json!({ "type": "get_session_stats" }), None).await?;
-        self.update(usage_update(&stats.result), stats.cause);
+        let on_subscription = self.state().on_subscription;
+        self.update(usage_update(&stats.result, on_subscription), stats.cause);
         if !settled {
             return Ok(());
         }
@@ -818,58 +754,6 @@ impl Session {
         let options = self.state().config.options();
         if options != before {
             self.update(config_update(options), cause);
-        }
-        Ok(())
-    }
-
-    /// Asks for the entries that Pi stored since the last time, because their IDs are the cursors.
-    async fn tell_cursors(&self) -> Result<(), Failure> {
-        let mut command = json!({ "type": "get_entries" });
-        if let Some(entry) = &self.state().last_entry {
-            command["since"] = entry.as_str().into();
-        }
-        let answer = self.call(command, None).await?;
-        let mut state = self.state();
-        let mut entries = entries_of(&answer.result);
-        // Another request for them can be faster.
-        if let Some(known) = entries.iter().position(|entry| state.last_entry.as_deref() == entry["id"].as_str()) {
-            entries = &entries[known + 1..];
-        }
-        for cursor in history::new_cursors(&mut state.translator, entries) {
-            self.update(cursor, answer.cause);
-        }
-        // The next work can begin before the answer of Pi comes. Then this is no end any more.
-        if !state.translator.is_running()
-            && let Some(cursor) = history::end_cursor(&mut state.translator, &answer.result["leafId"])
-        {
-            self.update(cursor, answer.cause);
-        }
-        if let Some(last) = last_id(entries) {
-            state.last_entry = Some(last.to_owned());
-        }
-        Ok(())
-    }
-
-    /// Reads the entries after a compaction. They tell which message `kept` is, the first entry that stays. An extension
-    /// can also move the entries from before it out of the session, and Pi cannot go back to them.
-    async fn read_compacted(&self, compaction: &str, kept: Option<&str>) -> Result<(), Failure> {
-        // A later cursor can have an entry that is not in the answer yet.
-        let count = self.state().translator.count_cursors();
-        let answer = self.call(json!({ "type": "get_entries" }), None).await?;
-        let entries = entries_of(&answer.result);
-        let empty = self.state().translator.empty();
-        let message = kept.and_then(|kept| history::kept_message(empty, entries, &answer.result["leafId"], kept));
-        if let Some(message) = message {
-            let update = json!({
-                "sessionUpdate": "compaction_update",
-                "compactionId": compaction,
-                "_meta": { FIRST_KEPT: message },
-            });
-            self.update(update, answer.cause);
-        }
-        let mut state = self.state();
-        for lost in history::lost_cursors(&mut state.translator, count, entries) {
-            self.update(lost, answer.cause);
         }
         Ok(())
     }
@@ -1004,6 +888,16 @@ impl Session {
         self.sink.update(&self.id, update, cause);
     }
 
+    /// For the slow tasks that no event waits for. The history takes what comes after the end of the session for new.
+    fn update_while_open(&self, updates: Vec<Value>, cause: Option<usize>) -> Result<(), Failure> {
+        let state = self.state();
+        if state.has_ended {
+            return Err(Failure::internal(EXITED));
+        }
+        updates.into_iter().for_each(|update| self.update(update, cause));
+        Ok(())
+    }
+
     async fn call(&self, command: Value, cause: Option<usize>) -> Result<Outcome, Failure> {
         self.rpc.call(command, cause).await
     }
@@ -1044,26 +938,28 @@ fn compact_instructions(message: &str) -> Option<&str> {
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim())
 }
 
-fn usage_update(stats: &Value) -> Value {
-    json!({
+fn usage_update(stats: &Value, on_subscription: bool) -> Value {
+    let mut update = json!({
         "sessionUpdate": "usage_update",
         "used": stats["contextUsage"]["tokens"],
         "size": stats["contextUsage"]["contextWindow"],
         "cost": { "amount": stats["cost"], "currency": "USD" },
         "cumulativeUsage": token_counts(&stats["tokens"]),
-    })
+    });
+    if on_subscription {
+        update["_meta"] = json!({ SUBSCRIPTION: true });
+    }
+    update
+}
+
+/// The bridge says it in a status line, as in [`voice`].
+fn subscription_told(request: &Value) -> Option<bool> {
+    (request["method"] == "setStatus" && request["statusKey"] == "circus:subscription")
+        .then(|| request["statusText"] == "true")
 }
 
 fn config_update(options: Vec<Value>) -> Value {
     json!({ "sessionUpdate": "config_option_update", "configOptions": options })
-}
-
-fn entries_of(answer: &Value) -> &[Value] {
-    answer["entries"].as_array().map_or(&[], Vec::as_slice)
-}
-
-fn last_id(entries: &[Value]) -> Option<&str> {
-    entries.last()?["id"].as_str()
 }
 
 fn take_list(value: &mut Value) -> Vec<Value> {

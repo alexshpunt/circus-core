@@ -95,12 +95,11 @@ impl Session {
     }
 
     /// Gives the interface the entries that an extension of Circus reads.
-    pub(super) fn tell_entries<'a>(&self, entries: impl Iterator<Item = &'a Value>, cause: Option<usize>) {
-        let wanted: Vec<_> = entries.filter(|entry| self.switches.want(entry)).collect();
-        if wanted.is_empty() {
+    pub(super) fn tell_entries(&self, entries: Vec<Value>, cause: Option<usize>) {
+        if entries.is_empty() {
             return;
         }
-        let params = json!({ "sessionId": self.id, "entries": wanted });
+        let params = json!({ "sessionId": self.id, "entries": entries });
         let message = json!({ "jsonrpc": "2.0", "method": ENTRIES, "params": params });
         self.sink.send(message, cause);
     }

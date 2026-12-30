@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
+    entries::Outline,
     json_line,
     keeper::{Past, Pipe, Record},
 };
@@ -85,17 +86,17 @@ impl Backlog {
         Self { covered, past: records, live: Vec::new() }
     }
 
-    /// The stored entries that the backlog does not repeat, and their leaf.
-    pub fn covered<'a>(&'a self, entries: &'a [Value], leaf: &'a Value) -> (&'a [Value], &'a Value) {
+    /// How many of the stored entries the backlog does not repeat, and their leaf.
+    pub fn covered<'a>(&'a self, entries: &[Outline], leaf: &'a Value) -> (usize, &'a Value) {
         let Some(covered) = &self.covered else {
-            return (entries, leaf);
+            return (entries.len(), leaf);
         };
         let Some(last) = &covered.last_entry else {
-            return (&[], &covered.leaf);
+            return (0, &covered.leaf);
         };
-        match entries.iter().position(|entry| entry["id"] == *last) {
-            Some(last) => (&entries[..=last], &covered.leaf),
-            None => (entries, leaf),
+        match entries.iter().position(|entry| entry.id.as_ref() == Some(last)) {
+            Some(last) => (last + 1, &covered.leaf),
+            None => (entries.len(), leaf),
         }
     }
 }
@@ -141,14 +142,14 @@ mod tests {
 
     #[test]
     fn entries_after_the_checkpoint_come_from_the_events() {
-        let entries = [json!({ "id": "a" }), json!({ "id": "b" })];
+        let entries = [json!({ "id": "a" }), json!({ "id": "b" })].map(|entry| Outline::of(&entry));
         let leaf = json!("b");
         let with = |last_entry: Option<&str>| {
             let state = json!({ "last_entry": last_entry, "leaf": "a", "standing": {} });
             Backlog::new(past(Some(state), &[]))
         };
-        assert_eq!(with(Some("a")).covered(&entries, &leaf), (&entries[..1], &json!("a")));
-        assert_eq!(with(None).covered(&entries, &leaf).0, &entries[..0]);
-        assert_eq!(Backlog::new(past(None, &[])).covered(&entries, &leaf).0, entries);
+        assert_eq!(with(Some("a")).covered(&entries, &leaf), (1, &json!("a")));
+        assert_eq!(with(None).covered(&entries, &leaf).0, 0);
+        assert_eq!(Backlog::new(past(None, &[])).covered(&entries, &leaf).0, 2);
     }
 }
