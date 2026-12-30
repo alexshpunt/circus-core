@@ -309,7 +309,8 @@ async fn start<'a>(
         }
         st.screens.insert(id, screen);
         let resume = crate::resume::Resume::new(&core.paths.state);
-        let (env, scope) = terminal_env(core, id, &cwd, env, resume.as_ref());
+        let own = crate::notes::own_id(&st.reg.terminals[&id]);
+        let (env, scope) = terminal_env(core, own, &cwd, env, resume.as_ref());
         let terminal = st.reg.terminals.get_mut(&id).expect("just created");
         terminal.scope = Some(scope);
         terminal.resume = resume;
@@ -393,17 +394,18 @@ async fn start<'a>(
     }
 }
 
-/// Per-program runtime fields, shared by initial runs and replacement shells.
+/// Per-program runtime fields, shared by initial runs and replacement shells. `own`: the terminal that the program has
+/// as its own.
 pub(crate) fn terminal_env(
     core: &Core,
-    id: u32,
+    own: u32,
     cwd: &str,
     mut env: BTreeMap<String, String>,
     resume: Option<&crate::resume::Resume>,
 ) -> (BTreeMap<String, String>, String) {
     let scope = crate::sweep::token();
     let mut managed = BTreeMap::from([
-        ("HC_TERMINAL_ID".into(), crate::terminals::address(id)),
+        ("HC_TERMINAL_ID".into(), crate::terminals::address(own)),
         ("HC_TERMINAL_SOCKET".into(), core.paths.socket.display().to_string()),
         (crate::sweep::VAR.into(), scope.clone()),
         // Preserve the requested spelling, including symlinks.

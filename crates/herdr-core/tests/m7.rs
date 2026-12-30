@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::time::Duration;
 
 fn session() -> Session {
@@ -102,6 +102,24 @@ fn disconnected_send_wait_delivers_input_and_leaves_the_next_message() {
     let result = wait_children(&s, &parent, "any", "1");
     assert_eq!(result["reason"], "message", "{result}");
     assert_eq!(result["from"], child, "{result}");
+}
+
+#[test]
+fn a_command_of_pi_gives_out_the_address_of_its_agent_and_leaves_its_programs_running() {
+    let s = session();
+    let agent = run(&s, &["sh", "-c", r"printf '\033]7501;state=idle\033\\'; cat"]);
+    let bin = s.bin.display();
+    let script = format!("echo \"own=$HC_TERMINAL_ID\"; {bin} run --bg --no-notify --name server sleep 100");
+    let command = run(&s, &["--parent", &agent, "--label", "pi.shell={}", "sh", "-c", &script]);
+    wait_until("the end of the command", || get(&s, &command)["state"] == "finished");
+
+    assert!(text(&s, &command).contains(&format!("own={agent}\n")), "{}", text(&s, &command));
+    let server = get(&s, "server");
+    assert_eq!((&server["state"], &server["parent"]), (&json!("live"), &json!(agent)));
+
+    let refused = s.cmd().args(["send", &command, "ready"]).output().unwrap();
+    let refused = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(refused.contains(&format!("hc send {agent}")), "{refused}");
 }
 
 fn template(s: &Session, name: &str, body: &str) {

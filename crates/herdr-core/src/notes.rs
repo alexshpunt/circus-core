@@ -65,6 +65,22 @@ fn is_background_of_pi(t: &Terminal) -> bool {
     t.is_live() && label.is_some_and(|label| label["background"] == true)
 }
 
+/// The terminal that a program in `t` has as its own. A command of Pi works for the agent above it: the terminal of the
+/// command ends with it, so nobody could answer there, and what the command started must stay.
+pub(crate) fn own_id(t: &Terminal) -> u32 {
+    parent_id(t).filter(|_| t.labels.contains_key(PI_COMMAND)).unwrap_or(t.id())
+}
+
+/// Where to go on after the end of the program in `t`.
+pub(crate) fn hint_after_end(t: &Terminal) -> String {
+    let agent = own_id(t);
+    if agent == t.id() {
+        return format!("hc read {}", t.address);
+    }
+    let agent = crate::terminals::address(agent);
+    format!("it was a command of the agent in {agent}. To reach that agent: hc send {agent}")
+}
+
 /// What starts the next turn of `id`, as far as the core knows.
 pub(crate) fn caller(st: &State, id: u32) -> Caller {
     let address = crate::terminals::address(id);
