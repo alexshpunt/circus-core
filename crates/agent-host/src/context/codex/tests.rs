@@ -78,8 +78,8 @@ fn text<'a>(told: &'a Told, name: &str) -> &'a str {
     &told.prompt.parts.iter().find(|part| part.name == name).unwrap_or_else(|| panic!("no {name}")).text
 }
 
-fn second(told: &Told) -> i8 {
-    told.since.unwrap().to_zoned(jiff::tz::TimeZone::UTC).second()
+fn second(told: &Told) -> i64 {
+    told.since.unwrap().as_second() % 60
 }
 
 #[test]

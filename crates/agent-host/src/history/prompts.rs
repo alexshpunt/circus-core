@@ -131,7 +131,7 @@ mod tests {
         (folder, store)
     }
 
-    fn count(store: &Store) -> usize {
+    fn count(store: &Store) -> i64 {
         store.database().query_row("SELECT count(*) FROM prompts", [], |row| row.get(0)).unwrap()
     }
 
