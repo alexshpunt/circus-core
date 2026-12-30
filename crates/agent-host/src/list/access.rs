@@ -20,16 +20,18 @@ pub const LEFT_OUT: &str = "Private projects were left out.";
 
 /// The later one of two rows with the same chat counts: the one in the list, or else the one that was removed last.
 const PLACES: &str = "
-    SELECT id, parent, identity, private, 0 AS is_there, rev, 0 AS is_project, NULL AS name FROM removed
+    SELECT id, parent, identity, private, 0 AS is_there, rev, 0 AS is_project, NULL AS name,
+        0 AS personal_memory
+    FROM removed
     UNION ALL
     SELECT id, parent, identity, kind = 'project' AND COALESCE(fields ->> 'private' = 1, 0), 1, rev, kind = 'project',
-        fields ->> 'name'
+        fields ->> 'name', COALESCE(fields ->> 'personal_memory' = 1, 0)
     FROM rows
     ORDER BY is_there, rev
 ";
 
 /// A chat of this computer.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 pub struct Chat {
     pub agent: String,
     pub session: String,
@@ -85,6 +87,18 @@ struct Place {
     is_there: bool,
     is_project: bool,
     name: Option<String>,
+    /// Whether its agents, and those in the projects inside of it, use the personal memory.
+    personal_memory: bool,
+}
+
+/// Where the agent of a chat works.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Home<'a> {
+    /// The row of the nearest project.
+    Project(&'a str),
+    /// The chat is in the list, but in no project.
+    Alone,
+    Unknown,
 }
 
 impl From<Knock> for Chat {
@@ -143,6 +157,7 @@ impl View {
             is_there: row.get(4)?,
             is_project: row.get(6)?,
             name: row.get(7)?,
+            personal_memory: row.get(8)?,
         };
         self.places.insert(id, place);
         Ok(())
@@ -179,6 +194,45 @@ impl View {
         let way = self.way_to(chat)?;
         let id = way.into_iter().find(|id| self.places[*id].is_project)?;
         Some((id, self.places[id].name.as_deref().unwrap_or_default()))
+    }
+
+    pub fn home_of(&self, chat: &Chat) -> Home<'_> {
+        match self.way_to(chat) {
+            None => Home::Unknown,
+            Some(_) => self.project_of(chat).map_or(Home::Alone, |(id, _)| Home::Project(id)),
+        }
+    }
+
+    pub fn name_of_project(&self, id: &str) -> Option<&str> {
+        self.places.get(id)?.name.as_deref()
+    }
+
+    /// Whether the caller can read what the agents know about the project. A narrow `reads` leaves the own project and
+    /// those inside of it, because the memory is there for all chats of a project.
+    pub fn lets_read_memory(&self, caller: &Caller, id: &str, reads: Reads) -> bool {
+        let is_within = match (reads, caller) {
+            (Reads::All, _) | (_, Caller::User) => true,
+            (_, Caller::Agent(own)) => self
+                .project_of(own)
+                .is_some_and(|(project, _)| self.way_up(id).is_some_and(|way| way.contains(&project))),
+            _ => false,
+        };
+        is_within && self.project(caller, id) == Access::Open
+    }
+
+    /// Whether the caller uses the personal memory. `without_project` is the switch for the chats in no project.
+    pub fn uses_personal_memory(&self, caller: &Caller, without_project: bool) -> bool {
+        match caller {
+            Caller::User | Caller::Clown { .. } => true,
+            Caller::Unknown => false,
+            Caller::Agent(chat) => match self.home_of(chat) {
+                Home::Unknown => false,
+                Home::Alone => without_project,
+                Home::Project(id) => {
+                    self.way_up(id).is_some_and(|way| way.iter().any(|id| self.places[*id].personal_memory))
+                }
+            },
+        }
     }
 
     /// The names of all projects around the chat. The nearest one is the first.

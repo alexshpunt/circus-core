@@ -11,6 +11,7 @@ mod helpers;
 pub mod history;
 mod installs;
 pub mod list;
+pub mod memory;
 pub mod recordings;
 mod terminals;
 mod titles;
@@ -52,6 +53,7 @@ use crate::{
     history::{Conversation, Found, Message, Page, Search, Store},
     journal::{Journal, Line},
     keeper::{Door, Knock},
+    memory::Refused,
     name::Name,
     platform,
     schema::Schema,
@@ -474,7 +476,13 @@ impl Failure {
 
 impl From<anyhow::Error> for Failure {
     fn from(error: anyhow::Error) -> Self {
-        let status = if error.is::<Stale>() { StatusCode::CONFLICT } else { StatusCode::BAD_GATEWAY };
+        let status = if error.is::<Stale>() {
+            StatusCode::CONFLICT
+        } else if error.is::<Refused>() {
+            StatusCode::BAD_REQUEST
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
         Self { status, message: format!("{error:#}") }
     }
 }

@@ -24,6 +24,7 @@ use crate::{
     journal::Journal,
     keeper::{self, Door, Keepers},
     list::List,
+    memory::{MEMORY, Memory},
     pi::Recordings,
     platform,
     programs::{self, Programs, System},
@@ -31,10 +32,12 @@ use crate::{
     server::{self, Host},
     summaries::SettingsFile,
     waiting::waiting,
-    work::Work,
+    work::{Topic, Work},
 };
 
 const USAGE: &str = "usage: host <socket> <folder> <Herdr Core> | keep <folder> <session>";
+/// What the file of the work has in it.
+const TOPICS: &[Topic] = &[MEMORY];
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 /// How long the end of the host waits for a slow disk.
 const LAST_LINES_LIMIT: Duration = Duration::from_secs(5);
@@ -95,9 +98,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
-    // The topics come with their routes.
-    let work = Arc::new(Work::new(folder.join("work.sqlite"), &[], journal.clone()));
-    tokio::spawn(work.keep_safe());
+    let work = Arc::new(Work::new(folder.join("work.sqlite"), TOPICS, journal.clone()));
+    tokio::spawn(work.clone().keep_safe());
     let host = Arc::new(Host::new(
         known_agents(Some(keepers)).into_iter().map(extend).collect(),
         extensions,
@@ -119,7 +121,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let router = server::router(host.clone())
         .merge(server::commands::router(commands))
         .merge(server::list::router(list.clone(), journal.clone()))
-        .merge(server::history::router(host.clone(), list))
+        .merge(server::history::router(host.clone(), list.clone()))
+        .merge(server::memory::router(host.clone(), list, Memory::new(work)))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {
         result = axum::serve(listener, server::service(router)) => result?,

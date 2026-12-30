@@ -1,0 +1,504 @@
+//! What the agents know, for `hc memory` and for the windows. The memory itself is in [crate::memory]. Here is who can read
+//! and write what.
+
+use std::sync::Arc;
+
+use anyhow::{Context, Result};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Query, State},
+    http::StatusCode,
+    routing::{get, post},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{
+    Failure, Host, MAX_MESSAGE_BYTES,
+    history::{self, Reader, page_of},
+};
+use crate::{
+    history::Conversation,
+    list::{Caller, Chat, Home, LEFT_OUT, List},
+    memory::{Catalog, Correction, Draft, Memory, Place, Record, Refused, Rights, Step, Target},
+    waiting::waiting,
+    work::Stale,
+};
+
+/// The type of the entry in a chat that its agent changed the memory. It has no text of the record.
+const ENTRY: &str = "memory";
+const HITS: usize = 10;
+const MAX_HITS: usize = 100;
+const STEPS: usize = 100;
+const MAX_STEPS: usize = 1000;
+const PERSONAL: &str = "personal";
+const PERSONAL_CLOSED: &str = "Your user does not let the agents of this project use the personal memory.";
+
+struct Shared {
+    chats: history::Shared,
+    memory: Memory,
+}
+
+pub fn router(host: Arc<Host>, list: Arc<List>, memory: Memory) -> Router {
+    Router::new()
+        .route("/memory", get(tell_all))
+        .route("/memory/steps", get(tell_steps))
+        .route("/memory/list", post(list_records))
+        .route("/memory/search", post(search))
+        .route("/memory/show", post(show))
+        .route("/memory/add", post(add))
+        .route("/memory/correct", post(correct))
+        .route("/memory/delete", post(delete))
+        .route("/memory/undo", post(undo))
+        .route("/memory/catalog", post(change_catalog))
+        .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
+        .with_state(Arc::new(Shared { chats: history::Shared { host, list }, memory }))
+}
+
+/// Who asks.
+#[derive(Deserialize)]
+struct By {
+    /// The terminal of the agent.
+    terminal: Option<String>,
+    /// A window asks for its user.
+    #[serde(default)]
+    user: bool,
+}
+
+/// Which part of the memory. Without a choice, it is the project of the agent.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Part {
+    Personal,
+    /// The own project of the agent.
+    Own,
+    /// A project by its name.
+    Project(String),
+}
+
+/// Everything for the window of the user.
+#[derive(Serialize)]
+struct All {
+    catalogs: Vec<Catalog>,
+    records: Vec<Record>,
+}
+
+async fn tell_all(State(shared): State<Arc<Shared>>) -> Result<Json<All>, Failure> {
+    let all = waiting(move || {
+        let catalogs = shared.memory.catalogs()?.into_iter().map(|(catalog, _)| catalog).collect();
+        anyhow::Ok(All { catalogs, records: shared.memory.records()? })
+    });
+    Ok(Json(all.await?))
+}
+
+#[derive(Deserialize)]
+struct WantedSteps {
+    /// Only the changes of this record.
+    number: Option<i64>,
+    limit: Option<usize>,
+}
+
+/// The newest changes, for the window of the user.
+async fn tell_steps(
+    State(shared): State<Arc<Shared>>,
+    Query(WantedSteps { number, limit }): Query<WantedSteps>,
+) -> Result<Json<Vec<Step>>, Failure> {
+    let limit = limit.unwrap_or(STEPS).min(MAX_STEPS);
+    Ok(Json(waiting(move || shared.memory.steps(number, limit)).await?))
+}
+
+#[derive(Deserialize)]
+struct WantedList {
+    #[serde(flatten)]
+    by: By,
+    part: Option<Part>,
+    /// With it, the answer has the records of the catalogs with this name.
+    catalog: Option<String>,
+}
+
+async fn list_records(
+    State(shared): State<Arc<Shared>>,
+    Json(wanted): Json<WantedList>,
+) -> Result<Json<Value>, Failure> {
+    waiting(move || shared.list_records(&wanted)).await.map(Json)
+}
+
+#[derive(Deserialize)]
+struct WantedSearch {
+    #[serde(flatten)]
+    by: By,
+    words: Vec<String>,
+    part: Option<Part>,
+    limit: Option<usize>,
+}
+
+async fn search(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedSearch>) -> Result<Json<Value>, Failure> {
+    waiting(move || shared.search(&wanted)).await.map(Json)
+}
+
+#[derive(Deserialize)]
+struct WantedRecord {
+    #[serde(flatten)]
+    by: By,
+    number: i64,
+    /// An older version of it.
+    version: Option<i64>,
+    page: Option<usize>,
+    #[serde(default)]
+    history: bool,
+}
+
+async fn show(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedRecord>) -> Result<Json<Value>, Failure> {
+    waiting(move || shared.show(&wanted)).await.map(Json)
+}
+
+#[derive(Deserialize)]
+struct WantedAdd {
+    #[serde(flatten)]
+    by: By,
+    part: Option<Part>,
+    #[serde(flatten)]
+    draft: Draft,
+}
+
+async fn add(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedAdd>) -> Result<Json<Value>, Failure> {
+    let WantedAdd { by, part, draft } = wanted;
+    let change = move |shared: &Shared, reader: &Reader, by: Option<&Chat>| {
+        let place = shared.place(reader, part.as_ref())?;
+        Ok(shared.memory.add(by, &shared.rights(reader).as_ref(), &place, draft)?)
+    };
+    waiting(move || shared.write(&by, change)).await.map(Json)
+}
+
+#[derive(Deserialize)]
+struct WantedCorrection {
+    #[serde(flatten)]
+    by: By,
+    #[serde(flatten)]
+    target: Target,
+    /// Moves it there.
+    part: Option<Part>,
+    #[serde(flatten)]
+    new: Correction,
+}
+
+async fn correct(
+    State(shared): State<Arc<Shared>>,
+    Json(wanted): Json<WantedCorrection>,
+) -> Result<Json<Value>, Failure> {
+    let WantedCorrection { by, target, part, new } = wanted;
+    let change = move |shared: &Shared, reader: &Reader, by: Option<&Chat>| {
+        let to = part.map(|part| shared.place(reader, Some(&part))).transpose()?;
+        Ok(shared.memory.correct(by, &shared.rights(reader).as_ref(), target, to.as_ref(), new).map_err(|error| failure(target, error))?)
+    };
+    waiting(move || shared.write(&by, change)).await.map(Json)
+}
+
+#[derive(Deserialize)]
+struct WantedTarget {
+    #[serde(flatten)]
+    by: By,
+    #[serde(flatten)]
+    target: Target,
+}
+
+async fn delete(
+    State(shared): State<Arc<Shared>>,
+    Json(WantedTarget { by, target }): Json<WantedTarget>,
+) -> Result<Json<Value>, Failure> {
+    let change = move |shared: &Shared, reader: &Reader, by: Option<&Chat>| {
+        Ok(shared.memory.delete(by, &shared.rights(reader).as_ref(), target).map_err(|error| failure(target, error))?)
+    };
+    waiting(move || shared.write(&by, change)).await.map(Json)
+}
+
+async fn undo(
+    State(shared): State<Arc<Shared>>,
+    Json(WantedTarget { by, target }): Json<WantedTarget>,
+) -> Result<Json<Value>, Failure> {
+    let change = move |shared: &Shared, reader: &Reader, by: Option<&Chat>| {
+        Ok(shared.memory.undo(by, &shared.rights(reader).as_ref(), target).map_err(|error| failure(target, error))?)
+    };
+    waiting(move || shared.write(&by, change)).await.map(Json)
+}
+
+#[derive(Deserialize)]
+struct WantedCatalog {
+    #[serde(flatten)]
+    by: By,
+    part: Option<Part>,
+    catalog: String,
+    name: Option<String>,
+    about: Option<String>,
+}
+
+async fn change_catalog(
+    State(shared): State<Arc<Shared>>,
+    Json(wanted): Json<WantedCatalog>,
+) -> Result<Json<Value>, Failure> {
+    waiting(move || {
+        let reader = shared.reader(&wanted.by)?;
+        let place = shared.place(&reader, wanted.part.as_ref())?;
+        let (name, about) = (wanted.name.as_deref(), wanted.about.as_deref());
+        let rights = shared.rights(&reader);
+        let catalog = shared.memory.change_catalog(&rights.as_ref(), &place, &wanted.catalog, name, about)?;
+        Ok(Json(json!({ "name": catalog.name, "description": catalog.description })))
+    })
+    .await
+}
+
+/// What a caller can use now, see [Rights].
+struct Owned<'a> {
+    reads: Box<dyn Fn(&Place) -> bool + 'a>,
+    writes: Box<dyn Fn(&Place) -> bool + 'a>,
+}
+
+impl Owned<'_> {
+    fn as_ref(&self) -> Rights<'_> {
+        Rights { reads: &*self.reads, writes: &*self.writes }
+    }
+}
+
+impl Shared {
+    fn reader(&self, by: &By) -> Result<Reader> {
+        let mut reader = self.chats.reader(by.terminal.as_deref())?;
+        if by.user {
+            reader.caller = Caller::User;
+        }
+        Ok(reader)
+    }
+
+    fn rights<'a>(&self, reader: &'a Reader) -> Owned<'a> {
+        let Reader { caller, view, reads, .. } = reader;
+        let without_project = self.chats.host.settings.get().personal_memory_without_project;
+        let has_personal = view.uses_personal_memory(caller, without_project);
+        let own = match caller {
+            Caller::Agent(chat) => match view.home_of(chat) {
+                Home::Project(id) => Some(id),
+                Home::Alone | Home::Unknown => None,
+            },
+            _ => None,
+        };
+        Owned {
+            reads: Box::new(move |place| match place {
+                None => has_personal,
+                Some(id) => view.lets_read_memory(caller, id, *reads),
+            }),
+            writes: Box::new(move |place| match place {
+                None => has_personal,
+                Some(id) => *caller == Caller::User || own == Some(id.as_str()),
+            }),
+        }
+    }
+
+    /// Where a new record goes.
+    fn place(&self, reader: &Reader, part: Option<&Part>) -> Result<Place, Failure> {
+        let home = match &reader.caller {
+            Caller::Agent(chat) => reader.view.home_of(chat),
+            _ => Home::Unknown,
+        };
+        match (part, home) {
+            (Some(Part::Personal), _) | (None, Home::Alone) => Ok(None),
+            (None | Some(Part::Own), Home::Project(id)) => Ok(Some(id.to_owned())),
+            (Some(Part::Own), Home::Alone) => Err(Failure::refused("Your chat is in no project")),
+            (None | Some(Part::Own), Home::Unknown) => {
+                Err(Failure::refused("Circus does not know the project of your chat, so nothing is stored"))
+            }
+            (Some(Part::Project(_)), _) => {
+                Err(Failure::refused("You can write only to the memory of your own project"))
+            }
+        }
+    }
+
+    /// The places that the caller asks for and can read.
+    fn is_wanted(&self, reader: &Reader, part: Option<&Part>, place: &Place) -> bool {
+        match (part, place) {
+            (None, _) | (Some(Part::Personal), None) => true,
+            (Some(Part::Own), Some(_)) => self.place(reader, part).is_ok_and(|own| own == *place),
+            (Some(Part::Project(wanted)), Some(id)) => {
+                reader.view.name_of_project(id).is_some_and(|name| name.to_lowercase() == wanted.to_lowercase())
+            }
+            _ => false,
+        }
+    }
+
+    fn write(
+        &self,
+        by: &By,
+        change: impl FnOnce(&Self, &Reader, Option<&Chat>) -> Result<Record, Failure>,
+    ) -> Result<Value, Failure> {
+        let reader = self.reader(by)?;
+        let chat = match &reader.caller {
+            Caller::User => None,
+            Caller::Agent(chat) => Some(chat),
+            Caller::Clown { .. } | Caller::Unknown => {
+                return Err(Failure::refused("You are not in a chat of Circus, so nothing is stored"));
+            }
+        };
+        let record = change(self, &reader, chat)?;
+        if let Some(chat) = chat {
+            self.note(chat, &record);
+        }
+        let mut told = self.tell(&reader, &record)?;
+        told["version"] = json!(record.version);
+        Ok(told)
+    }
+
+    /// The chat shows the change with an Undo. The record is stored already, so a failure here must not look like one.
+    fn note(&self, chat: &Chat, record: &Record) {
+        let of = Conversation { agent: &chat.agent, session: &chat.session };
+        let data = json!({ "number": record.number, "version": record.version });
+        if let Err(error) = self.chats.host.keep_entry(of, ENTRY, &data) {
+            println!("{} does not show a change of the memory: {error:#}", chat.session);
+        }
+    }
+
+    fn name_of(&self, reader: &Reader, place: &Place) -> String {
+        match place {
+            None => PERSONAL.to_owned(),
+            Some(id) => reader.view.name_of_project(id).unwrap_or("a deleted project").to_owned(),
+        }
+    }
+
+    /// The record in one line, without its text.
+    fn tell(&self, reader: &Reader, record: &Record) -> Result<Value> {
+        let catalogs = self.memory.catalog(&record.content.catalog)?;
+        Ok(json!({
+            "id": format!("m{}", record.number),
+            "project": self.name_of(reader, &record.project),
+            "catalog": catalogs.name,
+            "name": record.content.name,
+            "summary": record.content.summary,
+            "kind": record.content.kind,
+            "date": record.content.date,
+        }))
+    }
+
+    fn list_records(&self, wanted: &WantedList) -> Result<Value, Failure> {
+        let reader = self.reader(&wanted.by)?;
+        let rights = self.rights(&reader);
+        let part = wanted.part.as_ref();
+        let is_open = |place: &Place| (rights.reads)(place) && self.is_wanted(&reader, part, place);
+        let catalogs: Vec<_> =
+            self.memory.catalogs()?.into_iter().filter(|(catalog, _)| is_open(&catalog.project)).collect();
+
+        let mut answer = json!({ "notes": self.notes(&reader, &rights) });
+        if let Some(name) = &wanted.catalog {
+            let is_named = |id: &str| {
+                let mut catalogs = catalogs.iter().map(|(catalog, _)| catalog);
+                catalogs.any(|catalog| catalog.id == id && catalog.name.to_lowercase() == name.trim().to_lowercase())
+            };
+            let records = self.memory.records()?.into_iter().filter(|record| is_named(&record.content.catalog));
+            let records = records.map(|record| self.tell(&reader, &record)).collect::<Result<Vec<_>>>()?;
+            if records.is_empty() {
+                return Err(Failure::refused(format!("There is no catalog {name} that you can read")));
+            }
+            answer["records"] = json!(records);
+            return Ok(answer);
+        }
+        let own = self.place(&reader, Some(&Part::Own)).ok();
+        let catalogs = catalogs.iter().map(|(catalog, count)| {
+            json!({
+                "project": self.name_of(&reader, &catalog.project),
+                "is_own": own.as_ref() == Some(&catalog.project),
+                "name": catalog.name,
+                "description": catalog.description,
+                "records": count,
+            })
+        });
+        answer["catalogs"] = catalogs.collect();
+        Ok(answer)
+    }
+
+    fn notes(&self, reader: &Reader, rights: &Owned) -> Vec<&'static str> {
+        let personal = (!(rights.reads)(&None)).then_some(PERSONAL_CLOSED);
+        personal.into_iter().chain(reader.view.has_closed_to(&reader.caller).then_some(LEFT_OUT)).collect()
+    }
+
+    fn search(&self, wanted: &WantedSearch) -> Result<Value, Failure> {
+        let reader = self.reader(&wanted.by)?;
+        let rights = self.rights(&reader);
+        let part = wanted.part.as_ref();
+        let is_open = |place: &Place| (rights.reads)(place) && self.is_wanted(&reader, part, place);
+        let limit = wanted.limit.unwrap_or(HITS).clamp(1, MAX_HITS);
+        let found = self.memory.search(&wanted.words.join(" "), is_open, limit)?;
+        let records = found.iter().map(|record| self.tell(&reader, record)).collect::<Result<Vec<_>>>()?;
+        Ok(json!({ "records": records, "notes": self.notes(&reader, &rights) }))
+    }
+
+    fn show(&self, wanted: &WantedRecord) -> Result<Value, Failure> {
+        let reader = self.reader(&wanted.by)?;
+        let rights = self.rights(&reader);
+        let found = self.memory.record(wanted.number)?.filter(|record| (rights.reads)(&record.project));
+        let mut record = found.ok_or_else(|| Failure::from(anyhow::Error::from(Refused::missing(wanted.number))))?;
+        let current = record.version;
+        if let Some(version) = wanted.version {
+            let steps = self.memory.steps(Some(wanted.number), MAX_STEPS)?;
+            let old = steps.into_iter().find(|step| step.version == version && self.can_read(&rights, step));
+            let old = old.ok_or_else(|| Failure::refused(format!("m{} has no version {version}", wanted.number)))?;
+            (record.version, record.content) = (old.version, old.now);
+        }
+
+        let (text, pages) = page_of(&record.content.text, wanted.page)?;
+        let mut told = self.tell(&reader, &record)?;
+        told["version"] = json!(record.version);
+        if record.version != current {
+            told["current_version"] = json!(current);
+        }
+        if record.content.is_deleted {
+            told["deleted"] = json!(true);
+        }
+        told["text"] = json!(text);
+        if pages > 1 {
+            told["page"] = json!(wanted.page.unwrap_or(1));
+            told["pages"] = json!(pages);
+        }
+        told["from"] = self.tell_source(&reader, record.from.as_ref())?;
+        let links = self.memory.links(&record)?;
+        for (name, records) in [("links", links.to), ("linked_from", links.from)] {
+            let open = records.iter().filter(|record| (rights.reads)(&record.project));
+            told[name] = open
+                .map(|record| {
+                    let id = format!("m{}", record.number);
+                    json!({ "id": id, "name": record.content.name, "summary": record.content.summary })
+                })
+                .collect();
+        }
+        if wanted.history {
+            let steps = self.memory.steps(Some(wanted.number), MAX_STEPS)?.into_iter();
+            let steps = steps.filter(|step| self.can_read(&rights, step)).map(|step| {
+                let by = self.tell_source(&reader, step.by.as_ref())?;
+                let summary = step.now.summary;
+                Ok(json!({ "version": step.version, "time": step.time, "what": step.what, "by": by, "summary": summary }))
+            });
+            told["history"] = json!(steps.collect::<Result<Vec<_>>>()?);
+        }
+        Ok(told)
+    }
+
+    /// A record that was moved keeps versions from its former place, and that one can be closed.
+    fn can_read(&self, rights: &Owned, step: &Step) -> bool {
+        self.memory.catalog(&step.now.catalog).is_ok_and(|catalog| (rights.reads)(&catalog.project))
+    }
+
+    /// The chat, with an ID that `hc history` takes. A private chat is only an agent.
+    fn tell_source(&self, reader: &Reader, chat: Option<&Chat>) -> Result<Value> {
+        let Some(chat) = chat else { return Ok(json!("the user")) };
+        if reader.caller != Caller::User && !reader.can_read(chat) {
+            return Ok(json!("a chat that you cannot read"));
+        }
+        let told = self.chats.tell_chat(reader, chat).context("name the chat")?;
+        let mut told = serde_json::to_value(told)?;
+        told["chat"] = json!(format!("{}/{}", chat.agent, chat.session));
+        Ok(told)
+    }
+}
+
+/// Another agent can have changed the record first.
+fn failure(Target { number, .. }: Target, error: anyhow::Error) -> Failure {
+    let Some(stale) = error.downcast_ref::<Stale>() else { return error.into() };
+    let id = format!("m{number}");
+    let now = stale.current.map(|version| format!(" Its version is now {version}.")).unwrap_or_default();
+    let message = format!("{id} changed after you read it, so nothing is stored.{now} Read it again: hc memory show {id}");
+    Failure { status: StatusCode::CONFLICT, message }
+}
