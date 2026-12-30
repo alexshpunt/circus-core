@@ -204,7 +204,9 @@ async fn nothing_of_a_deleted_chat_is_left() {
     let search = || async { ask(chats.address, "POST", "/search", &search.to_string()).await };
     assert_ne!(search().await, "[]");
     chats.close(&["gone", "gone fork", "other", "other fork"]).await;
-    ["gone", "other"].map(|session| chats.store.mark_done(of(session)).unwrap());
+    for session in ["gone", "other"] {
+        chats.store.mark_done(of(session)).unwrap();
+    }
 
     let before = chats.tables();
     for (name, rows) in before.iter().filter(|(name, _)| *name != "deleted") {
@@ -308,7 +310,9 @@ async fn recordings_go_with_the_last_chat_that_has_them() {
     let [own, transcribed, shared] =
         ["own", "transcribed", "shared"].map(|name| recordings.join(format!("{name}.wav")));
     let foreign = chats.folder.0.join("foreign.wav");
-    [&own, &transcribed, &shared, &foreign].map(|path| keep(path));
+    for path in [&own, &transcribed, &shared, &foreign] {
+        keep(path);
+    }
     let voice = |id: &str, path: &Path| {
         let uri = format!("file://{}", path.display());
         said("user_message", id, &json!([{ "type": "resource_link", "uri": uri, "name": "Voice message" }]))
