@@ -7,6 +7,7 @@ use std::{collections::HashSet, sync::Arc};
 use agent_host::{
     agents::Protocol,
     extensions::Extensions,
+    history::{About, Conversation, Owner},
     journal::Journal,
     keeper::Keepers,
     list::{
@@ -88,7 +89,7 @@ impl Core {
     }
 
     fn view(&self) -> View {
-        self.list.view(None).unwrap()
+        self.list.view(Vec::new(), Vec::new()).unwrap()
     }
 
     /// What an agent in the project `other` can do with this chat.
@@ -208,6 +209,22 @@ fn an_unknown_chat_is_open_only_to_the_user_and_to_itself() {
 }
 
 #[test]
+fn a_closed_helper_without_a_row_is_where_its_owner_was() {
+    let core = Core::new("closed");
+    let store = empty_history();
+    let about = |owner: &str| About {
+        owner: Some(Owner { agent: "pi".to_owned(), session: owner.to_owned() }),
+        ..About::default()
+    };
+    store.close(Conversation { agent: "pi", session: "outer" }, &about("in-secret")).unwrap();
+    store.close(Conversation { agent: "pi", session: "inner" }, &about("outer")).unwrap();
+    let view = core.list.view(Vec::new(), store.closed_chats().unwrap()).unwrap();
+    let helper = chat("inner");
+    assert_eq!(view.chat(&agent("in-other"), &helper), Private);
+    assert_eq!(view.chat(&agent("in-plans"), &helper), Open);
+}
+
+#[test]
 fn an_older_host_can_use_the_same_file() {
     let mut core = Core::new("older");
     let file = core.folder.0.join("list.sqlite");
@@ -256,11 +273,11 @@ async fn the_core_knows_an_agent_by_its_terminal_and_a_helper_by_its_owner() {
     // No window gave the helper a row yet.
     let identity = json!(["", "fake", owner["session"]]).to_string();
     core.change(json!({ "op": "add", "id": "owner", "kind": "chat", "parent": "secret", "identity": identity }));
-    let view = core.list.view(Some(&keepers)).unwrap();
+    let view = core.list.view(keepers.helpers().unwrap(), Vec::new()).unwrap();
     assert_eq!(view.project(&caller(&helper), "secret"), Open);
     assert_eq!(view.chat(&agent("in-other"), &named(&helper)), Private);
     core.move_to("owner", Some("other"));
-    let view = core.list.view(Some(&keepers)).unwrap();
+    let view = core.list.view(keepers.helpers().unwrap(), Vec::new()).unwrap();
     assert_eq!(view.project(&caller(&helper), "secret"), Private);
     assert_eq!(view.chat(&agent("in-other"), &named(&helper)), Open);
     ask(address, "POST", "/agents/fake/stop", "").await;

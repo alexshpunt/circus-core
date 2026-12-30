@@ -200,7 +200,7 @@ A project with the field `private: true` closes itself and all that is in it to 
 
 ```rust
 let caller = Caller::in_terminal(keepers, request.terminal.as_deref());
-let view = list.view(Some(keepers))?;
+let view = list.view(keepers.helpers()?, store.closed_chats()?)?;
 if view.chat(&caller, &chat) == Access::Open { /* it can read this chat */ }
 if view.has_closed_to(&caller) { /* the answer has LEFT_OUT */ }
 ```

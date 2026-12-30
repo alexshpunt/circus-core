@@ -8,7 +8,10 @@ use rusqlite::Row;
 use serde_json::json;
 
 use super::List;
-use crate::keeper::{Keepers, Knock};
+use crate::{
+    history::{ClosedChat, Owner},
+    keeper::{Helper, Keepers, Knock},
+};
 
 /// An answer to an agent has this text when [View::has_closed_to] says so. It is the same whether a private project has
 /// what the agent looked for or not, and it names nothing.
@@ -55,7 +58,7 @@ pub enum Access {
 pub struct View {
     places: HashMap<String, Place>,
     chats: HashMap<String, String>,
-    /// The owners of the helpers that work now. A window can be away, and then their chats have no row.
+    /// The owner of each helper.
     owners: HashMap<Chat, Chat>,
 }
 
@@ -87,9 +90,16 @@ impl Caller {
 }
 
 impl List {
-    pub fn view(&self, keepers: Option<&Keepers>) -> Result<View> {
-        let helpers = keepers.map(Keepers::helpers).transpose()?.unwrap_or_default().into_iter();
-        let owners = helpers.filter_map(|helper| Some((helper.session.into(), helper.owner?.into()))).collect();
+    /// A window can be away, and then a helper has no row in the list. So `helpers` of the keepers and `closed` of the
+    /// history tell the owners.
+    pub fn view(&self, helpers: Vec<Helper>, closed: Vec<ClosedChat>) -> Result<View> {
+        let closed = closed.into_iter().filter_map(|chat| {
+            let Owner { agent, session } = chat.about.owner?;
+            Some((Chat { agent: chat.agent, session: chat.session }, Chat { agent, session }))
+        });
+        let helpers = helpers.into_iter().filter_map(|helper| Some((helper.session.into(), helper.owner?.into())));
+        // A helper that works again counts as it is now.
+        let owners = closed.chain(helpers).collect();
         self.with(|database| {
             let mut view = View { places: HashMap::new(), chats: HashMap::new(), owners };
             let mut find = database.prepare_cached(PLACES)?;
