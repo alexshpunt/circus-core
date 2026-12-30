@@ -4,7 +4,7 @@ use std::{env, path::PathBuf, sync::Arc};
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 use futures_util::future;
 use serde::Deserialize;
@@ -26,9 +26,17 @@ pub struct Wanted {
     folder: PathBuf,
 }
 
+#[derive(Deserialize)]
+pub struct Asked {
+    /// The start of a window needs only the programs.
+    #[serde(default)]
+    versions: bool,
+}
+
 /// Looks again at each request, because the user can install an agent anywhere.
-pub async fn list(State(host): State<Arc<Host>>) -> Json<Vec<Installed>> {
-    let found = future::join_all(host.agents.iter().map(|slot| installs::look(&slot.spec.id))).await;
+pub async fn list(State(host): State<Arc<Host>>, Query(asked): Query<Asked>) -> Json<Vec<Installed>> {
+    let found = host.agents.iter().map(|slot| installs::look(&slot.spec.id, asked.versions));
+    let found = future::join_all(found).await;
     Json(found.into_iter().flatten().collect())
 }
 

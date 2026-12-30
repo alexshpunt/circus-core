@@ -16,7 +16,7 @@ const VERSION_LIMIT: Duration = Duration::from_secs(20);
 pub struct Installed {
     id: String,
     program: Option<String>,
-    /// `None` if the program does not start or tells no version.
+    /// `None` if nobody asked for it, or if the program does not start or tells no version.
     version: Option<String>,
     /// What [`shell_command`] runs, so that the user can run it too.
     command: String,
@@ -71,13 +71,13 @@ pub fn shell_command(command: &str) -> Vec<String> {
     shell.iter().copied().chain([command]).map(str::to_owned).collect()
 }
 
-/// Looks for the agent and asks its program for the version. The command of each agent has the ID as its name.
-pub async fn look(agent: &str) -> Option<Installed> {
+/// Looks for the agent. The command of each agent has the ID as its name. The version costs a start of the program.
+pub async fn look(agent: &str, with_version: bool) -> Option<Installed> {
     let command = command_for(agent)?;
     let program = platform::find_program(agent);
     let version = match &program {
-        Some(program) => version_of(program).await,
-        None => None,
+        Some(program) if with_version => version_of(program).await,
+        _ => None,
     };
     let program = program.map(|path| path.to_string_lossy().into_owned());
     Some(Installed { id: agent.to_owned(), program, version, command })
