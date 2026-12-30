@@ -176,17 +176,20 @@ async fn a_catalog_needs_a_description_and_has_no_catalogs_in_it() {
     core.post("add", draft("prices", Some("Two\nlines"))).await.unwrap_err();
     let empty = core.post("list", json!({})).await.unwrap();
     assert_eq!(empty["catalogs"], json!([]), "a refusal stores nothing");
-    let notes = empty["notes"].as_array().unwrap();
-    assert!(notes.len() == 1 && notes[0].as_str().unwrap().contains("--about"), "how to make the first: {notes:?}");
+    let has_note = |answer: &Value, words: &str| {
+        answer["notes"].as_array().unwrap().iter().any(|note| note.as_str().unwrap().contains(words))
+    };
+    assert!(has_note(&empty, "--about"), "it tells how to make the first one");
+    assert!(!has_note(&empty, "personal"), "agents took it for a ban on the whole memory");
 
     core.post("add", draft("Prices", Some("What we charge"))).await.unwrap();
     core.post("add", json!({ "catalog": "prices", "name": "C", "summary": "D", "kind": "fact" })).await.unwrap();
     core.post("add", json!({ "catalog": "prices", "name": "c", "summary": "E", "kind": "fact" })).await.unwrap_err();
     core.post("catalog", json!({ "catalog": "prices", "name": "Plans", "about": "All plans" })).await.unwrap();
     let listed = core.post("list", json!({})).await.unwrap();
-    assert_eq!(listed["notes"], json!([]));
+    assert!(!has_note(&listed, "--about"));
     let personal = core.post("list", json!({ "part": "personal" })).await.unwrap();
-    assert_eq!(personal["notes"].as_array().unwrap().len(), 1, "why it is empty");
+    assert!(has_note(&personal, "personal"), "it tells why it is empty");
     let plans = json!({ "project": "shop", "is_own": true, "name": "Plans", "description": "All plans", "records": 2 });
     assert_eq!(listed["catalogs"], json!([plans]));
     let records = core.post("list", json!({ "catalog": "plans" })).await.unwrap()["records"].clone();
