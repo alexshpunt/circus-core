@@ -56,7 +56,7 @@ async fn history_of_a_long_chat_is_whole_and_not_in_memory() {
     let opened = first.request(1, "session/new", json!({ "cwd": std::env::temp_dir() })).await;
     let session = opened["sessionId"].as_str().unwrap();
     prompt(&first, 2, session, &format!("just past {MESSAGES} {MESSAGE_BYTES}")).await;
-    first.wait_until_idle().await;
+    first.wait_for(|record| record["native"]["type"] == "agent_settled").await;
     first.agent.leave().await;
 
     forget_peak();
