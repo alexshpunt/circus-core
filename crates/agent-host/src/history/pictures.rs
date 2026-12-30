@@ -94,21 +94,18 @@ impl Store {
                 change
                     .prepare_cached("UPDATE items SET item = ?4 WHERE agent = ?1 AND session = ?2 AND key = ?3")?
                     .execute(params![of.agent, of.session, key, item.update.to_string()])?;
+                // The next replay must compare all items, because the agent can bring the pictures back.
+                change
+                    .prepare_cached("DELETE FROM cursor_marks WHERE agent = ? AND session = ?")?
+                    .execute(params![of.agent, of.session])?;
             }
             change.commit()?;
         }
-        let mut database = self.database();
-        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let is_closed = change.execute(
+        self.database().execute(
             "UPDATE without_pictures SET is_clean = 1 WHERE agent = ? AND session = ?",
             params![of.agent, of.session],
-        )? > 0;
-        if is_closed {
-            // The next replay must compare all items, because the agent can bring the pictures back.
-            change
-                .execute("DELETE FROM cursor_marks WHERE agent = ? AND session = ?", params![of.agent, of.session])?;
-        }
-        Ok(change.commit()?)
+        )?;
+        Ok(())
     }
 }
 
