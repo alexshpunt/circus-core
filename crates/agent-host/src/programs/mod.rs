@@ -40,10 +40,10 @@ enum Program {
     Websearch,
 }
 
-/// Where the host runs. WSL is a Linux that can start the programs of Windows.
+/// Where the host runs. From WSL and Windows it reaches the windows of the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum System {
-    Wsl,
+    WindowsOrWsl,
     Other,
 }
 
@@ -88,14 +88,19 @@ impl Program {
 
 impl System {
     pub fn here() -> Self {
+        if cfg!(windows) {
+            return Self::WindowsOrWsl;
+        }
         let release = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
-        if release.to_lowercase().contains("microsoft") { Self::Wsl } else { Self::Other }
+        if release.to_lowercase().contains("microsoft") { Self::WindowsOrWsl } else { Self::Other }
     }
 
     /// The large downloads of the browser come last.
     const fn programs(self) -> &'static [Program] {
         match self {
-            Self::Wsl => &[Program::GitHub, Program::Linear, Program::Websearch, Program::Desktop, Program::Browser],
+            Self::WindowsOrWsl => {
+                &[Program::GitHub, Program::Linear, Program::Websearch, Program::Desktop, Program::Browser]
+            }
             Self::Other => &[Program::GitHub, Program::Linear, Program::Websearch, Program::Browser],
         }
     }
@@ -121,7 +126,9 @@ impl Programs {
     }
 
     fn command(&self, program: Program) -> PathBuf {
-        self.folder.join(COMMANDS).join(program.name())
+        // install.mjs writes a script for Node.js there.
+        let ending = if cfg!(windows) { ".mjs" } else { "" };
+        self.folder.join(COMMANDS).join(format!("{}{ending}", program.name()))
     }
 
     /// Installs all programs and tries again after a failure. `changed` runs after each one.
@@ -198,5 +205,6 @@ impl Programs {
 }
 
 fn can_install() -> bool {
-    cfg!(all(target_os = "linux", target_arch = "x86_64")) && env::var_os(OFF).is_none_or(|value| value.is_empty())
+    let is_built_for = cfg!(all(any(target_os = "linux", windows), target_arch = "x86_64"));
+    is_built_for && env::var_os(OFF).is_none_or(|value| value.is_empty())
 }

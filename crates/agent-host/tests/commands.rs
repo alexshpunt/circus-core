@@ -496,7 +496,10 @@ async fn a_program_of_circus_that_is_not_installed_tells_why() {
     fs::write(bin.join("linear.failed"), "no space").unwrap();
     assert!(home.failure("linear").await.1.contains("no space"));
 
-    fs::write(bin.join("linear"), "").unwrap();
-    let Outcome::Program { file, .. } = home.run("linear").await else { panic!("it is there") };
-    assert_eq!(file, bin.join("linear"));
+    let command = bin.join(if cfg!(windows) { "linear.mjs" } else { "linear" });
+    fs::write(&command, "").unwrap();
+    let Outcome::Program { file, args, .. } = home.run("linear").await else { panic!("it is there") };
+    // On Windows, Node.js runs the command.
+    let started = args.first().map_or(file, PathBuf::from);
+    assert_eq!(started, command);
 }

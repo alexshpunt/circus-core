@@ -1,6 +1,6 @@
 // The installer of the programs for the agents. tests/programs.rs runs this.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,8 +12,8 @@ import { setTimeout } from "node:timers/promises";
 
 // The installer reads the home folder when it loads.
 const home = mkdtempSync(join(tmpdir(), "circus-home-"));
-process.env.HOME = home;
-const { download, installChrome } = await import("../src/programs/install.mjs");
+process.env[process.platform === "win32" ? "USERPROFILE" : "HOME"] = home;
+const { download, installChrome, writeCommand } = await import("../src/programs/install.mjs");
 test.after(() => rmSync(home, { recursive: true }));
 
 test("a file with another checksum does not stay, and a good one is not downloaded again", async (t) => {
@@ -63,7 +63,7 @@ test("the installer and what it started end with the host", async () => {
   const code = `import { endWithHost } from ${installer};
     import { spawn } from "node:child_process";
     endWithHost();
-    console.log(spawn("sleep", ["60"]).pid);`;
+    console.log(spawn(process.execPath, ["--eval", "setTimeout(() => {}, 60_000)"]).pid);`;
   const child = spawn(process.execPath, ["--input-type=module", "--eval", code], { detached: true });
   const [printed] = await once(child.stdout, "data");
   child.stdin.end();
@@ -80,7 +80,41 @@ test("the installer and what it started end with the host", async () => {
   assert.equal(isThere(), false);
 });
 
-test("a Chrome that an interrupted install left is replaced, and one of the user stays", async () => {
+test("a command gives the program its settings and every word of the caller", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "circus Мои 'программы' "));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const isWindows = process.platform === "win32";
+  const fileOf = (name) => join(folder, isWindows ? `${name}.mjs` : name);
+  const script = join(folder, "tool.js");
+  const own = ["OWN", "GIVEN", "FROM", "LAST"];
+  const code = `const { env, argv } = process;
+    console.log(JSON.stringify([${JSON.stringify(own)}.map((name) => env[name]), argv.slice(2), env.PATH.endsWith("last")]));
+    process.exitCode = 7;`;
+  writeFileSync(script, code);
+  await writeCommand(fileOf("inner"), {
+    env: { OWN: "it's" },
+    defaults: { GIVEN: ["no"], FROM: ["$OTHER", "no"], LAST: ["$NOTHING", "end"] },
+    lastInPath: "last",
+    script,
+  });
+  await writeCommand(fileOf("outer"), { start: fileOf("inner") });
+  await writeCommand(fileOf("program"), { env: { OWN: "mine" }, start: process.execPath });
+
+  const started = (name, words) => {
+    const [file, first] = isWindows ? [process.execPath, [fileOf(name)]] : [fileOf(name), []];
+    const env = { ...process.env, GIVEN: "caller", OTHER: "other" };
+    const { status, stdout, stderr } = spawnSync(file, [...first, ...words], { env, encoding: "utf8" });
+    assert.equal(status, 7, stderr);
+    return JSON.parse(stdout);
+  };
+  const words = ["two\nlines", '"q" %PATH% $HOME', "", "Привет"];
+  assert.deepEqual(started("outer", words), [["it's", "caller", "other", "end"], words, true]);
+  assert.deepEqual(started("program", [script, ...words]), [["mine", "caller", null, null], words, false]);
+});
+
+// The stand-in for agent-browser is a script of the shell.
+const needsShell = { skip: process.platform === "win32" };
+test("a Chrome that an interrupted install left is replaced, and one of the user stays", needsShell, async () => {
   const chrome = join(home, ".agent-browser/browsers/chrome-1/chrome");
   const unpack = (text) => {
     mkdirSync(join(chrome, ".."), { recursive: true });

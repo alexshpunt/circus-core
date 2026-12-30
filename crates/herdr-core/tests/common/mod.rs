@@ -154,12 +154,21 @@ impl Session {
         (out.status.code().unwrap_or(-1), err)
     }
 
+    pub fn state(&self) -> PathBuf {
+        self.root.join("state/herdr-core/test")
+    }
+
     pub fn socket(&self) -> PathBuf {
         self.root.join("run/herdr-core/test.sock")
     }
 
     pub fn connect_ok(&self) -> bool {
         UnixStream::connect(self.socket()).is_ok()
+    }
+
+    /// Calls a method of a running core that has no command. Gives the whole message.
+    pub fn ask(&self, method: &str, params: Value) -> Value {
+        self.connect().call(1, method, params)
     }
 
     /// A raw plain-mode connection to an already running core.

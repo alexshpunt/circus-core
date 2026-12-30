@@ -439,6 +439,10 @@ mod windows_exec;
 #[cfg(windows)]
 pub use windows_exec::*;
 #[cfg(windows)]
+mod windows_in_place;
+#[cfg(windows)]
+pub use windows_in_place::run_in_place;
+#[cfg(windows)]
 mod windows_env;
 #[cfg(windows)]
 mod windows_foreground;

@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 type Context = { terminal: string | null };
-type Program = { file: string; env?: Record<string, string> };
+type Program = { file: string; args?: string[]; env?: Record<string, string> };
 type Core = {
   addProgram(name: string, program: { description: string; start(context: Context): Promise<Program> }): void;
   ownChat(context: Context): Promise<{ agent: string; session: string } | null>;
@@ -18,24 +18,24 @@ export default function programs(core: Core) {
   core.addProgram("browser", {
     description: "Use web pages in a browser of your own",
     start: async (context) => ({
-      file: await installed("browser"),
+      ...(await installed("browser")),
       env: await ownSession(core, context, "AGENT_BROWSER_SESSION"),
     }),
   });
   core.addProgram("desktop", {
     description: "Use the windows of the programs on the Windows desktop of the user",
     start: async (context) => ({
-      file: await installed("desktop"),
+      ...(await installed("desktop")),
       env: await ownSession(core, context, "DESKTOP_AXI_SESSION"),
     }),
   });
   core.addProgram("github", {
     description: "Work with GitHub under the account that the user selected",
-    start: async () => ({ file: await installed("github") }),
+    start: () => installed("github"),
   });
   core.addProgram("linear", {
     description: "Work with the tasks and documents of Linear",
-    start: async () => ({ file: await installed("linear") }),
+    start: () => installed("linear"),
   });
 }
 
@@ -45,10 +45,14 @@ async function ownSession(core: Core, context: Context, variable: string): Promi
   return chat ? { [variable]: chat.session } : {};
 }
 
-/** The path of a program. It throws the reason if the program is not there. */
-export async function installed(name: string) {
+/** How to start a program. It throws the reason if the program is not there. On Windows, Node.js runs its command. */
+export async function installed(name: string): Promise<Program> {
   const file = join(PROGRAMS, name);
-  if (existsSync(file)) return file;
+  if (process.platform === "win32") {
+    if (existsSync(`${file}.mjs`)) return { file: process.execPath, args: [`${file}.mjs`] };
+  } else if (existsSync(file)) {
+    return { file };
+  }
   const reason = await readFile(`${file}.failed`, "utf8").catch(() => undefined);
   throw reason === undefined
     ? unavailable(`hc ${name} is not installed yet`, "Circus installs it in the background after its start. Try again in some minutes")
