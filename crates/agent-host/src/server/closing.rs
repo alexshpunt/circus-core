@@ -1,5 +1,5 @@
-//! The end of a helper that its owner needs no more. The agent asks for it with `hc agents close`. The conversation of
-//! the helper goes too, and only the agent keeps its own copy of the session.
+//! The end of a helper that its owner needs no more. The agent asks for it with `hc agents close`. The chat of
+//! the helper leaves the windows, and its history stays.
 
 use std::{sync::Arc, time::Duration};
 

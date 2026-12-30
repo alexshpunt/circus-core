@@ -61,7 +61,14 @@ pub async fn add(
     let agent = of.agent.clone();
     let params = json!({ "sessionId": of.session, "entries": [entry] });
     let (store, new) = (host.store.clone(), entry.clone());
-    if !waiting(move || store.keep_entries(of.conversation(), &[new])).await? {
+    let is_kept = waiting(move || {
+        let is_open = !store.is_closed(of.conversation())?;
+        if is_open {
+            store.keep_entries(of.conversation(), &[new])?;
+        }
+        anyhow::Ok(is_open)
+    });
+    if !is_kept.await? {
         return Err(Failure::refused("The chat is closed"));
     }
     let message = json!({ "jsonrpc": "2.0", "method": ENTRIES, "params": params });

@@ -32,9 +32,9 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   waits for one for 30 minutes. A helper that is done while a program of it still runs, such as a server, writes
   `Status: done` on a line of its answer, and you hear of it at once.
 - `hc agents close <t>` ends a helper that you need no more, with its own helpers, and takes their chats away from
-  Circus. It works for a helper that ended already too. The conversation is gone there, and only the agent keeps its
-  session. The command refuses the helper of another agent, a chat that no agent started and a helper with which a
-  person talks. One such chat under the helper stops the whole command, before anything ends.
+  Circus. It works for a helper that ended already too. The history of the conversation stays, but no window shows the
+  chat. The command refuses the helper of another agent, a chat that no agent started and a helper with which a person
+  talks. One such chat under the helper stops the whole command, before anything ends.
 - A helper that you started ends with you, and `hc kill <t>` ends it with its own helpers. Their chats stay in the
   windows, and a message there wakes them. One that you claimed stays.
 - `hc agents last <t>` prints the last answer whole, up to 20,000 characters. The record of `hc get` and `hc ls` has
