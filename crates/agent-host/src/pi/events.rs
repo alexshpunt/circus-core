@@ -12,7 +12,7 @@ use super::{
     tools,
 };
 use crate::convert::{
-    meta::{CUSTOM_TYPE, DURATION, FROM_EXTENSION, PARENT_CALL, add_meta},
+    meta::{COMPACTION_REASON, CUSTOM_TYPE, DURATION, FROM_EXTENSION, PARENT_CALL, TOKENS_BEFORE, add_meta},
     notice,
     sink::INTERNAL_ERROR,
     text_block,
@@ -21,6 +21,8 @@ use crate::convert::{
 /// What the ID of the cursor after an answer starts with. The rest is an entry. The ID of a cursor before a message of the
 /// user is only its entry.
 pub const AFTER_ENTRY: &str = "after:";
+/// The reason of a compaction that something asked for: the user or an extension.
+pub const MANUAL: &str = "manual";
 const HIDDEN_MESSAGE: &str = "The extension hides this message";
 /// The bridge stores an entry of this type before each message that an extension writes in the name of the user.
 const EXTENSION_MESSAGE: &str = "circus:extension-message";
@@ -124,7 +126,7 @@ impl Translator {
             "tool_execution_start" => self.start_call(event).into(),
             "tool_execution_update" => tools::with_output(text(&event["toolCallId"]), &event["partialResult"]).into(),
             "tool_execution_end" => self.end_call(event).into(),
-            "compaction_start" => Updates(self.start_compaction()),
+            "compaction_start" => Updates(self.start_compaction(event)),
             "compaction_end" => Updates(self.end_compaction(event)),
             "auto_retry_start" | "summarization_retry_scheduled" => retry_notice(event).into(),
             "auto_retry_end" if event["success"] == false => {
@@ -177,6 +179,11 @@ impl Translator {
     /// Whether Pi compacts the conversation now. It refuses a prompt then.
     pub fn compacts(&self) -> bool {
         self.compacts
+    }
+
+    /// The ID of the compaction that runs now, or of the last one.
+    pub fn compaction(&self) -> &str {
+        &self.compaction
     }
 
     /// Whether a prompt is safe in Pi now. While Pi settles, it puts a prompt aside without an answer, and loses it if
@@ -498,16 +505,21 @@ impl Translator {
         update
     }
 
-    fn start_compaction(&mut self) -> Vec<Value> {
+    fn start_compaction(&mut self, event: &Value) -> Vec<Value> {
         let was_running = self.is_running();
         self.compacts = true;
         // The next host can read this event again, and the ID has to stay the same.
         self.compaction = self.ids.unique(format!("compaction-{}", self.current_message));
-        let mut updates = vec![json!({
+        let mut update = json!({
             "sessionUpdate": "compaction_update",
             "compactionId": self.compaction,
             "status": "in_progress",
-        })];
+        });
+        // Pi says `manual` for an extension too. The session knows whether the user asked.
+        if event["reason"] != MANUAL {
+            add_meta(&mut update, COMPACTION_REASON, &event["reason"]);
+        }
+        let mut updates = vec![update];
         if !was_running {
             updates.insert(0, self.state());
         }
@@ -519,7 +531,7 @@ impl Translator {
         let id = &self.compaction;
         let mut updates = Vec::new();
         if let Some(summary) = event["result"]["summary"].as_str() {
-            updates.push(completed_compaction(id, summary));
+            updates.push(completed_compaction(id, summary, &event["result"]["tokensBefore"]));
         } else {
             let mut update = json!({
                 "sessionUpdate": "compaction_update",
@@ -540,13 +552,15 @@ impl Translator {
     }
 }
 
-pub fn completed_compaction(id: &str, summary: &str) -> Value {
-    json!({
+pub fn completed_compaction(id: &str, summary: &str, tokens_before: &Value) -> Value {
+    let mut update = json!({
         "sessionUpdate": "compaction_update",
         "compactionId": id,
         "status": "completed",
         "summary": [text_block(summary)],
-    })
+    });
+    add_meta(&mut update, TOKENS_BEFORE, tokens_before);
+    update
 }
 
 pub fn extension_message(id: &str, content: &Value, custom_type: &Value) -> Value {
@@ -616,4 +630,24 @@ fn merge(target: &mut Value, fields: &Value) {
 
 fn text(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_compaction_tells_its_reason_and_a_manual_one_does_not_name_the_user() {
+        let reason = |event: Value| {
+            let Translation::Updates(updates) = Translator::new(PathBuf::new()).translate(&event) else {
+                panic!("a compaction has updates");
+            };
+            updates.last().unwrap()["_meta"][COMPACTION_REASON].clone()
+        };
+        let start = |reason: &str| json!({ "type": "compaction_start", "reason": reason });
+        assert_eq!(reason(start("threshold")), "threshold");
+        assert_eq!(reason(start("overflow")), "overflow");
+        assert_eq!(reason(start("manual")), Value::Null);
+        assert_eq!(reason(json!({ "type": "compaction_start" })), Value::Null);
+    }
 }
