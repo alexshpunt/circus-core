@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::{Failure, Host, SessionName};
 use crate::{
     connection::Connection,
-    history::Conversation,
+    history::{About, ClosedChat, Conversation, Owner},
     keeper::{Knock, Member},
     waiting::waiting,
 };
@@ -39,6 +39,11 @@ pub(super) async fn list(State(host): State<Arc<Host>>) -> Result<Json<Vec<Sessi
     Ok(Json(closed.map(|(agent, session)| SessionName { agent, session }).collect()))
 }
 
+/// For the search of the user, which also finds a chat that no window shows any more.
+pub(super) async fn tell(State(host): State<Arc<Host>>) -> Result<Json<Vec<ClosedChat>>, Failure> {
+    Ok(Json(waiting(move || host.store.closed_chats()).await?))
+}
+
 /// Answers with the helper and all helpers under it.
 pub async fn close(State(host): State<Arc<Host>>, Json(wanted): Json<Wanted>) -> Result<Json<Vec<Closed>>, Failure> {
     Ok(Json(host.close_helper(&wanted).await?))
@@ -58,11 +63,20 @@ impl Host {
             if keepers.has_unread(&chat.session) {
                 read_rest(&connection, chat).await;
             }
+            // The files of the chat go away with it.
+            let about = About {
+                title: keepers.chat_in(&member.terminal).and_then(|chat| chat.title),
+                folder: Some(chat.folder.clone()),
+                owner: owner
+                    .as_deref()
+                    .and_then(|terminal| keepers.session_in(terminal))
+                    .map(|Knock { agent, session, .. }| Owner { agent, session }),
+            };
             keepers.end_for(owner.as_deref().expect("each member has an owner"), member).await?;
             connection.ask("session/close", json!({ "sessionId": chat.session }), CLOSE_LIMIT).await?;
             keepers.forget(&chat.session).await?;
             let (store, agent, session) = (self.store.clone(), chat.agent.clone(), chat.session.clone());
-            waiting(move || store.close(Conversation { agent: &agent, session: &session })).await?;
+            waiting(move || store.close(Conversation { agent: &agent, session: &session }, &about)).await?;
             self.announce_helper(&chat.agent, &chat.session)?;
         }
         let closed = family.into_iter().map(|Member { chat, terminal, .. }| Closed {
