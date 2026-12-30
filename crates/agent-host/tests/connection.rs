@@ -5,6 +5,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 use agent_host::{
     agents::{AgentSpec, Protocol},
     connection::Connection,
+    context::Source,
     history::Store,
     journal::Journal,
     schema::Schema,
@@ -13,7 +14,7 @@ use agent_host::{
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout};
 
-use common::records;
+use common::{Run, records};
 
 const FAKE_AGENT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-agent.mjs");
 const PATIENCE: Duration = Duration::from_secs(15);
@@ -107,4 +108,29 @@ async fn agent_that_ignores_the_stop_is_killed() {
     timeout(PATIENCE, agent.stop()).await.expect("the process ends");
     assert!(asked.elapsed() >= Duration::from_secs(5));
     assert!(!agent.is_alive());
+}
+
+#[tokio::test]
+async fn context_comes_from_the_transcript_of_an_open_session() {
+    const SESSION: &str = "00000000-0000-4000-8000-000000000001";
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("transcripts");
+    let agent = AgentSpec::new("fake", "Fake", Protocol::AcpV2, &["node", FAKE_AGENT, SESSION]);
+    let run = Run::start_agent("context", agent.telling_context(Source::ClaudeTranscripts(folder.clone()))).await;
+    std::fs::create_dir_all(folder.join("-shop")).unwrap();
+    let message = json!({ "role": "user", "content": "Fix the shop" });
+    let rows = [
+        json!({ "type": "api-request-shape", "shapeHash": "s", "shape": { "system": [], "tools": [] } }),
+        json!({ "type": "api-request-blob", "hash": "m", "message": message }),
+        json!({ "type": "api-request", "id": "r", "tail": ["m"], "shapeHash": "s", "querySource": "sdk" }),
+        json!({ "type": "assistant", "requestRef": "r",
+            "message": { "role": "assistant", "id": "a", "content": "Done", "usage": { "input_tokens": 40, "output_tokens": 2 } } }),
+    ];
+    let lines: String = rows.iter().map(|row| format!("{row}\n")).collect();
+    std::fs::write(folder.join("-shop").join(format!("{SESSION}.jsonl")), lines).unwrap();
+
+    assert_eq!(run.agent.context(SESSION).await.unwrap(), None, "the session is not open");
+    run.request(1, "session/new", json!({ "cwd": run.folder })).await;
+    let report = run.agent.context(SESSION).await.unwrap().unwrap();
+    assert_eq!((&report["used"], &report["parts"][0]["items"][0]["text"]), (&json!(42), &json!("Fix the shop")));
+    run.agent.stop().await;
 }

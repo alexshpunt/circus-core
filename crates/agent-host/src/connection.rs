@@ -251,7 +251,7 @@ impl Connection {
     /// What fills the context of an open session, see the protocol. `None` if its agent tells only the total.
     pub async fn context(&self, session: &str) -> Result<Option<Value>> {
         match &self.peer {
-            Peer::Acp(_) => Ok(None),
+            Peer::Acp(agent) => agent.context(session).await,
             Peer::Pi(pi) => pi.context(session).await.map_err(|failure| anyhow!("{failure}")),
         }
     }

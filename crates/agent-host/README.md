@@ -51,6 +51,7 @@ The journal and the history hold your real messages. The errors of the host are 
 | [keeper](./src/keeper) | Keeps an agent and its last output while no host runs |
 | [terminal](./src/terminal) | What the terminal of a session shows and takes: the status, the title, the text and the typed messages |
 | [acp](./src/acp) | Runs the processes of an agent that speaks ACP and shows them to the interface as one agent |
+| [context](./src/context) | Reads [what fills the context](./protocol/README.md#what-fills-the-context) of an agent that does not tell it. Each agent has a reader, and `AgentSpec` names it |
 | [pi](./src/pi) | Converts Pi RPC to ACP v2 |
 | [acp_v1](./src/acp_v1) | Converts ACP v1 to v2 |
 | [convert](./src/convert) | What both converters use: [diffs](./src/convert/patch.rs) and [sink.rs](./src/convert/sink.rs), which passes the results on, each with the record that caused it |
@@ -115,7 +116,7 @@ Agents can use five programs without an install by the user, as commands of `hc`
 
 ### History
 
-The host writes each message, call and compaction to a SQLite file as the agent tells it. It never reads the session files of the agents.
+The host writes each message, call and compaction to a SQLite file as the agent tells it. It never reads the session files of the agents. Only the [context](./src/context) comes from them.
 
 When the interface asks for a replay, the agent tells its conversation to the host. The host [merges](./src/history/merge.rs) it with the file and sends the last part of the result:
 

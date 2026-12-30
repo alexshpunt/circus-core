@@ -2,8 +2,10 @@
 import readline from 'node:readline';
 
 const behavior = process.argv[2];
+// Claude Code names its sessions with a UUID, and its transcripts too.
+const session = /^[0-9a-f-]{36}$/.test(behavior) ? behavior : 's1';
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
-const update = (update) => send({ method: 'session/update', params: { sessionId: 's1', update } });
+const update = (update) => send({ method: 'session/update', params: { sessionId: session, update } });
 
 let isOpen = false;
 const answers = {
@@ -14,7 +16,7 @@ const answers = {
   }),
   'session/new': () => {
     isOpen = true;
-    return { sessionId: 's1' };
+    return { sessionId: session };
   },
   // Like Claude Code, it knows its limits only with a session.
   'quota/status': () => ({ pools: isOpen ? [{ poolId: 'plan', state: 'available', meters: [] }] : [] }),
