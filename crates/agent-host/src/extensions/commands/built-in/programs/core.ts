@@ -8,6 +8,8 @@ type Context = { terminal: string | null };
 type Program = { file: string; args?: string[]; env?: Record<string, string> };
 type Core = {
   addProgram(name: string, program: { description: string; start(context: Context): Promise<Program> }): void;
+  host(method: string, path: string): Promise<unknown>;
+  ownAgent(context: Context): Promise<string | null>;
   ownChat(context: Context): Promise<{ agent: string; session: string } | null>;
 };
 
@@ -35,7 +37,7 @@ export default function programs(core: Core) {
     description: "Use the windows of the programs on the Windows desktop of the user",
     start: async (context) => ({
       ...(await installed("desktop")),
-      env: await ownSession(core, context, "DESKTOP_AXI_SESSION"),
+      env: { ...(await ownSession(core, context, "DESKTOP_AXI_SESSION")), ...(await ownName(core, context)) },
     }),
   });
   core.addProgram("github", {
@@ -52,6 +54,21 @@ export default function programs(core: Core) {
 async function ownSession(core: Core, context: Context, variable: string): Promise<Record<string, string>> {
   const chat = await core.ownChat(context);
   return chat ? { [variable]: chat.session } : {};
+}
+
+/** The desktop shows people which chat works there. A chat can get a new title, so each command tells it. */
+async function ownName(core: Core, context: Context): Promise<Record<string, string>> {
+  const terminal = await core.ownAgent(context);
+  if (!terminal) return {};
+  const number = { DESKTOP_AXI_NUMBER: terminal };
+  try {
+    const { title } = (await core.host("GET", `/terminals/${encodeURIComponent(terminal)}/chat`)) as { title: string | null };
+    return title ? { ...number, DESKTOP_AXI_TITLE: title } : number;
+  } catch (error) {
+    // An agent that somebody started by hand has no chat.
+    if ((error as { status?: number }).status === 404) return number;
+    throw error;
+  }
 }
 
 /** How to start a program. It throws the reason if the program is not there. On Windows, Node.js runs its command. */
