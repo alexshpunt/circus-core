@@ -7,6 +7,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use serde_json::Value;
 
 use super::{Program, Programs, can_install};
 use crate::platform;
@@ -43,6 +44,17 @@ impl Program {
         }
     }
 
+    pub(super) fn adapter_of(agent: &str) -> Option<Self> {
+        ALL.into_iter().find(|adapter| adapter.agent().is_some_and(|(id, _)| id == agent))
+    }
+
+    /// Where install.mjs puts the packages, with the version of the adapter in the name.
+    pub(super) fn package_folder(self) -> Option<String> {
+        let list: Value = serde_json::from_str(self.packages()?.list).ok()?;
+        let version = list["dependencies"][format!("@agentclientprotocol/{}", self.name())].as_str()?;
+        Some(format!("{}-{version}", self.name()))
+    }
+
     /// Whether the user has the agent, but not its adapter.
     pub(super) fn is_wanted(self) -> bool {
         let is_there = |name| platform::find_program(name).is_some();
@@ -62,8 +74,7 @@ impl Program {
 
 /// The adapter of the user for this agent. It has an agent inside, so a chat works also without the program of the agent.
 pub fn of_user(agent: &str) -> Option<PathBuf> {
-    let adapter = ALL.into_iter().find(|adapter| adapter.agent().is_some_and(|(id, _)| id == agent))?;
-    platform::find_program(adapter.name())
+    platform::find_program(Program::adapter_of(agent)?.name())
 }
 
 impl Programs {

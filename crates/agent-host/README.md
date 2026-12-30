@@ -130,6 +130,7 @@ Agents can use six programs without an install by the user, as commands of `hc`.
 
 Codex and Claude Code speak no ACP, so a program stands between them and the host. An adapter of the user in `PATH` comes first. If there is none, the host installs its own one with the same installer as the programs above ([adapters.rs](./src/programs/adapters.rs)).
 
+- **The chats run the agent inside of the adapter**, not the program of the user, so the versions can differ. `/installs?versions=true` tells both: `version` and `chat_version` ([bundled.rs](./src/programs/bundled.rs)).
 - **Only for an agent that is there**, because each adapter brings its agent: 170 MB to download and 400 MB on the disk. The host installs it after its start, or when the first chat needs it. That chat waits. After a failure it tells the reason, and the next start of the agent tries again.
 - **The versions are fixed.** [adapters](./src/programs/adapters) has the lists of npm with a hash for each package, and no package runs a script. For a new version, change `package.json`, run `npm install --package-lock-only` next to it, and change the name of the folder in `install.mjs`.
 - **The names** on npm begin with `@agentclientprotocol/`. The packages without it are from other people.
