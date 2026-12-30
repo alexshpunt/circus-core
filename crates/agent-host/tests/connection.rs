@@ -49,6 +49,20 @@ async fn wait_for(journal: &Journal, matches: impl Fn(&Value) -> bool) -> Value 
 }
 
 #[tokio::test]
+async fn agent_learns_that_it_can_suggest_the_next_message() {
+    let Fixture { journal, started } = start("suggests").await;
+    let agent = started.unwrap();
+    let prompt = json!({ "sessionId": "s1", "prompt": [{ "type": "text", "text": "Hi" }] });
+    agent.send(json!({ "jsonrpc": "2.0", "id": 7, "method": "session/prompt", "params": prompt })).unwrap();
+    let told = wait_for(&journal, |record| {
+        record["message"]["params"]["update"]["sessionUpdate"] == "prompt_suggestions_update"
+    })
+    .await;
+    assert!(told.get("problems").is_none(), "{told}");
+    agent.stop().await;
+}
+
+#[tokio::test]
 async fn journal_holds_both_directions_and_the_schema_problems() {
     let Fixture { journal, started } = start("answers").await;
     let agent = started.unwrap();

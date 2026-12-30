@@ -310,8 +310,12 @@ impl Connection {
         let params = json!({
             "protocolVersion": PROTOCOL_VERSION,
             "info": { "name": env!("CARGO_PKG_NAME"), "title": "Circus", "version": env!("CARGO_PKG_VERSION") },
-            // The cursors are the places where the user can fork a conversation or go back to.
-            "capabilities": { "elicitation": { "form": {}, "url": {} }, "session": { "cursors": {}, "rewind": {} } },
+            // An agent sends some messages only to a client that announces them. The cursors are the places where the user
+            // can fork a conversation or go back to. The prompt suggestions stand above the message field.
+            "capabilities": {
+                "elicitation": { "form": {}, "url": {} },
+                "session": { "cursors": {}, "rewind": {}, "promptSuggestions": {} },
+            },
         });
         let answer = self.ask("initialize", params, HANDSHAKE_LIMIT).await?;
         let name = &self.agent.name;
