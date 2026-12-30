@@ -1,6 +1,7 @@
-//! The list of projects and chats, which all windows and apps on this computer share. The host does not understand the
-//! fields and the parts of a row, so an older host keeps what a newer app writes.
+//! The list of projects and chats, which all windows and apps on this computer share. The host understands only
+//! one field, `private` of a project, and keeps all others as they are, so an older host keeps what a newer app writes.
 
+mod access;
 mod edit;
 mod file;
 mod log;
@@ -13,7 +14,10 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub use self::merge::{Copy, Import};
+pub use self::{
+    access::{Access, Caller, Chat, LEFT_OUT, View},
+    merge::{Copy, Import},
+};
 use self::{
     edit::{Change, Edit, Fields},
     file::Rows,

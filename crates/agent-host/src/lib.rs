@@ -12,6 +12,7 @@ pub mod convert;
 mod entries;
 pub mod extensions;
 pub mod history;
+pub mod installs;
 pub mod journal;
 mod json_line;
 pub mod keeper;

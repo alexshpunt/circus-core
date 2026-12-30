@@ -92,6 +92,11 @@ impl Keepers {
 
     /// Starts the shell of the user in the folder. A second request with the same ID starts nothing.
     pub async fn start_shell(&self, id: &str, chat: &str, folder: &Path) -> Result<ListedShell> {
+        self.run_in_shell(id, chat, folder, &[]).await
+    }
+
+    /// The same for one command in place of the shell.
+    pub async fn run_in_shell(&self, id: &str, chat: &str, folder: &Path, command: &[String]) -> Result<ListedShell> {
         // Two terminals that start at once must not get the same number.
         let _turn = self.shell_starts.lock().await;
         if !self.knows_terminals() {
@@ -105,7 +110,7 @@ impl Keepers {
         let is_free = |number: &usize| own.iter().all(|shell| shell.number != *number);
         let number = (1..).find(is_free).expect("the list has an end");
         let shell = Shell { id: id.to_owned(), chat: chat.to_owned(), number, started: Timestamp::now() };
-        self.core.run_shell((Shell::LABEL, &serde_json::to_string(&shell)?), folder).await?;
+        self.core.run_shell((Shell::LABEL, &serde_json::to_string(&shell)?), folder, command).await?;
 
         // The window attaches at once, so the terminal must be known.
         let mut shells = self.shells.follow();

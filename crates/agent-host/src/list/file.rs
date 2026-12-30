@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 use jiff::Timestamp;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
 use crate::safe_file::Content;
@@ -49,6 +49,12 @@ const TABLES: &str = "
         PRIMARY KEY (import, old)
     ) STRICT;
 ";
+/// What a removed row was. An older host writes only its ID, and then these are empty.
+const REMOVED_COLUMNS: &str = "
+    ALTER TABLE removed ADD COLUMN parent TEXT;
+    ALTER TABLE removed ADD COLUMN identity TEXT;
+    ALTER TABLE removed ADD COLUMN private INTEGER;
+";
 /// The lost changes after a backup had numbers too. The next ones are at least so much higher.
 const LOST_CHANGES: i64 = 1_000_000;
 
@@ -70,6 +76,16 @@ impl Content for Rows {
         let next = params![Uuid::now_v7().to_string(), LOST_CHANGES, Timestamp::now().as_microsecond()];
         copy.execute("UPDATE about SET generation = ?, rev = max(rev + ?, ?)", next)?;
         Ok(())
+    }
+
+    fn open(&self, database: &mut Connection) -> Result<()> {
+        // Another host can do the same now.
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let find = "SELECT 1 FROM pragma_table_info('removed') WHERE name = 'private'";
+        if change.query_row(find, [], |_| Ok(())).optional()?.is_none() {
+            change.execute_batch(REMOVED_COLUMNS)?;
+        }
+        Ok(change.commit()?)
     }
 
     fn is_empty(&self, database: &Connection) -> Result<bool> {

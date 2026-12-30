@@ -1,7 +1,10 @@
 //! The adapters: programs between the host and an agent that speaks no ACP. One of the user in `PATH` comes first. If
 //! there is none, the host installs its own version, but only for an agent that is there.
 
-use std::{fs, path::Path};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail};
 
@@ -55,6 +58,12 @@ impl Program {
         fs::write(folder.join("package-lock.json"), packages.lock)?;
         Ok(())
     }
+}
+
+/// The adapter of the user for this agent. It has an agent inside, so a chat works also without the program of the agent.
+pub fn of_user(agent: &str) -> Option<PathBuf> {
+    let adapter = ALL.into_iter().find(|adapter| adapter.agent().is_some_and(|(id, _)| id == agent))?;
+    platform::find_program(adapter.name())
 }
 
 impl Programs {

@@ -5,7 +5,12 @@ mod common;
 use std::{fs, net::SocketAddr, sync::Arc, time::Duration};
 
 use agent_host::{
-    agents::Protocol, extensions::Extensions, journal::Journal, schema::Schema, server::Host, summaries::SettingsFile,
+    agents::{AgentSpec, Protocol},
+    extensions::Extensions,
+    journal::Journal,
+    schema::Schema,
+    server::Host,
+    summaries::SettingsFile,
 };
 use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
@@ -32,7 +37,7 @@ impl<'a> Window<'a> {
         let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
         let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
         let schema = Arc::new(Schema::pinned());
-        let agents = vec![hosts.agent()];
+        let agents = vec![hosts.agent(), AgentSpec { id: "codex".to_owned(), ..hosts.agent() }];
         let host =
             Arc::new(Host::new(agents, Extensions::default(), journal.clone(), schema, empty_history(), settings));
         let (listens, watches) = (host.clone(), host.clone());
@@ -173,4 +178,26 @@ async fn a_start_that_fails_tells_the_reason() {
     );
     assert_eq!(window.listed().await, Vec::new());
     assert_eq!(window.start("refused").await["number"], 1);
+}
+
+#[tokio::test]
+async fn an_install_is_a_terminal_that_runs_the_shown_command_once() {
+    let (hosts, folder) = (Hosts::new("installs", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("installs"));
+    let window = Window::open(&hosts, &folder).await;
+    // The agent of the tests has no installer.
+    let listed: Vec<Value> = serde_json::from_str(&ask(window.address, "GET", "/installs", "").await).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["id"], "codex");
+
+    let wanted = json!({ "id": Uuid::now_v7(), "folder": folder.0 }).to_string();
+    let started = ask(window.address, "POST", "/installs/codex", &wanted).await;
+    let started: Value = serde_json::from_str(&started).unwrap();
+    assert_eq!(window.listed().await, [("install:codex".to_owned(), 1)]);
+    let terminal = fs::read(hosts.terminals().join(started["id"].as_str().unwrap())).unwrap();
+    let terminal: Value = serde_json::from_slice(&terminal).unwrap();
+    assert_eq!(terminal["keep"], false);
+    assert_eq!(terminal["program"].as_array().unwrap().last(), Some(&listed[0]["command"]));
+
+    let refused = exchange(window.address, "POST", "/installs/fake", "", &wanted).await;
+    assert!(refused.contains("no installer"), "{refused}");
 }
