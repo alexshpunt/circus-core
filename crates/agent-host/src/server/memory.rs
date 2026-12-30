@@ -448,6 +448,7 @@ impl Shared {
             let steps = self.memory.steps(Some(wanted.number), MAX_STEPS)?;
             let old = steps.into_iter().find(|step| step.version == version && self.can_read(&rights, step));
             let old = old.ok_or_else(|| Failure::refused(format!("m{} has no version {version}", wanted.number)))?;
+            record.project = self.memory.catalog(&old.now.catalog)?.project;
             (record.version, record.content) = (old.version, old.now);
         }
 

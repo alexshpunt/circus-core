@@ -231,8 +231,17 @@ async fn undo_takes_back_each_kind_of_change() {
     let added = core.add("Paint", json!({})).await;
     let undone = target(&core.post("undo", added).await.unwrap());
     assert_eq!(core.find(&["paint"]).await, [""; 0]);
-    core.post("undo", undone).await.unwrap();
+    let back = target(&core.post("undo", undone).await.unwrap());
     assert_eq!(core.find(&["paint"]).await, ["Paint"]);
+
+    let place = json!({ "part": "personal", "catalog": "colors", "about": "All colors" });
+    core.post("correct", with(&back, place)).await.unwrap();
+    let old = core.post("show", back).await.unwrap();
+    assert_eq!(
+        (&old["project"], &old["catalog"]),
+        (&json!("home"), &json!("notes")),
+        "an old version has its old place"
+    );
 
     // Another record got the name meanwhile.
     let deleted = target(&core.post("delete", target(&core.show(&number).await)).await.unwrap());
