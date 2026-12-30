@@ -106,6 +106,7 @@ async fn work_from_before_the_host_comes_once_and_with_its_times() {
     let params = json!({ "sessionId": session, "prompt": prompt });
     first.request(2, "session/prompt", params).await;
     question(&first).await;
+    first.wait_for(|record| !update(record)["_meta"]["app.circus/firstKept"].is_null()).await;
     first.agent.leave().await;
     let left = Timestamp::now();
 
@@ -136,6 +137,11 @@ async fn work_from_before_the_host_comes_once_and_with_its_times() {
                 (Some("tool_call_update"), Some("in_progress")),
             ]
         );
+        let compaction = records.iter().map(update).find(|update| update["compactionId"].is_string()).unwrap();
+        let fact = |name: &str| compaction["_meta"][format!("app.circus/{name}")].clone();
+        assert_eq!((fact("tokensBefore"), fact("firstKept")), (json!(1200), json!("u100")));
+        // Pi does not store the reason, so only the history has it.
+        assert_eq!(fact("compactionReason"), if number == 2 { json!("threshold") } else { Value::Null });
         next.check_causes();
         assert!(next.problems().is_empty(), "{:#?}", next.problems());
         if number == 3 {

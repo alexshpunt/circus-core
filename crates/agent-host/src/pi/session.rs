@@ -17,7 +17,7 @@ use super::{
     backlog::{Backlog, Covered, Standing},
     config::{Config, available_commands, set_command},
     dialogs::{Dialogs, Shown},
-    events::{Translation, Translator, token_counts},
+    events::{MANUAL, Translation, Translator, token_counts},
     history,
     process::StartedPi,
     queue::{Accepted, Prompt, Queue, Withdrawal},
@@ -27,7 +27,7 @@ use super::{
 use crate::{
     agent_process::AgentProcess,
     convert::{
-        meta::{AUDIO, FOLDER},
+        meta::{AUDIO, COMPACTION_REASON, FIRST_KEPT, FOLDER, SUBSCRIPTION, add_meta},
         notice,
         sink::{Failure, INVALID_REQUEST, NOT_FOUND, Outcome, Sink},
         text_block,
@@ -61,6 +61,8 @@ struct State {
     bridge: Bridge,
     /// Whether an extension in this Pi takes voice messages.
     takes_audio: bool,
+    /// Whether the bridge says that a subscription pays the model of this Pi.
+    on_subscription: bool,
     title: Option<String>,
     /// The file that told the folder of the session.
     file: Option<String>,
@@ -116,6 +118,7 @@ impl Session {
             commands: Vec::new(),
             bridge: Bridge::default(),
             takes_audio: false,
+            on_subscription: false,
             title: None,
             file: None,
             last_entry: None,
@@ -632,11 +635,17 @@ impl Session {
         }
         let begins_answer = kind == "message_start" && record["message"]["role"] == "assistant";
 
-        let (updates, skipped, unknown) = match translation {
+        let asked = kind == "compaction_start" && record["reason"] == MANUAL && state.asked_compactions > 0;
+        let kept = record["result"]["firstKeptEntryId"].as_str().map(str::to_owned);
+
+        let (mut updates, skipped, unknown) = match translation {
             Translation::Updates(updates) => (updates, None, false),
             Translation::Skipped(reason) => (Vec::new(), Some(reason), false),
             Translation::Unknown => (Vec::new(), None, true),
         };
+        if asked && let Some(compaction) = updates.last_mut() {
+            add_meta(compaction, COMPACTION_REASON, &MANUAL.into());
+        }
         let seq = self.log_event(record, past, skipped, unknown);
         for update in updates {
             let message = (update["sessionUpdate"] == "user_message").then(|| update["messageId"].clone());
@@ -667,9 +676,10 @@ impl Session {
             }
             "compaction_end" => {
                 let session = self.clone();
+                let compaction = state.translator.compaction().to_owned();
                 tokio::spawn(async move {
-                    // After a failure, the next replay takes them back.
-                    let _ = session.take_back_cursors().await;
+                    // After a failure, the next replay takes the cursors back.
+                    let _ = session.read_compacted(&compaction, kept.as_deref()).await;
                     session.refresh(false).await;
                 });
             }
@@ -732,6 +742,13 @@ impl Session {
             if takes_audio != mem::replace(&mut state.takes_audio, takes_audio) {
                 let update = json!({ "sessionUpdate": "session_info_update", "_meta": { AUDIO: takes_audio } });
                 self.update(update, seq);
+            }
+            return;
+        }
+        if let Some(on_subscription) = subscription_told(&record) {
+            self.log_event(record, past, None, false);
+            if on_subscription != mem::replace(&mut state.on_subscription, on_subscription) {
+                tokio::spawn(self.clone().refresh(false));
             }
             return;
         }
@@ -799,7 +816,8 @@ impl Session {
 
     async fn try_refresh(&self, settled: bool) -> Result<(), Failure> {
         let stats = self.call(json!({ "type": "get_session_stats" }), None).await?;
-        self.update(usage_update(&stats.result), stats.cause);
+        let on_subscription = self.state().on_subscription;
+        self.update(usage_update(&stats.result, on_subscription), stats.cause);
         if !settled {
             return Ok(());
         }
@@ -843,13 +861,25 @@ impl Session {
         Ok(())
     }
 
-    /// An extension can move the entries from before a compaction out of the session. Pi cannot go back to them.
-    async fn take_back_cursors(&self) -> Result<(), Failure> {
+    /// Reads the entries after a compaction. They tell which message `kept` is, the first entry that stays. An extension
+    /// can also move the entries from before it out of the session, and Pi cannot go back to them.
+    async fn read_compacted(&self, compaction: &str, kept: Option<&str>) -> Result<(), Failure> {
         // A later cursor can have an entry that is not in the answer yet.
         let count = self.state().translator.count_cursors();
         let answer = self.call(json!({ "type": "get_entries" }), None).await?;
+        let entries = entries_of(&answer.result);
+        let empty = self.state().translator.empty();
+        let message = kept.and_then(|kept| history::kept_message(empty, entries, &answer.result["leafId"], kept));
+        if let Some(message) = message {
+            let update = json!({
+                "sessionUpdate": "compaction_update",
+                "compactionId": compaction,
+                "_meta": { FIRST_KEPT: message },
+            });
+            self.update(update, answer.cause);
+        }
         let mut state = self.state();
-        for lost in history::lost_cursors(&mut state.translator, count, entries_of(&answer.result)) {
+        for lost in history::lost_cursors(&mut state.translator, count, entries) {
             self.update(lost, answer.cause);
         }
         Ok(())
@@ -1025,14 +1055,24 @@ fn compact_instructions(message: &str) -> Option<&str> {
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim())
 }
 
-fn usage_update(stats: &Value) -> Value {
-    json!({
+fn usage_update(stats: &Value, on_subscription: bool) -> Value {
+    let mut update = json!({
         "sessionUpdate": "usage_update",
         "used": stats["contextUsage"]["tokens"],
         "size": stats["contextUsage"]["contextWindow"],
         "cost": { "amount": stats["cost"], "currency": "USD" },
         "cumulativeUsage": token_counts(&stats["tokens"]),
-    })
+    });
+    if on_subscription {
+        update["_meta"] = json!({ SUBSCRIPTION: true });
+    }
+    update
+}
+
+/// The bridge says it in a status line, as in [`voice`].
+fn subscription_told(request: &Value) -> Option<bool> {
+    (request["method"] == "setStatus" && request["statusKey"] == "circus:subscription")
+        .then(|| request["statusText"] == "true")
 }
 
 fn config_update(options: Vec<Value>) -> Value {

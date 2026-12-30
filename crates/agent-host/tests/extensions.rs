@@ -484,3 +484,45 @@ async fn a_recording_reaches_pi_as_a_file_when_an_extension_takes_it() {
     assert_eq!(fs::read(path).unwrap(), b"RIFF");
     fs::remove_file(path).unwrap();
 }
+
+#[tokio::test]
+async fn the_usage_tells_that_a_subscription_pays_the_new_model() {
+    let run = Run::start_agent("extensions-subscription", extended_pi()).await;
+    let session = open_session(&run, 1).await;
+    let option = json!({ "sessionId": session, "configId": "model", "type": "id", "value": "fake/large" });
+    run.send(2, "session/set_config_option", option);
+    let told = |record: &Value| record["message"]["params"]["update"]["_meta"]["app.circus/subscription"] == true;
+    let record = run.wait_for(told).await;
+    let update = &record["message"]["params"]["update"];
+    assert_eq!(update["sessionUpdate"], "usage_update");
+    assert!(update["cost"]["amount"].is_number(), "{update}");
+}
+
+#[tokio::test]
+async fn window_gets_what_fills_the_context_and_the_journal_does_not() {
+    let run = Run::start_agent("extensions-context", extended_pi()).await;
+    let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
+    let session = opened["sessionId"].as_str().unwrap();
+    let report = run.agent.context(session).await.unwrap().unwrap();
+    assert_eq!(report["parts"][0]["items"][0]["text"], "Go");
+
+    let asked = |record: &Value| {
+        record["native"]["message"].as_str().and_then(|text| text.strip_prefix("/circus-context ")).map(str::to_owned)
+    };
+    let records = run.records();
+    let order: Value = serde_json::from_str(&records.iter().find_map(asked).unwrap()).unwrap();
+    assert!(!Path::new(order["path"].as_str().unwrap()).exists(), "the file of the report stays");
+    assert!(!records.iter().any(|record| record.to_string().contains("\"parts\"")), "the journal has the report");
+
+    assert!(run.agent.context("unknown").await.is_err());
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn agent_that_tells_only_the_total_has_no_parts() {
+    // This Pi runs without the bridge, as one from before it.
+    let run = Run::start("extensions-no-context", Protocol::PiRpc, "fake-pi.mjs").await;
+    let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
+    assert_eq!(run.agent.context(opened["sessionId"].as_str().unwrap()).await.unwrap(), None);
+    run.agent.stop().await;
+}

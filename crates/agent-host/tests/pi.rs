@@ -7,6 +7,10 @@ use serde_json::{Value, json};
 
 use common::{Run, fake_agent, update};
 
+const REASON: &str = "app.circus/compactionReason";
+const TOKENS_BEFORE: &str = "app.circus/tokensBefore";
+const FIRST_KEPT: &str = "app.circus/firstKept";
+
 /// Opens a session and lets the agent work until it asks its question. Returns the session and the question.
 async fn until_question(name: &str) -> (Run, String, Value) {
     until_question_after(name, "Go").await
@@ -171,6 +175,44 @@ async fn compaction_takes_back_the_places_that_pi_does_not_have_any_more() {
 }
 
 #[tokio::test]
+async fn compaction_tells_its_reason_its_size_and_the_first_message_that_stays() {
+    let (run, session, _) = until_question("pi-compaction-facts").await;
+    // The second message with the same time has a number in its ID.
+    let prompt = json!([{ "type": "text", "text": "compact" }]);
+    run.send(3, "session/prompt", json!({ "sessionId": session, "prompt": prompt }));
+    let kept = run.wait_for(|record| !update(record)["_meta"][FIRST_KEPT].is_null()).await;
+    assert_eq!(update(&kept)["_meta"][FIRST_KEPT], "u100.2");
+
+    let records = run.records();
+    let told: Vec<_> = records.iter().map(update).filter(|update| update["compactionId"].is_string()).collect();
+    assert!(told.iter().all(|update| update["compactionId"] == told[0]["compactionId"]));
+    assert_eq!(told[0]["_meta"], json!({ REASON: "threshold" }));
+    assert_eq!(told[1]["_meta"], json!({ TOKENS_BEFORE: 1200 }));
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn only_a_compaction_that_the_user_asked_for_names_the_user() {
+    let (run, session) = open("pi-asked-compaction").await;
+    let started =
+        |record: &Value| update(record)["compactionId"].is_string() && update(record)["status"] == "in_progress";
+    run.request(2, "session/prompt", prompt(&session, "/compact")).await;
+    let asked = run.wait_for(started).await;
+    assert_eq!(update(&asked)["_meta"], json!({ REASON: "manual" }));
+    run.wait_for(|record| update(record)["status"] == "completed").await;
+
+    // Here an extension of Pi starts it.
+    let before = run.records().len();
+    run.request(3, "session/prompt", prompt(&session, "just slow")).await;
+    run.wait_for(|record| record["seq"].as_u64() > asked["seq"].as_u64() && record != &asked && started(record)).await;
+    let records = run.records();
+    let later: Vec<_> =
+        records[before..].iter().map(update).filter(|update| update["compactionId"].is_string()).collect();
+    assert!(!later.is_empty() && later.iter().all(|update| update["_meta"].is_null()), "{later:#?}");
+    run.agent.stop().await;
+}
+
+#[tokio::test]
 async fn session_goes_back_before_a_message_during_the_work() {
     // Only a Pi with the bridge can go back.
     let mut agent = fake_agent(Protocol::PiRpc, "fake-pi.mjs");
@@ -267,6 +309,10 @@ async fn change_of_the_model_never_shows_the_old_model_with_the_new_thinking() {
     };
     assert_eq!(current("model"), "fake/large");
     assert_eq!(current("thinking"), "off");
+    let models = &options.iter().find(|option| option["configId"] == "model").unwrap()["options"][0]["options"];
+    assert_eq!(models[0].get("_meta"), None);
+    let facts = json!({ "size": 272_000, "input": 1.25, "output": 10.0, "images": true });
+    assert_eq!(models[1]["_meta"]["app.circus/model"], facts);
     let records = run.records();
     let mut updates = records.iter().map(update);
     assert!(!updates.any(|update| update["sessionUpdate"] == "config_option_update"));

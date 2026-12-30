@@ -10,7 +10,7 @@ use super::{
     content::plain_text,
     events::{Translator, completed_compaction, extension_message},
 };
-use crate::convert::meta::{TIME, add_meta};
+use crate::convert::meta::{FIRST_KEPT, TIME, add_meta};
 
 const BRANCH_SUMMARY: &str = "branch_summary";
 
@@ -18,17 +18,50 @@ const BRANCH_SUMMARY: &str = "branch_summary";
 pub fn replay(translator: &mut Translator, entries: &[Value], leaf: &Value) -> Vec<Value> {
     let active = active_branch(entries, leaf);
     let mut updates = Vec::new();
+    // The active entries until now, with the message or call that each one shows.
+    let mut shown = Vec::new();
     for entry in entries {
         let mut converted = convert(translator, entry);
-        if entry["id"].as_str().is_some_and(|id| active.contains(id)) {
+        if let Some(id) = entry["id"].as_str().filter(|id| active.contains(id)) {
             for update in &mut converted {
                 add_meta(update, TIME, &entry["timestamp"]);
             }
+            if entry["type"] == "compaction" {
+                add_meta(&mut converted[0], FIRST_KEPT, &first_kept(&shown, &entry["firstKeptEntryId"]));
+            }
+            shown.push((id, message_of(entry, &converted)));
             updates.extend(converted);
         }
     }
     translator.take_lost_cursors(usize::MAX, &active);
     updates
+}
+
+/// The ID of the message or call that a user message, an answer or a result shows first. The ID of other messages can
+/// be different live.
+fn message_of(entry: &Value, updates: &[Value]) -> Value {
+    let update = if entry["type"] == "message" { updates.first() } else { None };
+    let ids = update.map(|update| [&update["messageId"], &update["toolCallId"]]);
+    ids.into_iter().flatten().find(|id| id.is_string()).cloned().unwrap_or_default()
+}
+
+/// The first message from this entry on. The entry itself can show nothing, such as a change of the model.
+fn first_kept(shown: &[(&str, Value)], entry: &Value) -> Value {
+    let kept = shown.iter().skip_while(|(id, _)| entry != id);
+    kept.map(|(_, message)| message).find(|message| !message.is_null()).cloned().unwrap_or_default()
+}
+
+/// The first message that the last compaction with this first entry kept. The event of a compaction names only the entry.
+pub fn kept_message(mut empty: Translator, entries: &[Value], leaf: &Value, first_entry: &str) -> Option<Value> {
+    let stored = entries.iter().rfind(|entry| entry["firstKeptEntryId"] == first_entry)?;
+    let id = compaction_id(stored);
+    let updates = replay(&mut empty, entries, leaf);
+    let update = updates.iter().find(|update| update["compactionId"] == *id)?;
+    update["_meta"].get(FIRST_KEPT).cloned()
+}
+
+fn compaction_id(entry: &Value) -> String {
+    format!("compaction-{}", entry["id"].as_str().unwrap_or_default())
 }
 
 /// Ends the calls without a result after a replay, if the agent does not work on them any more.
@@ -143,9 +176,8 @@ fn convert(translator: &mut Translator, entry: &Value) -> Vec<Value> {
         "message" => convert_message(translator, entry),
         "custom_message" => translator.custom_message(entry).into_iter().collect(),
         "compaction" => {
-            let id = format!("compaction-{}", entry["id"].as_str().unwrap_or_default());
             let summary = entry["summary"].as_str().unwrap_or_default();
-            vec![completed_compaction(&id, summary)]
+            vec![completed_compaction(&compaction_id(entry), summary, &entry["tokensBefore"])]
         }
         "branch_summary" => {
             let id = format!("branch-{}", entry["id"].as_str().unwrap_or_default());
