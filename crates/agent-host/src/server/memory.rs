@@ -29,8 +29,8 @@ use crate::{
 const ENTRY: &str = "memory";
 const HITS: usize = 10;
 const MAX_HITS: usize = 100;
-const STEPS: usize = 100;
-const MAX_STEPS: usize = 1000;
+const STEPS: u32 = 100;
+const MAX_STEPS: u32 = 1000;
 const PERSONAL: &str = "personal";
 const PERSONAL_CLOSED: &str = "Your user does not let the agents of this project use the personal memory.";
 
@@ -95,7 +95,7 @@ async fn tell_all(State(shared): State<Arc<Shared>>) -> Result<Json<All>, Failur
 struct WantedSteps {
     /// Only the changes of this record.
     number: Option<i64>,
-    limit: Option<usize>,
+    limit: Option<u32>,
 }
 
 /// The newest changes, for the window of the user.

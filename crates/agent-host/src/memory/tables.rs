@@ -182,7 +182,7 @@ pub fn version_before(database: &Connection, id: &str, version: i64) -> Result<O
     Ok(database.query_row(&find, params![id, version], content).optional()?)
 }
 
-pub fn steps(database: &Connection, number: Option<i64>, limit: usize) -> Result<Vec<Step>> {
+pub fn steps(database: &Connection, number: Option<i64>, limit: u32) -> Result<Vec<Step>> {
     let mut find = database.prepare_cached(
         "SELECT memory_versions.*, number FROM memory_versions JOIN memory_records ON memory_records.id = record
             WHERE ?1 IS NULL OR number = ?1 ORDER BY memory_versions.version DESC LIMIT ?2",
@@ -221,7 +221,7 @@ pub fn catalog_with(database: &Connection, place: &Place, name: &str) -> Result<
     Ok(all.find(|catalog| catalog.project == *place && catalog.name.to_lowercase() == name))
 }
 
-pub fn filled_catalogs(database: &Connection) -> Result<Vec<(Catalog, usize)>> {
+pub fn filled_catalogs(database: &Connection) -> Result<Vec<(Catalog, i64)>> {
     let counted = catalogs(database)?.into_iter().map(|catalog| {
         let find = "SELECT COUNT(*) FROM memory_records WHERE catalog = ? AND NOT is_deleted";
         let count = database.query_row(find, [&catalog.id], |row| row.get(0))?;

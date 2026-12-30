@@ -14,7 +14,7 @@ use std::{
 };
 
 use anyhow::Result;
-use jiff::{Timestamp, Zoned, civil::Date};
+use jiff::{Timestamp, ZonedDateTime, civil::Date};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -164,7 +164,7 @@ impl Memory {
     }
 
     /// Only catalogs that have a record. An empty one is not worth a look.
-    pub fn catalogs(&self) -> Result<Vec<(Catalog, usize)>> {
+    pub fn catalogs(&self) -> Result<Vec<(Catalog, i64)>> {
         self.work.read(tables::filled_catalogs)
     }
 
@@ -189,7 +189,7 @@ impl Memory {
     }
 
     /// The changes of one record or of all, the newest first.
-    pub fn steps(&self, number: Option<i64>, limit: usize) -> Result<Vec<Step>> {
+    pub fn steps(&self, number: Option<i64>, limit: u32) -> Result<Vec<Step>> {
         self.work.read(|database| tables::steps(database, number, limit))
     }
 
@@ -209,7 +209,7 @@ impl Memory {
                 name: draft.name,
                 summary: draft.summary,
                 kind: draft.kind,
-                date: draft.date.unwrap_or_else(|| Zoned::now().date()),
+                date: draft.date.unwrap_or_else(|| ZonedDateTime::now().date()),
                 text: draft.text,
                 is_deleted: false,
             }
