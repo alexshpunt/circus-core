@@ -3,6 +3,9 @@
 # Rust caches use one pinned toolchain and only master and develop runs save, so PR
 # caches can't evict the ones everybody restores. libghostty-vt stays with
 # the workspace crates.
+#
+# The tests build the agent host without optimization: that takes less than half the time, and the tests are as fast.
+# When these options change, change the cache key too, or CI keeps a build that it cannot use.
 name: ci
 
 on:
@@ -96,7 +99,7 @@ jobs:
           version: 0.16.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.target }}-dev
+          key: ${{ matrix.target }}-dev-o0
           cache-workspace-crates: true
           cache-bin: false
           cache-directories: .source-times
@@ -116,9 +119,9 @@ jobs:
       # and README/docs command/flag checks, with file:line failures.
       - name: Tests (including human docs)
         shell: bash
-        run: cargo nextest run --locked --no-fail-fast --target ${{ matrix.target }}
+        run: cargo nextest run --locked --no-fail-fast --config profile.dev.package.agent-host.opt-level=0 --target ${{ matrix.target }}
       # nextest runs no doctests.
-      - run: cargo test --locked --doc --target ${{ matrix.target }}
+      - run: cargo test --locked --doc --config profile.dev.package.agent-host.opt-level=0 --target ${{ matrix.target }}
       - shell: bash
         run: bash scripts/keep-source-times.sh save
 
@@ -139,7 +142,7 @@ jobs:
           version: 0.16.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: x86_64-unknown-linux-gnu-dev
+          key: x86_64-unknown-linux-gnu-dev-o0
           cache-workspace-crates: true
           cache-bin: false
           cache-directories: .source-times
@@ -152,9 +155,9 @@ jobs:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
           fallback: none
       - name: Tests
-        run: cargo nextest run --locked --no-fail-fast
+        run: cargo nextest run --locked --no-fail-fast --config profile.dev.package.agent-host.opt-level=0
       # nextest runs no doctests.
-      - run: cargo test --locked --doc
+      - run: cargo test --locked --doc --config profile.dev.package.agent-host.opt-level=0
       - shell: bash
         run: bash scripts/keep-source-times.sh save
 
