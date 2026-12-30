@@ -179,7 +179,12 @@ fn take_all(converted: &mut mpsc::UnboundedReceiver<Told>) -> Vec<Converted> {
     told.filter_map(|told| match told {
         Told::Message(converted) => Some(converted),
         // The member tells these itself. Whoever waits for `Reached` goes on, because it is gone now.
-        Told::SessionEnded(_) | Told::Waiting { .. } | Told::Typed { .. } | Told::Room(_) | Told::Reached(_) => None,
+        Told::SessionEnded(_)
+        | Told::Waiting { .. }
+        | Told::Typed { .. }
+        | Told::Inner { .. }
+        | Told::Room(_)
+        | Told::Reached(_) => None,
     })
     .collect()
 }

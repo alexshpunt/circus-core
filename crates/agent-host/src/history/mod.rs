@@ -20,6 +20,7 @@ use std::{
 
 use anyhow::Result;
 use jiff::Timestamp;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{sync::Notify, time::sleep};
 
@@ -29,12 +30,12 @@ pub use store::{Conversation, Message, Page, Store};
 pub use work::{Work, told_part_length};
 
 use crate::{
-    convert::meta::{BACKGROUND, FROM_CORE, TIME},
+    convert::meta::{BACKGROUND, FROM_CORE, PARENT_CALL, TIME, add_meta},
     extensions::ENTRIES,
     journal::AgentLog,
     waiting::waiting,
 };
-use item::key_of;
+use item::{key_of, key_of_call};
 use rewind::rewound_to;
 use told::{Replay, Told};
 use work::{Extent, WorkId};
@@ -50,6 +51,24 @@ fn tell(session: &str, update: &Value) -> Value {
         "method": "session/update",
         "params": { "sessionId": session, "update": update },
     })
+}
+
+/// The script that made this call.
+fn script_of(update: &Value) -> &str {
+    let id = update["toolCallId"].as_str().unwrap_or_default();
+    id.rsplit_once('/').map_or(id, |(script, _)| script)
+}
+
+/// The newest call that runs this code. An agent can run the same code twice, so a call with the calls of another
+/// script does not count.
+fn call_with(code: &str, updates: &[Value], script: &str) -> Option<String> {
+    let is_of_another = |call: &Value| {
+        let mut inner = updates.iter().filter(|update| update["_meta"][PARENT_CALL] == *call);
+        inner.any(|update| script_of(update) != script)
+    };
+    let mut calls = updates.iter().rev().filter(|update| update["rawInput"]["code"] == code);
+    let call = calls.find(|update| !is_of_another(&update["toolCallId"]))?;
+    call["toolCallId"].as_str().map(str::to_owned)
 }
 
 /// Writes down what one agent tells, and tells the stored conversation in place of its replay. A slow disk stops the
@@ -72,6 +91,20 @@ pub struct Recorder {
 enum Sent {
     ReplayRequest { id: String, session: String },
     FromCore { session: String, text: String },
+}
+
+/// How the tool that runs a script names the call of the agent.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Script {
+    Call {
+        call: String,
+    },
+    /// OpenCode does not tell its tools the ID of the call.
+    Code {
+        session: String,
+        code: String,
+    },
 }
 
 #[derive(Default)]
@@ -224,15 +257,51 @@ impl Recorder {
         }
         // The end of the replay tells the interface everything at once.
         let is_told_later = known.replay.is_some();
-        let is_new = !known.seen.contains(&key);
-        self.record(session, known, key, update);
+        self.keep(session, known, saves_soon, key, update);
+        is_told_later.then(Vec::new)
+    }
+
+    /// Takes a call that a script of the agent made. Returns the ID of the call that runs the script, and the message
+    /// for the interface. Returns nothing while the agent did not tell that call, or tells the conversation again: the
+    /// interface must know the outer call first.
+    pub fn take_inner(self: &Arc<Self>, script: &Script, update: &Value) -> Option<(String, Value)> {
+        let key = key_of(update)?;
+        let mut state = self.state();
+        let State { sessions, saves_soon, .. } = &mut *state;
+        let (session, known) = match script {
+            Script::Call { call } => {
+                let outer = key_of_call(call);
+                sessions.iter_mut().find(|(_, known)| known.seen.contains(&outer))?
+            }
+            Script::Code { session, .. } => sessions.iter_mut().find(|(id, _)| *id == session)?,
+        };
+        if known.replay.is_some() {
+            return None;
+        }
+        let parent = match script {
+            Script::Call { call } => call.clone(),
+            Script::Code { code, .. } => {
+                self.save_session(session, known);
+                let page = self.store.page(self.of(session), None);
+                let page = page.unwrap_or_else(|error| self.failed(&error).unwrap_or_default());
+                call_with(code, &page.updates, script_of(update))?
+            }
+        };
+        let mut update = update.clone();
+        add_meta(&mut update, PARENT_CALL, &parent.as_str().into());
+        self.keep(session, known, saves_soon, key, &update);
+        Some((parent, tell(session, &update)))
+    }
+
+    fn keep(self: &Arc<Self>, id: &str, session: &mut Session, saves_soon: &mut bool, key: String, update: &Value) {
+        let is_new = !session.seen.contains(&key);
+        self.record(id, session, key, update);
         if is_new {
-            self.look_for_work(known);
+            self.look_for_work(session);
         }
         if !mem::replace(saves_soon, true) {
             tokio::spawn(self.clone().save_soon());
         }
-        is_told_later.then(Vec::new)
     }
 
     /// Takes an update that the agent made before this host found it. The interface gets it only as a part of the
