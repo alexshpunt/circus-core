@@ -11,6 +11,7 @@
 // A compaction by itself keeps what follows from the last message on.
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
+// With the file "crashes-in-fork" in its folder, a Pi that makes a fork ends with an error.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
@@ -19,6 +20,12 @@ const print = (record) => process.stdout.write(`${JSON.stringify(record)}\n`);
 const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
 // Pi opens a session of another folder only after a question in the terminal, but it copies one without a question.
 const sessionId = process.argv.includes("--fork") ? `${flag("--fork")}-fork` : flag("--session-id");
+
+const crash = () => {
+  console.error("Error: This extension ctx is stale\n    at tick (timer.ts:7:3)");
+  process.exit(3);
+};
+if (process.argv.includes("--fork") && existsSync("crashes-in-fork")) crash();
 
 // The bridge of Circus registers its commands. The rest of an entry repeats what the bridge got.
 const isExtended = process.argv.includes("--extension");
@@ -198,6 +205,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return setTimeout(startRun, 100, false);
   }
   if (type === "prompt" && rest.message.startsWith("/circus-fork ")) {
+    if (rest.message.includes("crash")) crash();
     // The answer of Pi does not tell whether its extension failed.
     if (!rest.message.includes("gone")) answers.get_state = { ...answers.get_state, sessionId: `${flag("--session")}-fork` };
     return respond({ disposition: "handled" });
