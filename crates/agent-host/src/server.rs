@@ -54,6 +54,7 @@ use crate::{
     platform,
     schema::Schema,
     summaries::{DEFAULT_PROMPT, Settings, SettingsFile},
+    work::Stale,
 };
 
 const LAST_EVENT_HEADER: &str = "last-event-id";
@@ -465,12 +466,28 @@ impl Failure {
 
 impl From<anyhow::Error> for Failure {
     fn from(error: anyhow::Error) -> Self {
-        Self { status: StatusCode::BAD_GATEWAY, message: format!("{error:#}") }
+        let status = if error.is::<Stale>() { StatusCode::CONFLICT } else { StatusCode::BAD_GATEWAY };
+        Self { status, message: format!("{error:#}") }
     }
 }
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         (self.status, self.message).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::Context;
+
+    use super::*;
+
+    #[test]
+    fn a_save_from_an_old_version_is_a_conflict() {
+        let stale = Err::<(), _>(Stale { id: "note".to_owned(), current: Some(2) }).context("save the note");
+        let failure = Failure::from(stale.unwrap_err());
+        assert_eq!(failure.status, StatusCode::CONFLICT);
+        assert_eq!(failure.message, "save the note: note changed meanwhile. Its version is now 2");
     }
 }

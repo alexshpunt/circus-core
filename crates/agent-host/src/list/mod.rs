@@ -6,20 +6,22 @@ mod file;
 mod log;
 mod merge;
 
-use std::{collections::HashMap, path::PathBuf, sync::Mutex};
+use std::{collections::HashMap, path::PathBuf};
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use self::edit::{Change, Edit, Fields};
 pub use self::merge::{Copy, Import};
+use self::{
+    edit::{Change, Edit, Fields},
+    file::Rows,
+};
+use crate::safe_file::SafeFile;
 
 pub struct List {
-    path: PathBuf,
-    /// Opened at the first request, and again after damage. A list that does not open must not stop the agents.
-    database: Mutex<Option<Connection>>,
+    file: SafeFile<Rows>,
 }
 
 /// Something that the user did, or that a window did by itself. All its changes come together.
@@ -96,26 +98,12 @@ fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> rusqlite::Result<T> 
 
 impl List {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, database: Mutex::default() }
-    }
-
-    fn with<T>(&self, work: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
-        let mut place = self.database.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let mut database = match place.take() {
-            Some(database) => database,
-            None => file::open(&self.path)?,
-        };
-        let result = work(&mut database);
-        // The next request looks for a backup.
-        if !result.as_ref().is_err_and(file::is_damage) {
-            *place = Some(database);
-        }
-        result
+        Self { file: SafeFile::new(path, Rows) }
     }
 
     /// Everything that changed after this number, or the whole list.
     pub fn read(&self, after: i64) -> Result<Snapshot> {
-        self.with(|database| {
+        self.file.with(|database| {
             let database = database.transaction()?;
             let mut rows = database.prepare_cached(
                 "SELECT id, kind, parent, position, fields, identity, rev FROM rows WHERE rev > ? ORDER BY position, id",
@@ -175,7 +163,7 @@ impl List {
         name: &str,
         work: impl FnOnce(&Edit) -> Result<Value>,
     ) -> Result<Answer> {
-        self.with(|database| {
+        self.file.with(|database| {
             let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
             if let Some(result) = applied(&change, id)? {
                 return Ok(Answer { about: about(&change)?, result, is_news: false });
@@ -191,10 +179,7 @@ impl List {
             log::trim(&change)?;
             let about = about(&change)?;
             change.commit()?;
-            // The change is stored. A full disk can stop only the backup.
-            if let Err(error) = file::back_up_daily(database, &self.path) {
-                println!("The list has no new backup: {error:#}");
-            }
+            self.file.back_up_daily(database);
             Ok(Answer { about, result, is_news: true })
         })
     }

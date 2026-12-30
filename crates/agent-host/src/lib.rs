@@ -25,6 +25,7 @@ pub mod process;
 pub mod profiles;
 mod program;
 pub mod programs;
+mod safe_file;
 pub mod schema;
 pub mod server;
 mod spool;
@@ -32,6 +33,7 @@ mod stored;
 pub mod summaries;
 mod terminal;
 mod waiting;
+pub mod work;
 
 pub use program::main;
 pub use terminal::CORE_WRITES;

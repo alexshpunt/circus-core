@@ -31,6 +31,7 @@ use crate::{
     server::{self, Host},
     summaries::SettingsFile,
     waiting::waiting,
+    work::Work,
 };
 
 const USAGE: &str = "usage: host <socket> <folder> <Herdr Core> | keep <folder> <session>";
@@ -94,6 +95,11 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
+    // The topics come with their routes. A file that does not open must not stop the agents.
+    let work = Work::new(folder.join("work.sqlite"), &[], journal.clone());
+    if let Err(error) = work.open() {
+        eprintln!("The file work.sqlite does not open: {error:#}");
+    }
     let host = Arc::new(Host::new(
         known_agents(Some(keepers)).into_iter().map(extend).collect(),
         extensions,
