@@ -8,6 +8,7 @@ import {
   openSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -27,6 +28,15 @@ const linesOf = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("
 const read = (terminal) => JSON.parse(readFileSync(terminal, "utf8"));
 
 const isWindows = process.platform === "win32";
+
+/** The end of a keeper also ends its commands to the core. One that writes just then must not leave half a file. */
+function write(terminal, record) {
+  // On Windows such a command goes on, and a file that somebody reads cannot always be replaced.
+  if (isWindows) return writeFileSync(terminal, JSON.stringify(record));
+  const next = part(terminal, "next");
+  writeFileSync(next, JSON.stringify(record));
+  renameSync(next, terminal);
+}
 
 function runs(number) {
   try {
@@ -127,7 +137,7 @@ const commands = {
   },
   keep() {
     const recovery = words.includes("--off") ? undefined : program;
-    writeFileSync(address, JSON.stringify({ ...read(address), recovery }));
+    write(address, { ...read(address), recovery });
   },
   sleep() {
     stop(address, pid(address));
