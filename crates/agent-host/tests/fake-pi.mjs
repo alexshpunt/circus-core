@@ -17,7 +17,7 @@ const sessionId = flag("--session-id");
 
 // The bridge of Circus registers its commands. The rest of an entry repeats what the bridge got.
 const isExtended = process.argv.includes("--extension");
-const bridge = ["circus-switch", "circus-send", "circus-fork", "circus-rewind"].map((name) => ({ name, source: "extension" }));
+const bridge = ["circus-switch", "circus-send", "circus-fork", "circus-rewind", "circus-context"].map((name) => ({ name, source: "extension" }));
 
 const model = { provider: "fake", id: "small", name: "Small" };
 const large = { provider: "fake", id: "large", name: "Large", contextWindow: 272000, cost: { input: 1.25, output: 10, cacheRead: 0.1, cacheWrite: 0 }, input: ["text", "image"] };
@@ -180,6 +180,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "prompt" && rest.message.startsWith("/circus-rewind ")) {
     const { entry } = JSON.parse(rest.message.slice("/circus-rewind ".length));
     leaf = entries.find(({ id }) => id === entry).parentId;
+    return respond({ disposition: "handled" });
+  }
+  if (type === "prompt" && rest.message.startsWith("/circus-context ")) {
+    const { path } = JSON.parse(rest.message.slice("/circus-context ".length));
+    writeFileSync(path, JSON.stringify({ used: 10, size: 100, parts: [{ kind: "talk", items: [{ name: "user", role: "user", tokens: 10, text: "Go" }] }] }));
     return respond({ disposition: "handled" });
   }
   if (type === "prompt" && rest.message.startsWith("/circus-")) {
