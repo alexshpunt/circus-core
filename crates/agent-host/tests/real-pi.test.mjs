@@ -22,7 +22,9 @@ export default function (pi) {
   pi.registerTool({ ...tool, name: 'secret_tool', label: 'Secret', description: 'Only for scripts' });
   pi.registerTool({ ...tool, name: 'scripts', label: 'Scripts', description: 'Runs scripts',
     prepareLoadout: () => ({ hiddenDeclarations: ['secret_tool'] }) });
-  pi.on('before_agent_start', ({ systemPrompt }) => ({ systemPrompt: systemPrompt + '\\n\\nStay kind.' }));
+  pi.on('before_agent_start', ({ systemPrompt }) => ({
+    systemPrompt: systemPrompt.replace('\\n</rules>', '\\n- Be short.\\n</rules>') + '\\n\\nStay kind.',
+  }));
   pi.on('context', ({ messages }) => {
     if (!messages.some(({ content }) => JSON.stringify(content).includes('Second'))) return;
     const [first, answer, ...rest] = messages;
@@ -106,7 +108,10 @@ test("the report has what a real Pi sends", { skip: !CIRCUS_TEST_PI && "CIRCUS_T
     assert.deepEqual((await report()).items.filter(({ requestOnly }) => requestOnly), [], "before the first request");
     await talk("First message");
     const first = await report();
-    assert.deepEqual(first.items.filter(({ requestOnly }) => requestOnly).map(({ name, text }) => [name, text]), [["An extension", "Stay kind."]]);
+    const [rules, ...others] = first.items.filter(({ requestOnly }) => requestOnly);
+    assert.deepEqual([rules.name, rules.requestOnly], ["rules", "changed"]);
+    assert.match(rules.text, /^<rules>\n[^]*\n- Be short\.\n<\/rules>$/);
+    assert.deepEqual(others.map(({ name, text }) => [name, text]), [["An extension", "Stay kind."]]);
 
     await talk("Second message");
     const { items, used } = await report(), request = requests.at(-1), sent = JSON.stringify(request);
@@ -114,6 +119,7 @@ test("the report has what a real Pi sends", { skip: !CIRCUS_TEST_PI && "CIRCUS_T
     assert.ok(!sent.includes("secret_tool") && request.tools.some(({ name }) => name === "scripts"));
     const marks = items.filter(({ requestOnly }) => requestOnly).map(({ name, text, requestOnly }) => [name, text, requestOnly]);
     assert.deepEqual(marks, [
+      ["rules", rules.text, "changed"],
       ["An extension", "Stay kind.", "added"],
       ["user", "Shortened", "changed"],
       ["assistant", "Answer 1", "removed"],
