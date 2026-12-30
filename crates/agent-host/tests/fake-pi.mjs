@@ -4,6 +4,7 @@
 // the terminal write a message each, in the same millisecond. One that starts with "just" is a turn without work.
 // The answer to one with "half" ends in the middle of an emoji, as when a program cuts a text by its UTF-16 units.
 // With the bridge, an extension takes voice messages after a change of the model.
+// A compaction by itself keeps what follows from the last message on.
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
 import { writeFileSync } from "node:fs";
@@ -55,10 +56,11 @@ const show = (message) => {
 };
 const compact = (archives) => {
   print({ type: "compaction_start", reason: "threshold" });
+  const facts = { summary: "Went", firstKeptEntryId: leaf, tokensBefore: 1200 };
   // An extension can move what came before out of the session.
   if (archives) entries = [];
-  print({ type: "compaction_end", reason: "threshold", result: { summary: "Went" }, aborted: false, willRetry: false });
-  keep({ type: "compaction", summary: "Went" });
+  keep({ type: "compaction", ...facts });
+  print({ type: "compaction_end", reason: "threshold", result: facts, aborted: false, willRetry: false });
 };
 
 async function compactSlowly() {
