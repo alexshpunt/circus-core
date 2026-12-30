@@ -297,6 +297,16 @@ A clown is a permanent agent of the user with one chat and a home, `~/.circus/cl
 - **The session** comes with the first message, because the agents store no session without one. The interface puts the ID of the clown into `_meta["app.circus/clown"]` of `session/new`, and then writes the session into the clown. Later the host knows the clown by its session. A helper in the same folder is no clown.
 - **The icon** can come from the clown while `chosen` is false. The interface sets `chosen` when the user chooses an icon, and takes it back when the user permits a new one.
 
+### Routines
+
+A routine is work that a [clown](#clowns) does at set times. [The routines and their runs](./src/routines/mod.rs) are in `work.sqlite`, in the topic `routines`. [The runner](./src/server/runs.rs) in the host starts them, so they also run while no window is open. The clown makes and changes them with `hc routines`, and the user can switch, start, undo and delete them in the window.
+
+- **The time** is that of this computer: once, at an interval or at a time of some days. The next start is in the file, so a start whose time passed during a sleep or without a host comes once, as soon as possible. A routine never runs twice at the same time. A clown in the archive starts nothing by its schedule.
+- **A run is a chat of its own**, a fork of the chat of the clown or, with `clean`, a new one. It has the options of the clown, except the `model` and the `level` of the routine. The next host follows a run that works on.
+- **The end** comes when the agent rests, no command of it runs in the background and no helper of it works. A request of the agent, or a `question` block in the last message, makes the run wait for the user. An error, a stop by the user, the end of the process and `hc routines failed` make it fail. Three failures in a row pause the routine.
+- **The result** is the last message, or the reason of the failure. It goes into the chat of the clown as an entry of the type `routine-result`, which starts no work. `tell` limits this to important results and failures, or to failures. The host adds the results to the next message for the agent, and hides them in what the agent tells of that message.
+- **The chat of a finished run closes** and leaves the list, and its history stays. One that failed or waits stays open. The host keeps the last 20 runs of each routine.
+
 ### Chats in hc
 
 The terminal of a chat behaves like the terminal of an ordinary agent, with each of the four agents.
@@ -308,6 +318,7 @@ The terminal of a chat behaves like the terminal of an ordinary agent, with each
 | `hc agents rename` | An agent gives its own chat a title. A name that the user chose in the window stays. OpenCode refuses it |
 | `hc agents done` | An agent tells that it finished the task of its user, and the windows light up its chat. It is a command of the extension [Done](./src/extensions/commands/built-in/done/core.ts) |
 | `hc clowns icon` | A [clown](#clowns) gives itself an icon |
+| `hc routines` | A clown keeps its [routines](#routines), and a run says that its result is important or that it failed |
 | `hc history` | An agent finds and reads what happened in the chats, see [Search of the agents](#search-of-the-agents) |
 | `hc interrupt` | Stops the turn, as in the window. Without a host it does nothing |
 | `hc read`, `hc attach` | The conversation as plain text. What you type in an attached terminal goes to the agent after Enter |
@@ -414,8 +425,15 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /clowns` | The [clowns](#clowns), the oldest first: `[{id, version, folder, name, agent, session, model, level, icon, color, chosen, archived}]`. After each change the journal has the note `_circus/work_changed` with the topic `clowns` |
 | `POST /clowns` | Makes a clown with its home: `{name, task, agent, model, level, icon, color}`. Only `name` and `agent` are necessary. The answer is the clown |
 | `PATCH /clowns/{id}` | Changes a clown: `{version, changes}`. `changes` has the new values of any fields after `folder` in the list, and the others stay. The answer is the clown. Status 409 if somebody else changed it after this `version` |
-| `DELETE /clowns/{id}?version=…` | Forgets a clown. Its home stays, and the interface closes the session. Status 409 as above |
+| `DELETE /clowns/{id}?version=…` | Forgets a clown. Its home stays, its routines go, and the interface closes the session. Status 409 as above |
 | `POST /clowns/icon` | A clown gives itself an icon: `{terminal, icon}`, with its own terminal and a picture as a `data:` URL. Status 400 if the terminal has no clown or if the user chose the icon |
+| `GET /routines?terminal=…` | The [routines](#routines) of the clown in this terminal, or of all clowns, with their last runs, the newest first: `[{id, version, clown, name, task, when, tell, clean, model, level, next, paused, failures, edit, runs}]`. A run is `{id, routine, agent, session, started, ended, state, important, text}`. After each change the journal has the note `_circus/work_changed` with the topic `routines` |
+| `POST /routines` | A clown makes a routine: `{terminal, reason, routine}`. `routine` has the fields from `name` to `level`, and `name`, `task` and `when` are necessary. `when` is `{kind: "once", date, time}`, `{kind: "every", count, unit}` or `{kind: "days", days, time}` with 0 for Sunday |
+| `PATCH /routines/{id}` | Changes a routine: `{version, changes, on, terminal, reason}`. With `terminal`, the change is one of the clown, and `edit` has what it was before. Status 409 if somebody else changed it after this `version` |
+| `POST /routines/{id}/run` | Starts a routine now. The answer is the run. Status 400 if the last one is not over |
+| `POST /routines/{id}/undo?version=…` | Takes back what the clown did last. The answer is the routine, or `null` if the clown made it then, because it is gone now |
+| `DELETE /routines/{id}?version=…` | Deletes a routine with its runs, and closes their chats |
+| `POST /routines/mark` | A run says that its result is important: `{terminal}`, or that it failed: `{terminal, failed}` with the reason |
 | `GET /entries?agent=…&session=…&type=…` | The data of this type that [extensions](#extensions) stored in the chat, in its order: `[{type: "custom", customType, id, timestamp, data}]` |
 | `POST /entries` | Stores data of an extension in a chat: `{agent, session, type, data}`. The answer is the new entry, and the journal has the note `_app.circus/entries` with `{sessionId, entries}`. Status 400 if the chat is closed |
 | `GET /extensions` | The extensions with their [packages](#extensions): `[{name, packages: {studio: {folder, problem}}}]`. `folder` is `null` until the package is there, and `problem` says why the last download failed. Both are `null` while it is on its way or the extension is off |

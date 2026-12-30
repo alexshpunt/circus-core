@@ -267,8 +267,6 @@ impl Runner {
         let mut now = Now::new(&chat, run);
         let mut told_waiting = run.state == State::Waiting;
         let mut busy = Instant::now();
-        // The last message asks something, and the user did not answer yet.
-        let mut asks = false;
         let mut looks = interval(LOOK_AT_RUN);
         looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
@@ -288,8 +286,7 @@ impl Runner {
                     if !chat.connection.is_alive() {
                         anyhow::bail!(ENDED);
                     }
-                    asks &= !now.is_working;
-                    let is_waiting = asks || !now.questions.is_empty();
+                    let is_waiting = now.asks || !now.questions.is_empty();
                     if is_waiting != told_waiting {
                         let (routines, id) = (self.routines.clone(), run.id.clone());
                         waiting(move || routines.set_waiting(&id, is_waiting)).await?;
@@ -308,7 +305,7 @@ impl Runner {
                     if !asks_user(&last) {
                         return Ok(last);
                     }
-                    asks = true;
+                    now.asks = true;
                 }
             }
         }
@@ -415,6 +412,8 @@ struct Now {
     /// The ID of the request with the task.
     task: String,
     is_working: bool,
+    /// The last message asks something, and the user did not answer yet.
+    asks: bool,
     /// Why the last work of the agent has no result.
     failure: Option<String>,
     /// The requests of the agent that the user has to answer.
@@ -430,6 +429,7 @@ impl Now {
             session: chat.session.clone(),
             task: request(run),
             is_working: run.state == State::Opening,
+            asks: false,
             failure: None,
             questions: HashSet::new(),
             working: HashSet::new(),
@@ -502,6 +502,7 @@ impl Now {
                     }
                     Some("running") => {
                         self.is_working = true;
+                        self.asks = false;
                         self.failure = None;
                     }
                     _ => {}
@@ -567,6 +568,7 @@ mod tests {
             session: "s1".to_owned(),
             task: "task".to_owned(),
             is_working: true,
+            asks: false,
             failure: None,
             questions: HashSet::new(),
             working: HashSet::new(),
