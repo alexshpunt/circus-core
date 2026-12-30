@@ -61,6 +61,9 @@ async fn call_of_a_script_stands_in_the_call_that_runs_it() {
     send(1, "session/new", json!({ "cwd": folder, "mcpServers": [] })).await;
     let prompt = json!({ "sessionId": SESSION, "prompt": [{ "type": "text", "text": "finish" }] });
     send(2, "session/prompt", prompt).await;
+    // The host answers a prompt itself, so the call of the agent can come later.
+    let has_ended = |record: &Value| update(record)["toolCallId"] == "t1" && update(record)["status"] == "completed";
+    until("the end of the call", || records(&journal).iter().any(has_ended)).await;
     let unknown = show("t9", started.clone()).await;
     assert!(unknown.starts_with("HTTP/1.1 409"), "{unknown}");
     let before = records(&journal).len();
