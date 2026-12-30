@@ -287,8 +287,9 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents rename <title>` | Names your own chat |
 | `hc agents done` | Tells your user that the task is finished |
 | `hc history search <words>`, `hc history show <id>` | Finds what happened in the chats of your user, shows it with the steps around it |
-| `hc memory search <words>`, `hc memory show <id>` | Finds and reads what agents and your user stored for later |
+| `hc memory search <words>`, `hc memory ls [catalog]`, `hc memory show <id>` | Finds and reads what agents and your user stored for later |
 | `hc memory add <name>`, `hc memory edit <id>` | Stores a decision, a fact or a lesson for all chats of your project, corrects or moves one |
+| `hc memory delete <id>`, `hc memory undo <id>`, `hc memory catalog <name>` | Deletes a record, takes the last change back, renames or describes a catalog |
 | `hc history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
 | `hc browser <args>` | Uses web pages in a browser of your own. `hc browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
 | `hc codemode [args]` | Runs JavaScript that reads and changes files, runs commands and asks language servers. `hc codemode` is its guide |
