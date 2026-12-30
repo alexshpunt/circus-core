@@ -12,7 +12,7 @@ use serde::Deserialize;
 
 use super::{Failure, Host, SessionName};
 use crate::{
-    history::{About, Conversation, Fork, Size},
+    history::{About, Fork, Size},
     waiting::waiting,
 };
 
@@ -30,12 +30,6 @@ pub struct Wanted {
     of: SessionName,
     /// The forks that the user saw and wants to delete too.
     forks: Vec<String>,
-}
-
-impl SessionName {
-    fn conversation(&self) -> Conversation<'_> {
-        Conversation { agent: &self.agent, session: &self.session }
-    }
 }
 
 /// The window already stopped the agents of these chats.
@@ -82,7 +76,7 @@ impl Host {
         }
         let recordings = self.agents.iter().find_map(|slot| slot.spec.recordings.clone());
         let store = self.store.clone();
-        waiting(move || store.delete(of.conversation(), &forks, recordings.as_ref())).await?;
+        let of = waiting(move || store.delete(of.conversation(), &forks, recordings.as_ref()).map(|()| of)).await?;
         for session in &sessions {
             self.announce_helper(&of.agent, session)?;
         }

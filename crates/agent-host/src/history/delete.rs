@@ -59,7 +59,7 @@ pub struct Fork {
 pub struct Size {
     pub agent: String,
     pub session: String,
-    pub bytes: u64,
+    pub bytes: i64,
 }
 
 /// Why a history stays as it is.
