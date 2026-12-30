@@ -1,7 +1,7 @@
 //! A task as Linear tells it.
 
 use jiff::Timestamp;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::Nodes;
 use crate::tasks::{Priority, Status};
@@ -14,7 +14,7 @@ pub const MANY: u32 = 250;
 pub const FIELDS: &str = "
     fragment Fields on Issue {
         id identifier url title description priority createdAt updatedAt completedAt canceledAt trashed
-        state { name type }
+        state { id name type }
         team { id }
         project { id }
         parent { id }
@@ -70,9 +70,32 @@ pub struct Issue {
 
 #[derive(Deserialize)]
 pub struct State {
+    id: String,
     pub name: String,
     #[serde(rename = "type")]
     kind: String,
+}
+
+/// The fields that the copy writes.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Content {
+    pub title: String,
+    pub description: Option<String>,
+    pub priority: f64,
+    pub state: StateId,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct StateId {
+    pub id: String,
+}
+
+/// What Linear had when it was the same as the task, and the values of the task for which Linear has other ones.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct InStep {
+    pub linear: Content,
+    pub status: Status,
+    pub priority: Priority,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +169,16 @@ impl Issue {
             4.0 => Priority::Low,
             _ => Priority::Medium,
         }
+    }
+
+    pub fn in_step(&self) -> InStep {
+        let linear = Content {
+            title: self.title.clone(),
+            description: self.description.clone(),
+            priority: self.priority,
+            state: StateId { id: self.state.id.clone() },
+        };
+        InStep { linear, status: self.status(), priority: self.priority() }
     }
 
     pub fn milestone(&self) -> &str {

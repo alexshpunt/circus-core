@@ -10,7 +10,6 @@ mod steps;
 mod words;
 
 use std::{
-    collections::HashSet,
     error::Error,
     fmt::{self, Display, Formatter},
     sync::Arc,
@@ -175,8 +174,6 @@ pub struct Reader {
     view: View,
     /// The caller works for this chat.
     owner: Option<Chat>,
-    /// The projects that have a project in Linear.
-    linked: HashSet<String>,
 }
 
 impl Reader {
@@ -215,17 +212,20 @@ impl Reader {
         self.chat().map_or_else(|| Ok("The user".to_owned()), |chat| self.name_in(database, task, chat))
     }
 
-    /// The project whose tasks a chat has. The parts of a project that came from Linear share its tasks.
-    fn home_of(&self, chat: &Chat) -> &str {
-        let mut around = self.view.open_projects_of(chat);
-        let linked = around.find(|id| self.linked.contains(*id));
-        linked.or_else(|| self.view.project_of(chat).map(|(id, _)| id)).unwrap_or(NO_PROJECT)
+    /// The outermost project that shares its tasks with this one.
+    fn whole_of<'a>(&'a self, project: &'a str) -> &'a str {
+        self.view.shared_projects(project).last().copied().unwrap_or(project)
+    }
+
+    fn is_part_of(&self, project: &str, whole: &str) -> bool {
+        project == whole || self.view.shared_projects(project).contains(&whole)
     }
 
     /// The row of the project with this name, or of the one around the caller.
     fn project(&self, name: Option<&str>) -> Result<String> {
         let Some(name) = name else {
-            return Ok(self.chat().map_or(NO_PROJECT, |chat| self.home_of(chat)).to_owned());
+            let own = self.chat().and_then(|chat| self.view.project_of(chat));
+            return Ok(own.map_or(NO_PROJECT, |(id, _)| id).to_owned());
         };
         if name == "none" {
             return Ok(NO_PROJECT.to_owned());
@@ -276,8 +276,7 @@ impl Tasks {
             _ => None,
         };
         let view = self.list.view(helpers, self.store.closed_chats()?)?;
-        let linked = self.work.read(linear::linked_projects)?;
-        Ok(Reader { caller, view, owner, linked })
+        Ok(Reader { caller, view, owner })
     }
 
     /// Makes the record at the first use. It has the row at once, because the chat can get a new session at any time.

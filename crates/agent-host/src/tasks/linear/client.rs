@@ -41,7 +41,7 @@ pub struct Answer<T> {
 
 /// Linear read the request and does not accept it. Every other error can go away by itself.
 #[derive(Debug)]
-pub struct Declined(String);
+pub struct Declined(pub String);
 
 impl Display for Declined {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {

@@ -7,7 +7,6 @@ mod import;
 mod issue;
 
 use std::{
-    collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -29,6 +28,7 @@ use crate::{
 };
 
 /// `sent` is the version of the task that Linear has. An imported task has it from the beginning.
+/// `known` is what the issue had then, so a newer text of a person in Linear stays.
 pub const TABLES: &str = "
     CREATE TABLE task_linear_projects (
         project TEXT PRIMARY KEY,
@@ -46,6 +46,7 @@ pub const TABLES: &str = "
         imported INTEGER NOT NULL,
         team TEXT,
         url TEXT,
+        known TEXT,
         sent INTEGER NOT NULL DEFAULT 0,
         copied TEXT,
         fault TEXT,
@@ -148,10 +149,6 @@ fn links(database: &Connection) -> Result<Vec<Link>> {
     Ok(found.collect::<rusqlite::Result<_>>()?)
 }
 
-pub(super) fn linked_projects(database: &Connection) -> Result<HashSet<String>> {
-    Ok(links(database)?.into_iter().map(|link| link.project).collect())
-}
-
 /// Nothing if the task has nothing to do with Linear.
 pub(super) fn copied(database: &Connection, task: &str) -> Result<Option<Copied>> {
     let mut find = database.prepare_cached("SELECT url, copied, fault FROM task_linear WHERE id = ?")?;
@@ -160,11 +157,6 @@ pub(super) fn copied(database: &Connection, task: &str) -> Result<Option<Copied>
 }
 
 impl Tasks {
-    /// The projects that have a project in Linear. The projects in them share their tasks.
-    pub fn linked(&self) -> Result<HashSet<String>> {
-        self.work.read(linked_projects)
-    }
-
     /// Copies the changes and looks for new tasks until the host ends.
     pub async fn follow_linear(self: Arc<Self>) {
         for turn in 0_u32.. {

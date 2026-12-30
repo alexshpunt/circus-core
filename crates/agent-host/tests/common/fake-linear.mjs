@@ -16,7 +16,7 @@ const answer = failure
 console.log(JSON.stringify({ graphql: answer }));
 
 function data() {
-  if (isChange) return { changed: { issue: { url: change() } } };
+  if (isChange) return { changed: { issue: change() } };
   if (query.includes("team(id")) {
     const states = ["backlog", "unstarted", "started", "completed", "canceled"];
     return { team: { states: { nodes: states.map((type, position) => ({ id: type, name: type, type, position })) } } };
@@ -39,8 +39,10 @@ function data() {
 }
 
 function change() {
-  const id = variables.id ?? variables.fields.id;
-  if (!variables.id) linear.issues.push({ id });
+  const { id = variables.id, stateId, ...fields } = variables.fields;
+  if (!variables.id) linear.issues.push({ id, url: `https://linear.app/shop/issue/${id}` });
+  const issue = linear.issues.find((one) => one.id === id);
+  Object.assign(issue, fields, stateId && { state: { id: stateId, name: stateId, type: stateId } });
   writeFileSync(file, JSON.stringify(linear));
-  return `https://linear.app/shop/issue/${id}`;
+  return issue;
 }

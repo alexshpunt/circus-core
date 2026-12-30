@@ -280,9 +280,10 @@ fn add(change: &mut Change, issue: &Issue, project: &str, number: &str) -> Resul
         change.execute(line, [&id, &new.id, &at, comment.author(), comment.body.trim()])?;
     }
     log(change, &new.id, LINEAR, &format!("Came from {}. Its status there was {}", issue.url, issue.state.name))?;
-    let link =
-        "INSERT INTO task_linear (id, version, issue, imported, team, url, sent) VALUES (?1, ?2, ?3, 1, ?4, ?5, ?2)";
-    change.execute(link, params![new.id, new.version, issue.id, issue.team.id, issue.url])?;
+    let link = "INSERT INTO task_linear (id, version, issue, imported, team, url, sent, known)
+        VALUES (?1, ?2, ?3, 1, ?4, ?5, ?2, ?6)";
+    let known = serde_json::to_string(&issue.in_step())?;
+    change.execute(link, params![new.id, new.version, issue.id, issue.team.id, issue.url, known])?;
     Ok(new.id)
 }
 

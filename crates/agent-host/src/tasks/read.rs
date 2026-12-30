@@ -42,6 +42,8 @@ pub struct Brief {
     pub project: Option<String>,
     /// The row of the project in the list.
     pub project_id: Option<String>,
+    /// The row of the outermost project that shares the task.
+    pub shared_in: Option<String>,
     /// The chat that works on it.
     pub chat: Option<Holder>,
     pub changed: String,
@@ -179,7 +181,11 @@ impl Tasks {
 
     pub fn find(&self, reader: &Reader, filter: &Filter) -> Result<Found> {
         self.settle()?;
-        let project = if filter.all { None } else { Some(reader.project(filter.project.as_deref())?) };
+        let whole = match (&filter.project, filter.all) {
+            (_, true) => None,
+            (Some(name), _) => Some(reader.project(Some(name))?),
+            (None, _) => Some(reader.whole_of(&reader.project(None)?).to_owned()),
+        };
         let words: Vec<_> =
             filter.words.iter().flat_map(|words| words.split_whitespace()).map(str::to_lowercase).collect();
         let is_wanted = |brief: &Brief| {
@@ -193,12 +199,14 @@ impl Tasks {
             status && labels && milestone
         };
         let (mut hits, count) = self.work.read(|database| {
-            let mut find = database.prepare_cached(&format!("{FIND} WHERE ?1 IS NULL OR project = ?1"))?;
-            let found = find.query_map([&project], Stored::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut find = database.prepare_cached(FIND)?;
+            let found = find.query_map([], Stored::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
             let mut access = HashMap::new();
             let mut hits = Vec::new();
             for stored in found {
-                let sees = access.entry(stored.project.clone()).or_insert_with_key(|project| reader.can_see(project));
+                let sees = access.entry(stored.project.clone()).or_insert_with_key(|project| {
+                    whole.as_ref().is_none_or(|whole| reader.is_part_of(project, whole)) && reader.can_see(project)
+                });
                 if !*sees {
                     continue;
                 }
@@ -300,6 +308,7 @@ impl Stored {
             milestone: self.milestone,
             labels: serde_json::from_str(&self.labels)?,
             project: name,
+            shared_in: Some(reader.whole_of(&self.project)).filter(|id| *id != NO_PROJECT).map(ToOwned::to_owned),
             project_id: Some(self.project).filter(|project| project != NO_PROJECT),
             chat: self.chat.map(|chat| Holder {
                 name: reader.name_of(&chat),

@@ -95,8 +95,7 @@ async fn answer<T: Serialize + Send + 'static>(
 }
 
 async fn list(State(tasks): State<Arc<Tasks>>) -> Answer<Value> {
-    let (tasks, linked) = waiting(move || anyhow::Ok((tasks.list()?, tasks.linked()?))).await?;
-    Ok(Json(json!({ "tasks": tasks, "linked": linked })))
+    Ok(Json(json!({ "tasks": waiting(move || tasks.list()).await? })))
 }
 
 async fn show(State(tasks): State<Arc<Tasks>>, Path(number): Path<String>) -> Answer<Full> {

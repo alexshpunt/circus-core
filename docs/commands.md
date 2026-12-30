@@ -1159,12 +1159,26 @@ Options:
   --help  Print help
 ```
 
+## hc tasks copy
+
+```text
+Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it
+
+Usage: hc tasks copy [OPTIONS] [state]
+
+Options:
+  --project <NAME>  The project of Circus (default: the project of your chat)
+  --to <PROJECT>    The Linear project, for a project without an import
+  --json            JSON output even in a terminal
+  --help            Print help
+```
+
 ## hc tasks done
 
 ```text
 Finish your task. It needs a Verification
 
-Usage: hc tasks done [OPTIONS]
+Usage: hc tasks done [OPTIONS] [number]
 
 Options:
   --verification <TEXT>  How you checked the result. It replaces the old one
@@ -1201,6 +1215,19 @@ Options:
   --version <VERSION>    The version of the texts that you read
   --json                 JSON output even in a terminal
   --help                 Print help
+```
+
+## hc tasks import
+
+```text
+Bring all tasks of a Linear project into a project of Circus. Those that are here already stay as they are
+
+Usage: hc tasks import [OPTIONS] <project>
+
+Options:
+  --into <NAME>  The project of Circus (default: the project of your chat)
+  --json         JSON output even in a terminal
+  --help         Print help
 ```
 
 ## hc tasks leave
