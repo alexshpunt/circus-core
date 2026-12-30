@@ -40,6 +40,7 @@ use self::{
 };
 use crate::{
     agents::AgentSpec,
+    clowns,
     convert::{
         DELIVERY, LETTER, WITHDRAW, folder_of,
         opening::OpeningLocks,
@@ -342,7 +343,21 @@ impl Shared {
         let reader = rpc.clone();
         tokio::spawn(async move {
             while let Some(output) = output.recv().await {
-                let Output::Line(line) = output else { continue };
+                let line = match output {
+                    Output::Line(line) => line,
+                    Output::ErrorLine(line) => {
+                        reader.receive_error_line(line);
+                        continue;
+                    }
+                    Output::Exited(note) => {
+                        // The interface takes a note that starts with the exit for the end of the session.
+                        reader.log().note(format!("The process that makes a fork ended. {note}"));
+                        reader.exited(note);
+                        continue;
+                    }
+                    // Only a process with a keeper has the others.
+                    _ => continue,
+                };
                 let Ok(record) = json_line::parse(&line) else {
                     continue;
                 };
@@ -405,13 +420,14 @@ impl Shared {
         let started =
             open_pi(self.agent.keepers.as_ref(), &self.agent.program(arguments, &folder), &id, self.log.clone())
                 .await?;
+        let clown = self.agent.clown_instructions(Some(&id), params).await;
         let keepers = self.agent.keepers.clone();
         let session = Session::new(
             id.clone(),
             folder,
             started,
             self.sink.clone(),
-            self.switches.clone(),
+            self.switches.telling(clowns::NAME, clown),
             self.limits.clone(),
             keepers,
         );

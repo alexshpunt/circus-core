@@ -98,7 +98,7 @@ enum Sent {
 }
 
 /// How the tool that runs a script names the call of the agent.
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Script {
     Call {
@@ -139,6 +139,15 @@ struct Session {
     is_over: bool,
     /// Something changed since the last look for work without a line.
     may_have_work: bool,
+}
+
+impl Session {
+    fn has_script(&self, id: &str, script: &Script) -> bool {
+        match script {
+            Script::Call { call } => self.seen.contains(&key_of_call(call)),
+            Script::Code { session, .. } => session == id,
+        }
+    }
 }
 
 struct Retold {
@@ -285,13 +294,7 @@ impl Recorder {
         let key = key_of(update)?;
         let mut state = self.state();
         let State { sessions, saves_soon, .. } = &mut *state;
-        let (session, known) = match script {
-            Script::Call { call } => {
-                let outer = key_of_call(call);
-                sessions.iter_mut().find(|(_, known)| known.seen.contains(&outer))?
-            }
-            Script::Code { session, .. } => sessions.iter_mut().find(|(id, _)| *id == session)?,
-        };
+        let (session, known) = sessions.iter_mut().find(|(id, known)| known.has_script(id, script))?;
         if known.replay.is_some() {
             return None;
         }
@@ -308,6 +311,15 @@ impl Recorder {
         add_meta(&mut update, PARENT_CALL, &parent.as_str().into());
         self.keep(session, known, saves_soon, key, &update);
         Some((parent, tell(session, &update)))
+    }
+
+    /// The session whose agent ran the script. Nothing if its process is gone, or if nobody opened the chat since the
+    /// start of the host.
+    pub fn open_session(&self, script: &Script) -> Option<String> {
+        let state = self.state();
+        let (id, session) = state.sessions.iter().find(|(id, session)| session.has_script(id, script))?;
+        let is_open = session.replay.is_none() && !session.seen.is_empty();
+        is_open.then(|| id.clone())
     }
 
     fn keep(self: &Arc<Self>, id: &str, session: &mut Session, saves_soon: &mut bool, key: String, update: &Value) {
