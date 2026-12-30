@@ -149,6 +149,59 @@ async fn an_agent_renames_its_own_chat() {
     ask(address, "POST", "/agents/fake/stop", "").await;
 }
 
+/// Starts a helper with a title. Returns the answer and the titles of all helpers after it.
+async fn start_with_title(
+    name: &'static str,
+    protocol: Protocol,
+    script: &'static str,
+    title: &str,
+) -> (String, Value) {
+    let hosts = Hosts::new(name, protocol, script);
+    let folder = Folder::new(name);
+    let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
+    let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
+    let schema = Arc::new(Schema::pinned());
+    let host = Host::new(vec![hosts.agent()], Extensions::default(), journal, schema, empty_history(), settings);
+    let address = serve(host).await;
+    let wanted = json!({ "folder": folder.0, "agent": "fake", "title": title });
+    let answer = ask(address, "POST", "/helpers", &wanted.to_string()).await;
+    let titles = async || {
+        let listed: Vec<Value> = serde_json::from_str(&ask(address, "GET", "/helpers", "").await).unwrap();
+        listed.into_iter().map(|mut helper| helper["title"].take()).collect::<Value>()
+    };
+    // The keeper stores the title just after the agent took it.
+    let end = Instant::now() + Duration::from_secs(5);
+    let mut found = titles().await;
+    while found == json!([null]) && !answer.contains("untitled_because") && Instant::now() < end {
+        sleep(Duration::from_millis(50)).await;
+        found = titles().await;
+    }
+    ask(address, "POST", "/agents/fake/stop", "").await;
+    (answer, found)
+}
+
+#[tokio::test]
+async fn a_helper_has_the_title_of_its_owner_before_its_task() {
+    let (answer, titles) = start_with_title("named", Protocol::PiRpc, "fake-pi.mjs", " Paint the shop ").await;
+    assert_eq!(titles, json!(["Paint the shop"]), "{answer}");
+    let helper: Value = serde_json::from_str(&answer).unwrap();
+    assert!(helper.get("untitled_because").is_none(), "{answer}");
+}
+
+#[tokio::test]
+async fn a_helper_that_takes_no_title_works_without_one() {
+    let (answer, titles) = start_with_title("unnamed", Protocol::AcpV1, "fake-opencode.mjs", "Paint the shop").await;
+    let helper: Value = serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer}"));
+    assert!(helper["terminal"].is_string() && helper["untitled_because"].is_string(), "{answer}");
+    assert_eq!(titles, json!([null]));
+}
+
+#[tokio::test]
+async fn an_empty_title_starts_no_helper() {
+    let (answer, titles) = start_with_title("empty-title", Protocol::PiRpc, "fake-pi.mjs", " ").await;
+    assert_eq!((answer.as_str(), titles), ("The title is empty", json!([])));
+}
+
 #[tokio::test]
 async fn a_chat_is_done_until_the_next_message_of_the_user() {
     let hosts = Hosts::new("done", Protocol::PiRpc, "fake-pi.mjs");

@@ -26,7 +26,7 @@ use tokio::{sync::Notify, time::sleep};
 
 pub use item::Item;
 pub use search::{Found, Search};
-pub use store::{Conversation, Message, Page, Store};
+pub use store::{About, ClosedChat, Conversation, Message, Owner, Page, Store};
 pub use work::{Work, told_part_length};
 
 use crate::{

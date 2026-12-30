@@ -268,6 +268,8 @@ async fn one_that_fails_in_the_background_is_out_until_it_changes() {
 
 #[tokio::test]
 async fn one_that_hangs_while_it_loads_is_out() {
+    // SAFETY: nextest gives each test a process of its own, and no other thread reads the environment now.
+    unsafe { env::set_var("HC_EXTENSION_LOAD_MS", "4000") };
     let home = Home::new("hang");
     home.add("good", "return 'good';");
     home.write("bad", "for (;;);");

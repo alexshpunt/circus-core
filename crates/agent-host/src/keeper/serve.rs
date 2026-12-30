@@ -28,7 +28,7 @@ use super::{
 };
 use crate::{
     platform::{self, Listener, Stop, Writer},
-    process::{Environment, LineProcess, Output},
+    process::{Environment, LineProcess, Output, limit},
     terminal::{self, Key},
 };
 
@@ -505,7 +505,7 @@ impl Host {
 
     /// Returns `false` if the host is gone.
     async fn tell(&mut self, line: &str) -> bool {
-        let written = timeout(WRITE_LIMIT, self.writer.write_all(line.as_bytes())).await;
+        let written = timeout(limit("HC_KEEPER_WRITE_MS", WRITE_LIMIT), self.writer.write_all(line.as_bytes())).await;
         matches!(written, Ok(Ok(())))
     }
 }

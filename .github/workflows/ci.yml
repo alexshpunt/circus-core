@@ -3,6 +3,9 @@
 # Rust caches use one pinned toolchain and only master and develop runs save, so PR
 # caches can't evict the ones everybody restores. libghostty-vt stays with
 # the workspace crates.
+#
+# The tests build the agent host without optimization: that takes less than half the time, and the tests are as fast.
+# When these options change, change the cache key too, or CI keeps a build that it cannot use.
 name: ci
 
 on:
@@ -34,6 +37,8 @@ env:
   # A test that checks hc keeps a fixed timing (50 ms to finish a key
   # sequence) skips that check here: a loaded runner can't keep it.
   HC_TEST_SLOW_RUNNER: "1"
+  # Many tests wait more than they compute, so twice the four cores is faster. With 16, tests on Linux fail.
+  NEXTEST_TEST_THREADS: "8"
 
 jobs:
   # Platform-independent formatting and advisory checks.
@@ -94,10 +99,14 @@ jobs:
           version: 0.16.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.target }}-dev
+          key: ${{ matrix.target }}-dev-o0
           cache-workspace-crates: true
           cache-bin: false
+          cache-directories: .source-times
           save-if: ${{ env.SAVE_CACHES }}
+      # A checkout makes all files new, and cargo then builds every crate again, also libghostty-vt.
+      - shell: bash
+        run: bash scripts/keep-source-times.sh restore
       - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
@@ -110,9 +119,11 @@ jobs:
       # and README/docs command/flag checks, with file:line failures.
       - name: Tests (including human docs)
         shell: bash
-        run: cargo nextest run --locked --no-fail-fast --target ${{ matrix.target }}
+        run: cargo nextest run --locked --no-fail-fast --config profile.dev.package.agent-host.opt-level=0 --target ${{ matrix.target }}
       # nextest runs no doctests.
-      - run: cargo test --locked --doc --target ${{ matrix.target }}
+      - run: cargo test --locked --doc --config profile.dev.package.agent-host.opt-level=0 --target ${{ matrix.target }}
+      - shell: bash
+        run: bash scripts/keep-source-times.sh save
 
   # The tests of the agent manual and of the agents in the core run only here. Those of the agent host run on Windows too.
   linux:
@@ -131,18 +142,24 @@ jobs:
           version: 0.16.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: x86_64-unknown-linux-gnu-dev
+          key: x86_64-unknown-linux-gnu-dev-o0
           cache-workspace-crates: true
           cache-bin: false
+          cache-directories: .source-times
           save-if: ${{ env.SAVE_CACHES }}
+      # A checkout makes all files new, and cargo then builds every crate again, also libghostty-vt.
+      - shell: bash
+        run: bash scripts/keep-source-times.sh restore
       - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
           fallback: none
       - name: Tests
-        run: cargo nextest run --locked --no-fail-fast
+        run: cargo nextest run --locked --no-fail-fast --config profile.dev.package.agent-host.opt-level=0
       # nextest runs no doctests.
-      - run: cargo test --locked --doc
+      - run: cargo test --locked --doc --config profile.dev.package.agent-host.opt-level=0
+      - shell: bash
+        run: bash scripts/keep-source-times.sh save
 
   # Keep the required check name stable.
   ci-ok:

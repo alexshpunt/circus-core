@@ -120,6 +120,11 @@ impl LineProcess {
     }
 }
 
+/// A limit of time that a test can make shorter with this variable.
+pub fn limit(variable: &str, usual: Duration) -> Duration {
+    env::var(variable).ok().and_then(|ms| ms.parse().ok()).map_or(usual, Duration::from_millis)
+}
+
 /// The environment of the host as an agent may see it.
 pub fn agent_environment() -> Environment {
     env::vars_os()

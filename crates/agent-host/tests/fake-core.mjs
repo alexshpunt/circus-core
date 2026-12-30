@@ -48,7 +48,8 @@ function start(terminal, [file, ...rest]) {
   const keys = openSync(part(terminal, "keys"), "r+");
   const screen = openSync(part(terminal, "screen"), "a");
   // Without the environment of the host, as a Core that started long ago.
-  const env = { PATH: process.env.PATH, HC_TERMINAL_ID: terminal };
+  const { PATH, HC_KEEPER_WRITE_MS } = process.env;
+  const env = { PATH, HC_KEEPER_WRITE_MS, HC_TERMINAL_ID: terminal };
   const { cwd } = read(terminal);
   const child = spawn(file, rest, { cwd, detached: true, stdio: [keys, screen, screen], env });
   writeFileSync(part(terminal, "pid"), String(child.pid));

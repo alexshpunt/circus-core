@@ -11,7 +11,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Failure, Host};
+use super::{Failure, Host, titles::set_title};
 use crate::{
     connection::Connection,
     journal::{Direction, Entry},
@@ -34,6 +34,9 @@ pub struct Wanted {
     /// The helper knows everything from the conversation of its owner.
     #[serde(default)]
     fork: bool,
+    /// The name of the chat until the helper gives it another one.
+    #[serde(default)]
+    title: Option<String>,
     #[serde(default)]
     model: Option<String>,
     /// Other options of the session, by their ID or category.
@@ -46,6 +49,9 @@ pub struct Helper {
     agent: String,
     session: String,
     terminal: String,
+    /// The helper works without the wanted title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    untitled_because: Option<String>,
 }
 
 /// What a window needs to show a helper under its owner.
@@ -108,6 +114,11 @@ impl Host {
             return Err(Failure::refused(format!("{} has no terminals for helpers", slot.spec.name)));
         };
 
+        let title = wanted.title.as_deref().map(str::trim);
+        if title == Some("") {
+            return Err(Failure::refused("The title is empty"));
+        }
+
         let mut params = json!({ "cwd": wanted.folder, "mcpServers": [] });
         let mut method = "session/new";
         if wanted.fork {
@@ -137,10 +148,14 @@ impl Host {
             let _ = connection.ask("session/close", json!({ "sessionId": session }), OPEN_LIMIT).await;
             return Err(failure);
         }
+        let untitled_because = match title {
+            Some(title) => set_title(&connection, &session, title).await.err().map(|failure| failure.message),
+            None => None,
+        };
         let terminal = keepers.terminal_of(&session).await?;
         keepers.set_owner(&session, wanted.owner.as_deref())?;
         self.announce_helper(agent, &session)?;
-        Ok(Helper { agent: agent.clone(), session, terminal })
+        Ok(Helper { agent: agent.clone(), session, terminal, untitled_because })
     }
 
     /// Sets what the user chose for every new session of this agent. A value that the agent does not take is no reason to
