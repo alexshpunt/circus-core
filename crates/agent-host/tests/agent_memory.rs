@@ -234,9 +234,18 @@ async fn undo_takes_back_each_kind_of_change() {
     core.post("undo", undone).await.unwrap();
     assert_eq!(core.find(&["paint"]).await, ["Paint"]);
 
+    // Another record got the name meanwhile.
+    let deleted = target(&core.post("delete", target(&core.show(&number).await)).await.unwrap());
+    core.add("Tiles", json!({})).await;
+    let twin = target(&core.post("undo", deleted).await.unwrap());
+    core.post("correct", with(&twin, json!({ "text": "Eleven" }))).await.unwrap();
+
     let steps = core.show(&number).await["history"].as_array().unwrap().clone();
     let steps: Vec<_> = steps.iter().map(|step| step["what"].as_str().unwrap()).collect();
-    assert_eq!(steps, ["undone", "deleted", "undone", "moved", "undone", "corrected", "added"]);
+    assert_eq!(
+        steps,
+        ["corrected", "undone", "deleted", "undone", "deleted", "undone", "moved", "undone", "corrected", "added"]
+    );
     core.stop().await;
 }
 
@@ -244,8 +253,9 @@ async fn undo_takes_back_each_kind_of_change() {
 async fn a_change_from_an_old_version_is_refused() {
     let core = Core::start("memory-stale").await;
     let read = core.add("Trial", json!({})).await;
+    let link = format!("[[m{}]]", core.add("Other", json!({})).await["number"]);
     // The second one is another agent that read the same version.
-    core.post("correct", with(&read, json!({ "summary": "First" }))).await.unwrap();
+    core.post("correct", with(&read, json!({ "summary": "First", "text": link }))).await.unwrap();
     for path in ["correct", "delete", "undo"] {
         core.post(path, with(&read, json!({ "summary": "Second" }))).await.unwrap_err();
     }
@@ -253,6 +263,7 @@ async fn a_change_from_an_old_version_is_refused() {
     assert_eq!(shown["summary"], "First");
     assert_eq!(shown["history"].as_array().unwrap().len(), 2);
     let old = core.post("show", json!({ "number": read["number"], "version": read["version"] })).await.unwrap();
+    assert_eq!((names(&shown["links"]), names(&old["links"])), (vec!["Other".to_owned()], vec![]));
     assert_eq!((&old["summary"], &old["current_version"]), (&json!("About Trial"), &shown["version"]));
     core.stop().await;
 }
@@ -329,6 +340,7 @@ async fn a_clown_reads_all_that_the_user_did_not_close_for_it() {
         assert_eq!(view.lets_read_memory(&caller, "diary", Reads::All), reads_diary, "{caller:?}");
         assert_eq!(view.uses_personal_memory(&caller, true), uses_personal, "{caller:?}");
     }
+    assert!(view.lets_read_memory(&clown(&[]), "shop", Reads::Own), "the setting for the agents does not limit it");
     core.stop().await;
 }
 

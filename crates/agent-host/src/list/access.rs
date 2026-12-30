@@ -214,14 +214,15 @@ impl View {
     }
 
     /// Whether the caller can read what the agents know about the project. A narrow `reads` leaves the own project and
-    /// those inside of it, because the memory is there for all chats of a project.
+    /// those inside of it, because the memory is there for all chats of a project. It does not limit a clown, which has
+    /// projects of its own that the user closes or opens.
     pub fn lets_read_memory(&self, caller: &Caller, id: &str, reads: Reads) -> bool {
         let is_within = match (reads, caller) {
-            (Reads::All, _) | (_, Caller::User) => true,
+            (Reads::All, _) | (_, Caller::User | Caller::Clown { .. }) => true,
             (_, Caller::Agent(own)) => self
                 .project_of(own)
                 .is_some_and(|(project, _)| self.way_up(id).is_some_and(|way| way.contains(&project))),
-            _ => false,
+            (_, Caller::Unknown) => false,
         };
         is_within && self.project(caller, id) == Access::Open
     }

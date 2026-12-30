@@ -25,6 +25,7 @@ use crate::{
     work::{Change, New, Work},
 };
 
+pub const PERSONAL_CLOSED: &str = "Your user does not let this chat use the personal memory.";
 const MAX_NAME_CHARS: usize = 100;
 /// An agent gets many summaries at once.
 const MAX_SUMMARY_CHARS: usize = 1000;
@@ -350,7 +351,7 @@ impl Refused {
     fn closed(place: &Place) -> Self {
         Self(match place {
             Some(_) => "You can write only to the memory of your own project".to_owned(),
-            None => "Your user does not let the agents of this project use the personal memory".to_owned(),
+            None => PERSONAL_CLOSED.to_owned(),
         })
     }
 
@@ -406,7 +407,8 @@ fn checked_catalog(name: &str) -> Result<String> {
     Ok(name)
 }
 
-/// The catalog with this name. A new one needs a description, and so does an empty one that nobody saw any more.
+/// The catalog with this name. A new one needs a description. An empty one takes a new description, because nobody sees the
+/// old one any more.
 fn open_catalog(change: &mut Change, place: &Place, name: &str, about: Option<&str>) -> Result<Catalog> {
     let name = checked_catalog(name)?;
     let found = tables::catalog_with(change, place, &name)?;
@@ -422,8 +424,8 @@ fn open_catalog(change: &mut Change, place: &Place, name: &str, about: Option<&s
         return Err(Refused(format!("There is no catalog {name}. {how}{known}")).into());
     };
     let about = line("The description of a catalog", about, MAX_SUMMARY_CHARS)?;
-    let id = found.map_or_else(|| change.add().id, |catalog| catalog.id);
-    let catalog = Catalog { id, project: place.clone(), name, description: about };
+    let Some(catalog) = found else { return tables::add_catalog(change, place, name, about) };
+    let catalog = Catalog { name, description: about, ..catalog };
     tables::save_catalog(change, &catalog)?;
     Ok(catalog)
 }
@@ -434,8 +436,11 @@ fn writable(database: &Connection, rights: &Rights, number: i64) -> Result<Recor
     if (rights.writes)(&record.project) { Ok(record) } else { Err(Refused::closed(&record.project).into()) }
 }
 
-/// Two chats often learn the same.
+/// Two chats often learn the same. An undo can make a twin, and that one can still change all but its name and place.
 fn refuse_twin(database: &Connection, own: Option<&Record>, content: &Content) -> Result<()> {
+    if own.is_some_and(|own| own.content.name == content.name && own.content.catalog == content.catalog) {
+        return Ok(());
+    }
     let name = content.name.to_lowercase();
     let all = tables::records(database, "NOT is_deleted AND catalog = ?", [&content.catalog])?;
     let is_twin =

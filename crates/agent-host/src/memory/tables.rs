@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::{Catalog, Content, Place, Record, Step, What, word};
 use crate::{
     list::Chat,
-    work::{Change, Topic},
+    work::{Change, New, Topic},
 };
 
 pub const MEMORY: Topic = Topic {
@@ -241,19 +241,22 @@ pub fn catalog_names(database: &Connection, place: &Place) -> Result<Vec<String>
     Ok(all.filter(|(catalog, _)| catalog.project == *place).map(|(catalog, _)| catalog.name).collect())
 }
 
-pub fn save_catalog(change: &mut Change, catalog: &Catalog) -> Result<()> {
-    let Catalog { id, project, name, description } = catalog;
-    let find = "SELECT version FROM memory_catalogs WHERE id = ?";
-    let from: Option<i64> = change.query_row(find, [id], |row| row.get(0)).optional()?;
-    let version = match from {
-        Some(from) => change.replace("memory_catalogs", id, from)?,
-        None => Timestamp::now().as_microsecond(),
-    };
+pub fn add_catalog(change: &mut Change, place: &Place, name: String, description: String) -> Result<Catalog> {
+    let New { id, version } = change.add();
+    let catalog = Catalog { id, project: place.clone(), name, description };
     change.execute(
-        "INSERT INTO memory_catalogs (id, version, project, name, description) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT (id) DO UPDATE SET version = excluded.version, name = excluded.name,
-                description = excluded.description",
-        params![id, version, project, name, description],
+        "INSERT INTO memory_catalogs (id, version, project, name, description) VALUES (?, ?, ?, ?, ?)",
+        params![catalog.id, version, catalog.project, catalog.name, catalog.description],
+    )?;
+    Ok(catalog)
+}
+
+pub fn save_catalog(change: &mut Change, Catalog { id, name, description, .. }: &Catalog) -> Result<()> {
+    let from = change.query_row("SELECT version FROM memory_catalogs WHERE id = ?", [id], |row| row.get(0))?;
+    let version = change.replace("memory_catalogs", id, from)?;
+    change.execute(
+        "UPDATE memory_catalogs SET version = ?, name = ?, description = ? WHERE id = ?",
+        params![version, name, description, id],
     )?;
     Ok(())
 }

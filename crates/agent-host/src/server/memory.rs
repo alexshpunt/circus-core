@@ -20,7 +20,9 @@ use super::{
 use crate::{
     history::Conversation,
     list::{Caller, Chat, Home, LEFT_OUT, List},
-    memory::{Catalog, Correction, Draft, Memory, Place, Record, Refused, Rights, Step, Target},
+    memory::{
+        Catalog, Correction, Draft, Links, Memory, PERSONAL_CLOSED, Place, Record, Refused, Rights, Step, Target,
+    },
     waiting::waiting,
     work::Stale,
 };
@@ -34,7 +36,6 @@ const MAX_STEPS: u32 = 1000;
 const PERSONAL: &str = "personal";
 const NO_OWN_CATALOG: &str = "You have no catalog of your own yet. `hc memory add` makes one from the name in --catalog and \
      the description in --about.";
-const PERSONAL_CLOSED: &str = "Your user does not let the agents of this project use the personal memory.";
 
 struct Shared {
     chats: history::Shared,
@@ -367,11 +368,11 @@ impl Shared {
 
     /// The record in one line, without its text.
     fn tell(&self, reader: &Reader, record: &Record) -> Result<Value> {
-        let catalogs = self.memory.catalog(&record.content.catalog)?;
+        let catalog = self.memory.catalog(&record.content.catalog)?;
         Ok(json!({
             "id": format!("m{}", record.number),
             "project": self.name_of(reader, &record.project),
-            "catalog": catalogs.name,
+            "catalog": catalog.name,
             "name": record.content.name,
             "summary": record.content.summary,
             "kind": record.content.kind,
@@ -465,7 +466,8 @@ impl Shared {
             told["pages"] = json!(pages);
         }
         told["from"] = self.tell_source(&reader, record.from.as_ref())?;
-        let links = self.memory.links(&record)?;
+        // Only the links of the current version are stored.
+        let links = if record.version == current { self.memory.links(&record)? } else { Links::default() };
         for (name, records) in [("links", links.to), ("linked_from", links.from)] {
             let open = records.iter().filter(|record| (rights.reads)(&record.project));
             told[name] = open
