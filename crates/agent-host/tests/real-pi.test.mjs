@@ -122,7 +122,9 @@ test("the report has what a real Pi sends", { skip: !CIRCUS_TEST_PI && "CIRCUS_T
     // The last answer came after the request.
     for (const { kind, text, requestOnly } of items) {
       if (kind === "tools" || text === "Answer 2") continue;
-      assert.equal(sent.includes(JSON.stringify(text).slice(1, -1)), requestOnly !== "removed", text);
+      // The files and the skills are items of their own, so the text around them has a gap.
+      const isSent = text.split("\n").every((line) => sent.includes(JSON.stringify(line).slice(1, -1)));
+      assert.equal(isSent, requestOnly !== "removed", text);
     }
     const thoughts = items.filter(({ role }) => role === "thinking").map(({ text, tokens }) => [text, tokens]);
     assert.deepEqual(thoughts, [["", 700], ["", 700]]);
