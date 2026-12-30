@@ -47,6 +47,14 @@ export const codemodeScenarios = {
     equal(await fileOf(talk, "helper.txt"), "helped");
   },
 
+  "the end of a command after the turn": async (talk) => {
+    await toldLater(talk, "Then end your turn at once.", "sleep 15");
+  },
+
+  "the end of a command during the work": async (talk) => {
+    await toldLater(talk, "Then write a story of 600 words about a lighthouse, without a tool.", "sleep 6");
+  },
+
   "restart of the host": async (talk) => {
     const before = talk.host.last;
     const id = await talk.prompt("Run the shell command `sleep 8; echo late > late.txt` in one call and wait for its end. Then say done.");
@@ -82,6 +90,25 @@ export const codemodeScenarios = {
     equal(callsAfter(talk, opened).some(({ parent }) => parent), false);
   },
 };
+
+/** The end of a background command comes as a message of the program, and the agent works on with it. */
+async function toldLater(talk, rest, wait) {
+  const before = talk.host.last;
+  await onlyThroughScripts(talk, () =>
+    talk.turn(
+      `Start the shell command \`${wait}; echo secret-$((40 + 2))\` with background: true. Do not wait for its end and do not ` +
+        `look at it. ${rest} As soon as you learn that the command ended, answer with its output.`,
+    ),
+  );
+  const isNotice = (update) => JSON.stringify(update.content)?.includes('<hc from=\\"Codemode\\">');
+  const notice = await talk.update("user_message", before, isNotice);
+  for (let i = 0; i < 120 && !talk.lastAnswer(before)?.includes("secret-42"); i++) await sleep(500);
+  includes(talk.lastAnswer(before), "secret-42");
+  await sleep(3000);
+  const notices = talk.host.lines.filter((line) => line.seq > before && isNotice(updateOf(line) ?? {}));
+  equal(new Set(notices.map((line) => updateOf(line).messageId)).size, 1);
+  includes(JSON.stringify(updateOf(notice).content), "secret-42");
+}
 
 const fileOf = async (talk, name) => (await readFile(join(talk.folder, name), "utf8")).trim();
 
