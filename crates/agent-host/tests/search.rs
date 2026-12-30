@@ -106,3 +106,16 @@ async fn numbers_count_all_places_before_the_loaded_part() {
     assert_eq!((&found[0]["count"], &found[0]["places"]), (&json!(10), &json!(20)));
     assert_eq!(ids(&found), ["a9"]);
 }
+
+#[tokio::test]
+async fn failed_steps_are_found_without_words() {
+    let address = start("search-failed", |store| {
+        let mut failed = call("c1", "npm test", "The port is busy");
+        failed.update["status"] = "failed".into();
+        store.save(CHAT, &[failed, call("c2", "npm test", "All passed")]).unwrap();
+    })
+    .await;
+    let found = search(address, &[], json!({ "messages": false, "steps": true, "failed": true })).await;
+    assert_eq!(ids(&found), ["c1"]);
+    assert_eq!(found[0]["count"], 1);
+}

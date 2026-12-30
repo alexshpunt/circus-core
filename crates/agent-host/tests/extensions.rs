@@ -594,7 +594,8 @@ async fn history_gets_the_system_prompt_of_a_turn_and_a_failure_stops_no_turn() 
     fs::create_dir_all(&folder).unwrap();
     let store = Arc::new(Store::open(&folder.join("history.sqlite")).unwrap());
     let run = Run::start_with_history(name, extended_pi(), store.clone()).await;
-    let session = open_session(&run, 1).await;
+    let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
+    let session = opened["sessionId"].as_str().unwrap().to_owned();
     let kept = || store.prompt_versions(Conversation { agent: "fake", session: &session }).unwrap();
     let ask = async |id: u64| {
         let prompt = json!({ "sessionId": session, "prompt": [{ "type": "text", "text": "hello" }] });

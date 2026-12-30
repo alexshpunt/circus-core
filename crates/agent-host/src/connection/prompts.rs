@@ -4,15 +4,19 @@
 use std::{collections::HashMap, sync::Mutex};
 
 use jiff::Timestamp;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::Mutex as AsyncMutex;
 
 use super::{Connection, Peer};
 use crate::{
     context::{Prompt, Told},
     history::Conversation,
+    journal::{Direction, Entry},
     waiting::waiting,
 };
+
+/// The note in the journal that the history has another version. The windows ask for the versions again.
+const PROMPT_CHANGED: &str = "_circus/prompt_changed";
 
 #[derive(Default)]
 pub struct Prompts {
@@ -89,21 +93,23 @@ impl Connection {
         let Some(Told { prompt, since }) = told.filter(|told| !told.prompt.parts.is_empty()) else {
             return Ok(());
         };
+        let message = json!({ "jsonrpc": "2.0", "method": PROMPT_CHANGED, "params": { "sessionId": session } });
         let (store, agent, session) = (self.store.clone(), self.agent.id.clone(), session.to_owned());
-        waiting(move || {
+        let is_new = waiting(move || {
             let of = Conversation { agent: &agent, session: &session };
             let times: Vec<_> = since.into_iter().chain([began]).collect();
             store.keep_prompt(of, &prompt, &times)
         })
         .await?;
+        if is_new {
+            self.log.add(&Entry { message: Some(message), ..self.log.entry(Direction::Host) });
+        }
         Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     fn is_time(prompts: &Prompts, update: &Value) -> bool {

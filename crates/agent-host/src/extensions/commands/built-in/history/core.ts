@@ -83,7 +83,8 @@ export default function history(core: Core) {
         limit: args.limit === undefined ? undefined : toCount(args.limit, "limit"),
         terminal: await core.ownAgent(context),
       });
-      return { text: describeFound(found), json: found };
+      // An agent reads the JSON.
+      return { text: describeFound(found), json: { ...found, next: tellNext(found) } };
     },
   });
   core.addCommand<{ id: string; around?: string; part?: string }>("history show <id>", {
@@ -150,18 +151,20 @@ function describeFound({ hits, count, chats, notes }: Found): string {
   const parts = [...Map.groupBy(hits, ({ chat }) => `${chat.agent}/${chat.session}`).values()].map((hits) =>
     [describeChat(hits[0].chat), ...hits.map((hit) => `- ${describe(hit)}\n  ${hit.quote}`)].join("\n"),
   );
-  const more = count > hits.length;
   const total = `${count} ${count === 1 ? "result" : "results"} in ${chats} ${chats === 1 ? "chat" : "chats"}`;
+  return [`${total}.`, ...parts, tellNext({ hits, count }), ...notes].join("\n\n");
+}
+
+function tellNext({ hits, count }: Pick<Found, "hits" | "count">): string {
+  if (!count) return "Try fewer or other words.";
   const last = hits.at(-1)?.time;
-  const next = more
-    ? `These are the newest ${hits.length}. ${last ? `Older ones: --until ${last}` : "Use --limit for more"}`
-    : "";
+  const older = last ? `Older ones: --until ${last}.` : "Use --limit for more.";
   return [
-    [total, next].filter(Boolean).join(". ") + ".",
-    ...parts,
+    count > hits.length && `These are the newest ${hits.length} of ${count}. ${older}`,
     "Read one with `hc history show ID`. In an answer, [words](#step-ID) is a link to it for your user.",
-    ...notes,
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 function describeChat({ name, project, agent, gone }: Chat): string {

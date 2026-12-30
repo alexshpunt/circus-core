@@ -120,8 +120,9 @@ struct Words {
 }
 
 impl Words {
-    fn new(words: &[String]) -> Result<Self> {
-        ensure!(words.iter().any(|word| !word.is_empty()), "a search needs a word");
+    /// Without words, everything that the rest of the search wants has them.
+    fn new(words: &[String], can_be_none: bool) -> Result<Self> {
+        ensure!(can_be_none || words.iter().any(|word| !word.is_empty()), "a search needs a word");
         let words: Vec<_> = words.iter().filter(|word| !word.is_empty()).collect();
         let pattern = |text: &str| RegexBuilder::new(text).case_insensitive(true).build();
         let in_json = |word: &str| {
@@ -195,7 +196,7 @@ fn is_history_search(json: &str) -> bool {
 impl Store {
     /// The conversations that have the words, in the order of the search. Ends early after a cancellation.
     pub fn search(&self, search: &Search, is_cancelled: &AtomicBool) -> Result<Vec<Found>> {
-        let words = Words::new(&search.words)?;
+        let words = Words::new(&search.words, search.failed)?;
         self.database().execute_batch(MESSAGES_INDEX)?;
         let readers =
             thread::available_parallelism().map_or(1, usize::from).min(MAX_READERS).min(search.sessions.len());
@@ -353,7 +354,7 @@ mod tests {
 
     #[test]
     fn quote_begins_with_a_whole_word_near_the_first_hit() {
-        let words = Words::new(&["ПЛАН".to_owned()]).unwrap();
+        let words = Words::new(&["ПЛАН".to_owned()], false).unwrap();
         assert_eq!(words.quote("Новый план"), "Новый план");
         let long = format!("{} план {}", "слово ".repeat(20), "конец ".repeat(60));
         let quote = words.quote(&long);
