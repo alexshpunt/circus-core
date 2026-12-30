@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
+    delete,
     forks::{self, FORKS_TABLES, Last, Part, Spot},
     item::{Item, Role, is_cursor},
     merge::{Place, merge, tell_again},
@@ -76,7 +77,8 @@ const TRANSCRIPTS_TABLE: &str = "
         PRIMARY KEY (agent, session, recording)
     ) STRICT;
 ";
-/// The helpers that their owners closed. A row stays, because nothing else tells later that the conversation was closed.
+/// The chats that the user deleted, and the helpers that their owners closed. A row stays, because nothing else tells
+/// later that the conversation was closed.
 const CLOSED_TABLE: &str = "
     CREATE TABLE IF NOT EXISTS closed (
         agent TEXT NOT NULL,
@@ -198,7 +200,13 @@ impl Store {
             fs::create_dir_all(folder).with_context(|| format!("create {}", folder.display()))?;
         }
         let database = open_database(path).with_context(|| format!("open {}", path.display()))?;
+        // A host that was killed can leave a log with a deleted chat. If another host uses the file now, it stays.
+        delete::empty_log(path)?;
         Ok(Self { path: path.to_owned(), database: Mutex::new(database) })
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.path
     }
 
     /// Has the file. Other files that belong to a conversation for a while can be there too.
@@ -402,12 +410,13 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// All of them, also from more than a year ago. The newest is the first.
+    /// All that have a history, also from more than a year ago. The newest is the first.
     pub fn closed_chats(&self) -> Result<Vec<ClosedChat>> {
         let database = self.database();
         let mut query = database.prepare_cached(
             "SELECT agent, session, strftime('%Y-%m-%dT%H:%M:%SZ', time), about
             FROM closed LEFT JOIN closed_chats USING (agent, session)
+            WHERE (agent, session) NOT IN (SELECT agent, session FROM deleted)
             ORDER BY time DESC",
         )?;
         let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
@@ -644,6 +653,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(WAITING_TABLE)?;
     database.execute_batch(prompts::TABLES)?;
     database.execute_batch(FORKS_TABLES)?;
+    delete::prepare(&database)?;
     Ok(database)
 }
 

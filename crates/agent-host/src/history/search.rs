@@ -109,7 +109,7 @@ const HISTORY_COMMAND: &str = "hc history ";
 const ONLY_MESSAGES: &str = "AND key GLOB 'messageId/*'";
 /// The messages are a fiftieth of the file and stand between the long results of the calls. This copy has them
 /// together. A host that does not know it keeps it up to date too.
-const MESSAGES_INDEX: &str = "
+pub(super) const MESSAGES_INDEX: &str = "
     CREATE INDEX IF NOT EXISTS messages ON items (agent, session, position, key, item) WHERE key GLOB 'messageId/*'
 ";
 
