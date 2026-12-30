@@ -32,6 +32,8 @@ const MAX_HITS: usize = 100;
 const STEPS: u32 = 100;
 const MAX_STEPS: u32 = 1000;
 const PERSONAL: &str = "personal";
+const NO_OWN_CATALOG: &str = "You have no catalog of your own yet. `hc memory add` makes one from the name in --catalog and \
+     the description in --about.";
 const PERSONAL_CLOSED: &str = "Your user does not let the agents of this project use the personal memory.";
 
 struct Shared {
@@ -385,7 +387,7 @@ impl Shared {
         let catalogs: Vec<_> =
             self.memory.catalogs()?.into_iter().filter(|(catalog, _)| is_open(&catalog.project)).collect();
 
-        let mut answer = json!({ "notes": self.notes(&reader, &rights) });
+        let mut answer = json!({ "notes": self.notes(&reader, &rights, part) });
         if let Some(name) = &wanted.catalog {
             let is_named = |id: &str| {
                 let mut catalogs = catalogs.iter().map(|(catalog, _)| catalog);
@@ -400,7 +402,7 @@ impl Shared {
             return Ok(answer);
         }
         let own = self.place(&reader, Some(&Part::Own)).ok();
-        let catalogs = catalogs.iter().map(|(catalog, count)| {
+        let told = catalogs.iter().map(|(catalog, count)| {
             json!({
                 "project": self.name_of(&reader, &catalog.project),
                 "is_own": own.as_ref() == Some(&catalog.project),
@@ -409,12 +411,18 @@ impl Shared {
                 "records": count,
             })
         });
-        answer["catalogs"] = catalogs.collect();
+        let has_own = catalogs.iter().any(|(catalog, _)| own.as_ref() == Some(&catalog.project));
+        if own.is_some() && !has_own && matches!(part, None | Some(Part::Own)) {
+            answer["notes"].as_array_mut().expect("the notes are a list").push(json!(NO_OWN_CATALOG));
+        }
+        answer["catalogs"] = told.collect();
         Ok(answer)
     }
 
-    fn notes(&self, reader: &Reader, rights: &Owned) -> Vec<&'static str> {
-        let personal = (!(rights.reads)(&None)).then_some(PERSONAL_CLOSED);
+    /// Agents took the note about the personal memory for a ban on the whole memory, so it comes only when it matters.
+    fn notes(&self, reader: &Reader, rights: &Owned, part: Option<&Part>) -> Vec<&'static str> {
+        let needs_personal = matches!(part, Some(Part::Personal)) || self.place(reader, Some(&Part::Own)).is_err();
+        let personal = (needs_personal && !(rights.reads)(&None)).then_some(PERSONAL_CLOSED);
         personal.into_iter().chain(reader.view.has_closed_to(&reader.caller).then_some(LEFT_OUT)).collect()
     }
 
@@ -426,7 +434,7 @@ impl Shared {
         let limit = wanted.limit.unwrap_or(HITS).clamp(1, MAX_HITS);
         let found = self.memory.search(&wanted.words.join(" "), is_open, limit)?;
         let records = found.iter().map(|record| self.tell(&reader, record)).collect::<Result<Vec<_>>>()?;
-        Ok(json!({ "records": records, "notes": self.notes(&reader, &rights) }))
+        Ok(json!({ "records": records, "notes": self.notes(&reader, &rights, part) }))
     }
 
     fn show(&self, wanted: &WantedRecord) -> Result<Value, Failure> {

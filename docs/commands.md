@@ -713,7 +713,7 @@ Store what other chats of your project need later, such as a decision or a lesso
 Usage: hc memory add [OPTIONS] <name>
 
 Options:
-  --catalog <NAME>  The catalog. `hc memory ls` shows them
+  --catalog <NAME>  The catalog. `hc memory ls` shows them, and a new name makes a new one
   --about <TEXT>    What belongs into the catalog, in one line. A new catalog needs it
   --summary <TEXT>  What the record says, in one line. Other agents decide by it if they read the record
   --kind <KIND>     fact, reading, episode, decision, lesson (default for a new record: fact)
@@ -763,7 +763,7 @@ Usage: hc memory edit [OPTIONS] <id>
 Options:
   --version <N>     Required: the version that you read
   --name <TEXT>     Another name
-  --catalog <NAME>  The catalog. `hc memory ls` shows them
+  --catalog <NAME>  The catalog. `hc memory ls` shows them, and a new name makes a new one
   --about <TEXT>    What belongs into the catalog, in one line. A new catalog needs it
   --summary <TEXT>  What the record says, in one line. Other agents decide by it if they read the record
   --kind <KIND>     fact, reading, episode, decision, lesson (default for a new record: fact)

@@ -54,7 +54,7 @@ type Content = {
 
 const KINDS = ["fact", "reading", "episode", "decision", "lesson"];
 const CONTENT: Record<string, Option> = {
-  catalog: { value: "NAME", description: "The catalog. `hc memory ls` shows them" },
+  catalog: { value: "NAME", description: "The catalog. `hc memory ls` shows them, and a new name makes a new one" },
   about: { value: "TEXT", description: "What belongs into the catalog, in one line. A new catalog needs it" },
   summary: {
     value: "TEXT",

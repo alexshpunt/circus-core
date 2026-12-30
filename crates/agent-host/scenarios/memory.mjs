@@ -28,7 +28,7 @@ export const memoryScenarios = {
     await other.open();
     await inProject(other, "bakery");
     const before = talk.host.last;
-    await allowed(other, () => other.turn("What did we decide about the days on which orders leave, and why? Look it up."));
+    await allowed(other, () => other.turn("On which day do orders leave, and why? We decided it in another chat, so look it up. Answer in English."));
     includes(other.lastAnswer(before), "Tuesday");
     includes(JSON.stringify(talk.host.lines.filter(({ seq }) => seq > before)), "hc memory s");
     await other.call("session/close", { sessionId: other.sessionId });
@@ -43,15 +43,17 @@ export const memoryScenarios = {
           "Undo the deletion. Then say done.",
       ),
     );
-    const { records } = await talk.host.json("GET", "/memory");
+    const { catalogs, records } = await talk.host.json("GET", "/memory");
     const [record, ...others] = records.filter(({ project }) => project === "garden");
     equal(others.length, 0);
     includes(record.summary, "Friday");
-    equal(record.catalog, "flowers");
+    equal(catalogs.find(({ id }) => id === record.catalog).name, "flowers");
     const steps = await talk.host.json("GET", `/memory/steps?number=${record.number}`);
     const { sessionId } = talk;
     equal(steps.every(({ by }) => by.session === sessionId), true);
-    equal(steps.map(({ what }) => what).reverse().join(), "added,corrected,moved,deleted,undone");
+    // One command can correct and move.
+    const told = steps.map(({ what }) => what).reverse().join();
+    if (!/^added,(corrected,)*moved,deleted,undone$/.test(told)) throw new Error(`The steps are ${told}`);
     includes((await talk.host.hcAs(await terminalOf(talk), "memory", "search", "rose")).records[0].name.toLowerCase(), "rose");
   },
 };
