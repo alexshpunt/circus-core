@@ -133,7 +133,7 @@ async function tellTask(core: Core, owner: string): Promise<string> {
   try {
     type Own = { task: { number: string; title: string } | null };
     const { task } = await core.host<Own>("POST", "/tasks/own", { terminal: owner });
-    return task ? `\n\n(This belongs to ${task.number}: ${task.title}. \`hc tasks show\` shows it.)` : "";
+    return task ? `\n\n(This belongs to ${task.number}: ${task.title}. \`hc tasks show ${task.number}\` shows it.)` : "";
   } catch {
     // The helper can do its work without it.
     return "";

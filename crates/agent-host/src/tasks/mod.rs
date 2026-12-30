@@ -98,6 +98,8 @@ pub const TASKS: Topic = Topic {
 
 /// The project of a task that is in none.
 const NO_PROJECT: &str = "";
+/// Stands in place of a name that the reader must not see.
+const PRIVATE_CHAT: &str = "A chat of a private project";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -184,15 +186,27 @@ impl Reader {
     }
 
     fn name_of(&self, chat: &Chat) -> String {
+        if self.view.chat(&self.caller, chat) == Access::Private {
+            return PRIVATE_CHAT.to_owned();
+        }
         match self.view.name_of(chat) {
             Some(name) if !name.is_empty() => name.to_owned(),
             _ => format!("{}/{}", chat.agent, chat.session),
         }
     }
 
-    /// For the log.
-    fn author(&self) -> String {
-        self.chat().map_or_else(|| "The user".to_owned(), |chat| self.name_of(chat))
+    /// The name of the chat for a text that stays in the task. Everyone who sees the task reads it, so a chat of a
+    /// private project has no name in a task outside of private projects.
+    fn name_in(&self, database: &Connection, task: &str, chat: &Chat) -> Result<String> {
+        let project: String = database.query_row("SELECT project FROM tasks WHERE id = ?", [task], |row| row.get(0))?;
+        let is_open = project == NO_PROJECT || self.view.project(&Caller::Unknown, &project) == Access::Open;
+        let is_private = self.view.chat(&Caller::Unknown, chat) == Access::Private;
+        Ok(if is_open && is_private { PRIVATE_CHAT.to_owned() } else { self.name_of(chat) })
+    }
+
+    /// For the log of the task.
+    fn author(&self, database: &Connection, task: &str) -> Result<String> {
+        self.chat().map_or_else(|| Ok("The user".to_owned()), |chat| self.name_in(database, task, chat))
     }
 
     /// The row of the project with this name, or of the one around the caller.
@@ -310,7 +324,7 @@ fn chat_of_record(database: &Connection, id: &str) -> Result<Chat> {
 }
 
 /// Gives the record a new version, whatever it has now, so that the windows read it again.
-fn touch(change: &mut Change, table: &'static str, id: &str) -> Result<i64> {
+fn touch(change: &mut Change, table: &'static str, id: &str) -> Result<()> {
     let find = format!("SELECT version FROM {table} WHERE id = ?");
     let from = change.query_row(&find, [id], |row| row.get(0))?;
     let version = change.replace(table, id, from)?;
@@ -318,7 +332,7 @@ fn touch(change: &mut Change, table: &'static str, id: &str) -> Result<i64> {
     if table == "tasks" {
         change.execute("UPDATE tasks SET changed = ? WHERE id = ?", [&now(), id])?;
     }
-    Ok(version)
+    Ok(())
 }
 
 fn log(change: &Connection, task: &str, author: &str, text: &str) -> Result<()> {

@@ -108,7 +108,13 @@ export default function tasks(core: Core) {
     async run({ take, ...fields }, context) {
       const task = await ask<Full>(context, "/tasks/new", { wanted: toEdit(fields) });
       if (!take) return changed(task, "Made");
-      return changed(await ask<Full>(context, "/tasks/take", { number: task.number }), "Made, and you work on it:");
+      try {
+        return changed(await ask<Full>(context, "/tasks/take", { number: task.number }), "Made, and you work on it:");
+      } catch (error) {
+        // Without the number, the agent makes the task a second time.
+        const { message } = error as Error;
+        throw Object.assign(error as Error, { message: `Made ${task.number}, but you do not work on it. ${message}` });
+      }
     },
   });
   core.addCommand<Filters>("tasks ls", {
@@ -295,8 +301,12 @@ function describe(task: Full, allLog: boolean): string {
 }
 
 function noteOf({ task, is_helper, former }: Own): string {
-  if (task) return is_helper ? "The agent that you work for has this task. You can read it" : "You work on this task";
+  if (task) return is_helper && !task.is_yours ? "The agent that you work for has this task. You can read it" : "You work on this task";
+  if (is_helper) return "The agent that you work for has no task";
   if (!former) return "You have no task. `hc tasks ls` lists the open ones";
+  if (!former.chat && (former.status === "next" || former.status === "backlog")) {
+    return `You had ${former.number} ${former.title}, and it is free now. To go on with it, run \`hc tasks take ${former.number}\``;
+  }
   const now = former.chat ? `“${former.chat.name}” works on it now` : `it is ${former.status} now`;
   return `You had ${former.number} ${former.title}, and ${now}. Do not go on with it`;
 }

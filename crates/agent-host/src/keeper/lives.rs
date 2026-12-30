@@ -2,7 +2,7 @@
 //! has to know it.
 
 use std::{
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
     time::Duration,
 };
 
@@ -39,11 +39,15 @@ impl Default for Lives {
 
 impl Holder {
     pub fn set(&self, session: Option<&str>) {
-        *self.0.lock().unwrap() = session.map(str::to_owned);
+        *self.session() = session.map(str::to_owned);
     }
 
     fn get(&self) -> Option<String> {
-        self.0.lock().unwrap().clone()
+        self.session().clone()
+    }
+
+    fn session(&self) -> MutexGuard<'_, Option<String>> {
+        self.0.lock().expect("no code panics while it holds the session")
     }
 }
 

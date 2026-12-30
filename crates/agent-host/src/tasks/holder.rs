@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{OptionalExtension, Row};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::{
@@ -21,6 +21,8 @@ use crate::{
 const CIRCUS: &str = "Circus";
 const CLOSED: &str = "closed";
 const DEAD: &str = "dead";
+const HELPER: &str = "You are a helper, so the task stays with the agent that you work for. \
+    Read it with `hc tasks show`, and tell its agent what you found";
 
 /// A chat that has a task, had one or has steps of its own.
 struct Record {
@@ -143,7 +145,7 @@ impl Tasks {
 
     fn free(&self, record: &Record, because: &str) -> Result<()> {
         let Some(task) = &record.task else { return Ok(()) };
-        let name = self.user()?.name_of(&record.known.chat);
+        let user = self.user()?;
         let why = if because == DEAD { "Its agent stopped working" } else { "Its chat was closed" };
         self.work.change(&TASKS, |change| {
             // The agent can have left it in this moment.
@@ -153,16 +155,16 @@ impl Tasks {
             }
             let lose = "UPDATE task_chats SET lost = ?, lost_because = ? WHERE id = ?";
             change.execute(lose, [task, because, &record.id])?;
+            let name = user.name_in(change, task, &record.known.chat)?;
             log(change, task, CIRCUS, &format!("Free again. {why}: {name}"))?;
             touch(change, "tasks", task)?;
-            touch(change, "task_chats", &record.id)?;
-            Ok(())
+            touch(change, "task_chats", &record.id)
         })
     }
 
     /// Does nothing if another chat has the task or if it is finished.
     fn give_back(&self, record: &Record, task: &str) -> Result<()> {
-        let name = self.user()?.name_of(&record.known.chat);
+        let user = self.user()?;
         self.work.change(&TASKS, |change| {
             let give = "UPDATE tasks SET chat = ?1, status = ?2 WHERE id = ?3 AND chat IS NULL AND ended IS NULL
                 AND NOT EXISTS (SELECT 1 FROM tasks WHERE chat = ?1)";
@@ -170,34 +172,40 @@ impl Tasks {
                 return Ok(());
             }
             change.execute("UPDATE task_chats SET lost = NULL, lost_because = NULL WHERE id = ?", [&record.id])?;
+            // The agent can have made steps while it had no task.
+            steps::hand_over(change, &record.id, task)?;
+            let name = user.name_in(change, task, &record.known.chat)?;
             log(change, task, CIRCUS, &format!("Its chat came back: {name}"))?;
             touch(change, "tasks", task)?;
-            touch(change, "task_chats", &record.id)?;
-            Ok(())
+            touch(change, "task_chats", &record.id)
         })
     }
 
     /// The same chat of the user goes on in another session.
     fn move_to(&self, record: &Record, chat: &Chat) -> Result<()> {
-        self.work.change(&TASKS, |change| {
+        let has_moved = self.work.change(&TASKS, |change| {
             if let Some((other, task)) = record_of(change, chat)? {
-                // The new session began something of its own.
                 if task.is_some() {
-                    return Ok(());
+                    return Ok(false);
                 }
-                steps::hand_over(change, &other, &record.id)?;
+                steps::hand_over(change, &other, record.task.as_ref().unwrap_or(&record.id))?;
                 change.execute("DELETE FROM task_chats WHERE id = ?", [&other])?;
             }
             let rename = "UPDATE task_chats SET agent = ?, session = ? WHERE id = ?";
             change.execute(rename, [&chat.agent, &chat.session, &record.id])?;
             touch(change, "task_chats", &record.id)?;
-            Ok(())
-        })
+            Ok(true)
+        })?;
+        // The new session took another task, and nobody works in the old one.
+        if has_moved { Ok(()) } else { self.free(record, CLOSED) }
     }
 
     /// The agent begins to work on the task.
     pub fn take(&self, reader: &Reader, number: &str) -> Result<Full> {
-        let chat = own_chat(reader)?;
+        if reader.owner.is_some() {
+            return Err(Refused::wrong(HELPER));
+        }
+        let chat = need_chat(reader)?;
         // The former agent can be gone since a moment.
         self.settle()?;
         self.work.change(&TASKS, |change| {
@@ -225,21 +233,19 @@ impl Tasks {
             )?;
             change.execute("UPDATE task_chats SET lost = NULL, lost_because = NULL WHERE id = ?", [&id])?;
             steps::hand_over(change, &id, &task.id)?;
-            log(change, &task.id, &reader.author(), "Took the task")?;
+            log(change, &task.id, &reader.author(change, &task.id)?, "Took the task")?;
             touch(change, "tasks", &task.id)?;
-            touch(change, "task_chats", &id)?;
-            Ok(())
+            touch(change, "task_chats", &id)
         })?;
         self.show(reader, number)
     }
 
     /// The agent stops to work on its task, which is not finished.
     pub fn leave(&self, reader: &Reader) -> Result<Full> {
-        let chat = own_chat(reader)?;
         let number = self.work.change(&TASKS, |change| {
-            let (id, number) = own_task(change, chat)?;
+            let (id, number) = own_task(change, reader)?;
             change.execute("UPDATE tasks SET chat = NULL, status = ? WHERE id = ?", [&text_of(Status::Next), &id])?;
-            log(change, &id, &reader.author(), "Left the task")?;
+            log(change, &id, &reader.author(change, &id)?, "Left the task")?;
             touch(change, "tasks", &id)?;
             Ok(number)
         })?;
@@ -247,21 +253,16 @@ impl Tasks {
     }
 }
 
-/// The chat of an agent that can have a task.
-pub fn own_chat(reader: &Reader) -> Result<&Chat> {
-    if reader.owner.is_some() {
-        let way = "Read it with `hc tasks show`, and tell its agent what you found";
-        return Err(Refused::wrong(format!(
-            "You are a helper, so the task stays with the agent that you work for. {way}"
-        )));
-    }
+fn need_chat(reader: &Reader) -> Result<&Chat> {
     reader.chat().ok_or_else(|| Refused::wrong("You are not in a chat of Circus, so you cannot work on a task"))
 }
 
-/// The ID and the number.
-pub fn own_task(change: &Change, chat: &Chat) -> Result<(String, String)> {
+/// The ID and the number. An agent that became a helper later can still have a task of its own.
+pub fn own_task(change: &Change, reader: &Reader) -> Result<(String, String)> {
+    let chat = need_chat(reader)?;
     let find = "SELECT tasks.id, number FROM tasks JOIN task_chats ON tasks.chat = task_chats.id
         WHERE agent = ? AND session = ?";
-    let own = change.query_row(find, params![chat.agent, chat.session], |row| Ok((row.get(0)?, row.get(1)?)));
-    own.optional()?.ok_or_else(|| Refused::wrong("You have no task. Take one with `hc tasks take NUMBER`"))
+    let own = change.query_row(find, [&chat.agent, &chat.session], |row| Ok((row.get(0)?, row.get(1)?)));
+    let none = if reader.owner.is_some() { HELPER } else { "You have no task. Take one with `hc tasks take NUMBER`" };
+    own.optional()?.ok_or_else(|| Refused::wrong(none))
 }

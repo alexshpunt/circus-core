@@ -329,14 +329,18 @@ async fn a_task_is_free_while_its_chat_is_in_the_archive() {
 
     core.set_archived("Pay", true);
     core.until_task("SHO-1", ("next", None)).await;
-    // Nobody took it, so it goes back.
+    core.todo(&pay, json!({ "do": "add", "texts": ["Write"] })).await;
+    // Nobody took it, so it goes back, and the steps from meanwhile go with it.
     core.set_archived("Pay", false);
     core.until_task("SHO-1", (WORKING, Some("Pay"))).await;
+    let all = ["Test next", "Write next"];
+    assert_eq!(core.todo(&pay, Value::Null).await, all);
 
     core.set_archived("Pay", true);
     core.until_task("SHO-1", ("next", None)).await;
     let task = core.take(&cart, "SHO-1").await.unwrap();
-    assert_eq!((&task["state"], steps(&task["todo"])), (&json!("Half"), vec!["Test next".to_owned()]));
+    assert_eq!(task["state"], "Half");
+    assert_eq!(steps(&task["todo"]), all);
     core.set_archived("Pay", false);
     let own = core.own(&pay).await;
     assert_eq!((&own["task"], &own["former"]["chat"]["name"]), (&Value::Null, &json!("Cart")));
@@ -368,21 +372,43 @@ async fn a_chat_that_sleeps_and_one_with_a_new_session_keep_their_tasks() {
         core.add(agent, json!({ "title": "Something" })).await;
         core.take(agent, number).await.unwrap();
     }
+    // The session after a `/clear`. It has a step before the list knows it.
+    let cleared = core.open(None).await;
+    core.todo(&cleared, json!({ "do": "add", "texts": ["Go on"] })).await;
     let close = json!({ "jsonrpc": "2.0", "id": 9, "method": "session/close", "params": { "sessionId": pay.session } });
     let files = core.hosts.files();
     core.message(close).await;
     until("the end of the agent", || core.hosts.files() < files).await;
-    core.change(&json!({ "op": "set", "id": "Cart", "identity": identity("after-clear") }));
+    core.change(&json!({ "op": "set", "id": "Cart", "identity": identity(&cleared.session) }));
     sleep(Duration::from_millis(500)).await;
     assert_eq!(core.task("SHO-1").await, (WORKING.to_owned(), Some("Pay".to_owned())));
     assert_eq!(core.task("SHO-2").await, (WORKING.to_owned(), Some("Cart".to_owned())));
-    let window = core.send("GET", "/todo?agent=fake&session=after-clear", "").await.unwrap();
-    assert_eq!(window["task"]["number"], "SHO-2");
+    let window = core.send("GET", &format!("/todo?agent=fake&session={}", cleared.session), "").await.unwrap();
+    assert_eq!(
+        (&window["task"]["number"], steps(&window["task"]["todo"])),
+        (&json!("SHO-2"), vec!["Go on next".into()])
+    );
 
     core.next_host().await;
     sleep(Duration::from_millis(500)).await;
     assert_eq!(core.task("SHO-1").await, (WORKING.to_owned(), Some("Pay".to_owned())));
     assert_eq!(core.task("SHO-2").await, (WORKING.to_owned(), Some("Cart".to_owned())));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_task_is_free_if_the_new_session_of_its_chat_took_another_one() {
+    let core = Core::start("tasks-moved").await;
+    let pay = core.chat("Pay", "shop").await;
+    core.add(&pay, json!({ "title": "Card numbers" })).await;
+    core.take(&pay, "SHO-1").await.unwrap();
+    let cleared = core.open(None).await;
+    core.add(&pay, json!({ "title": "Receipts" })).await;
+    core.take(&cleared, "SHO-2").await.unwrap();
+
+    core.change(&json!({ "op": "set", "id": "Pay", "identity": identity(&cleared.session) }));
+    core.until_task("SHO-1", ("next", None)).await;
+    core.until_task("SHO-2", (WORKING, Some("Pay"))).await;
     core.stop().await;
 }
 
@@ -446,6 +472,13 @@ async fn an_agent_finds_the_tasks_that_it_can_see() {
     assert_eq!(found["notes"].as_array().unwrap().len(), 1, "it says that something is missing");
     assert_eq!(core.ask(&pay, "/tasks/read", json!({ "number": "DIA-1" })).await.unwrap_err().0, 404);
     core.ask(&pay, "/tasks/find", json!({ "wanted": { "statuss": [] } })).await.unwrap_err();
+
+    // The name of a private chat stays private, also in the log.
+    core.take(&diary, "TAS-1").await.unwrap();
+    let loose = core.ask(&pay, "/tasks/read", json!({ "number": "TAS-1" })).await.unwrap();
+    assert_eq!(loose["status"], WORKING);
+    assert!(!loose.to_string().contains("Notes"), "{loose}");
+    assert_eq!(core.task("TAS-1").await.1.as_deref(), Some("Notes"));
 
     // Both ends show the link, and a circle is refused.
     let first = core.ask(&pay, "/tasks/read", json!({ "number": "SHO-1" })).await.unwrap();

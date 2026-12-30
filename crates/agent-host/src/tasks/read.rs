@@ -15,8 +15,10 @@ use crate::list::{Chat, LEFT_OUT};
 
 const QUOTE_CHARS: usize = 160;
 const LIMIT: usize = 50;
-const COLUMNS: &str = "tasks.id, number, project, title, status, priority, reason, milestone, labels, changed,
-    task_chats.agent, task_chats.session";
+const FIND: &str = "
+    SELECT tasks.id, number, project, title, status, priority, reason, milestone, labels, changed,
+        task_chats.agent, task_chats.session
+    FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat";
 /// The names of the texts, in the order of the columns.
 const TEXTS: [&str; 5] = ["description", "state", "findings", "deviations", "verification"];
 
@@ -96,7 +98,7 @@ pub struct Full {
 /// What the chat of the reader works on.
 #[derive(Debug, Serialize)]
 pub struct Own {
-    /// Of the owner, if the reader is a helper.
+    /// Of the owner, if the reader is a helper without a task of its own.
     pub task: Option<Full>,
     pub is_helper: bool,
     /// The steps of the chat itself. A task has its own.
@@ -151,23 +153,20 @@ impl Tasks {
         // A chat that just opened can have its task again.
         self.settle()?;
         self.work.read(|database| {
-            let is_helper = reader.owner.is_some();
-            let mut own = Own { task: None, is_helper, todo: Vec::new(), former: None };
-            if let Some(owner) = &reader.owner {
-                own.task = task_of(database, reader, owner)?;
-            }
+            let mut own = Own { task: None, is_helper: reader.owner.is_some(), todo: Vec::new(), former: None };
             let Some(chat) = reader.chat() else { return Ok(own) };
             if let Some((record, _)) = record_of(database, chat)? {
                 own.todo = steps::list(database, &record)?;
                 let find = "SELECT lost FROM task_chats WHERE id = ?";
                 let lost: Option<String> = database.query_row(find, [&record], |row| row.get(0))?;
                 own.former = match lost {
-                    Some(id) => brief(database, reader, &id)?.map(|(brief, _)| brief),
+                    Some(id) => brief(database, reader, &id)?,
                     None => None,
                 };
             }
-            if !is_helper {
-                own.task = task_of(database, reader, chat)?;
+            own.task = task_of(database, reader, chat)?;
+            if let (None, Some(owner)) = (&own.task, &reader.owner) {
+                own.task = task_of(database, reader, owner)?;
             }
             Ok(own)
         })
@@ -189,10 +188,7 @@ impl Tasks {
             status && labels && milestone
         };
         let (mut hits, count) = self.work.read(|database| {
-            let find = format!(
-                "SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat WHERE ?1 IS NULL OR project = ?1"
-            );
-            let mut find = database.prepare_cached(&find)?;
+            let mut find = database.prepare_cached(&format!("{FIND} WHERE ?1 IS NULL OR project = ?1"))?;
             let found = find.query_map([&project], Stored::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
             let mut access = HashMap::new();
             let mut hits = Vec::new();
@@ -232,10 +228,7 @@ impl Tasks {
     pub fn list(&self) -> Result<Vec<Brief>> {
         let reader = self.user()?;
         self.work.read(|database| {
-            let find = format!(
-                "SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat ORDER BY tasks.id"
-            );
-            let mut find = database.prepare_cached(&find)?;
+            let mut find = database.prepare_cached(&format!("{FIND} ORDER BY tasks.id"))?;
             let found = find.query_map([], Stored::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
             found.into_iter().map(|stored| stored.brief(database, &reader)).collect()
         })
@@ -243,8 +236,7 @@ impl Tasks {
 
     /// The steps of a chat for a window. The task has them, if the chat has one.
     pub fn of_chat(&self, chat: Chat) -> Result<Own> {
-        let mut reader = self.user()?;
-        reader.owner = None;
+        let reader = self.user()?;
         self.work.read(|database| {
             let task = task_of(database, &reader, &chat)?;
             let todo = match record_of(database, &chat)? {
@@ -317,16 +309,10 @@ impl Stored {
     }
 }
 
-/// With the ID of the project.
-fn brief(database: &Connection, reader: &Reader, id: &str) -> Result<Option<(Brief, String)>> {
-    let find =
-        format!("SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat WHERE tasks.id = ?");
-    let Some(stored) = database.query_row(&find, [id], Stored::read).optional()? else { return Ok(None) };
-    let project = stored.project.clone();
-    if !reader.can_see(&project) {
-        return Ok(None);
-    }
-    Ok(Some((stored.brief(database, reader)?, project)))
+/// Nothing if the reader cannot see it.
+fn brief(database: &Connection, reader: &Reader, id: &str) -> Result<Option<Brief>> {
+    let stored = database.query_row(&format!("{FIND} WHERE tasks.id = ?"), [id], Stored::read)?;
+    if reader.can_see(&stored.project) { stored.brief(database, reader).map(Some) } else { Ok(None) }
 }
 
 /// An agent always sees the task that it works on.
@@ -338,9 +324,8 @@ fn task_of(database: &Connection, reader: &Reader, chat: &Chat) -> Result<Option
 }
 
 fn full(database: &Connection, reader: &Reader, id: &str) -> Result<Full> {
-    let find =
-        format!("SELECT {COLUMNS} FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat WHERE tasks.id = ?");
-    let brief = database.query_row(&find, [id], Stored::read)?.brief(database, reader)?;
+    let brief =
+        database.query_row(&format!("{FIND} WHERE tasks.id = ?"), [id], Stored::read)?.brief(database, reader)?;
     let mut log = database.prepare_cached("SELECT time, author, text FROM task_log WHERE task = ? ORDER BY id")?;
     let log = log.query_map([id], |row| Ok(Entry { time: row.get(0)?, by: row.get(1)?, text: row.get(2)? }))?;
     let log = log.collect::<rusqlite::Result<_>>()?;

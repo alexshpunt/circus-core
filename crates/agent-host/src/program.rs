@@ -98,14 +98,13 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
-    // The topics come with their routes.
     let work = Arc::new(Work::new(folder.join("work.sqlite"), &[TASKS], journal.clone()));
     tokio::spawn(work.clone().keep_safe());
     let list = Arc::new(List::new(folder.join("list.sqlite")));
     let tasks = Arc::new(Tasks::new(work, list.clone(), store.clone(), Some(keepers.clone())));
     tokio::spawn(tasks.clone().follow());
     let host = Arc::new(Host::new(
-        known_agents(Some(keepers.clone())).into_iter().map(extend).collect(),
+        known_agents(Some(keepers)).into_iter().map(extend).collect(),
         extensions,
         journal.clone(),
         Arc::new(Schema::pinned()),

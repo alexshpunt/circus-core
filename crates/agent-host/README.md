@@ -264,7 +264,7 @@ The agents keep their tasks and the steps of their work in [`work.sqlite`](./src
 - The steps belong to the task, or to the chat while it has none. They move into the task that the chat takes. A chat that gets a new session keeps its task and its steps, because its row in the list stays the same.
 - The texts of a task have a `version`. An agent replaces a text only with the version that it read. Status 409 tells that another agent was faster.
 - The number has a prefix from the name of the project, such as `SHO-12`. It is unique on one machine. The ID behind it is unique everywhere.
-- An agent finds only the tasks of the projects that it [can read](#private-projects). A window shows all and changes nothing. It reads them again after the note `_circus/work_changed` with the topic `tasks`.
+- An agent finds only the tasks of the projects that it [can read](#private-projects). A chat of a private project that works on a task outside of it has no name there. A window shows all and changes nothing. It reads them again after the note `_circus/work_changed` with the topic `tasks`.
 - The host adds a short text about the tasks to the system prompt of each agent ([words.rs](./src/tasks/words.rs)), so the agent knows after a compaction where to look.
 
 ### Agents that outlive the host

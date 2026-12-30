@@ -5,9 +5,8 @@ use rusqlite::params;
 use serde::Deserialize;
 
 use super::{
-    Full, Head, Priority, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head,
-    holder::{own_chat, own_task},
-    log, now, numbers, text_of, touch,
+    Full, Head, Priority, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head, holder::own_task, log, now,
+    numbers, text_of, touch,
 };
 use crate::work::Change;
 
@@ -83,7 +82,7 @@ impl Tasks {
                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?2, ?8, ?8)";
             let (status, priority) = (text_of(Status::Next), text_of(Priority::default()));
             change.execute(add, params![new.id, new.version, number, project, title, status, priority, now()])?;
-            log(change, &new.id, &reader.author(), "Made the task")?;
+            log(change, &new.id, &reader.author(change, &new.id)?, "Made the task")?;
             apply(change, reader, &head(change, reader, &number)?, edit)?;
             Ok(number)
         })?;
@@ -108,7 +107,7 @@ impl Tasks {
         let text = text.ok_or_else(|| Refused::wrong("The text is empty"))?;
         self.work.change(&TASKS, |change| {
             let task = head(change, reader, number)?;
-            log(change, &task.id, &reader.author(), text)?;
+            log(change, &task.id, &reader.author(change, &task.id)?, text)?;
             touch(change, "tasks", &task.id)
         })?;
         self.show(reader, number)
@@ -116,9 +115,8 @@ impl Tasks {
 
     /// Only the agent of the task ends it.
     pub fn end(&self, reader: &Reader, end: &End) -> Result<Full> {
-        let chat = own_chat(reader)?;
         let number = self.work.change(&TASKS, |change| {
-            let (id, number) = own_task(change, chat)?;
+            let (id, number) = own_task(change, reader)?;
             let (status, what) = match end {
                 End::Done { verification } => {
                     if let Some(text) = verification {
@@ -138,8 +136,9 @@ impl Tasks {
                 End::Canceled { reason } => (Status::Canceled, format!("Canceled the task: {}", reason.trim())),
             };
             let finish = "UPDATE tasks SET status = ?, chat = NULL, ended = ?, ended_by = ? WHERE id = ?";
-            change.execute(finish, [&text_of(status), &now(), &reader.author(), &id])?;
-            log(change, &id, &reader.author(), &what)?;
+            let author = reader.author(change, &id)?;
+            change.execute(finish, [&text_of(status), &now(), &author, &id])?;
+            log(change, &id, &author, &what)?;
             touch(change, "tasks", &id)?;
             Ok(number)
         })?;
@@ -170,8 +169,7 @@ fn apply(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) -> Resu
     change_labels(change, id, edit)?;
     change_links(change, reader, task, edit)?;
     change_texts(change, task, edit)?;
-    touch(change, "tasks", id)?;
-    Ok(())
+    touch(change, "tasks", id)
 }
 
 fn change_status(change: &Change, reader: &Reader, task: &Head, status: Option<Status>) -> Result<()> {
@@ -196,7 +194,7 @@ fn change_status(change: &Change, reader: &Reader, task: &Head, status: Option<S
     }
     let open = "UPDATE tasks SET status = ?, ended = NULL, ended_by = NULL WHERE id = ?";
     change.execute(open, [&text_of(status), &task.id])?;
-    log(change, &task.id, &reader.author(), &format!("Moved the task to {}", text_of(status)))
+    log(change, &task.id, &reader.author(change, &task.id)?, &format!("Moved the task to {}", text_of(status)))
 }
 
 fn change_labels(change: &Change, id: &str, edit: &Edit) -> Result<()> {

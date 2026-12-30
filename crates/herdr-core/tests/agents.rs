@@ -454,6 +454,8 @@ async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
     let taken = as_parent(&s, &first, &["tasks", "take", number]);
     assert_eq!((taken["is_yours"].clone(), taken["todo"].as_array().unwrap().len()), (json!(true), 2));
     refused(&second, &["tasks", "take", number]);
+    let half = refused(&first, &["tasks", "new", "Receipts", "--take"])["message"].to_string();
+    assert!(half.contains("Made ") && half.contains(number), "it names both tasks: {half}");
     assert_eq!(refused(&second, &["tasks", "show", "NO-1"])["kind"], "not_found");
     assert_eq!(refused(&first, &["tasks", "edit", number, "--priority", "huge"])["kind"], "invalid_params");
 
@@ -475,7 +477,7 @@ async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
     refused(&first, &["tasks", "done"]);
     let done = as_parent(&s, &first, &["tasks", "done", "--verification", "The tests pass"]);
     assert_eq!(done["status"], "done");
-    assert_eq!(as_parent(&s, &second, &["tasks", "ls"])["count"], 0);
+    assert_eq!(as_parent(&s, &second, &["tasks", "ls"])["count"], 1);
     assert_eq!(as_parent(&s, &second, &["tasks", "search", "login"])["count"], 1);
 }
 
