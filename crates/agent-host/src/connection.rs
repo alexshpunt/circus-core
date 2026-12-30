@@ -252,7 +252,7 @@ impl Connection {
     pub async fn context(&self, session: &str) -> Result<Option<Value>> {
         match &self.peer {
             Peer::Acp(_) => Ok(None),
-            Peer::Pi(pi) => pi.context(session).await.map_err(|failure| anyhow!("{failure:?}")),
+            Peer::Pi(pi) => pi.context(session).await.map_err(|failure| anyhow!("{failure}")),
         }
     }
 

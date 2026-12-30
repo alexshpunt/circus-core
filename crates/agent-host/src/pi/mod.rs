@@ -94,6 +94,12 @@ impl PiAgent {
         self.shared.receive(message, cause);
     }
 
+    /// What fills the context of an open session. `None` if its Pi does not tell it.
+    pub async fn context(&self, session: &str) -> Result<Option<Value>, Failure> {
+        let session = self.shared.session(&json!({ "sessionId": session }))?;
+        session.context().await
+    }
+
     pub async fn stop(&self) {
         let sessions = self.end();
         future::join_all(sessions.iter().map(|session| session.close(None))).await;
@@ -386,11 +392,6 @@ impl Shared {
             }
         }
         opened
-    }
-
-    /// What fills the context of an open session. `None` if its Pi does not tell it.
-    pub async fn context(&self, session: &str) -> Result<Option<Value>, Failure> {
-        self.session(&json!({ "sessionId": session }))?.context().await
     }
 
     fn session(&self, params: &Value) -> Result<Arc<Session>, Failure> {
