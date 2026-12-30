@@ -85,6 +85,10 @@ pub fn key_of(update: &Value) -> Option<String> {
     Some(format!("{id_field}/{}", update[id_field].as_str()?))
 }
 
+pub fn is_cursor(key: &str) -> bool {
+    key.starts_with("cursorId/")
+}
+
 /// The key of the tool call with this ID.
 pub fn key_of_call(id: &str) -> String {
     format!("toolCallId/{id}")
@@ -208,6 +212,14 @@ impl Item {
         let (id_field, id) =
             ["messageId", "toolCallId", "compactionId"].iter().find_map(|name| Some((name, anchor[name].as_str()?)))?;
         Some(Anchor { key: format!("{id_field}/{id}"), is_before: anchor["position"] == "before" })
+    }
+
+    /// The cursor next to the item with this key. The agent can know the item by another ID.
+    pub fn with_anchor(mut self, key: &str) -> Self {
+        if let Some((id_field, id)) = key.split_once('/') {
+            self.update["anchor"][id_field] = id.into();
+        }
+        self
     }
 
     /// The text of a message, or the output of a call.

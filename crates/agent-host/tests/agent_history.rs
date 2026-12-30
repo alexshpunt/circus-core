@@ -304,6 +304,30 @@ async fn a_step_comes_with_the_steps_around_it_and_a_long_one_in_parts() {
 }
 
 #[tokio::test]
+async fn a_fork_shows_the_steps_that_only_its_source_has() {
+    let core = Core::start("agent-fork").await;
+    let source = Conversation { agent: "fake", session: &core.own };
+    let last = core.store.last_shared(source, None, false).unwrap().unwrap();
+    core.save(&core.own, &[message("user_message", "u2", "Only in the source", "2026-12-20T11:00:00.000Z")]);
+    core.store.link(Conversation { agent: "fake", session: "fork" }, &last).unwrap();
+    core.add_chat("fork", "shop", "Fork");
+    // The source has the shared steps, so the search does not show them twice.
+    assert_eq!(core.find(&["port 5432 is free"], json!({})).await, ["own/c2"]);
+
+    core.save("fork", &[message("user_message", "f1", "Only in the fork", "2026-12-20T12:00:00.000Z")]);
+    let ids = |steps: &Value| -> Vec<String> {
+        steps.as_array().unwrap().iter().map(|step| step["id"].as_str().unwrap().to_owned()).collect()
+    };
+    let shown = core.post("/history/show", json!({ "id": "fake/fork/a1", "around": 2 })).await.unwrap();
+    assert_eq!(ids(&shown["before"]), ["fake/fork/c2", "fake/fork/k1"]);
+    assert_eq!(ids(&shown["after"]), ["fake/fork/f1"]);
+    let shown = core.post("/history/show", json!({ "id": "fake/fork/f1", "around": 1 })).await.unwrap();
+    assert_eq!(ids(&shown["before"]), ["fake/fork/a1"]);
+    core.post("/history/show", json!({ "id": "fake/fork/u2" })).await.unwrap_err();
+    core.stop().await;
+}
+
+#[tokio::test]
 async fn an_agent_reads_the_system_prompt_of_a_moment_and_what_changed() {
     let core = Core::start("agent-prompt").await;
     core.keep_prompt(&core.own, "Be kind\nzebra", "2026-12-20T10:00:00.500Z");
