@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
 };
@@ -16,7 +16,9 @@ use uuid::Uuid;
 use crate::{
     agent_process::AgentProcess,
     convert::sink::{Failure, Outcome},
+    entries::{Entries, Outline},
     journal::{AgentLog, Direction, Entry},
+    waiting::waiting,
 };
 
 pub struct Rpc {
@@ -41,7 +43,24 @@ struct Call {
 /// The answer to a command and its journal line.
 struct Answer {
     record: Value,
+    /// Only of a long answer to `get_entries`.
+    entries: Option<Entries>,
     seq: Option<usize>,
+}
+
+/// The entries that Pi stored.
+#[derive(Clone)]
+pub struct Stored {
+    pub entries: Arc<Entries>,
+    pub leaf: Value,
+    pub cause: Option<usize>,
+}
+
+impl Stored {
+    pub async fn outlines(&self) -> Result<Vec<Outline>, Failure> {
+        let entries = self.entries.clone();
+        Ok(waiting(move || entries.outlines()).await?)
+    }
 }
 
 impl Rpc {
@@ -65,12 +84,38 @@ impl Rpc {
 
     /// As [`Self::call`], for a command whose events carry its ID.
     pub async fn call_with_id(&self, id: &str, command: Value, cause: Option<usize>) -> Result<Outcome, Failure> {
-        self.wait_for_answer(id, command, cause, false).await
+        let Answer { mut record, seq, .. } = self.wait_for_answer(id, command, cause, false).await?;
+        Ok(Outcome { result: record["data"].take(), cause: seq })
     }
 
     /// Asks for all stored entries. They are the whole conversation, so the journal does not repeat them.
-    pub async fn read_entries(&self, cause: Option<usize>) -> Result<Outcome, Failure> {
-        self.wait_for_answer(&self.new_id(), json!({ "type": "get_entries" }), cause, true).await
+    pub async fn read_conversation(&self, cause: Option<usize>) -> Result<Stored, Failure> {
+        self.ask_for_entries(None, cause, true).await
+    }
+
+    /// Asks for the entries after this one, or for all. The journal has them too, if they are not many.
+    pub async fn read_entries(&self, since: Option<&str>, cause: Option<usize>) -> Result<Stored, Failure> {
+        self.ask_for_entries(since, cause, false).await
+    }
+
+    async fn ask_for_entries(
+        &self,
+        since: Option<&str>,
+        cause: Option<usize>,
+        is_brief: bool,
+    ) -> Result<Stored, Failure> {
+        let mut command = json!({ "type": "get_entries" });
+        if let Some(entry) = since {
+            command["since"] = entry.into();
+        }
+        let Answer { mut record, entries, seq } =
+            self.wait_for_answer(&self.new_id(), command, cause, is_brief).await?;
+        let data = &mut record["data"];
+        let entries = entries.unwrap_or_else(|| match data["entries"].take() {
+            Value::Array(entries) => Entries::Here(entries),
+            _ => Entries::Here(Vec::new()),
+        });
+        Ok(Stored { entries: Arc::new(entries), leaf: data["leafId"].take(), cause: seq })
     }
 
     async fn wait_for_answer(
@@ -79,17 +124,17 @@ impl Rpc {
         command: Value,
         cause: Option<usize>,
         is_brief: bool,
-    ) -> Result<Outcome, Failure> {
+    ) -> Result<Answer, Failure> {
         let (done, answer) = oneshot::channel();
         self.submit(id, command, cause, Some(done), is_brief)
             .map_err(|error| Failure::internal(format!("{error:#}")))?;
-        let Answer { mut record, seq } = answer.await.map_err(|_| Failure::internal("Pi exited before it answered"))?;
+        let answer = answer.await.map_err(|_| Failure::internal("Pi exited before it answered"))?;
 
-        if record["success"] == true {
-            Ok(Outcome { result: record["data"].take(), cause: seq })
+        if answer.record["success"] == true {
+            Ok(answer)
         } else {
-            let message = record["error"].as_str().unwrap_or("Pi refused the command");
-            Err(Failure::internal(message).caused_by(seq))
+            let message = answer.record["error"].as_str().unwrap_or("Pi refused the command");
+            Err(Failure::internal(message).caused_by(answer.seq))
         }
     }
 
@@ -105,16 +150,25 @@ impl Rpc {
         let _ = self.process.write_line(&record.to_string());
     }
 
-    /// Writes an answer of Pi to the journal and hands it to the call that waits for it.
-    pub fn receive_answer(&self, mut record: Value) -> Option<usize> {
+    /// Writes an answer of Pi to the journal and hands it to the call that waits for it. A long answer to `get_entries`
+    /// comes with its entries, and the journal gets only their number.
+    pub fn receive_answer(&self, mut record: Value, entries: Option<Entries>) -> Option<usize> {
         let call = record["id"].as_str().and_then(|id| self.calls().remove(id));
         let command = call.as_ref().and_then(|call| call.seq);
         let is_brief = call.as_ref().is_some_and(|call| call.is_brief);
-        let logged = if is_brief { without_entries(&mut record) } else { record.clone() };
+        let logged = match &entries {
+            Some(entries) => {
+                let mut logged = record.clone();
+                logged["data"]["entries"] = entries.len().into();
+                logged
+            }
+            None if is_brief => without_entries(&mut record),
+            None => record.clone(),
+        };
         let seq = self.log_native(Direction::FromAgent, logged, command, None, false);
         if let Some(done) = call.and_then(|call| call.done) {
             // The caller can be gone together with its session.
-            let _ = done.send(Answer { record, seq });
+            let _ = done.send(Answer { record, entries, seq });
         }
         seq
     }

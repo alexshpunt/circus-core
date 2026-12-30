@@ -347,6 +347,10 @@ impl Connection {
                 }
                 Told::Waiting { session, content } => self.keep_waiting(&session, content.as_ref()),
                 Told::Room(room) => self.log.release(room),
+                Told::Reached(reached) => {
+                    // Whoever waited can be gone together with its session.
+                    let _ = reached.send(());
+                }
             }
         }
         // Wakes everyone who waits for an answer which cannot come any more.

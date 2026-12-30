@@ -43,6 +43,8 @@ The journal and the history hold your real messages. The errors of the host are 
 | --- | --- |
 | [connection.rs](./src/connection.rs) | Runs one agent: the handshake and the messages in both directions |
 | [process.rs](./src/process.rs) | Runs a process that reads and writes lines, and ends it |
+| [spool.rs](./src/spool.rs) | Keeps bytes that the host needs only for a while: up to 1 MB in memory, the rest in a file |
+| [entries.rs](./src/entries.rs) | Gives the stored entries of a Pi session one at a time |
 | [history](./src/history) | Keeps the conversations of all agents for the screen |
 | [list](./src/list) | Keeps the projects and chats of all windows, with their order, names and drafts |
 | [agent_process.rs](./src/agent_process.rs) | Opens the process of a session: a kept one, or a child of the host |
@@ -121,6 +123,8 @@ When the interface asks for a replay, the agent tells its conversation to the ho
 - An item with another ID is the same one if its content and its time fit.
 - What Pi did without a host is a part of the replay too. The stored entries tell when it happened, and the events tell what is not over yet. An item that only the events have gets the time of the item before it.
 - Pi does not change what it stored. So the host marks the last item that is complete, and the next replay compares only the part from there.
+
+The history of a long chat can have hundreds of megabytes, so it is not in memory during a replay. The entries that Pi sends and the items that the host makes from them wait in files without a name ([spool.rs](./src/spool.rs)), and the host reads them one at a time. The system deletes such a file when the host closes it or ends. If the disk fails or is too slow, the rest stays in memory, and `agents.log` tells it.
 
 The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
 
@@ -201,6 +205,7 @@ The core does not put a chat to sleep by itself, because an idle agent can have 
 | --- | --- |
 | [mod.rs](./src/pi/mod.rs) | Answers the ACP requests and opens, forks and closes sessions |
 | [session.rs](./src/pi/session.rs) | Runs one session: its Pi process, prompts, options and events |
+| [stored_entries.rs](./src/pi/session/stored_entries.rs) | Uses the stored entries: the replay, the cursors, the tree and the way back |
 | [rpc.rs](./src/pi/rpc.rs) | Sends commands to Pi and finds their answers |
 | [events.rs](./src/pi/events.rs) | Translates each event of Pi. It has no process, so tests can call it alone |
 | [history.rs](./src/pi/history.rs) | Makes the replay and the session tree from the stored entries |
@@ -251,7 +256,7 @@ Each line is one JSON object with `seq`, `time`, `agent` and `direction`. The ot
 | `skipped` | Why a raw record has no ACP message |
 | `problems` | What breaks the schema, or that the converter does not know the record |
 
-A thread of its own writes the journal, so no agent and no interface waits for the disk. An interface gets the newest lines from memory and the older ones from the file, so the memory of the host does not grow with the journal. If a write fails, for example on a full disk, the file misses these lines. The numbers of the others stay, and `agents.log` names the missing ones. Each start of the host makes a new file, and so does each 64 MB. All files together have at most 1 GB, also those of former runs: before a new file, the host removes the oldest ones. So the records of a busy day are gone after some hours. A new file does not repeat what an agent did before this host. A line tells the number of these events, and the file of the former host has the ones that it heard. What happened while no host ran is in no file. For the stored entries that the host reads when it opens a session of Pi, the file has only their number.
+A thread of its own writes the journal, so no agent and no interface waits for the disk. An interface gets the newest lines from memory and the older ones from the file, so the memory of the host does not grow with the journal. If a write fails, for example on a full disk, the file misses these lines. The numbers of the others stay, and `agents.log` names the missing ones. Each start of the host makes a new file, and so does each 64 MB. All files together have at most 1 GB, also those of former runs: before a new file, the host removes the oldest ones. So the records of a busy day are gone after some hours. A new file does not repeat what an agent did before this host. A line tells the number of these events, and the file of the former host has the ones that it heard. What happened while no host ran is in no file. For the stored entries of a session of Pi, the file has only their number if the host reads all of them or if the answer is longer than 1 MB.
 
 An interface that connects after the first files are gone still gets the [lines that count](./src/journal/lasting.rs), with their old numbers: the requests without an answer, what the agent can do, its last limits and login (`quota/status_update` and `auth/status_update`), the end of a session, and its last title, options, commands, usage, queue, status and widgets. The conversation itself comes with a replay (`session/resume` with `replayFrom`). After a replay the host also tells the open questions of the agent again, with the same ID.
 
