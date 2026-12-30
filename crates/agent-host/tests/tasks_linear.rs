@@ -168,14 +168,14 @@ async fn a_project_comes_from_linear_once_with_its_links_and_comments() {
             issue(
                 2,
                 json!({
-                    "state": { "name": "Done", "type": "completed" }, "completedAt": "2026-01-09T10:00:00.000Z",
+                    "state": { "id": "done", "name": "Done", "type": "completed" }, "completedAt": "2026-01-09T10:00:00.000Z",
                     "relations": page(json!([{ "type": "blocks", "relatedIssue": { "id": "issue-1" } }])),
                 }),
             ),
             issue(
                 1,
                 json!({
-                    "state": { "name": "In Progress", "type": "started" }, "priority": 2, "description": "Count the money",
+                    "state": { "id": "in progress", "name": "In Progress", "type": "started" }, "priority": 2, "description": "Count the money",
                     "labels": { "nodes": [{ "name": "Bug" }] }, "projectMilestone": { "name": "Opening" },
                     "comments": page(comments),
                     "inverseRelations": page(json!([{ "type": "blocks", "issue": { "id": "issue-2" } }])),
@@ -335,9 +335,8 @@ async fn a_task_says_why_linear_did_not_take_it_and_a_lost_answer_makes_no_secon
     circus.try_now();
     circus.sent();
     circus.tasks.clone().copy_changes().await.unwrap();
-    let sent = circus.sent();
-    assert_eq!(sent.len(), 1);
-    assert!(sent[0]["variables"]["id"].is_string(), "the first try made the issue already");
+    assert!(circus.sent().is_empty(), "the first try made the issue already, with the same texts");
+    assert!(circus.show(&number)["linear"]["copied"].is_string());
     assert_eq!(circus.show(&number)["linear"]["fault"], Value::Null);
 }
 
