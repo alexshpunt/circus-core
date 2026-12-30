@@ -2,6 +2,7 @@
 //! The server starts the runs, see `server/routines`.
 
 pub mod schedule;
+mod told;
 
 use std::{
     fmt::{self, Debug, Formatter},
@@ -9,16 +10,17 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use jiff::{Timestamp, Zoned};
+use jiff::{Timestamp, ZonedDateTime};
 use rusqlite::{
     Connection, OptionalExtension, Row, ToSql, params,
-    types::{FromSql, FromSqlError, FromSqlResult, ToSqlOutput, ValueRef},
+    types::{Assign, FromSql, FromSqlError, FromSqlResult, ValueRef},
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
 use crate::work::{Change, New, Topic, Work};
 use schedule::When;
+use told::Results;
 
 pub const ROUTINES: Topic = Topic {
     name: "routines",
@@ -43,7 +45,7 @@ pub const ROUTINES: Topic = Topic {
         state TEXT NOT NULL,
         important INTEGER NOT NULL DEFAULT 0,
         text TEXT,
-        told INTEGER NOT NULL DEFAULT 0
+        untold INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX runs_of_routine ON runs (routine, id);"],
 };
@@ -55,10 +57,11 @@ pub const KEPT_RUNS: usize = 20;
 pub struct Routines {
     work: Arc<Work>,
     now: Clock,
+    results: Results,
 }
 
 /// Tells the time of this computer. A test brings its own one.
-pub type Clock = Arc<dyn Fn() -> Zoned + Send + Sync>;
+pub type Clock = Arc<dyn Fn() -> ZonedDateTime + Send + Sync>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Routine {
@@ -152,6 +155,8 @@ pub struct Run {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
+    /// The agent did not get the task yet.
+    Opening,
     Running,
     /// The user has to answer.
     Waiting,
@@ -169,10 +174,10 @@ pub struct Listed {
 
 impl Routines {
     pub fn new(work: Arc<Work>, now: Clock) -> Self {
-        Self { work, now }
+        Self { work, now, results: Results::default() }
     }
 
-    pub fn now(&self) -> Zoned {
+    pub fn now(&self) -> ZonedDateTime {
         (self.now)()
     }
 
@@ -293,20 +298,22 @@ impl Routines {
         })
     }
 
+    /// Plans the next start, and this one never comes.
+    pub fn skip(&self, id: &str) -> Result<()> {
+        let now = self.now();
+        self.work.change(&ROUTINES, |change| {
+            let mut routine = routine(change, id)?;
+            routine.go_on(change, &now)
+        })
+    }
+
     /// Begins a run and plans the next one. Nothing while the last run is not over: a routine never runs twice at the
     /// same time, and the time counts as used. `agent` is the one of the clown.
     pub fn begin(&self, id: &str, agent: &str) -> Result<Option<Run>> {
         let now = self.now();
         self.work.change(&ROUTINES, |change| {
             let mut routine = routine(change, id)?;
-            if routine.next.is_some_and(|next| next <= now.timestamp()) {
-                routine.next = routine.about.when.next(&now, routine.next)?;
-                if routine.next.is_none() {
-                    routine.paused = Some(Pause::Over);
-                }
-                routine.version = change.replace("routines", id, routine.version)?;
-                routine.save(change)?;
-            }
+            routine.go_on(change, &now)?;
             let find = "SELECT EXISTS (SELECT 1 FROM runs WHERE routine = ? AND ended IS NULL)";
             if change.query_row(find, [id], |row| row.get(0))? {
                 return Ok(None);
@@ -320,7 +327,7 @@ impl Routines {
                 session: None,
                 started: now.timestamp(),
                 ended: None,
-                state: State::Running,
+                state: State::Opening,
                 important: false,
                 text: None,
             };
@@ -353,6 +360,11 @@ impl Routines {
         self.update_run(run, |run| run.session = Some(session.to_owned())).map(drop)
     }
 
+    /// The agent has the task.
+    pub fn started(&self, run: &str) -> Result<()> {
+        self.update_run(run, |run| run.state = State::Running).map(drop)
+    }
+
     /// The clown says itself that the run failed. The run goes on until its end.
     pub fn mark_failed(&self, run: &str, reason: &str) -> Result<()> {
         self.update_run(run, |run| run.text = Some(reason.to_owned())).map(drop)
@@ -383,6 +395,12 @@ impl Routines {
         };
         let has_failed = run.state == State::Failed;
         let from = self.find(&run.routine)?;
+        if run.is_told(from.about.tell) {
+            self.work.change(&ROUTINES, |change| {
+                change.execute("UPDATE runs SET untold = 1 WHERE id = ?", [&run.id])?;
+                Ok(())
+            })?;
+        }
         if !has_failed && from.failures == 0 {
             return Ok(Some((from, run)));
         }
@@ -395,6 +413,37 @@ impl Routines {
             Ok(())
         })?;
         Ok(Some((routine, run)))
+    }
+
+    /// The runs whose results the models of their clowns do not have yet, the oldest first.
+    pub fn untold(&self) -> Result<Vec<Run>> {
+        self.work.read(|database| {
+            let mut find = database.prepare("SELECT * FROM runs WHERE untold ORDER BY ended")?;
+            Ok(find.query_map([], Run::read)?.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// All runs of a routine, also the ones that the lists leave out.
+    pub fn runs(&self, routine: &str) -> Result<Vec<Run>> {
+        self.work.read(|database| {
+            let mut find = database.prepare("SELECT * FROM runs WHERE routine = ? ORDER BY id DESC")?;
+            Ok(find.query_map([routine], Run::read)?.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// Forgets the runs that no list has any more, and returns them.
+    pub fn forget_old(&self, routine: &str) -> Result<Vec<Run>> {
+        let runs = self.runs(routine)?;
+        let old: Vec<_> = runs.into_iter().skip(KEPT_RUNS).filter(|run| run.ended.is_some()).collect();
+        if !old.is_empty() {
+            self.work.change(&ROUTINES, |change| {
+                for run in &old {
+                    change.execute("DELETE FROM runs WHERE id = ?", [&run.id])?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(old)
     }
 
     fn update(
@@ -444,7 +493,7 @@ impl About {
 }
 
 impl By<'_> {
-    fn edit(self, now: &Zoned, before: Option<About>) -> Option<Edit> {
+    fn edit(self, now: &ZonedDateTime, before: Option<About>) -> Option<Edit> {
         let Self::Clown { reason } = self else {
             return None;
         };
@@ -499,8 +548,21 @@ impl Run {
 }
 
 impl Routine {
+    /// Plans the next start if the time of this one is there.
+    fn go_on(&mut self, change: &mut Change, now: &ZonedDateTime) -> Result<()> {
+        if self.next.is_none_or(|next| next > now.timestamp()) {
+            return Ok(());
+        }
+        self.next = self.about.when.next(now, self.next)?;
+        if self.next.is_none() {
+            self.paused = Some(Pause::Over);
+        }
+        self.version = change.replace("routines", &self.id, self.version)?;
+        self.save(change)
+    }
+
     /// A new schedule of a routine that is not paused begins now.
-    fn plan_again(&mut self, now: &Zoned, before: &About) -> Result<()> {
+    fn plan_again(&mut self, now: &ZonedDateTime, before: &About) -> Result<()> {
         let is_over = self.paused == Some(Pause::Over);
         if before.when != self.about.when && (self.paused.is_none() || is_over) {
             self.next = self.about.when.next(now, None)?;
@@ -551,9 +613,9 @@ impl Debug for Routines {
 struct Json<T>(T);
 
 impl<T: Serialize> ToSql for Json<T> {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+    fn to_sql(&self, to: Assign) -> rusqlite::Result<()> {
         let text = serde_json::to_string(&self.0);
-        Ok(text.map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?.into())
+        text.map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?.to_sql(to)
     }
 }
 

@@ -14,6 +14,8 @@ pub mod history;
 mod installs;
 pub mod list;
 pub mod recordings;
+pub mod routines;
+pub mod runs;
 pub mod tasks;
 mod terminals;
 mod titles;

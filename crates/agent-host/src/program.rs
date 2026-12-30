@@ -11,6 +11,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use jiff::ZonedDateTime;
 use tokio::{sync::oneshot, time::sleep};
 
 use crate::{
@@ -29,8 +30,9 @@ use crate::{
     pi::Recordings,
     platform,
     programs::{self, Programs, System},
+    routines::{ROUTINES, Routines},
     schema::Schema,
-    server::{self, Host},
+    server::{self, Host, runs::Runner},
     summaries::SettingsFile,
     tasks::{TASKS, Tasks},
     waiting::waiting,
@@ -86,10 +88,11 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         codex_models: path::absolute(folder.join("codex-models.json"))?,
     };
     // Each topic comes with its routes.
-    let work = Arc::new(Work::new(folder.join("work.sqlite"), &[CLOWNS, TASKS], journal.clone()));
+    let work = Arc::new(Work::new(folder.join("work.sqlite"), &[CLOWNS, ROUTINES, TASKS], journal.clone()));
     tokio::spawn(work.clone().keep_safe());
     let homes = env::home_dir().context("find the home of the user")?.join(CLOWN_HOMES);
     let clowns = Arc::new(Clowns::new(work.clone(), homes));
+    let routines = Arc::new(Routines::new(work.clone(), Arc::new(ZonedDateTime::now)));
     // An agent runs in the folder of its project.
     let whole_folder = path::absolute(folder)?;
     let extend = |agent: AgentSpec| {
@@ -99,6 +102,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
             .with_codemode(&places)
             .adapted_by(programs.clone())
             .with_clowns(clowns.clone())
+            .with_routines(routines.clone())
     };
 
     let settings = Arc::new(SettingsFile::open(&folder.join("settings.json"))?);
@@ -129,10 +133,14 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let watches = host.clone();
     tokio::spawn(async move { watches.follow_shells().await });
 
+    let runner = Runner::new(host.clone(), clowns.clone(), routines.clone(), keepers.clone());
+    tokio::spawn(runner.clone().keep_time());
+
     // Herdr Core takes a connection as the sign that the host is ready, so this comes last.
     let listener = platform::listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
     let router = server::router(host.clone())
-        .merge(server::clowns::router(clowns, keepers))
+        .merge(server::clowns::router(clowns.clone(), keepers.clone(), runner.clone()))
+        .merge(server::routines::router(clowns, routines, runner.clone(), keepers))
         .merge(server::commands::router(commands))
         .merge(server::list::router(list.clone(), journal.clone()))
         .merge(server::history::router(host.clone(), list))
@@ -142,6 +150,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         result = axum::serve(listener, server::service(router)) => result?,
         _ = core_ends => {}
     }
+    // Else the end of the agents looks like a failure of the runs.
+    runner.leave_all();
     host.leave_all().await;
     waiting(move || {
         if !journal.flush(LAST_LINES_LIMIT) {

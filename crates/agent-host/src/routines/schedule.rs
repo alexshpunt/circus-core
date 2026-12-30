@@ -8,7 +8,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use jiff::{
-    Timestamp, ToSpan, Zoned,
+    Timestamp, ToSpan, ZonedDateTime,
     civil::{Date, Time},
 };
 use serde::{Deserialize, Serialize};
@@ -46,7 +46,7 @@ pub enum Unit {
 pub struct Clock(Time);
 
 impl When {
-    pub fn check(&self, now: &Zoned) -> Result<()> {
+    pub fn check(&self, now: &ZonedDateTime) -> Result<()> {
         match self {
             Self::Once { .. } if self.next(now, None)?.is_none() => bail!("This time is over. Choose a later one"),
             Self::Every { count: 0, .. } => bail!("The interval must be at least one minute"),
@@ -60,10 +60,10 @@ impl When {
 
     /// The first start after `now`, or nothing if there is none. `last` is the start before. An interval that passed
     /// meanwhile, such as in the sleep of the computer, begins again now.
-    pub fn next(&self, now: &Zoned, last: Option<Timestamp>) -> Result<Option<Timestamp>> {
+    pub fn next(&self, now: &ZonedDateTime, last: Option<Timestamp>) -> Result<Option<Timestamp>> {
         match self {
             Self::Once { date, time } => {
-                let at = date.to_datetime(time.0).to_zoned(now.time_zone().clone())?.timestamp();
+                let at = date.to_datetime(time.0).to_zoned_datetime(now.time_zone().clone())?.timestamp();
                 Ok((at > now.timestamp()).then_some(at))
             }
             Self::Every { count, unit } => {
@@ -76,7 +76,7 @@ impl When {
                 // Today can be over already, so the same day of the next week counts too.
                 for ahead in 0..=DAYS_OF_WEEK {
                     let date = now.date().checked_add(i32::from(ahead).days())?;
-                    let at = date.to_datetime(time.0).to_zoned(now.time_zone().clone())?.timestamp();
+                    let at = date.to_datetime(time.0).to_zoned_datetime(now.time_zone().clone())?.timestamp();
                     if days.contains(&date.weekday().to_sunday_zero_offset()) && at > now.timestamp() {
                         return Ok(Some(at));
                     }
@@ -136,9 +136,9 @@ mod tests {
 
     fn next(when: serde_json::Value, now: &str, last: Option<&str>) -> Option<String> {
         let when: When = serde_json::from_value(when).unwrap();
-        let now: Zoned = now.parse().unwrap();
+        let now: ZonedDateTime = now.parse().unwrap();
         let next = when.next(&now, last.map(|last| last.parse().unwrap())).unwrap();
-        next.map(|at| at.to_zoned(now.time_zone().clone()).strftime("%a %F %H:%M").to_string())
+        next.map(|at| at.to_zoned_datetime(now.time_zone().clone()).strftime("%a %F %H:%M").to_string())
     }
 
     #[test]
@@ -176,7 +176,7 @@ mod tests {
 
     #[test]
     fn a_schedule_without_a_start_is_refused() {
-        let now: Zoned = NOON.parse().unwrap();
+        let now: ZonedDateTime = NOON.parse().unwrap();
         for wrong in [
             json!({ "kind": "once", "date": "2026-12-30", "time": "09:00" }),
             json!({ "kind": "every", "count": 0, "unit": "hours" }),

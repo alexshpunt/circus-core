@@ -108,6 +108,15 @@ impl Clowns {
         })
     }
 
+    pub fn find(&self, id: &str) -> Result<Option<Clown>> {
+        self.work.read(|database| find(database, "id = ?", &[id]))
+    }
+
+    /// The clown with this chat.
+    pub fn of_chat(&self, agent: &str, session: &str) -> Result<Option<Clown>> {
+        self.work.read(|database| of_session(database, agent, session))
+    }
+
     pub fn create(&self, wanted: Wanted) -> Result<Clown> {
         let Wanted { name, task, agent, model, level, icon, color } = wanted;
         let name = name_of(&name)?;

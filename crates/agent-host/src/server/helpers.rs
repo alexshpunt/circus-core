@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// An agent can load many extensions and servers at its start.
-const OPEN_LIMIT: Duration = Duration::from_secs(120);
+pub(super) const OPEN_LIMIT: Duration = Duration::from_secs(120);
 /// The note in the journal about a new or closed helper, or about one with another owner or another person to talk with.
 const HELPERS_CHANGED: &str = "_circus/helpers_changed";
 
@@ -160,7 +160,13 @@ impl Host {
 
     /// Sets what the user chose for every new session of this agent. A value that the agent does not take is no reason to
     /// refuse the helper.
-    async fn set_usual_options(&self, connection: &Connection, agent: &str, session: &str, mut known: Value) -> Value {
+    pub(super) async fn set_usual_options(
+        &self,
+        connection: &Connection,
+        agent: &str,
+        session: &str,
+        mut known: Value,
+    ) -> Value {
         for (id, value) in self.settings.get().agent_options.get(agent).into_iter().flatten() {
             if !can_change(&known, id, value) {
                 continue;
@@ -196,7 +202,7 @@ impl Host {
     }
 }
 
-async fn set_options(
+pub(super) async fn set_options(
     connection: &Connection,
     session: &str,
     mut known: Value,

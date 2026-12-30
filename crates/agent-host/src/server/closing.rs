@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// An agent saves its session at its end.
-const CLOSE_LIMIT: Duration = Duration::from_secs(60);
+pub(super) const CLOSE_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Deserialize)]
 pub struct Wanted {
