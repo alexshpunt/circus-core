@@ -271,7 +271,7 @@ A slow disk alone does not stop the host from reading: up to 32 MB of lines from
 A clown is a permanent agent of the user with one chat and a home, `~/.circus/clowns/<name>`. [This module](./src/clowns/mod.rs) keeps what Circus knows of it.
 
 - **The home belongs to the clown.** The host writes `AGENTS.md` with the name and the task, and `CLAUDE.md` that includes it, only when the user makes the clown. The home is no sandbox. It stays after the clown is deleted, and the next clown of that name gets `<name>-2`.
-- **The same text for all clowns** is [prompt.md](./src/clowns/prompt.md). It goes to the instructions of the agent each time a session of a clown opens, so an update changes no file of a clown. OpenCode takes no instructions for one session, so a clown there has only its `AGENTS.md`.
+- **The same text for all clowns** is [prompt.md](./src/clowns/prompt.md). It goes to the instructions of the agent each time a session of a clown opens, so an update changes no file of a clown. Claude Code and Codex keep the text that a conversation began with, so a new name or a new text does not reach a clown there at once. OpenCode takes no instructions for one session, so a clown there has only its `AGENTS.md`.
 - **The session** comes with the first message, because the agents store no session without one. The interface puts the ID of the clown into `_meta["app.circus/clown"]` of `session/new`, and then writes the session into the clown. Later the host knows the clown by its session. A helper in the same folder is no clown.
 - **The icon** can come from the clown while `chosen` is false. The interface sets `chosen` when the user chooses an icon, and takes it back when the user permits a new one.
 

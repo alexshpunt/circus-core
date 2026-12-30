@@ -165,7 +165,7 @@ async fn command_for_the_bridge_is_no_turn() {
 
     // The fake Pi stores each command after its answer.
     run.wait_for(|record| record["message"]["method"] == "_app.circus/entries").await;
-    assert_eq!(hosts.states(), ["idle"]);
+    until("the core knows only that the agent waits", || hosts.states() == ["idle"]).await;
     run.request(2, "session/close", json!({ "sessionId": session })).await;
 }
 
