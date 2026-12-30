@@ -470,11 +470,7 @@ async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
 
     let helper = as_parent(&s, &first, &["agents", "start", "--agent", "pi", "just help"]);
     let helper = helper["terminal"].as_str().unwrap();
-    wait_until("the helper hears of the task", || {
-        let conversation = text(&s, helper);
-        eprintln!("DEBUG {conversation:?}");
-        conversation.contains(number)
-    });
+    wait_until("the helper hears of the task", || text(&s, helper).contains(number));
 
     refused(&first, &["tasks", "done"]);
     let done = as_parent(&s, &first, &["tasks", "done", "--verification", "The tests pass"]);
