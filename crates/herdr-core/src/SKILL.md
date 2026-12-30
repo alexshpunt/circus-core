@@ -91,6 +91,30 @@ you repeat work: `hc history search port 5432 --own` looks only in your own chat
 user lets you read. All words have to be in the same place, so take few and exact ones, such as an error text or a file
 name. `hc history show <id>` shows a result with the steps around it. In an answer, `[words](#step-<id>)` is a link to it.
 
+### Use the memory
+
+The memory has what agents and your user stored for later: decisions, facts and lessons of each project. Each chat of the
+project can read it. When you begin a task, look for its subject: `hc memory search payment retry`. It names each record in
+one line, and `hc memory show m12` gives the whole text.
+
+Store what another chat needs and cannot see in the code, such as why something was decided, or what failed. Do not store
+the state of your work, or what the code or the history of Git tells already.
+
+```sh
+hc memory search payment retry
+hc memory ls
+hc memory add "Retries" --catalog payments --kind decision --summary "Every retry of a payment uses the same order ID" \
+  --text "A new ID on a retry charged a test customer two times. Source: src/pay.ts and the test of 2026-12-24."
+hc memory edit m12 --version 1798650000000000 --summary "..."
+```
+
+A summary must say the fact itself, because others decide by it if they read on. When a record is wrong, correct it, and do
+not add a second one. A change needs the `version` that you read: if another agent changed the record meanwhile, nothing is
+stored, and you read it again. Your user sees each change in your chat and can undo it.
+
+You write only to your own project. The personal memory of your user is open only where your user permits it, and a private
+project is closed to all others.
+
 ### Keep your task and its steps
 
 Circus keeps the tasks of each project and the steps of your work. They outlive a compaction, a restart and you.
@@ -289,6 +313,9 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc clowns icon <file>` | Gives you an icon of your own, if you are a clown, a permanent agent of your user |
 | `hc history search <words>`, `hc history show <id>` | Finds what happened in the chats of your user, shows it with the steps around it |
 | `hc history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
+| `hc memory search <words>`, `hc memory ls [catalog]`, `hc memory show <id>` | Finds and reads what agents and your user stored for later |
+| `hc memory add <name>`, `hc memory edit <id>` | Stores a decision, a fact or a lesson for all chats of your project, corrects or moves one |
+| `hc memory delete <id>`, `hc memory undo <id>`, `hc memory catalog <name>` | Deletes a record, takes the last change back, renames or describes a catalog |
 | `hc tasks ls`, `hc tasks search <words>`, `hc tasks show [number]` | Finds and reads tasks |
 | `hc tasks new <title>`, `hc tasks edit <number>`, `hc tasks note <number> <text>` | Makes and changes tasks |
 | `hc tasks take <number>`, `hc tasks leave`, `hc tasks done`, `hc tasks cancel <reason>` | Begins and ends the work on a task |

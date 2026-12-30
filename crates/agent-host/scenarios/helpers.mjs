@@ -200,7 +200,7 @@ async function started(talk, work) {
 }
 
 /** Does `work` while the agent may start terminals. */
-async function allowed(talk, work) {
+export async function allowed(talk, work) {
   const { startsTerminals, works } = talk.profile;
   if (startsTerminals) await talk.set(...startsTerminals);
   await work();

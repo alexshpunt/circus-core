@@ -41,8 +41,8 @@ const NAME_CHARS: usize = 60;
 const TOLD_PIPE: &str = "%7C";
 
 pub struct Shared {
-    host: Arc<Host>,
-    list: Arc<List>,
+    pub(super) host: Arc<Host>,
+    pub(super) list: Arc<List>,
 }
 
 pub fn router(host: Arc<Host>, list: Arc<List>) -> Router {
@@ -98,7 +98,7 @@ struct Told {
 }
 
 #[derive(Clone, Serialize)]
-struct ToldChat {
+pub(super) struct ToldChat {
     agent: String,
     session: String,
     name: String,
@@ -108,10 +108,10 @@ struct ToldChat {
 }
 
 /// What one agent can read now.
-struct Reader {
-    caller: Caller,
-    view: View,
-    reads: Reads,
+pub(super) struct Reader {
+    pub(super) caller: Caller,
+    pub(super) view: View,
+    pub(super) reads: Reads,
     closed: HashMap<Chat, Option<String>>,
 }
 
@@ -288,7 +288,7 @@ impl Shared {
         })
     }
 
-    fn reader(&self, terminal: Option<&str>) -> Result<Reader> {
+    pub(super) fn reader(&self, terminal: Option<&str>) -> Result<Reader> {
         let keepers = self.host.keepers();
         let caller = keepers.map_or(Caller::Unknown, |keepers| Caller::in_terminal(keepers, terminal));
         let helpers = keepers.map(|keepers| keepers.helpers()).transpose()?.unwrap_or_default();
@@ -386,7 +386,7 @@ impl Shared {
         Ok(places.into_iter().map(|Chat { agent, session }| Place { agent, session, before: None }).collect())
     }
 
-    fn tell_chat(&self, reader: &Reader, chat: &Chat) -> Result<ToldChat> {
+    pub(super) fn tell_chat(&self, reader: &Reader, chat: &Chat) -> Result<ToldChat> {
         let name = match reader.title_of(chat) {
             Some(name) => name.to_owned(),
             None => {
@@ -459,7 +459,7 @@ impl Shared {
 }
 
 impl Reader {
-    fn can_read(&self, chat: &Chat) -> bool {
+    pub(super) fn can_read(&self, chat: &Chat) -> bool {
         self.view.lets_read(&self.caller, chat, self.reads)
     }
 
@@ -508,7 +508,7 @@ fn diff_of(change: &Change) -> String {
 }
 
 /// A page of a long text, and how many it has.
-fn page_of(whole: &str, page: Option<usize>) -> Result<(String, usize), Failure> {
+pub(super) fn page_of(whole: &str, page: Option<usize>) -> Result<(String, usize), Failure> {
     let count = whole.chars().count().div_ceil(PART_CHARS).max(1);
     let page = page.unwrap_or(1);
     if !(1..=count).contains(&page) {

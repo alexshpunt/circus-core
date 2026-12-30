@@ -233,6 +233,20 @@ The history has the system prompt, the tools, the instruction files and the skil
 - A version has the time from the source, or else the start of the turn that had it first.
 - When the user [deletes a history](#history), its versions go too, but not those that another session had.
 
+### Memory
+
+The [memory](./src/memory) has what agents and the user want to keep for all chats, such as a decision and its reason. It is a topic of [`work.sqlite`](./src/work/README.md), so it stays on this machine and has backups. Agents use it with `hc memory` ([the command](./src/extensions/commands/built-in/memory/core.ts), [the requests](./src/server/memory.rs)).
+
+- A record is in a catalog, and a catalog belongs to a project or to the personal memory of the user. A catalog has a description and no catalogs in it. A catalog without records is out of sight.
+- A record has a name, a summary of one line, a kind (`fact`, `reading`, `episode`, `decision` or `lesson`), the day that it is about, a text and the chat that stored it. Its number, such as `m12`, stays when it moves. A text links to a record with `[[m12]]`.
+- A record stays when the user [deletes the history](#history) of its chat.
+- Each change makes a new version and keeps the old one, with the chat and the time. An undo is a change too. A change needs the version that the caller read, or else it is refused with status 409.
+- An agent reads the memory of the projects that [the check of private projects](#private-projects) and `agents_read` in the settings open to it. With `project` and with `own` these are its own project and those inside of it. This setting does not limit a clown. An agent writes only to its own project.
+- The personal memory is open in a project with the field `personal_memory` in the list, and in the projects inside of it. For chats in no project, `personal_memory_without_project` in the settings decides, which is on at first.
+- After each change of an agent, its chat gets an entry of the type `memory` with `{number, version}`. The interface finds it with `GET /entries`, shows the change there and offers the undo.
+- A text about the command goes to all agents, as the extension `memory`. `memory` in `extensions_off` turns off the command and the text.
+- The search compares the first five letters of each word, so it finds other forms of a word too. A word of three or four letters also finds longer ones, and one of four or five letters also finds the word without its last letter. A hit in the summary counts more than one in the name, and that more than one in the text.
+
 ### List of projects and chats
 
 All windows and apps on a computer show one list, so the host has it. It asks no other machine for a list: a chat there is a row of this one.
@@ -321,6 +335,7 @@ The terminal of a chat behaves like the terminal of an ordinary agent, with each
 | `hc agents done` | An agent tells that it finished the task of its user, and the windows light up its chat. It is a command of the extension [Done](./src/extensions/commands/built-in/done/core.ts) |
 | `hc clowns icon` | A [clown](#clowns) gives itself an icon |
 | `hc history` | An agent finds and reads what happened in the chats, see [Search of the agents](#search-of-the-agents) |
+| `hc memory` | An agent finds and stores what all chats of a project need, see [Memory](#memory) |
 | `hc interrupt` | Stops the turn, as in the window. Without a host it does nothing |
 | `hc read`, `hc attach` | The conversation as plain text. What you type in an attached terminal goes to the agent after Enter |
 | `hc sleep`, `hc wake`, `hc restart` | The core runs the keeper again with the same session. Pi starts at once. Another agent starts when a host opens the session, because only a host can do that, so until then it takes no memory |
@@ -416,6 +431,9 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /agents/{id}/context?session=…` | [What fills the context](./protocol/README.md#what-fills-the-context) of an open session: the parts with their sizes and their text, and what was only in the last request. `null` if the agent tells only the total or does not run. The journal does not have the answer |
 | `GET /agents/{id}/prompts?session=…` | `{versions: [{since, changed: [{kind, name}], missing}]}`: when [the system prompt](#system-prompts) of a chat changed, and which parts. The first version has no changes |
 | `GET /agents/{id}/prompts/changes?session=…&since=…` | `[{kind, name, before, after}]`: the texts that changed in the version from this time. `before` or `after` is `null` for a part that is new or gone |
+| `GET /memory` | The whole [memory](#memory) for the window of the user: `{catalogs: [{id, project, name, description}], records: [{id, number, version, project, catalog, name, summary, kind, date, text, from, added}]}`. `project` is the row in the list, or `null` for the personal memory |
+| `GET /memory/steps?number=…&limit=…` | The changes of one record or of all, the newest first: `[{number, version, time, what, by, now, before}]`. `what` is `added`, `corrected`, `moved`, `deleted` or `undone`, and `by` is `null` for the user |
+| `POST /memory/list`, `/memory/search`, `/memory/show`, `/memory/add`, `/memory/correct`, `/memory/delete`, `/memory/undo`, `/memory/catalog` | What `hc memory` asks for the agent in the `terminal`. With `user: true` a window asks for the user, who can read, correct, delete and undo everything. New records and catalogs of a project come only from its agents |
 | `POST /history/search`, `/history/show`, `/history/prompt` | What `hc history` asks for an agent, see [Search of the agents](#search-of-the-agents) |
 | `GET /branch?path=~/dev/shop` | `{branch}`: the Git branch that is checked out in the folder, or the start of the commit without a branch. `null` outside of a repository |
 | `POST /blocks` | The messages with a code block of one language in many chats, see [History](#history). Status 422 if the language has other characters than small letters, digits and `-` |
@@ -491,7 +509,7 @@ The user can start [terminals of their own](./src/keeper/shells.rs) in a chat. T
 
 ## Scenarios
 
-[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build `herdr-core` first, or name another `hc` with `HC=/path/to/hc`. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core. The scenarios of [helpers.mjs](./scenarios/helpers.mjs) start a core of their own, because the core of the user must not get its commands: `run.mjs codex helpers`. The ones of [codemode.mjs](./scenarios/codemode.mjs) install [codemode](#codemode) for a host of their own: `run.mjs codex codemode`.
+[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build `herdr-core` first, or name another `hc` with `HC=/path/to/hc`. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core. The scenarios of [helpers.mjs](./scenarios/helpers.mjs) start a core of their own, because the core of the user must not get its commands: `run.mjs codex helpers`. So do the ones of [memory.mjs](./scenarios/memory.mjs): `run.mjs codex memory`. The ones of [codemode.mjs](./scenarios/codemode.mjs) install [codemode](#codemode) for a host of their own: `run.mjs codex codemode`.
 
 `hc: question` fails for Pi: its question waits in the form of an [extension](#extensions), and the keeper does not see it, so `hc` shows `working`.
 

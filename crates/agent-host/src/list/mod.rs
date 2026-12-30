@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 pub use self::{
-    access::{Access, Caller, Chat, LEFT_OUT, Reads, View},
+    access::{Access, Caller, Chat, Home, LEFT_OUT, Reads, View},
     merge::{Copy, Import},
     standing::{Known, Standing},
 };

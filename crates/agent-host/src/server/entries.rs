@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use anyhow::Result;
 use axum::{
     Json,
     extract::{Query, State},
@@ -51,29 +52,29 @@ pub async fn add(
     Json(New { to: Wanted { of, kind }, data }): Json<New>,
 ) -> Result<Json<Value>, Failure> {
     host.slot(&of.agent)?;
-    let entry = json!({
-        "type": "custom",
-        "customType": kind,
-        "id": Uuid::now_v7(),
-        "timestamp": format!("{:.3}", Timestamp::now()),
-        "data": data,
-    });
-    let agent = of.agent.clone();
-    let params = json!({ "sessionId": of.session, "entries": [entry] });
-    let (store, new) = (host.store.clone(), entry.clone());
-    let is_kept = waiting(move || {
-        let is_open = !store.is_closed(of.conversation())?;
-        if is_open {
-            store.keep_entries(of.conversation(), &[new])?;
+    let kept = waiting(move || host.keep_entry(of.conversation(), &kind, &data)).await?;
+    kept.map(Json).ok_or_else(|| Failure::refused("The chat is closed"))
+}
+
+impl Host {
+    /// Nothing if the chat is closed. Waits for the disk.
+    pub(super) fn keep_entry(&self, of: Conversation, kind: &str, data: &Value) -> Result<Option<Value>> {
+        if self.store.is_closed(of)? {
+            return Ok(None);
         }
-        anyhow::Ok(is_open)
-    });
-    if !is_kept.await? {
-        return Err(Failure::refused("The chat is closed"));
+        let entry = json!({
+            "type": "custom",
+            "customType": kind,
+            "id": Uuid::now_v7(),
+            "timestamp": format!("{:.3}", Timestamp::now()),
+            "data": data,
+        });
+        self.store.keep_entries(of, std::slice::from_ref(&entry))?;
+        let params = json!({ "sessionId": of.session, "entries": [entry] });
+        let message = json!({ "jsonrpc": "2.0", "method": ENTRIES, "params": params });
+        self.journal.append(&Entry { message: Some(message), ..Entry::new(of.agent, Direction::Host) })?;
+        Ok(Some(entry))
     }
-    let message = json!({ "jsonrpc": "2.0", "method": ENTRIES, "params": params });
-    host.journal.append(&Entry { message: Some(message), ..Entry::new(&agent, Direction::Host) })?;
-    Ok(Json(entry))
 }
 
 impl SessionName {
