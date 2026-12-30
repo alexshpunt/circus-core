@@ -131,6 +131,8 @@ pub struct Told {
 pub struct Switches {
     extensions: Extensions,
     settings: Arc<SettingsFile>,
+    /// What only the agent of one session has to know. The user cannot turn it off.
+    own: Option<Switch>,
 }
 
 impl Extension {
@@ -249,7 +251,13 @@ pub fn write_bridge(folder: &Path) -> Result<PathBuf> {
 
 impl Switches {
     pub fn new(extensions: Extensions, settings: Arc<SettingsFile>) -> Self {
-        Self { extensions, settings }
+        Self { extensions, settings, own: None }
+    }
+
+    /// The same switches for one session, whose agent also gets these instructions.
+    pub fn telling(&self, name: &str, instructions: Option<String>) -> Self {
+        let own = instructions.map(|instructions| Switch { name: name.to_owned(), on: true, instructions });
+        Self { own, ..self.clone() }
     }
 
     /// Both can change what [`Self::current`] returns.
@@ -266,6 +274,7 @@ impl Switches {
                 let name = extension.name.to_string();
                 Switch { on: !off.contains(&name), name, instructions: self.instructions_of(extension) }
             })
+            .chain(self.own.clone())
             .collect()
     }
 

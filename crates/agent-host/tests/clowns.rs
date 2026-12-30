@@ -1,0 +1,240 @@
+//! The permanent agents of the user: what Circus keeps of them, and what they learn of themselves.
+
+mod common;
+
+use std::{
+    fs,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+use agent_host::{
+    agents::{AgentSpec, Protocol},
+    clowns::{CLOWN, CLOWNS, Clowns},
+    extensions::Extensions,
+    journal::Journal,
+    keeper::Keepers,
+    schema::Schema,
+    server::{self, Host},
+    summaries::SettingsFile,
+    work::Work,
+};
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+
+use common::{
+    Run, ask, empty_history, exchange, fake_agent,
+    hosts::{CORE, Folder, Hosts},
+    records,
+};
+
+const PICTURE: &str = "data:image/svg+xml;base64,PHN2Zy8+";
+
+/// The host with the routes of the clowns.
+struct Circus {
+    folder: Folder,
+    journal: Arc<Journal>,
+    clowns: Arc<Clowns>,
+    address: SocketAddr,
+}
+
+impl Circus {
+    async fn new(name: &str, agents: Vec<AgentSpec>, keepers: Keepers) -> Self {
+        let folder = Folder::new(name);
+        let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
+        let work = Arc::new(Work::new(folder.0.join("work.sqlite"), &[CLOWNS], journal.clone()));
+        let clowns = Arc::new(Clowns::new(work, folder.0.join("clowns")));
+        let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
+        let schema = Arc::new(Schema::pinned());
+        let host = Host::new(agents, Extensions::default(), journal.clone(), schema, empty_history(), settings);
+        let router = server::router(Arc::new(host)).merge(server::clowns::router(clowns.clone(), keepers));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, server::service(router)).await });
+        Self { folder, journal, clowns, address }
+    }
+
+    /// For the tests without a running agent.
+    async fn without_agents(name: &str) -> Self {
+        let sockets = std::env::temp_dir().join(format!("circus-{name}-{}", std::process::id()));
+        let program = Path::new(env!("CARGO_BIN_EXE_agent-host"));
+        Self::new(name, Vec::new(), Keepers::new(CORE.to_owned(), program, sockets).unwrap()).await
+    }
+
+    async fn ask(&self, method: &str, path: &str, body: Value) -> Value {
+        let answer = ask(self.address, method, path, &body.to_string()).await;
+        serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer}"))
+    }
+
+    async fn status(&self, method: &str, path: &str, body: Value) -> String {
+        let answer = exchange(self.address, method, path, "", &body.to_string()).await;
+        answer.split(' ').nth(1).unwrap().to_owned()
+    }
+
+    async fn create(&self, name: &str, task: &str) -> Value {
+        self.ask("POST", "/clowns", json!({ "name": name, "task": task, "agent": "fake" })).await
+    }
+
+    async fn change(&self, clown: &Value, changes: Value) -> Value {
+        self.ask("PATCH", &path(clown), json!({ "version": clown["version"], "changes": changes })).await
+    }
+
+    async fn list(&self) -> Value {
+        self.ask("GET", "/clowns", Value::Null).await
+    }
+
+    /// How often the windows heard that the clowns changed.
+    fn news(&self) -> usize {
+        let is_news = |record: &&Value| {
+            let message = &record["message"];
+            message["method"] == "_circus/work_changed" && message["params"]["topic"] == "clowns"
+        };
+        records(&self.journal).iter().filter(is_news).count()
+    }
+}
+
+fn path(clown: &Value) -> String {
+    format!("/clowns/{}", clown["id"].as_str().unwrap())
+}
+
+fn home(clown: &Value) -> PathBuf {
+    clown["folder"].as_str().unwrap().into()
+}
+
+fn text(path: PathBuf) -> String {
+    fs::read_to_string(path).unwrap()
+}
+
+#[tokio::test]
+async fn a_new_clown_has_a_home_with_its_name_and_its_task() {
+    let circus = Circus::without_agents("clown-home").await;
+    let ada = circus.create("  Ada ", "Look after the shop.").await;
+    assert_eq!(ada["name"], "Ada");
+    assert_eq!(home(&ada), circus.folder.0.join("clowns/Ada"));
+    let about = text(home(&ada).join("AGENTS.md"));
+    assert!(about.contains("Your name is Ada.") && about.contains("Look after the shop."), "{about}");
+    assert_eq!(text(home(&ada).join("CLAUDE.md")), "@AGENTS.md\n");
+
+    let other = circus.create("Ada", "").await;
+    assert_eq!(home(&other), circus.folder.0.join("clowns/Ada-2"));
+    let outside = circus.create("../..", "").await;
+    assert_eq!(home(&outside), circus.folder.0.join("clowns/clown"));
+
+    assert_eq!(circus.list().await, json!([ada, other, outside]));
+    assert_eq!(circus.news(), 3);
+}
+
+#[tokio::test]
+async fn windows_change_a_clown_and_none_overwrites_a_newer_change() {
+    let circus = Circus::without_agents("clown-change").await;
+    let ada = circus.create("Ada", "").await;
+    let started = circus.change(&ada, json!({ "session": "s1", "model": "large", "level": "high" })).await;
+    let old = json!({ "version": ada["version"], "changes": { "name": "Bob" } });
+    assert_eq!(circus.status("PATCH", &path(&ada), old).await, "409");
+
+    let renamed = circus.change(&started, json!({ "name": "Bob", "level": null, "archived": true })).await;
+    let mut expected = ada.clone();
+    for (field, value) in [("name", json!("Bob")), ("session", json!("s1")), ("model", json!("large"))] {
+        expected[field] = value;
+    }
+    expected["archived"] = true.into();
+    expected["version"] = renamed["version"].clone();
+    assert_eq!(renamed, expected);
+    assert_eq!(circus.list().await, json!([renamed]));
+
+    // A newer window must learn that this host cannot store its field.
+    let unknown = json!({ "version": renamed["version"], "changes": { "hobby": "chess" } });
+    assert_eq!(circus.status("PATCH", &path(&ada), unknown).await, "502");
+    assert_eq!(circus.list().await, json!([renamed]));
+}
+
+#[tokio::test]
+async fn a_deleted_clown_leaves_its_folder() {
+    let circus = Circus::without_agents("clown-delete").await;
+    let ada = circus.create("Ada", "").await;
+    fs::write(home(&ada).join("notes.md"), "The shop opens at nine.").unwrap();
+    let delete = format!("{}?version={}", path(&ada), ada["version"]);
+    assert_eq!(circus.status("DELETE", &delete, Value::Null).await, "204");
+    assert_eq!(circus.list().await, json!([]));
+    assert_eq!(text(home(&ada).join("notes.md")), "The shop opens at nine.");
+    assert_eq!(home(&circus.create("Ada", "").await), circus.folder.0.join("clowns/Ada-2"));
+}
+
+#[tokio::test]
+async fn an_acp_agent_learns_at_each_start_that_it_is_a_clown() {
+    let circus = Circus::without_agents("clown-acp").await;
+    let ada = circus.create("Ada", "Look after the shop.").await;
+    let agent = || fake_agent(Protocol::AcpV2, "fake-codex.mjs").with_clowns(circus.clowns.clone());
+    // What the fake agent got with its last session.
+    let told = || -> Value { serde_json::from_str(&text(home(&ada).join("instructions"))).unwrap() };
+
+    let first = Run::start_agent("clown-acp-1", agent()).await;
+    let opening = json!({ "cwd": home(&ada), "mcpServers": [], "_meta": { CLOWN: ada["id"] } });
+    let opened = first.request(1, "session/new", opening).await;
+    let instructions = told()["content"][0]["text"].as_str().unwrap().to_owned();
+    assert!(instructions.contains("Your name is Ada."), "{instructions}");
+    assert!(instructions.contains(ada["folder"].as_str().unwrap()), "{instructions}");
+
+    // A helper in the same folder is no clown.
+    first.request(2, "session/new", json!({ "cwd": home(&ada), "mcpServers": [] })).await;
+    assert_eq!(told(), Value::Null);
+    first.agent.stop().await;
+
+    // The clown writes its own file, and the next start with the text of Circus leaves it alone.
+    let started = circus.change(&ada, json!({ "session": opened["sessionId"], "name": "Bob" })).await;
+    fs::write(home(&ada).join("AGENTS.md"), "I am Bob.").unwrap();
+    let second = Run::start_agent("clown-acp-2", agent()).await;
+    let resume = json!({ "sessionId": started["session"], "cwd": home(&ada), "mcpServers": [] });
+    second.send(1, "session/resume", resume);
+    second.answer_to(1).await;
+    let instructions = told()["content"][0]["text"].as_str().unwrap().to_owned();
+    assert!(instructions.contains("Your name is Bob."), "{instructions}");
+    assert_eq!(text(home(&ada).join("AGENTS.md")), "I am Bob.");
+    second.agent.stop().await;
+}
+
+#[tokio::test]
+async fn pi_learns_that_it_is_a_clown() {
+    let circus = Circus::without_agents("clown-pi").await;
+    let ada = circus.create("Ada", "").await;
+    let agent = fake_agent(Protocol::PiRpc, "fake-pi.mjs");
+    let agent = agent.extended_by(Extensions::default(), Path::new("bridge.js")).with_clowns(circus.clowns.clone());
+    let run = Run::start_agent("clown-pi", agent).await;
+    let opening = json!({ "cwd": home(&ada), "mcpServers": [], "_meta": { CLOWN: ada["id"] } });
+    run.request(1, "session/new", opening).await;
+    let is_told = |record: &Value| {
+        let command = record["native"]["message"].as_str().unwrap_or_default();
+        command.starts_with("/circus-switch") && command.contains("Your name is Ada.")
+    };
+    run.wait_for(is_told).await;
+    run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn a_clown_gives_itself_an_icon_until_the_user_chooses_one() {
+    let hosts = Hosts::new("clown-icon", Protocol::PiRpc, "fake-pi.mjs");
+    let agent = hosts.agent();
+    let keepers = agent.keepers.clone().unwrap();
+    let circus = Circus::new("clown-icon-host", vec![agent], keepers).await;
+    let start = json!({ "folder": circus.folder.0, "agent": "fake" });
+    let chat = circus.ask("POST", "/helpers", start).await;
+    let wanted = |icon: &str| json!({ "terminal": chat["terminal"], "icon": icon });
+    assert_eq!(circus.status("POST", "/clowns/icon", wanted(PICTURE)).await, "400", "it is no clown");
+
+    let ada = circus.create("Ada", "").await;
+    circus.change(&ada, json!({ "session": chat["session"], "color": "Teal" })).await;
+    let drawn = circus.ask("POST", "/clowns/icon", wanted(PICTURE)).await;
+    assert_eq!((&drawn["icon"], &drawn["color"]), (&json!(PICTURE), &json!("Teal")));
+    for refused in ["Star".to_owned(), format!("{PICTURE}{}", "A".repeat(200_000))] {
+        assert_eq!(circus.status("POST", "/clowns/icon", wanted(&refused)).await, "400");
+    }
+
+    let chosen = circus.change(&drawn, json!({ "icon": "Star", "chosen": true })).await;
+    assert_eq!(circus.status("POST", "/clowns/icon", wanted(PICTURE)).await, "400", "the user chose one");
+    assert_eq!(circus.list().await, json!([chosen]));
+
+    circus.change(&chosen, json!({ "icon": null, "chosen": false })).await;
+    assert_eq!(circus.ask("POST", "/clowns/icon", wanted(PICTURE)).await["icon"], PICTURE);
+    ask(circus.address, "POST", "/agents/fake/stop", "").await;
+}

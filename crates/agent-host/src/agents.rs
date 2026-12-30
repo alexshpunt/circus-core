@@ -7,8 +7,10 @@ use std::{
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize, Serializer};
+use serde_json::Value;
 
 use crate::{
+    clowns::Clowns,
     codemode::{Codemode, Places, Toolset},
     context,
     extensions::Extensions,
@@ -85,6 +87,9 @@ pub struct AgentSpec {
     /// Has the adapter of an agent if the user has none. Without it, the command runs as it is.
     #[serde(skip)]
     pub programs: Option<Arc<Programs>>,
+    /// The permanent agents of the user. They have to know that they are some.
+    #[serde(skip)]
+    pub clowns: Option<Arc<Clowns>>,
     /// The interface learns only whether the agent can work with it.
     #[serde(serialize_with = "is_there")]
     pub codemode: Option<Codemode>,
@@ -108,6 +113,7 @@ impl AgentSpec {
             context: None,
             ask_once: Vec::new(),
             programs: None,
+            clowns: None,
             codemode: None,
         }
     }
@@ -159,6 +165,15 @@ impl AgentSpec {
 
     pub fn adapted_by(self, programs: Arc<Programs>) -> Self {
         Self { programs: Some(programs), ..self }
+    }
+
+    pub fn with_clowns(self, clowns: Arc<Clowns>) -> Self {
+        Self { clowns: Some(clowns), ..self }
+    }
+
+    /// What the agent has to know if this session is one of a clown, see [`Clowns::instructions`].
+    pub async fn clown_instructions(&self, session: Option<&str>, params: &Value) -> Option<String> {
+        self.clowns.as_ref()?.instructions(&self.id, session, params).await
     }
 
     /// The same agent with a command that is on this machine. It can wait for an install.
