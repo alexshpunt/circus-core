@@ -183,6 +183,7 @@ fn take_all(converted: &mut mpsc::UnboundedReceiver<Told>) -> Vec<Converted> {
         | Told::Waiting { .. }
         | Told::Typed { .. }
         | Told::Inner { .. }
+        | Told::Notice { .. }
         | Told::Room(_)
         | Told::Reached(_) => None,
     })
