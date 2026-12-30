@@ -281,6 +281,9 @@ fn long_transcript_is_read_from_its_end() {
         transcript.user(json!(old));
     }
     transcript.push(json!({ "type": "system", "subtype": "compact_boundary" }));
+    // Claude Code writes the tools and the system prompt again after a compaction.
+    let shape = transcript.rows.iter().find(|row| row["type"] == "api-request-shape").cloned();
+    transcript.rows.extend(shape);
     // A request before the last start tells that the texts around the start are all there.
     transcript.ask("title", "generate_session_title", None);
     transcript.blob("user", json!([text("New start")]));
