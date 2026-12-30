@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::{
     item::{Anchor, Item, Likeness},
-    merge::{Place, merge, tell_again},
+    merge::{merge, tell_again},
     rewind::removed,
 };
 use crate::{
@@ -258,7 +258,7 @@ mod tests {
             let anchor = json!({ "type": "agent_message", "messageId": id.to_string(), "position": "before" });
             json!({ "sessionUpdate": "cursor_update", "cursorId": format!("c{id}"), "anchor": anchor })
         };
-        let mut take = |replay: &mut Replay, update: Value| replay.take(key_of(&update).unwrap(), &update).unwrap();
+        let take = |replay: &mut Replay, update: Value| replay.take(key_of(&update).unwrap(), &update).unwrap();
         for id in 1..4 {
             take(&mut replay, part(id, "old"));
             take(&mut replay, cursor(id));
