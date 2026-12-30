@@ -21,7 +21,7 @@ const IS_WINDOWS = process.platform === "win32";
 const PROGRAMS = {
   browser: { folder: "agent-browser-0.45.1", install: installBrowser },
   desktop: { folder: "desktop-axi-0.1.3", install: installDesktop },
-  github: { folder: "gh-axi-0.3.1", install: installGitHub },
+  github: { folder: "gh-axi-0.4.0", install: installGitHub },
   linear: { folder: "linear-axi-0.4.6", install: installLinear },
   websearch: { folder: "websearch-axi-0.2.2", install: installWebsearch },
 };
@@ -44,8 +44,8 @@ const FILES = {
     sha256: "32bf7dc20537d6d059e3e53243e5634b87bdb967f00f26aca661b29c1605d22d",
   },
   github: {
-    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.3.1/hc-github.tgz",
-    sha256: "93612ede191cab4206dd5c43927f4a646da6bc784edac8ecc416fcc243a7d5b7",
+    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.0/hc-github.tgz",
+    sha256: "cae9de5b1b8ce2318f7c74f773405750fc601bbd012ad9d69b9338b94a73c545",
   },
   gh: IS_WINDOWS
     ? {
