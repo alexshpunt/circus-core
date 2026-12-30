@@ -5,6 +5,7 @@
 // The answer to one with "half" ends in the middle of an emoji, as when a program cuts a text by its UTF-16 units.
 // "just past <count> <length>" first stores so many long messages, as if the session were old.
 // With the bridge, an extension takes voice messages after a change of the model.
+// A compaction by itself keeps what follows from the last message on.
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
 import { writeFileSync } from "node:fs";
@@ -17,10 +18,10 @@ const sessionId = flag("--session-id");
 
 // The bridge of Circus registers its commands. The rest of an entry repeats what the bridge got.
 const isExtended = process.argv.includes("--extension");
-const bridge = ["circus-switch", "circus-send", "circus-fork", "circus-rewind"].map((name) => ({ name, source: "extension" }));
+const bridge = ["circus-switch", "circus-send", "circus-fork", "circus-rewind", "circus-context"].map((name) => ({ name, source: "extension" }));
 
 const model = { provider: "fake", id: "small", name: "Small" };
-const large = { provider: "fake", id: "large", name: "Large" };
+const large = { provider: "fake", id: "large", name: "Large", contextWindow: 272000, cost: { input: 1.25, output: 10, cacheRead: 0.1, cacheWrite: 0 }, input: ["text", "image"] };
 const answers = {
   get_state: { sessionId, model, thinkingLevel: "low", steeringMode: "all", followUpMode: "all", autoCompactionEnabled: true },
   get_available_models: { models: [model, large] },
@@ -56,10 +57,11 @@ const show = (message) => {
 };
 const compact = (archives) => {
   print({ type: "compaction_start", reason: "threshold" });
+  const facts = { summary: "Went", firstKeptEntryId: leaf, tokensBefore: 1200 };
   // An extension can move what came before out of the session.
   if (archives) entries = [];
-  print({ type: "compaction_end", reason: "threshold", result: { summary: "Went" }, aborted: false, willRetry: false });
-  keep({ type: "compaction", summary: "Went" });
+  keep({ type: "compaction", ...facts });
+  print({ type: "compaction_end", reason: "threshold", result: facts, aborted: false, willRetry: false });
 };
 
 async function compactSlowly() {
@@ -179,6 +181,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "prompt" && rest.message.startsWith("/circus-rewind ")) {
     const { entry } = JSON.parse(rest.message.slice("/circus-rewind ".length));
     leaf = entries.find(({ id }) => id === entry).parentId;
+    return respond({ disposition: "handled" });
+  }
+  if (type === "prompt" && rest.message.startsWith("/circus-context ")) {
+    const { path } = JSON.parse(rest.message.slice("/circus-context ".length));
+    writeFileSync(path, JSON.stringify({ used: 10, size: 100, parts: [{ kind: "talk", items: [{ name: "user", role: "user", tokens: 10, text: "Go" }] }] }));
     return respond({ disposition: "handled" });
   }
   if (type === "prompt" && rest.message.startsWith("/circus-")) {

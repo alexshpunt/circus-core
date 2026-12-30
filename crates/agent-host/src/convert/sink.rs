@@ -1,5 +1,7 @@
 //! The way of the converted messages to the interface.
 
+use std::fmt;
+
 use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 
@@ -55,6 +57,12 @@ pub struct Failure {
     code: i32,
     message: String,
     cause: Option<usize>,
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.message)
+    }
 }
 
 impl From<anyhow::Error> for Failure {

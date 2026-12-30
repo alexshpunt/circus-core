@@ -102,7 +102,7 @@ The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/
 | Model, thinking level, queue modes, automatic compaction | Session config options |
 | `get_commands` | `available_commands_update` |
 | `session_info_changed`, `set_session_name` | `session_info_update`, `session/set_title` |
-| `get_session_stats` | `usage_update` |
+| `get_session_stats` | `usage_update`. [What fills the context](#what-fills-the-context) goes another way |
 | `get_entries` | `session/resume` with `replayFrom: start` |
 
 ### Covered by the unstable part
@@ -129,7 +129,10 @@ The left column is Pi RPC, checked against Pi 1.11.0. The [Pi converter](../src/
 | Messages of an extension (`customType`) | ACP has no kind for them | `_meta` key `app.circus/customType` of the message |
 | Message that an extension wrote in the name of the user | ACP does not tell who wrote it | `_meta` key `app.circus/fromExtension` of the message: `true` |
 | `source` of a command: skill, prompt or extension | A command of ACP has no kind | `_meta` key `app.circus/source` of the command: `skill`, `prompt` or `extension` |
+| Size, price and images of a model | An option of ACP has only a name and a description | `_meta` key `app.circus/model` of each option of the setting `model`: `size` of the context in tokens, `input` and `output` in dollars per million tokens, and `images`: `true` or `false`. A fact that the agent does not tell is absent |
 | Arguments of a call while the model writes them | ACP has only the complete `rawInput` | `_meta` key `app.circus/inputChunk` of the tool call: the next part of the JSON text. The complete `rawInput` replaces all parts |
+| Reason of a compaction | ACP does not tell who or what started it | `_meta` key `app.circus/compactionReason` of `compaction_update`: `manual` if the user asked for it, `threshold` or `overflow`. Pi says `manual` also when an extension asked, and then the key is absent. Pi does not store the reason, so its own replay has none |
+| Size before a compaction and the first message that stays | ACP has only the summary | `_meta` keys `app.circus/tokensBefore` and `app.circus/firstKept` of `compaction_update`. The second one is the ID of a message or a call. It comes some moments after the end, because the event of Pi names only a stored entry |
 | Tool duration | ACP does not report it | `_meta` key `app.circus/durationMs` of the tool call |
 | Time of an old message | A replay comes at once, without the original times | `_meta` key `app.circus/time` of each update in a replay |
 | Folder of a session that moves, such as with Teleport | ACP has one `cwd` for the life of a session | `_meta` key `app.circus/folder` of the answer that opens the session, and of `session_info_update` after each move. The converter finds it in the header of a new session file |
@@ -155,6 +158,27 @@ The capability `app.circus/outbox` of the session in the answer to `initialize` 
 The three requests have `sessionId` and `requestId`. They fail if the agent took the message already. Codex and Claude Code do not give a message back, so `hold` works there only for messages that wait in the host.
 
 The next host goes on with the messages. After a new start of the machine they are paused, so that no work starts by itself.
+
+### What fills the context
+
+ACP has only the total: `used` and `size` of `usage_update`. The parts have the text of the whole conversation, so no update carries them. A window asks for them with `GET /agents/{id}/context?session=…`. The answer is `null` if the agent tells only the total, or if it does not run.
+
+Checked on 2026-12-30:
+
+| Agent | Total | Sizes of the parts | Text of the parts | Where it comes from |
+| --- | --- | --- | --- | --- |
+| Pi 1.12.0 | Yes | Estimates | Yes | Our [bridge](../src/extensions/bridge.js) reads the projection of the session, `buildSessionProjection` |
+| Claude Code, `claude-agent-acp` 0.119.2 | Yes | No | No | Claude Code knows the sizes (`getContextUsage` of its SDK), but the adapter passes on only the total and offers no request for the rest |
+| Codex, `codex-acp` 2.18.0 | Yes | No | No | `thread/tokenUsage/updated` of its app server has only counts of tokens by input, output and cache |
+| OpenCode 2.6.7 | Yes | No | No | `usage_update` of ACP v1 |
+
+The answer for Pi is `{used, size, parts: [{kind, items: [{name, role, detail, tokens, text}]}]}`:
+
+- `kind` is `prompt`, `tools`, `files`, `skills`, `talk` or `results`. A kind without items is missing. The items are in the order of the context.
+- `role` is there for messages: `user`, `assistant`, `thinking` or `summary`. `detail` is a short text for one line, such as the path that a tool read. `text` is what the model gets. It is empty for a picture alone.
+- `used` is the total of `usage_update`. It is `null` between a compaction and the next answer.
+- `tokens` are estimates. The provider counts only the whole, so Pi and the bridge take four characters for a token and a fixed size for a picture. Then the bridge scales all sizes by one factor, so that their sum is `used`. Without `used` they stay as they are.
+- Changes that an extension of Pi makes only for one request, with its event `context`, are not in the report.
 
 ### Not converted
 

@@ -120,8 +120,8 @@ impl Observer {
                 let mut stored = Translator::new(self.folder.clone());
                 let entries = data["entries"].as_array().map_or(&[][..], Vec::as_slice);
                 let outlines: Vec<_> = entries.iter().map(Outline::of).collect();
-                let active = history::active_branch(&outlines, &data["leafId"]);
-                let updates = entries.iter().flat_map(|entry| history::replay(&mut stored, entry, &active));
+                let mut replay = history::Replay::new(&outlines, &data["leafId"]);
+                let updates = entries.iter().flat_map(|entry| replay.take(&mut stored, entry));
                 Seen::own(vec![Sign::History(updates.collect())])
             }
             // The start of the work follows.

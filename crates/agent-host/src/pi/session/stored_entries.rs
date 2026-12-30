@@ -7,7 +7,10 @@ use serde_json::{Value, json};
 
 use super::{Session, Translator, extensions, history};
 use crate::{
-    convert::sink::{Failure, Outcome},
+    convert::{
+        meta::FIRST_KEPT,
+        sink::{Failure, Outcome},
+    },
     entries::Outline,
     json_line,
     keeper::background_of,
@@ -68,12 +71,12 @@ impl Session {
             Some(backlog) => backlog.covered(outlines, &stored.leaf),
             None => (outlines.len(), &stored.leaf),
         };
-        let active = history::active_branch(&outlines[..count], leaf);
+        let mut replay = history::Replay::new(&outlines[..count], leaf);
         let mut translator = state.translator.restart();
         for entry in stored.entries.iter().take(count) {
-            history::replay(&mut translator, &*entry?, &active);
+            replay.take(&mut translator, &*entry?);
         }
-        translator.take_lost_cursors(usize::MAX, &active);
+        translator.take_lost_cursors(usize::MAX, replay.active());
         translator.cancel_open_calls();
         state.translator = translator;
         state.last_entry = outlines[..count].last().and_then(|last| last.id.clone());
@@ -106,12 +109,12 @@ impl Session {
 
     /// Tells the active branch. Returns the time of the last entry.
     fn replay(&self, stored: &Stored, outlines: &[Outline], translator: &mut Translator) -> Result<Value, Failure> {
-        let active = history::active_branch(outlines, &stored.leaf);
+        let mut replay = history::Replay::new(outlines, &stored.leaf);
         let mut bytes = 0;
         let mut end = Value::Null;
         for entry in stored.entries.iter() {
             let entry = entry?;
-            for update in history::replay(translator, &entry, &active) {
+            for update in replay.take(translator, &entry) {
                 bytes += json_line::size(&update);
                 self.update(update, stored.cause);
             }
@@ -191,15 +194,33 @@ impl Session {
         Ok(())
     }
 
-    /// An extension can move the entries from before a compaction out of the session. Pi cannot go back to them.
-    pub(super) async fn take_back_cursors(&self) -> Result<(), Failure> {
+    /// Reads the entries after a compaction. They tell which message `kept` is, the first entry that stays. An extension
+    /// can also move the entries from before it out of the session, and Pi cannot go back to them.
+    pub(super) async fn read_compacted(&self, compaction: &str, kept: Option<String>) -> Result<(), Failure> {
         // A later cursor can have an entry that is not in the answer yet.
         let count = self.state().translator.count_cursors();
-        let stored = self.rpc.read_entries(None, None).await?;
-        let outlines = stored.outlines().await?;
+        let Stored { entries, leaf, cause } = self.rpc.read_entries(None, None).await?;
+        let empty = self.state().translator.empty();
+        let (outlines, message) = waiting(move || {
+            let outlines = entries.outlines()?;
+            let message = match kept {
+                Some(kept) => history::kept_message(empty, &entries, &outlines, &leaf, &kept)?,
+                None => None,
+            };
+            Ok::<_, anyhow::Error>((outlines, message))
+        })
+        .await?;
+        if let Some(message) = message {
+            let update = json!({
+                "sessionUpdate": "compaction_update",
+                "compactionId": compaction,
+                "_meta": { FIRST_KEPT: message },
+            });
+            self.update(update, cause);
+        }
         let mut state = self.state();
         for lost in history::lost_cursors(&mut state.translator, count, &outlines) {
-            self.update(lost, stored.cause);
+            self.update(lost, cause);
         }
         Ok(())
     }

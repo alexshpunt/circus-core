@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use tokio::{
     runtime::Handle,
@@ -246,6 +246,14 @@ impl Connection {
     /// A part of the stored conversation, with everything that the agent told until now.
     pub fn page(&self, session: &str, before: Option<&str>) -> Result<Page> {
         self.recorder.page(session, before)
+    }
+
+    /// What fills the context of an open session, see the protocol. `None` if its agent tells only the total.
+    pub async fn context(&self, session: &str) -> Result<Option<Value>> {
+        match &self.peer {
+            Peer::Acp(_) => Ok(None),
+            Peer::Pi(pi) => pi.context(session).await.map_err(|failure| anyhow!("{failure}")),
+        }
     }
 
     /// After this, the history has everything that the agent told until now.

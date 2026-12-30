@@ -12,23 +12,82 @@ use super::{
     events::{Translator, completed_compaction, extension_message},
 };
 use crate::{
-    convert::meta::{TIME, add_meta},
+    convert::meta::{FIRST_KEPT, TIME, add_meta},
     entries::{Entries, Outline},
 };
 
 const BRANCH_SUMMARY: &str = "branch_summary";
 
-/// The updates of one entry, or none if it is not in the active branch. Call it for the entries of all branches,
-/// because messages of one time get numbers.
-pub fn replay(translator: &mut Translator, entry: &Value, active: &HashSet<&str>) -> Vec<Value> {
-    let mut updates = convert(translator, entry);
-    if !entry["id"].as_str().is_some_and(|id| active.contains(id)) {
-        return Vec::new();
+/// Tells the active branch of a session, one entry at a time.
+pub struct Replay<'a> {
+    active: HashSet<&'a str>,
+    /// The active entries until now, with the message or call that each one shows.
+    shown: Vec<(&'a str, Value)>,
+}
+
+impl<'a> Replay<'a> {
+    pub fn new(entries: &'a [Outline], leaf: &'a Value) -> Self {
+        Self { active: active_branch(entries, leaf), shown: Vec::new() }
     }
-    for update in &mut updates {
-        add_meta(update, TIME, &entry["timestamp"]);
+
+    pub fn active(&self) -> &HashSet<&'a str> {
+        &self.active
     }
-    updates
+
+    /// The updates of the next entry, or none if it is not in the active branch. Call it for the entries of all
+    /// branches, because messages of one time get numbers.
+    pub fn take(&mut self, translator: &mut Translator, entry: &Value) -> Vec<Value> {
+        let mut updates = convert(translator, entry);
+        let Some(&id) = entry["id"].as_str().and_then(|id| self.active.get(id)) else {
+            return Vec::new();
+        };
+        for update in &mut updates {
+            add_meta(update, TIME, &entry["timestamp"]);
+        }
+        if entry["type"] == "compaction" {
+            add_meta(&mut updates[0], FIRST_KEPT, &self.first_kept(&entry["firstKeptEntryId"]));
+        }
+        self.shown.push((id, message_of(entry, &updates)));
+        updates
+    }
+
+    /// The first message from this entry on. The entry itself can show nothing, such as a change of the model.
+    fn first_kept(&self, entry: &Value) -> Value {
+        let kept = self.shown.iter().skip_while(|(id, _)| entry != id);
+        kept.map(|(_, message)| message).find(|message| !message.is_null()).cloned().unwrap_or_default()
+    }
+}
+
+/// The ID of the message or call that a user message, an answer or a result shows first. The ID of other messages can
+/// be different live.
+fn message_of(entry: &Value, updates: &[Value]) -> Value {
+    let update = if entry["type"] == "message" { updates.first() } else { None };
+    let ids = update.map(|update| [&update["messageId"], &update["toolCallId"]]);
+    ids.into_iter().flatten().find(|id| id.is_string()).cloned().unwrap_or_default()
+}
+
+/// The first message that the last compaction with this first entry kept. The event of a compaction names only the entry.
+pub fn kept_message(
+    mut empty: Translator,
+    entries: &Entries,
+    outlines: &[Outline],
+    leaf: &Value,
+    first_entry: &str,
+) -> Result<Option<Value>> {
+    let mut replay = Replay::new(outlines, leaf);
+    let mut message = None;
+    for entry in entries.iter() {
+        let entry = entry?;
+        let updates = replay.take(&mut empty, &entry);
+        if entry["firstKeptEntryId"] == first_entry {
+            message = updates.first().and_then(|update| update["_meta"].get(FIRST_KEPT).cloned());
+        }
+    }
+    Ok(message)
+}
+
+fn compaction_id(entry: &Value) -> String {
+    format!("compaction-{}", entry["id"].as_str().unwrap_or_default())
 }
 
 /// Ends the calls without a result after a replay, if the agent does not work on them any more. `end` is the time of
@@ -137,9 +196,8 @@ fn convert(translator: &mut Translator, entry: &Value) -> Vec<Value> {
         "message" => convert_message(translator, entry),
         "custom_message" => translator.custom_message(entry).into_iter().collect(),
         "compaction" => {
-            let id = format!("compaction-{}", entry["id"].as_str().unwrap_or_default());
             let summary = entry["summary"].as_str().unwrap_or_default();
-            vec![completed_compaction(&id, summary)]
+            vec![completed_compaction(&compaction_id(entry), summary, &entry["tokensBefore"])]
         }
         "branch_summary" => {
             let id = format!("branch-{}", entry["id"].as_str().unwrap_or_default());

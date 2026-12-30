@@ -20,6 +20,9 @@ pub const WORK_LINE: &str = "app.circus/workLine";
 pub const WORK_PART: &str = "app.circus/workPart";
 /// What a command of Pi is: `skill`, `prompt` or `extension`.
 pub const SOURCE: &str = "app.circus/source";
+/// What an agent tells about a model, on its option: `size` of the context in tokens, `input` and `output` in dollars per
+/// million tokens, and whether it reads `images`. A fact that the agent does not tell is absent.
+pub const MODEL: &str = "app.circus/model";
 /// Where the agent works now. It can move to another folder and keep its session.
 pub const FOLDER: &str = "app.circus/folder";
 
@@ -28,6 +31,13 @@ pub const AUDIO: &str = "app.circus/audio";
 
 /// What ACP does not tell about a terminal in the background. Its presence tells it from the terminal of a call.
 pub const BACKGROUND: &str = "app.circus/background";
+
+/// Why a compaction began: `manual` if the user asked for it, `threshold` or `overflow`.
+pub const COMPACTION_REASON: &str = "app.circus/compactionReason";
+/// The size of the context before a compaction.
+pub const TOKENS_BEFORE: &str = "app.circus/tokensBefore";
+/// The ID of the first message or call that a compaction kept. It can come after the end of the compaction.
+pub const FIRST_KEPT: &str = "app.circus/firstKept";
 
 /// Adds one of our own fields to an update.
 pub fn add_meta(update: &mut Value, key: &str, value: &Value) {
