@@ -42,6 +42,7 @@ use crate::{
     extensions::Switches,
     journal::AgentLog,
     summaries::SettingsFile,
+    waiting::waiting,
 };
 
 /// Takes ACP v2 messages of the interface and sends the ones of the agent to the sink.
@@ -103,6 +104,19 @@ impl AcpAgent {
     /// The interface learns from the answer to `initialize` how the user can log in.
     pub fn offer_logins(&self, message: &mut Value) {
         self.shared.logins.offer(message);
+    }
+
+    /// What fills the context of an open session. `None` if only its total is known.
+    pub async fn context(&self, session: &str) -> Result<Option<Value>> {
+        let Some(source) = self.shared.agent.context.clone() else {
+            return Ok(None);
+        };
+        if self.shared.members.of_session(session).is_none() {
+            return Ok(None);
+        }
+        let session = session.to_owned();
+        let report = waiting(move || source.read(&session)).await?;
+        Ok(report.map(serde_json::to_value).transpose()?)
     }
 
     pub async fn stop(&self) {

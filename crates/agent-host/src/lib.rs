@@ -6,6 +6,7 @@ mod acp_v1;
 mod agent_process;
 pub mod agents;
 pub mod connection;
+pub mod context;
 pub mod convert;
 mod entries;
 pub mod extensions;
