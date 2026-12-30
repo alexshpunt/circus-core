@@ -19,6 +19,8 @@ pub struct Place {
     pub stored: Option<usize>,
     /// Without it, the stored item stays as it is.
     pub told: Option<usize>,
+    /// The agent told the stored item with another ID.
+    pub twin: Option<usize>,
 }
 
 /// Returns the whole conversation in its order.
@@ -36,6 +38,7 @@ pub fn merge(stored: &[Outline], told: &[Outline]) -> Vec<Place> {
             last_known = Some(place);
         } else if let Some(place) = twins.take(item, last_known) {
             // The stored item stays as it is: it has the same content, and its ID is in use.
+            slots[place].twin = Some(index);
             last_known = Some(place);
         } else if let Some(known) = last_known {
             let place = known + count_forgotten(&stored[known + 1..], item, &named);
@@ -52,11 +55,11 @@ pub fn merge(stored: &[Outline], told: &[Outline]) -> Vec<Place> {
         }
     }
 
-    let new = |index| Place { stored: None, told: Some(index) };
+    let new = |index| Place { stored: None, told: Some(index), twin: None };
     let mut merged = Vec::new();
-    for (index, Slot { before, told, after }) in slots.into_iter().enumerate() {
+    for (index, Slot { before, told, twin, after }) in slots.into_iter().enumerate() {
         merged.extend(before.into_iter().map(new));
-        merged.push(Place { stored: Some(index), told });
+        merged.push(Place { stored: Some(index), told, twin });
         merged.extend(after.into_iter().map(new));
     }
     merged.extend(unplaced.into_iter().map(new));
@@ -80,6 +83,7 @@ fn count_forgotten(next: &[Outline], new: &Outline, named: &HashSet<&str>) -> us
 struct Slot {
     before: Vec<usize>,
     told: Option<usize>,
+    twin: Option<usize>,
     after: Vec<usize>,
 }
 

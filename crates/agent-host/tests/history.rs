@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::{path::Path, sync::Arc};
+use std::{num::NonZeroUsize, path::Path, sync::Arc, thread};
 
 use agent_host::{
     agents::Protocol,
@@ -35,6 +35,36 @@ fn chunk(text: &str) -> Value {
     let content = json!({ "type": "text", "text": text });
     let update = json!({ "sessionUpdate": "agent_message_chunk", "messageId": "a1", "content": content });
     json!({ "method": "session/update", "params": { "sessionId": SESSION, "update": update } })
+}
+
+/// The model asks for work all the time, also in the moment in which a turn ends.
+#[tokio::test]
+async fn finished_block_has_all_its_steps() {
+    let recorder = start_recorder("history-end-of-turn", false);
+    for round in 0..500 {
+        let session = format!("s{round}");
+        let tell = |update: Value| {
+            let params = json!({ "sessionId": session, "update": update });
+            recorder.take(&json!({ "method": "session/update", "params": params }));
+        };
+        let call = |id: &str| {
+            tell(json!({ "sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed" }));
+        };
+        let looks = recorder.clone();
+        let look = thread::spawn(move || {
+            loop {
+                if let Some(work) = looks.next_work(NonZeroUsize::new(10).unwrap()) {
+                    looks.keep_line(&work, "Done").unwrap();
+                    return work.steps.len();
+                }
+            }
+        });
+        call("c1");
+        call("c2");
+        call("c3");
+        tell(json!({ "sessionUpdate": "state_update", "state": "idle", "stopReason": "end_turn" }));
+        assert_eq!(look.join().unwrap(), 3, "round {round}");
+    }
 }
 
 /// Two windows open the chat, and the agent said something while no host was there.

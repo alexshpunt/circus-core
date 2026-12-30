@@ -1,7 +1,7 @@
 //! Commands to one Pi process and the answers to them. Writes every record to the journal.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -21,6 +21,9 @@ use crate::{
     waiting::waiting,
 };
 
+/// How many of the last lines of the error output an error repeats. A crash of Node prints its message and a stack.
+const LAST_ERROR_LINES: usize = 20;
+
 pub struct Rpc {
     process: AgentProcess,
     log: AgentLog,
@@ -30,6 +33,15 @@ pub struct Rpc {
     next_id: AtomicU64,
     /// Commands without an answer, by their ID.
     calls: Mutex<HashMap<String, Call>>,
+    end: Mutex<End>,
+}
+
+/// What the process told about its end.
+#[derive(Default)]
+struct End {
+    error_lines: VecDeque<String>,
+    /// How it exited.
+    exit: Option<String>,
 }
 
 struct Call {
@@ -65,7 +77,15 @@ impl Stored {
 
 impl Rpc {
     pub fn new(process: AgentProcess, log: AgentLog, session: String) -> Self {
-        Self { process, log, session, host: Uuid::now_v7(), next_id: AtomicU64::new(1), calls: Mutex::default() }
+        Self {
+            process,
+            log,
+            session,
+            host: Uuid::now_v7(),
+            next_id: AtomicU64::new(1),
+            calls: Mutex::default(),
+            end: Mutex::default(),
+        }
     }
 
     pub fn process(&self) -> &AgentProcess {
@@ -128,7 +148,7 @@ impl Rpc {
         let (done, answer) = oneshot::channel();
         self.submit(id, command, cause, Some(done), is_brief)
             .map_err(|error| Failure::internal(format!("{error:#}")))?;
-        let answer = answer.await.map_err(|_| Failure::internal("Pi exited before it answered"))?;
+        let answer = answer.await.map_err(|_| Failure::internal(self.why_no_answer()))?;
 
         if answer.record["success"] == true {
             Ok(answer)
@@ -182,6 +202,35 @@ impl Rpc {
         &self.log
     }
 
+    /// Writes a line of the error output to the journal and keeps the last ones for the error of an open call.
+    pub fn receive_error_line(&self, line: String) {
+        let mut end = self.end();
+        if end.error_lines.len() == LAST_ERROR_LINES {
+            end.error_lines.pop_front();
+        }
+        end.error_lines.push_back(line.clone());
+        drop(end);
+        self.log.text(Direction::Stderr, line);
+    }
+
+    /// Keeps how the process exited for the error of an open call.
+    pub fn exited(&self, note: String) {
+        self.end().exit = Some(note);
+    }
+
+    fn why_no_answer(&self) -> String {
+        let end = self.end();
+        let mut why = "Pi exited before it answered".to_owned();
+        if let Some(exit) = &end.exit {
+            why = format!("{why}. {exit}");
+        }
+        for line in &end.error_lines {
+            why.push('\n');
+            why.push_str(line);
+        }
+        why
+    }
+
     /// The process is gone: every open call fails.
     pub fn fail_calls(&self) {
         self.calls().clear();
@@ -222,6 +271,10 @@ impl Rpc {
             problems,
             ..self.log.entry(direction)
         })
+    }
+
+    fn end(&self) -> std::sync::MutexGuard<'_, End> {
+        self.end.lock().expect("no code panics while it holds the end")
     }
 
     fn calls(&self) -> std::sync::MutexGuard<'_, HashMap<String, Call>> {

@@ -28,6 +28,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | `journal/` | The [journal](#journal) |
 | `history.sqlite` | The [history](#history) |
 | `list.sqlite`, `list-backups/` | The [list of projects and chats](#list-of-projects-and-chats) and its backups |
+| `work.sqlite`, `work-backups/` | The [data about the work of agents](./src/work/README.md), such as tasks, and its backups |
 | `sessions/` | The [running sessions](#agents-that-outlive-the-host) |
 | `settings.json` | The settings of the interface. An edit of the file counts too |
 | `recordings/` | The voice messages, with their words in a `.txt` next to each one |
@@ -49,6 +50,8 @@ The journal and the history hold your real messages. The errors of the host are 
 | [entries.rs](./src/entries.rs) | Gives the stored entries of a Pi session one at a time |
 | [history](./src/history) | Keeps the conversations of all agents for the screen |
 | [list](./src/list) | Keeps the projects and chats of all windows, with their order, names and drafts |
+| [work](./src/work/README.md) | Keeps data about the work of agents that is no conversation, such as tasks |
+| [safe_file.rs](./src/safe_file.rs) | Makes the backups of the list and the work, and replaces a damaged file |
 | [agent_process.rs](./src/agent_process.rs) | Opens the process of a session: a kept one, or a child of the host |
 | [keeper](./src/keeper) | Keeps an agent and its last output while no host runs |
 | [terminal](./src/terminal) | What the terminal of a session shows and takes: the status, the title, the text and the typed messages |
@@ -130,6 +133,7 @@ Agents can use six programs without an install by the user, as commands of `hc`.
 
 Codex and Claude Code speak no ACP, so a program stands between them and the host. An adapter of the user in `PATH` comes first. If there is none, the host installs its own one with the same installer as the programs above ([adapters.rs](./src/programs/adapters.rs)).
 
+- **The chats run the agent inside of the adapter**, not the program of the user, so the versions can differ. `/installs?versions=true` tells both: `version` and `chat_version` ([bundled.rs](./src/programs/bundled.rs)).
 - **Only for an agent that is there**, because each adapter brings its agent: 170 MB to download and 400 MB on the disk. The host installs it after its start, or when the first chat needs it. That chat waits. After a failure it tells the reason, and the next start of the agent tries again.
 - **The versions are fixed.** [adapters](./src/programs/adapters) has the lists of npm with a hash for each package, and no package runs a script. For a new version, change `package.json`, run `npm install --package-lock-only` next to it, and change the name of the folder in `install.mjs`.
 - **The names** on npm begin with `@agentclientprotocol/`. The packages without it are from other people.
@@ -165,6 +169,14 @@ When the interface asks for a replay, the agent tells its conversation to the ho
 - Pi does not change what it stored. So the host marks the last item that is complete, and the next replay compares only the part from there.
 
 The history of a long chat can have hundreds of megabytes, so it is not in memory during a replay. The entries that Pi sends and the items that the host makes from them wait in files without a name ([spool.rs](./src/spool.rs)), and the host reads them one at a time. The system deletes such a file when the host closes it or ends. If the disk fails or is too slow, the rest stays in memory, and `agents.log` tells it.
+
+A fork [has only its own part](./src/history/forks.rs) in the file. The table `forks` has its source and the last item that both share, and the host reads the shared part from the source:
+
+- A call without a result is not shared, and neither is a message that the agent still writes. The fork gets its own copy of them.
+- Some agents give the shared messages other IDs in the fork. The interface gets the IDs of the source. The table `fork_cursors` has the cursors of the fork next to these messages, because the agent takes no others.
+- If the source goes back to an earlier message, its forks first get a copy of what it loses.
+- If a fork has something between the shared messages that the source does not have, it gets its own copy from there on.
+- The search finds a shared message in the source. It finds it in the fork only if the request does not have the source.
 
 The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
 
@@ -364,7 +376,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /list/restore` | The last copy of a window after a damage, as `GET /list` gave it. The answer has `ids`: the rows that have another ID now |
 | `POST /search` | The messages and steps with some words in many chats, see [History](#history) |
 | `GET /sessions/{session}/terminal` | `{terminal}`: the address of the agent of this session, for `hc send` and the other commands. Status 404 if the session has no agent |
-| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine, such as [`codemode_agents`](#codemode), and the prompt for the lines about finished work. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |
+| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine, such as [`codemode_agents`](#codemode), and the prompt for the lines about finished work. `agent_options` has the options of each new session, such as `{"codex": {"fast-mode": "fast"}}`. The host sets them for a helper, and a window for its own chats. An agent that does not take a value keeps its own. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |
 | `PUT /settings` | Replaces the settings |
 | `PUT /transcripts` | What the interface knows about the words of a voice message: `{agent, session, transcript}`. `transcript.recording` is the path of the recording. If it has a `text` and the recording is one of the host, the host also writes the text next to it. The rest belongs to the interface. The last page of the [history](#history) has all of them as `transcripts` |
 | `POST /terminals/{id}/attach?cols=100&rows=30` | The terminal itself, for a window that shows it. The answer goes on with the output, and the body of the request goes on with the keys. Both are [frames of the core](../../schema/README.md#framed-mode) without the channel: DATA, CREDIT, CLOSE, RESIZE, FOCUS and AUTOMATIC_INPUT from the window, and SIZE_CONTROL, DATA and CLOSE to it. The core paints the screen and its history first, so a window that lost its connection clears its screen and asks again. An answer that ends without CLOSE is such a loss. Of a program that ended the core keeps only the text, so the window gets it without colors, and CLOSE. The window that types or changes its size decides on the size of the terminal |

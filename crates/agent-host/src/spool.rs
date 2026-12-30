@@ -12,7 +12,7 @@ use std::{
 
 use tokio::time::timeout;
 
-use crate::{platform, waiting::waiting};
+use crate::{platform, process::limit, waiting::waiting};
 
 /// So much stays in memory. Most chats need no file.
 pub const MEMORY_BYTES: usize = 1024 * 1024;
@@ -35,7 +35,8 @@ pub struct Spool {
 
 impl Spool {
     pub fn new(folder: PathBuf) -> Self {
-        Self { folder, file: None, written: 0, rest: Arc::default(), has_failed: false, time_left: DISK_LIMIT }
+        let time_left = limit("HC_SPOOL_DISK_MS", DISK_LIMIT);
+        Self { folder, file: None, written: 0, rest: Arc::default(), has_failed: false, time_left }
     }
 
     /// Returns where the bytes are.

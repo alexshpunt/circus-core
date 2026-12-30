@@ -4,6 +4,7 @@
 //! they come from the same installer.
 
 pub mod adapters;
+mod bundled;
 
 use std::{
     collections::BTreeMap,
