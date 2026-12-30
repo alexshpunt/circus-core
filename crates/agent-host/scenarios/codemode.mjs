@@ -22,6 +22,21 @@ export async function installCodemode(folder) {
   equal(code, 0);
 }
 
+/** A language server for the project in the folder. The first script of a chat reads the settings, so call it before the chat. */
+export async function addSlowLanguage(folder) {
+  const server = fileURLToPath(new URL("slow-language-server.mjs", import.meta.url));
+  const settings = join(folder, ".pi/pi-agent-ide");
+  await mkdir(settings, { recursive: true });
+  const slow = {
+    command: ["node", server],
+    transport: "stdio",
+    rootMarkers: [".pi"],
+    languages: { slow: { extensions: [".slow"] } },
+    capabilities: ["diagnostics"],
+  };
+  await writeFile(join(settings, "lsp-servers.json"), JSON.stringify({ version: 1, servers: { slow } }));
+}
+
 export const codemodeScenarios = {
   "read, change and run": async (talk) => {
     await writeFile(join(talk.folder, "note.txt"), "first\none\nlast\n");
@@ -111,17 +126,6 @@ function commandEndsLater(talk, rest, wait) {
 }
 
 async function errorComesLater(talk, file, rest) {
-  const server = fileURLToPath(new URL("slow-language-server.mjs", import.meta.url));
-  const settings = join(talk.folder, ".pi/pi-agent-ide");
-  await mkdir(settings, { recursive: true });
-  const slow = {
-    command: ["node", server],
-    transport: "stdio",
-    rootMarkers: [".pi"],
-    languages: { slow: { extensions: [".slow"] } },
-    capabilities: ["diagnostics"],
-  };
-  await writeFile(join(settings, "lsp-servers.json"), JSON.stringify({ version: 1, servers: { slow } }));
   await toldLater(
     talk,
     `Create the file ${file} with the text "This is broken". Do not check it. ${rest} If you learn later that the file has ` +
