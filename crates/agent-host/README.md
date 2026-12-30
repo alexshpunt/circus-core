@@ -28,7 +28,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | `journal/` | The [journal](#journal) |
 | `history.sqlite` | The [history](#history) |
 | `list.sqlite`, `list-backups/` | The [list of projects and chats](#list-of-projects-and-chats) and its backups |
-| `work.sqlite`, `work-backups/` | The [data about the work of agents](./src/work/README.md), such as tasks, and its backups |
+| `work.sqlite`, `work-backups/` | The [data about the work of agents](./src/work/README.md), such as the [clowns](#clowns), and its backups |
 | `sessions/` | The [running sessions](#agents-that-outlive-the-host) |
 | `settings.json` | The settings of the interface. An edit of the file counts too |
 | `recordings/` | The voice messages, with their words in a `.txt` next to each one |
@@ -243,6 +243,15 @@ A keeper drops a host that does not read for 10 seconds, and the agent works on.
 
 A slow disk alone does not stop the host from reading: up to 32 MB of lines from all agents wait in its memory for the journal and the history. When they are full, the host reads only about 256 KB in 5 seconds from each agent until the disk goes on. An agent that prints more waits.
 
+### Clowns
+
+A clown is a permanent agent of the user with one chat and a home, `~/.circus/clowns/<name>`. [This module](./src/clowns/mod.rs) keeps what Circus knows of it.
+
+- **The home belongs to the clown.** The host writes `AGENTS.md` with the name and the task, and `CLAUDE.md` that includes it, only when the user makes the clown. The home is no sandbox. It stays after the clown is deleted, and the next clown of that name gets `<name>-2`.
+- **The same text for all clowns** is [prompt.md](./src/clowns/prompt.md). It goes to the instructions of the agent each time a session of a clown opens, so an update changes no file of a clown. OpenCode takes no instructions and has only its `AGENTS.md`.
+- **The session** comes with the first message, because the agents store no session without one. The interface puts the ID of the clown into `_meta["app.circus/clown"]` of `session/new`, and then writes the session into the clown. Later the host knows the clown by its session. A helper in the same folder is no clown.
+- **The icon** can come from the clown while `chosen` is false. The interface sets `chosen` when the user chooses an icon, and takes it back when the user permits a new one.
+
 ### Chats in hc
 
 The terminal of a chat behaves like the terminal of an ordinary agent, with each of the four agents.
@@ -253,6 +262,7 @@ The terminal of a chat behaves like the terminal of an ordinary agent, with each
 | `hc send` | The message goes to the host, which sends it as a message from the window. During work it steers the agent |
 | `hc agents rename` | An agent gives its own chat a title. A name that the user chose in the window stays. OpenCode refuses it |
 | `hc agents done` | An agent tells that it finished the task of its user, and the windows light up its chat. It is a command of the extension [Done](./src/extensions/commands/built-in/done/core.ts) |
+| `hc clowns icon` | A [clown](#clowns) gives itself an icon |
 | `hc interrupt` | Stops the turn, as in the window. Without a host it does nothing |
 | `hc read`, `hc attach` | The conversation as plain text. What you type in an attached terminal goes to the agent after Enter |
 | `hc sleep`, `hc wake`, `hc restart` | The core runs the keeper again with the same session. Pi starts at once. Another agent starts when a host opens the session, because only a host can do that, so until then it takes no memory |
@@ -352,6 +362,11 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /notices` | The same tool tells the agent what happened after the end of a script, such as a new error in a file or the end of a background command: `{script, text}`, with `script` as in `POST /calls`. The agent gets the text as a message `<hc from="Codemode">…</hc>`: at once if it works, else it starts to work. Status 202 if the agent gets it. Status 409 if no open chat has that call. A chat that sleeps does not wake up |
 | `GET /chats/done` | The chats whose agents finished the task of their user: `[{agent, session, time}]`. A chat leaves the list with the next `session/prompt` from an interface. After each change the journal has the note `_circus/done_changed` |
 | `POST /chats/done` | The agent finished its task: `{terminal}`, with its own terminal. The answer has the chat: `{agent, session}`. Another call gives it a new `time` |
+| `GET /clowns` | The [clowns](#clowns), the oldest first: `[{id, version, folder, name, agent, session, model, level, icon, color, chosen, archived}]`. After each change the journal has the note `_circus/work_changed` with the topic `clowns` |
+| `POST /clowns` | Makes a clown with its home: `{name, task, agent, model, level, icon, color}`. Only `name` and `agent` are necessary. The answer is the clown |
+| `PATCH /clowns/{id}` | Changes a clown: `{version, changes}`. `changes` has the new values of any fields after `folder` in the list, and the others stay. The answer is the clown. Status 409 if somebody else changed it after this `version` |
+| `DELETE /clowns/{id}?version=…` | Forgets a clown. Its home stays, and the interface closes the session. Status 409 as above |
+| `POST /clowns/icon` | A clown gives itself an icon: `{terminal, icon}`, with its own terminal and a picture as a `data:` URL. Status 400 if the terminal has no clown or if the user chose the icon |
 | `GET /entries?agent=…&session=…&type=…` | The data of this type that [extensions](#extensions) stored in the chat, in its order: `[{type: "custom", customType, id, timestamp, data}]` |
 | `POST /entries` | Stores data of an extension in a chat: `{agent, session, type, data}`. The answer is the new entry, and the journal has the note `_app.circus/entries` with `{sessionId, entries}`. Status 400 if the chat is closed |
 | `GET /extensions` | The extensions with their [packages](#extensions): `[{name, packages: {studio: {folder, problem}}}]`. `folder` is `null` until the package is there, and `problem` says why the last download failed. Both are `null` while it is on its way or the extension is off |

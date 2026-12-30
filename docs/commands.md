@@ -249,6 +249,18 @@ Usage: hc browser [ARGS]...
 The program reads its arguments itself.
 ```
 
+## hc clowns icon
+
+```text
+Give yourself an icon, if you are a clown: a square SVG or picture that is clear at 16 pixels. An icon that your user chose stays
+
+Usage: hc clowns icon [OPTIONS] <file>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
 ## hc codemode
 
 ```text

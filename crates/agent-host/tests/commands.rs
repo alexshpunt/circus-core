@@ -17,7 +17,11 @@ use agent_host::{
     platform,
     summaries::{Settings, SettingsFile},
 };
-use axum::{Json, Router, http::StatusCode, routing::get};
+use axum::{
+    Json, Router,
+    http::StatusCode,
+    routing::{get, post},
+};
 use serde_json::{Value, json};
 
 use common::hosts::until;
@@ -528,4 +532,21 @@ async fn a_program_of_circus_that_is_not_installed_tells_why() {
     // On Windows, Node.js runs the command.
     let started = args.first().map_or(file, PathBuf::from);
     assert_eq!(started, command);
+}
+
+#[tokio::test]
+async fn a_clown_gives_its_file_to_the_host_as_an_icon() {
+    let home = Home::new("clown-icon");
+    let set = |Json(wanted): Json<Value>| async move { Json(json!({ "id": "c1", "name": wanted["icon"] })) };
+    home.answer_with(Router::new().route("/clowns/icon", post(set)));
+    fs::write(home.folder.join("me.svg"), "<svg/>").unwrap();
+    fs::write(home.folder.join("me.txt"), "me").unwrap();
+
+    let picture = home.folder.join("me.svg");
+    let Outcome::Done { json, .. } = home.run(&format!("clowns icon {}", picture.display())).await else {
+        panic!("the command failed")
+    };
+    assert_eq!(json, json!({ "id": "c1", "name": "data:image/svg+xml;base64,PHN2Zy8+" }));
+    let text = home.folder.join("me.txt");
+    assert!(!matches!(home.run(&format!("clowns icon {}", text.display())).await, Outcome::Done { .. }));
 }
