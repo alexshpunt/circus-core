@@ -8,7 +8,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{Failure, Host, SessionName};
-use crate::{history::Conversation, keeper::Member, waiting::waiting};
+use crate::{
+    connection::Connection,
+    history::Conversation,
+    keeper::{Knock, Member},
+    waiting::waiting,
+};
 
 /// An agent saves its session at its end.
 const CLOSE_LIMIT: Duration = Duration::from_secs(60);
@@ -49,8 +54,11 @@ impl Host {
         // its owner.
         for member in family.iter().rev() {
             let Member { chat, owner, .. } = member;
-            keepers.end_for(owner.as_deref().expect("each member has an owner"), member).await?;
             let connection = self.running(self.slot(&chat.agent)?).await?;
+            if keepers.has_unread(&chat.session) {
+                read_rest(&connection, chat).await;
+            }
+            keepers.end_for(owner.as_deref().expect("each member has an owner"), member).await?;
             connection.ask("session/close", json!({ "sessionId": chat.session }), CLOSE_LIMIT).await?;
             keepers.forget(&chat.session).await?;
             let (store, agent, session) = (self.store.clone(), chat.agent.clone(), chat.session.clone());
@@ -74,6 +82,15 @@ impl Host {
             self.announce_helper(agent, session)?;
         }
         Ok(())
+    }
+}
+
+/// The agent worked on while no host ran, and the history has nothing of that yet. The helper ends also without it.
+async fn read_rest(connection: &Connection, Knock { session, folder, .. }: &Knock) {
+    let from_start = json!({ "type": "start" });
+    let params = json!({ "sessionId": session, "cwd": folder, "mcpServers": [], "replayFrom": from_start });
+    if let Err(error) = connection.ask("session/resume", params, CLOSE_LIMIT).await {
+        println!("The history has no end of {session}: {error:#}");
     }
 }
 
