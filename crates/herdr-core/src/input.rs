@@ -493,17 +493,15 @@ impl Core {
                 let ready = {
                     let mut st = self.lock();
                     st.check_input_fence(id)?;
-                    let finished = || {
-                        RpcError::new(
-                            "finished",
-                            format!("{} has finished", crate::terminals::address(id)),
-                            format!("hc read {}", crate::terminals::address(id)),
-                        )
+                    let finished = |hint| {
+                        let address = crate::terminals::address(id);
+                        RpcError::new("finished", format!("{address} has finished"), hint)
                     };
-                    let t = st.reg.terminals.get(&id).ok_or_else(finished)?;
+                    let gone = || finished(format!("hc read {}", crate::terminals::address(id)));
+                    let t = st.reg.terminals.get(&id).ok_or_else(gone)?;
                     t.check_program()?;
                     if !t.is_live() {
-                        return Err(finished());
+                        return Err(finished(crate::notes::hint_after_end(t)));
                     }
                     if t.fallback_epoch != root {
                         return Err(root_replaced());
