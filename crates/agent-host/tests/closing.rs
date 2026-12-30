@@ -262,7 +262,7 @@ fn step_with_picture() -> Item {
 }
 
 impl Chats {
-    fn of<'a>(chat: &'a Value) -> Conversation<'a> {
+    fn of(chat: &Value) -> Conversation<'_> {
         Conversation { agent: "fake", session: chat["session"].as_str().unwrap() }
     }
 
@@ -281,7 +281,7 @@ async fn a_closed_helper_loses_the_pictures_of_its_steps() {
     let owner = chats.start(None).await;
     let helper = chats.start(Some(&owner)).await;
     let asleep = chats.start(Some(&owner)).await;
-    [&owner, &helper, &asleep].map(|chat| chats.show_picture(chat));
+    [&owner, &helper, &asleep].iter().for_each(|chat| chats.show_picture(chat));
     let params = json!({ "sessionId": asleep["session"] });
     let sleep = json!({ "jsonrpc": "2.0", "id": "sleep", "method": "session/close", "params": params });
     chats.post("/agents/fake/messages", &sleep).await;
@@ -297,7 +297,7 @@ async fn only_old_chats_without_a_row_and_a_terminal_lose_their_pictures() {
     let chats = Chats::new("closing-old").await;
     let works = chats.start(None).await;
     let [listed, old] = ["listed", "old"].map(|session| json!({ "session": session }));
-    [&works, &listed, &old].map(|chat| chats.show_picture(chat));
+    [&works, &listed, &old].iter().for_each(|chat| chats.show_picture(chat));
     let list = Arc::new(List::new(chats.folder.0.join("list.sqlite")));
     // No window brought its chats yet, so nobody knows which ones are closed.
     chats.host.empty_old_pictures(list.clone()).join().unwrap();

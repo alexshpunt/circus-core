@@ -13,7 +13,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
-use common::{ask, exchange, hosts::Folder, records};
+use common::{ask, empty_history, exchange, hosts::Folder, records};
 
 struct Core {
     list: List,
