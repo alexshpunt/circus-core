@@ -6,6 +6,7 @@ mod delete;
 mod forks;
 mod item;
 mod merge;
+mod pictures;
 mod prompts;
 mod rewind;
 mod search;

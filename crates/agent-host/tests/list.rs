@@ -13,7 +13,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
-use common::{ask, exchange, hosts::Folder, records};
+use common::{ask, empty_history, exchange, hosts::Folder, records};
 
 struct Core {
     list: List,
@@ -521,7 +521,8 @@ fn seven_backups_stay_and_an_empty_list_makes_none() {
 async fn the_windows_hear_of_each_change() {
     let folder = Folder::new("list-requests");
     let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
-    let router = server::list::router(Arc::new(List::new(folder.0.join("list.sqlite"))), journal.clone());
+    let router =
+        server::list::router(Arc::new(List::new(folder.0.join("list.sqlite"))), journal.clone(), empty_history());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address: SocketAddr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, service(router)).await });

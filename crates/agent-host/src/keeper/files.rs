@@ -143,6 +143,11 @@ pub fn sessions_with_mail(folder: &Path) -> io::Result<Vec<String>> {
     sessions_with(folder, MAIL)
 }
 
+/// The sessions that have a terminal, or had one until the machine or the core ended.
+pub fn started(folder: &Path) -> io::Result<Vec<String>> {
+    sessions_with(folder, START)
+}
+
 /// The sessions that agents started for their own work.
 pub fn helpers(folder: &Path) -> io::Result<Vec<String>> {
     sessions_with(folder, OWNER)
