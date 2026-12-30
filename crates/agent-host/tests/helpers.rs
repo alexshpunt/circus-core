@@ -317,7 +317,8 @@ async fn an_agent_starts_a_helper_and_forks_itself() {
     let broken = Folder::new("helpers-broken");
     fs::write(broken.0.join("crashes-in-fork"), "").unwrap();
     let refusal = start(json!({ "folder": broken.0, "owner": terminal, "fork": true })).await;
-    assert!(refusal.ends_with(": 3\nError: This extension ctx is stale\n    at tick (timer.ts:7:3)"), "{refusal}");
+    // The message holds the error of Pi as JSON.
+    assert!(refusal.contains(r": 3\nError: This extension ctx is stale\n    at tick (timer.ts:7:3)"), "{refusal}");
 
     // The windows learn about each helper, and which chat it belongs to.
     let news = |record: &Value| record["message"]["method"] == "_circus/helpers_changed";
