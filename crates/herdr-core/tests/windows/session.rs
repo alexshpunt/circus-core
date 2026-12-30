@@ -65,7 +65,7 @@ impl Session {
     }
 
     pub fn json(&self, args: &[&str]) -> Value {
-        let (_, text) = self.out(args);
+        let (_, text) = self.out(&[&["--json"], args].concat());
         let value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{args:?}: {e}: {text}"));
         hold_pids(&value, &mut self.seen.lock().unwrap());
         value
