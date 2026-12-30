@@ -239,14 +239,17 @@ impl MockCloud {
         self.state.lock().unwrap().refresh_ticket_ttl = ttl;
     }
 
+    #[cfg(unix)]
     pub(super) fn cut_relay(&self, cut: bool) {
         self.state.lock().unwrap().cut_relay = cut;
     }
 
+    #[cfg(unix)]
     pub(super) fn hold_login(&self, hold: bool) {
         self.state.lock().unwrap().hold_login = hold;
     }
 
+    #[cfg(unix)]
     pub(super) fn set_login_conflict(&self) {
         self.state.lock().unwrap().login_conflict = true;
     }
