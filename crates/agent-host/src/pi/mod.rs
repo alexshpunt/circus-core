@@ -388,6 +388,11 @@ impl Shared {
         opened
     }
 
+    /// What fills the context of an open session. `None` if its Pi does not tell it.
+    pub async fn context(&self, session: &str) -> Result<Option<Value>, Failure> {
+        self.session(&json!({ "sessionId": session }))?.context().await
+    }
+
     fn session(&self, params: &Value) -> Result<Arc<Session>, Failure> {
         let id = params["sessionId"].as_str().unwrap_or_default();
         self.sessions().get(id).filter(|session| session.is_alive()).cloned().ok_or_else(|| Failure::no_session(id))

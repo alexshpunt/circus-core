@@ -1,6 +1,6 @@
 // The half of Circus in Pi hands the instructions of its extensions to the agent. tests/extensions.rs runs this.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -34,6 +34,16 @@ function createPi() {
       listeners.get("message_start")({ message: { role, content: [{ type: "text", text }], timestamp } }),
     fork: (entry, ctx) => commands.get("circus-fork")(JSON.stringify({ entry }), ctx),
     rewind: (entry, ctx) => commands.get("circus-rewind")(JSON.stringify({ entry }), ctx),
+    async tellContext(messages, usage) {
+      const folder = mkdtempSync(join(tmpdir(), "circus-context-")), path = join(folder, "report.json");
+      const ctx = { sessionManager: { buildSessionProjection: () => ({ messages }) }, getContextUsage: () => usage };
+      try {
+        await commands.get("circus-context")(JSON.stringify({ path }), ctx);
+        return JSON.parse(readFileSync(path, "utf8"));
+      } finally {
+        rmSync(folder, { recursive: true });
+      }
+    },
     turn: (name, on, instructions) => commands.get("circus-switch")(JSON.stringify({ name, on, instructions })),
     toModel: (messages) => listeners.get("context")({ messages })?.messages ?? messages,
     sectionsAfter(sections) {
@@ -139,4 +149,57 @@ test("a model that does not hear gets the words of a recording, and one that hea
   } finally {
     rmSync(folder, { recursive: true });
   }
+});
+
+const text = (words) => [{ type: "text", text: words }];
+const FULL_CONTEXT = [
+  {
+    role: "system",
+    content: "",
+    sections: {
+      preamble: "You help.",
+      rules: "<rules>\nOld\n</rules>",
+      project_context: '<project_context>\n\n<project_instructions path="/shop/AGENTS.md">\nUse tabs.\n</project_instructions>\n\n</project_context>',
+      skills: "<skills>\n  <skill>\n    <name>fix</name>\n    <description>Use for &quot;bugs&quot;</description>\n  </skill>\n</skills>",
+    },
+    toolsAdded: [{ name: "read", description: "Read a file", parameters: { type: "object" } }, { name: "gone", description: "" }],
+  },
+  { role: "user", content: text("Look") },
+  { role: "system", content: "", sections: { rules: "<rules>\nNew\n</rules>" }, toolsRemoved: [{ name: "gone" }] },
+  { role: "assistant", content: [{ type: "thinking", thinking: "Hm" }, { type: "toolCall", id: "t1", name: "read", arguments: { path: "a.txt" } }] },
+  { role: "toolResult", toolCallId: "t1", toolName: "read", content: [...text("Hello"), { type: "image" }] },
+  { role: "bashExecution", command: "secret", output: "", excludeFromContext: true },
+  { role: "assistant", content: text("Done") },
+];
+
+test("the context has its parts with their text, as the last system message left them", async () => {
+  const { parts } = await createPi().tellContext(FULL_CONTEXT, { tokens: 1000, contextWindow: 5000 });
+  const seen = Object.fromEntries(parts.map(({ kind, items }) => [kind, items.map(({ name, text }) => [name, text])]));
+  assert.deepEqual(seen.files, [["/shop/AGENTS.md", "Use tabs."]]);
+  assert.equal(seen.skills[0][0], "fix");
+  assert.equal(parts.find(({ kind }) => kind === "skills").items[0].detail, 'Use for "bugs"');
+  assert.deepEqual(seen.tools.map(([name]) => name), ["read"]);
+  assert.deepEqual(seen.prompt.slice(0, 2), [["Base prompt", "You help."], ["rules", "<rules>\nNew\n</rules>"]]);
+  assert.deepEqual(seen.talk, [["user", "Look"], ["thinking", "Hm"], ["read", '{"path":"a.txt"}'], ["assistant", "Done"]]);
+  assert.deepEqual(seen.results, [["read", "Hello"]]);
+  const [result] = parts.find(({ kind }) => kind === "results").items;
+  assert.equal(result.detail, "a.txt");
+  // A picture counts, although it has no text.
+  assert.ok(result.tokens > 500, String(result.tokens));
+});
+
+test("the sizes of the parts add up to the total that Pi knows", async () => {
+  const sum = ({ parts }) => parts.flatMap(({ items }) => items).reduce((all, { tokens }) => all + tokens, 0);
+  for (const tokens of [7, 1000, 123_457]) {
+    const report = await createPi().tellContext(FULL_CONTEXT, { tokens, contextWindow: 200_000 });
+    assert.deepEqual([report.used, report.size, sum(report)], [tokens, 200_000, tokens]);
+  }
+  // Pi does not know the total between a compaction and the next answer.
+  const report = await createPi().tellContext(FULL_CONTEXT, { tokens: null, contextWindow: 200_000 });
+  assert.equal(report.used, null);
+  assert.ok(sum(report) > 1000);
+});
+
+test("an empty session has no parts", async () => {
+  assert.deepEqual(await createPi().tellContext([], { tokens: 0, contextWindow: 9 }), { used: 0, size: 9, parts: [] });
 });
