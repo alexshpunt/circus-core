@@ -22,8 +22,8 @@ use super::{
 };
 use crate::convert::meta::TIME;
 
-/// The disk and the memory do not get faster with more.
-const MAX_READERS: usize = 8;
+/// With more, they wait for each other: all threads share one heap, and a common word needs much memory.
+const MAX_READERS: usize = 4;
 /// So many items take about a tenth of a second. Smaller pieces only cost more queries.
 const PIECE_ITEMS: i64 = 1000;
 /// A quote fills two lines of a list, and its first word stands near its start.
