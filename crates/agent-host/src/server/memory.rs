@@ -189,10 +189,10 @@ async fn correct(
     let WantedCorrection { by, target, part, new } = wanted;
     let change = move |shared: &Shared, reader: &Reader, by: Option<&Chat>| {
         let to = part.map(|part| shared.place(reader, Some(&part))).transpose()?;
-        Ok(shared
+        shared
             .memory
             .correct(by, &shared.rights(reader).as_ref(), target, to.as_ref(), new)
-            .map_err(|error| failure(target, error))?)
+            .map_err(|error| failure(target, error))
     };
     waiting(move || shared.write(&by, change)).await.map(Json)
 }
@@ -210,7 +210,7 @@ async fn delete(
     Json(WantedTarget { by, target }): Json<WantedTarget>,
 ) -> Result<Json<Value>, Failure> {
     let change = move |shared: &Shared, reader: &Reader, by: Option<&Chat>| {
-        Ok(shared.memory.delete(by, &shared.rights(reader).as_ref(), target).map_err(|error| failure(target, error))?)
+        shared.memory.delete(by, &shared.rights(reader).as_ref(), target).map_err(|error| failure(target, error))
     };
     waiting(move || shared.write(&by, change)).await.map(Json)
 }
@@ -220,7 +220,7 @@ async fn undo(
     Json(WantedTarget { by, target }): Json<WantedTarget>,
 ) -> Result<Json<Value>, Failure> {
     let change = move |shared: &Shared, reader: &Reader, by: Option<&Chat>| {
-        Ok(shared.memory.undo(by, &shared.rights(reader).as_ref(), target).map_err(|error| failure(target, error))?)
+        shared.memory.undo(by, &shared.rights(reader).as_ref(), target).map_err(|error| failure(target, error))
     };
     waiting(move || shared.write(&by, change)).await.map(Json)
 }
