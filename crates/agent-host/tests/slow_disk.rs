@@ -6,6 +6,7 @@ mod common;
 
 use std::{
     collections::HashMap,
+    env,
     ffi::c_void,
     sync::{Arc, Condvar, Mutex},
     time::Duration,
@@ -25,8 +26,12 @@ use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
 
 const SESSIONS: usize = 4;
+/// How long a keeper waits for its host here, and how long a host without room waits, in milliseconds. The usual
+/// times are 10 s and 5 s.
+const KEEPER_LIMIT: &str = "3000";
+const NO_ROOM_LIMIT: &str = "1500";
 /// Longer than a keeper waits for its host.
-const STOP: Duration = Duration::from_secs(15);
+const STOP: Duration = Duration::from_secs(5);
 const NOISE_LINES: usize = 350;
 /// Two of them are more than the 256 KB that an agent brings at once without room.
 const NOISE_LINE_BYTES: usize = 140_000;
@@ -85,11 +90,15 @@ fn session(number: usize) -> String {
 
 /// Each session gets the prompt.
 async fn start(hosts: &Hosts, folder: &Folder, prompt: &str) -> Run {
+    // SAFETY: nextest gives each test a process of its own, and no other thread reads the environment now.
+    unsafe {
+        env::set_var("HC_KEEPER_WRITE_MS", KEEPER_LIMIT);
+        env::set_var("HC_KEEPER_NO_ROOM_MS", NO_ROOM_LIMIT);
+    }
     let store = Store::open(&folder.0.join("history.sqlite")).unwrap();
     let run = hosts.start_with_history(1, Arc::new(store)).await;
     for number in 0..SESSIONS {
-        let params =
-            json!({ "sessionId": session(number), "cwd": std::env::temp_dir(), "replayFrom": { "type": "start" } });
+        let params = json!({ "sessionId": session(number), "cwd": env::temp_dir(), "replayFrom": { "type": "start" } });
         run.request(100 + number as u64, "session/resume", params).await;
     }
     for number in 0..SESSIONS {
@@ -106,7 +115,8 @@ async fn next(reader: &mut Reader) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn agents_work_on_while_the_disk_stops() {
-    const PARTS: usize = 2000;
+    // One each 10 ms, so the agents still write after the disk goes on.
+    const PARTS: usize = 700;
     let _alone = ONE_TEST.lock().await;
     let (hosts, folder) = (Hosts::new("slow-disk", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("slow-disk"));
     let run = start(&hosts, &folder, &format!("flood {PARTS}")).await;

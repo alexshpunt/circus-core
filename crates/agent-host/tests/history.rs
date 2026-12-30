@@ -172,7 +172,10 @@ async fn conversation_that_the_agent_forgot_is_still_there() {
 
     let first = start("history-first").await;
     first.resume(SESSION).await;
-    first.work(SESSION).await;
+    let question = first.work_until_the_question(SESSION, "Go").await;
+    // Pi tells the place before the message while it works. If it ended at once, its answer could come first.
+    first.wait_for(|record| update(record)["sessionUpdate"] == "cursor_update").await;
+    first.accept(&question);
     wait_for_places(&first).await;
     first.agent.stop().await;
 
