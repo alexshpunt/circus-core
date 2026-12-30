@@ -139,9 +139,17 @@ fn a_closed_source_keeps_its_pictures_until_its_last_fork_closes() {
     }
     close(&store, "source");
     assert!(has_pictures(&store, "deep"));
+    // What comes to the shared step after the close does not take its pictures from the forks.
+    let step = &items(&turn(DATA))[1..];
+    store.save(chat("source"), step).unwrap();
+    store.save_known(chat("deep"), &step[0]).unwrap();
+    assert!(has_pictures(&store, "deep"));
     close(&store, "fork");
     assert!(has_pictures(&store, "deep"));
     close(&store, "deep");
+    assert!(!has_pictures(&store, "source"));
+    // A step that was read before the pictures went does not bring them back.
+    store.save_known(chat("deep"), &step[0]).unwrap();
     assert!(!has_pictures(&store, "source"));
 }
 

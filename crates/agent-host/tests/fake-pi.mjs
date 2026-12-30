@@ -1,7 +1,8 @@
 // Speaks the RPC mode of Pi with fixed answers. One run has thoughts, a tool call, a question and an answer.
 // A prompt with "long" gets two more calls, and one with "block" gets an answer with a code block. One with
 // "jump <folder>" first moves the session to that folder. After one with "more", an extension and then the user in
-// the terminal write a message each, in the same millisecond. One that starts with "just" is a turn without work.
+// the terminal write a message each, in the same millisecond. One that starts with "just", also from
+// an agent, is a turn without work.
 // The answer to one with "half" ends in the middle of an emoji, as when a program cuts a text by its UTF-16 units.
 // "just past <count> <length>" first stores so many long messages, as if the session were old.
 // With the file "keeps-sessions" in its folder, it stores its sessions there, and another process finds them again.
@@ -226,7 +227,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   if (type === "prompt" && rest.message.startsWith("/circus-context ")) {
     const { path } = JSON.parse(rest.message.slice("/circus-context ".length));
-    writeFileSync(path, JSON.stringify({ used: 10, size: 100, parts: [{ kind: "talk", items: [{ name: "user", role: "user", tokens: 10, text: "Go" }] }] }));
+    // A test changes the system prompt with this file, and breaks the report with an empty one.
+    const rules = existsSync("rules.txt") ? readFileSync("rules.txt", "utf8") : "Be kind";
+    if (!rules) {
+      writeFileSync(path, "broken");
+      return respond({ disposition: "handled" });
+    }
+    const prompt = { kind: "prompt", items: [{ name: "rules", tokens: 2, text: rules }] };
+    writeFileSync(path, JSON.stringify({ used: 10, size: 100, parts: [prompt, { kind: "talk", items: [{ name: "user", role: "user", tokens: 10, text: "Go" }] }] }));
     return respond({ disposition: "handled" });
   }
   if (type === "prompt" && rest.message.startsWith("/circus-limits ")) {
@@ -251,7 +259,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     for (let line = Number(rest.message.slice(6)); line > 0; line--) process.stdout.write(`${"x".repeat(140_000)}\n`);
     return;
   }
-  if (type === "prompt" && rest.message.startsWith("just")) {
+  if (type === "prompt" && /^(<hc[^>]*>)?just/.test(rest.message)) {
     respond({ disposition: "started" });
     print({ type: "agent_start" });
     const [, count = 0, length] = /^just past (\d+) (\d+)$/.exec(rest.message) ?? [];

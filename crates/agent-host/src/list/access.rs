@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use rusqlite::Row;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::List;
@@ -19,9 +20,11 @@ pub const LEFT_OUT: &str = "Private projects were left out.";
 
 /// The later one of two rows with the same chat counts: the one in the list, or else the one that was removed last.
 const PLACES: &str = "
-    SELECT id, parent, identity, private, 0 AS is_there, rev FROM removed
+    SELECT id, parent, identity, private, 0 AS is_there, rev, 0 AS is_project, NULL AS name FROM removed
     UNION ALL
-    SELECT id, parent, identity, kind = 'project' AND COALESCE(fields ->> 'private' = 1, 0), 1, rev FROM rows
+    SELECT id, parent, identity, kind = 'project' AND COALESCE(fields ->> 'private' = 1, 0), 1, rev, kind = 'project',
+        fields ->> 'name'
+    FROM rows
     ORDER BY is_there, rev
 ";
 
@@ -45,6 +48,18 @@ pub enum Caller {
     Unknown,
 }
 
+/// Which chats the user lets the agents read. A private project stays closed with each of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reads {
+    /// Only the own chat of the agent.
+    Own,
+    /// All chats in the project of the agent, and in the projects inside of it.
+    Project,
+    #[default]
+    All,
+}
+
 /// Whether the caller can read it. Only `Open` is a yes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
@@ -66,6 +81,10 @@ struct Place {
     parent: Option<String>,
     /// Nothing for a row that an older host removed, because it kept only the ID.
     is_private: Option<bool>,
+    /// Whether the row is in the list now.
+    is_there: bool,
+    is_project: bool,
+    name: Option<String>,
 }
 
 impl From<Knock> for Chat {
@@ -76,14 +95,14 @@ impl From<Knock> for Chat {
 
 impl Chat {
     /// How the windows name it in the list. The empty text is this computer.
-    fn identity(&self) -> String {
+    pub(super) fn identity(&self) -> String {
         json!(["", self.agent, self.session]).to_string()
     }
 
     /// Nothing for a chat of another computer.
-    pub(super) fn named(identity: &str) -> Option<Self> {
-        let (machine, agent, session): (String, String, String) = serde_json::from_str(identity).ok()?;
-        machine.is_empty().then_some(Self { agent, session })
+    pub(super) fn of_identity(text: &str) -> Option<Self> {
+        let (computer, agent, session): (String, String, String) = serde_json::from_str(text).ok()?;
+        computer.is_empty().then_some(Self { agent, session })
     }
 }
 
@@ -124,7 +143,14 @@ impl View {
         if let Some(identity) = row.get(2)? {
             self.chats.insert(identity, id.clone());
         }
-        self.places.insert(id, Place { parent: row.get(1)?, is_private: row.get(3)? });
+        let place = Place {
+            parent: row.get(1)?,
+            is_private: row.get(3)?,
+            is_there: row.get(4)?,
+            is_project: row.get(6)?,
+            name: row.get(7)?,
+        };
+        self.places.insert(id, place);
         Ok(())
     }
 
@@ -139,6 +165,54 @@ impl View {
         } else {
             self.access(caller, self.way_to(chat))
         }
+    }
+
+    /// Whether the caller can read the chat when the user lets the agents read only so much.
+    pub fn lets_read(&self, caller: &Caller, chat: &Chat, reads: Reads) -> bool {
+        let is_within = match (reads, caller) {
+            (Reads::All, _) | (_, Caller::User) => true,
+            (_, Caller::Agent(own)) if own == chat => true,
+            (Reads::Project, Caller::Agent(own)) => self
+                .project_of(own)
+                .is_some_and(|(project, _)| self.way_to(chat).is_some_and(|way| way.contains(&project))),
+            _ => false,
+        };
+        is_within && self.chat(caller, chat) == Access::Open
+    }
+
+    /// The row of the nearest project around the chat, and its name.
+    pub fn project_of(&self, chat: &Chat) -> Option<(&str, &str)> {
+        let way = self.way_to(chat)?;
+        let id = way.into_iter().find(|id| self.places[*id].is_project)?;
+        Some((id, self.places[id].name.as_deref().unwrap_or_default()))
+    }
+
+    /// The names of all projects around the chat. The nearest one is the first.
+    pub fn projects_of(&self, chat: &Chat) -> Vec<&str> {
+        let way = self.way_to(chat).unwrap_or_default();
+        way.into_iter()
+            .filter_map(|id| Some(&self.places[id]).filter(|place| place.is_project)?.name.as_deref())
+            .collect()
+    }
+
+    /// The row and the name of each project in the list.
+    pub fn projects(&self) -> impl Iterator<Item = (&str, &str)> {
+        let there = self.places.iter().filter(|(_, place)| place.is_there && place.is_project);
+        there.map(|(id, place)| (id.as_str(), place.name.as_deref().unwrap_or_default()))
+    }
+
+    /// The name of the chat, if it is in the list.
+    pub fn name_of(&self, chat: &Chat) -> Option<&str> {
+        self.places[self.chats.get(&chat.identity())?].name.as_deref()
+    }
+
+    /// Whether the list has or had a row for the chat.
+    pub fn was_listed(&self, chat: &Chat) -> bool {
+        self.chats.contains_key(&chat.identity())
+    }
+
+    pub fn is_listed(&self, chat: &Chat) -> bool {
+        self.chats.get(&chat.identity()).is_some_and(|id| self.places[id].is_there)
     }
 
     /// Whether the answer to this caller must say [LEFT_OUT].

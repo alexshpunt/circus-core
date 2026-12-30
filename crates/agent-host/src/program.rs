@@ -32,6 +32,7 @@ use crate::{
     schema::Schema,
     server::{self, Host},
     summaries::SettingsFile,
+    tasks::{TASKS, Tasks},
     waiting::waiting,
     work::Work,
 };
@@ -84,13 +85,15 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         opencode_plugin: codemode::write_opencode_plugin(folder)?,
         codex_models: path::absolute(folder.join("codex-models.json"))?,
     };
-    // The topics come with their routes.
-    let work = Arc::new(Work::new(folder.join("work.sqlite"), &[CLOWNS], journal.clone()));
+    // Each topic comes with its routes.
+    let work = Arc::new(Work::new(folder.join("work.sqlite"), &[CLOWNS, TASKS], journal.clone()));
     tokio::spawn(work.clone().keep_safe());
     let homes = env::home_dir().context("find the home of the user")?.join(CLOWN_HOMES);
-    let clowns = Arc::new(Clowns::new(work, homes));
+    let clowns = Arc::new(Clowns::new(work.clone(), homes));
+    // An agent runs in the folder of its project.
+    let whole_folder = path::absolute(folder)?;
     let extend = |agent: AgentSpec| {
-        let agent = agent.extended_by(extensions.clone(), &bridge);
+        let agent = agent.extended_by(extensions.clone(), &bridge).instructed_in(&whole_folder);
         agent
             .recording_to(recordings.clone())
             .with_codemode(&places)
@@ -108,6 +111,9 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
+    let list = Arc::new(List::new(folder.join("list.sqlite")));
+    let tasks = Arc::new(Tasks::new(work, list.clone(), store.clone(), Some(keepers.clone())));
+    tokio::spawn(tasks.clone().follow());
     let host = Arc::new(Host::new(
         known_agents(Some(keepers.clone())).into_iter().map(extend).collect(),
         extensions,
@@ -116,7 +122,6 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         store.clone(),
         settings,
     ));
-    let list = Arc::new(List::new(folder.join("list.sqlite")));
     host.empty_old_pictures(list.clone());
     let answers = host.clone();
     tokio::spawn(async move { answers.answer_door(door).await });
@@ -130,7 +135,9 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let router = server::router(host.clone())
         .merge(server::clowns::router(clowns, keepers))
         .merge(server::commands::router(commands))
-        .merge(server::list::router(list, journal.clone(), store.clone()))
+        .merge(server::list::router(list.clone(), journal.clone(), store.clone()))
+        .merge(server::history::router(host.clone(), list))
+        .merge(server::tasks::router(tasks))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {
         result = axum::serve(listener, server::service(router)) => result?,

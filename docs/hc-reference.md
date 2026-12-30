@@ -47,6 +47,16 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
 - `hc agents done` marks the chat of the agent that runs it as finished. The windows light it up when the agent stops.
   A stop without it means that the agent waits. The next message of the user removes the mark, a message of an agent does
   not. It is a command of the built-in extension [Done](../crates/agent-host/src/extensions/commands/built-in/done/core.ts).
+- `hc history search <words>` finds messages and steps in the chats of the user, also in closed and deleted ones and in
+  the part of the own chat from before a compaction. All words have to be in the same place. `hc history show <id>`
+  shows a result with the steps around it. The user can limit what agents read, and a private project is closed.
+- `hc history prompt [agent/chat]` shows which system prompt, tools, instruction files and skills a chat had, at any time
+  or step, and with `--diff` what changed. The first version is from the first turn after the update of Core. These are
+  commands of the built-in extension [History](../crates/agent-host/src/extensions/commands/built-in/history/core.ts).
+- `hc tasks` keeps the tasks of each project, and `hc todo` the steps of the work of one agent. Both stay after a
+  compaction and a restart. A chat has one task at most, and a task has one chat at most. A text is replaced only with
+  the version that the agent read. These are commands of the built-in extension
+  [Tasks](../crates/agent-host/src/extensions/commands/built-in/tasks/core.ts).
 - A message from an agent has its sender: `<hc from="t7 review">`. A script gives its name with
   `hc send --from <name>`. Without it the message looks like one from the user.
 - The API: `terminal.follow` sets or clears the `owner`. With `ends_with_owner`, the terminal ends when the owner

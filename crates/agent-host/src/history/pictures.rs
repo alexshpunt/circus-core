@@ -135,10 +135,11 @@ pub fn look_again(change: &Transaction, of: Conversation) -> Result<()> {
     Ok(())
 }
 
-/// The item as the file keeps it. An agent can still tell a picture after the close.
+/// The item as the file keeps it. An agent can still tell a picture after the close. An open fork can read it, so it stays
+/// until the fork closes too.
 pub fn text_of(database: &Connection, of: Conversation, item: &Item) -> Result<String> {
     let text = item.update.to_string();
-    if item.is_call() && text.contains(PICTURE) && is_without_pictures(database, of)? {
+    if item.is_call() && text.contains(PICTURE) && is_without_pictures(database, of)? && !has_open_fork(database, of)? {
         let mut item = item.clone();
         item.drop_pictures();
         return Ok(item.update.to_string());

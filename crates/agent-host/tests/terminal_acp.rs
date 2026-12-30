@@ -120,9 +120,9 @@ async fn sleeping_session_keeps_its_name_and_wakes_for_a_message() {
     hosts.type_keys(GO);
     let knock = timeout(PATIENCE, door.next()).await.unwrap();
     assert_eq!(knock.session, session);
-    let screen = hosts.screen();
-    let awake = screen.rsplit("\x1b[?2004h").next().unwrap();
-    assert!(awake.contains(":title=ZmluaXNo"), "{awake}");
+    // The keeper tells its state and title a moment after it started.
+    let has_name = || hosts.screen().rsplit("\x1b[?2004h").next().unwrap().contains(":title=ZmluaXNo");
+    until("the core knows the name again", has_name).await;
 
     let second = hosts.start(2).await;
     let params = json!({

@@ -18,6 +18,7 @@ use super::{
     item::{Item, Role, is_cursor},
     merge::{Place, merge, tell_again},
     pictures::{self, PICTURES_TABLES},
+    prompts,
     rewind::{cursor_key, removed},
     told::{Outline, Told},
 };
@@ -233,9 +234,10 @@ impl Store {
         let database = self.database();
         let parts = forks::parts(&database, of)?;
         if let Some(Spot { part, .. }) = forks::spot_of(&database, of, &parts, &item.key)? {
+            let holder = Conversation { session: &parts[part].session, ..of };
             database
                 .prepare_cached("UPDATE items SET item = ?4 WHERE agent = ?1 AND session = ?2 AND key = ?3")?
-                .execute(params![of.agent, parts[part].session, item.key, item.update.to_string()])?;
+                .execute(params![of.agent, holder.session, item.key, pictures::text_of(&database, holder, item)?])?;
         }
         Ok(())
     }
@@ -646,6 +648,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(CLOSED_CHATS_TABLE)?;
     database.execute_batch(DONE_TABLE)?;
     database.execute_batch(WAITING_TABLE)?;
+    database.execute_batch(prompts::TABLES)?;
     database.execute_batch(FORKS_TABLES)?;
     database.execute_batch(PICTURES_TABLES)?;
     Ok(database)

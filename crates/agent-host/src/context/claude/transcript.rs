@@ -38,6 +38,15 @@ pub struct Request {
     pub is_last_answer: bool,
 }
 
+/// What the last request had besides the conversation.
+#[derive(Default)]
+pub struct Shape {
+    pub system: Vec<Value>,
+    pub tools: Vec<Value>,
+    pub attachments: Vec<Value>,
+    pub since: Option<Timestamp>,
+}
+
 #[derive(Clone)]
 pub struct Message {
     pub role: String,
@@ -113,6 +122,30 @@ pub fn last_request(bytes: &[u8], is_whole: bool) -> Found {
         ..request
     });
     request.map_or(Found::Incomplete, |request| Found::Request(Box::new(request)))
+}
+
+/// `None` if something can be before the part of the transcript that was read. A request without a known shape has an
+/// empty one.
+pub fn last_shape(bytes: &[u8], is_whole: bool) -> Option<Shape> {
+    let rows = Rows::sort(bytes, is_whole);
+    let Some(last) = rows.main.last() else {
+        return is_whole.then(Shape::default);
+    };
+    let (place, request) = &rows.requests[last];
+    // Claude Code writes everything again after a compaction.
+    let compacted_at = rows.compacted_at.filter(|compacted_at| compacted_at < place);
+    let shape = request.shape_hash.as_ref().and_then(|hash| rows.shapes.get(hash));
+    if !is_whole && (compacted_at.is_none() || shape.is_none()) {
+        return None;
+    }
+    let row = shape.and_then(|place| rows.value(*place)).unwrap_or_default();
+    let is_current = |attachment: &&usize| *attachment < place && compacted_at.is_none_or(|start| start < **attachment);
+    Some(Shape {
+        system: blocks(row["shape"]["system"].clone()),
+        tools: blocks(row["shape"]["tools"].clone()),
+        attachments: rows.attachments.iter().filter(is_current).filter_map(|place| rows.value(*place)).collect(),
+        since: row["timestamp"].as_str().and_then(|time| time.parse().ok()),
+    })
 }
 
 impl<'a> Rows<'a> {
