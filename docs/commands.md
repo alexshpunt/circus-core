@@ -1162,15 +1162,16 @@ Options:
 ## hc tasks copy
 
 ```text
-Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it
+Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it. `on` first shows what would go to Linear
 
 Usage: hc tasks copy [OPTIONS] [state]
 
 Options:
-  --project <NAME>  The project of Circus (default: the project of your chat)
-  --to <PROJECT>    The Linear project, for a project without an import
-  --json            JSON output even in a terminal
-  --help            Print help
+  --project <NAME>   The project of Circus (default: the project of your chat)
+  --to <PROJECT>     The Linear project, for a project without an import
+  --confirm <COUNT>  Start the copy, after the user saw what it sends and agreed
+  --json             JSON output even in a terminal
+  --help             Print help
 ```
 
 ## hc tasks done
