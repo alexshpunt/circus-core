@@ -101,13 +101,17 @@ impl Item {
 
     pub fn apply(&mut self, update: &Value, now: Option<&str>) {
         let shape = shape_of(update).expect("only an update of the conversation has a key");
+        let had_ended = self.has_ended();
         match shape.change {
             Change::Fields => self.set_fields(update),
             Change::Block(field) => self.add_block(field, &update["content"]),
             Change::Output => self.add_output(&update["data"]),
         }
         self.take_meta(&update["_meta"]);
-        self.take_time(update["_meta"][TIME].as_str().or(now));
+        // What comes after the end of a compaction does not move it behind the next messages.
+        if !(had_ended && self.is_compaction()) {
+            self.take_time(update["_meta"][TIME].as_str().or(now));
+        }
     }
 
     /// Takes the fields of ours that the agent does not tell again.
@@ -169,6 +173,10 @@ impl Item {
 
     pub fn is_call(&self) -> bool {
         self.update["sessionUpdate"] == "tool_call_update"
+    }
+
+    fn is_compaction(&self) -> bool {
+        self.update["sessionUpdate"] == "compaction_update"
     }
 
     pub fn has_ended(&self) -> bool {
@@ -307,14 +315,13 @@ impl Item {
     fn take_time(&mut self, time: Option<&str>) {
         let Some(time) = time else { return };
         let ended = self.has_ended();
-        let is_compaction = self.update["sessionUpdate"] == "compaction_update";
         let Some(start) = self.time() else {
             return add_meta(&mut self.update, TIME, &time.into());
         };
         if !ended {
             return;
         }
-        if is_compaction {
+        if self.is_compaction() {
             add_meta(&mut self.update, TIME, &time.into());
         } else if self.update["_meta"][DURATION].is_null()
             && let Ok(end) = time.parse::<Timestamp>()
