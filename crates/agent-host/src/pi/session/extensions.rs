@@ -81,8 +81,9 @@ impl Session {
 
     /// Returns when this Pi told the limits of its provider. The Pi of this machine together do not ask too often.
     pub async fn look_at_limits(&self) {
-        // Without an answer the known limits stay.
-        let _ = self.call(command(LIMITS_COMMAND, &json!({ "on": true })), None).await;
+        // It says nothing about the switch, which the user can turn off at the same time. Without an answer the known
+        // limits stay.
+        let _ = self.call(command(LIMITS_COMMAND, &json!({})), None).await;
     }
 
     /// Hands data from the window half of an extension to its half in Pi.

@@ -203,7 +203,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return respond({ disposition: "handled" });
   }
   if (type === "prompt" && rest.message.startsWith("/circus-limits ")) {
-    wantsLimits = JSON.parse(rest.message.slice("/circus-limits ".length)).on;
+    wantsLimits = JSON.parse(rest.message.slice("/circus-limits ".length)).on ?? wantsLimits;
     tellLimits();
     return respond({ disposition: "handled" });
   }

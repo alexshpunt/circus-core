@@ -46,7 +46,8 @@ export default function (pi, limitsOf = createLimits({ folder: join(dirname(file
   pi.registerCommand('circus-limits', {
     description: 'Circus shows the limits of the provider',
     handler: async (args, ctx) => {
-      globalThis[WANTS_LIMITS] = JSON.parse(args).on;
+      // Without `on`, the host only wants a new look.
+      globalThis[WANTS_LIMITS] = JSON.parse(args).on ?? globalThis[WANTS_LIMITS];
       await tellLimits(ctx, true);
     },
   });
