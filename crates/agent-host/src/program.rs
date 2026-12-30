@@ -33,13 +33,14 @@ use crate::{
     schema::Schema,
     server::{self, Host},
     summaries::SettingsFile,
+    tasks::{TASKS, Tasks},
     waiting::waiting,
     work::{Topic, Work},
 };
 
 const USAGE: &str = "usage: host <socket> <folder> <Herdr Core> | keep <folder> <session>";
 /// What the file of the work has in it.
-const TOPICS: &[Topic] = &[CLOWNS, MEMORY];
+const TOPICS: &[Topic] = &[CLOWNS, MEMORY, TASKS];
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 /// In the home of the user, with a folder for each clown.
 const CLOWN_HOMES: &str = ".circus/clowns";
@@ -112,6 +113,9 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
+    let list = Arc::new(List::new(folder.join("list.sqlite")));
+    let tasks = Arc::new(Tasks::new(work.clone(), list.clone(), store.clone(), Some(keepers.clone())));
+    tokio::spawn(tasks.clone().follow());
     let host = Arc::new(Host::new(
         known_agents(Some(keepers.clone())).into_iter().map(extend).collect(),
         extensions,
@@ -129,13 +133,13 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
 
     // Herdr Core takes a connection as the sign that the host is ready, so this comes last.
     let listener = platform::listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
-    let list = Arc::new(List::new(folder.join("list.sqlite")));
     let router = server::router(host.clone())
         .merge(server::clowns::router(clowns, keepers))
         .merge(server::commands::router(commands))
         .merge(server::list::router(list.clone(), journal.clone()))
         .merge(server::history::router(host.clone(), list.clone()))
         .merge(server::memory::router(host.clone(), list, Memory::new(work)))
+        .merge(server::tasks::router(tasks))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {
         result = axum::serve(listener, server::service(router)) => result?,

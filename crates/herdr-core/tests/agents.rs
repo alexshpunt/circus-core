@@ -436,6 +436,51 @@ fn an_agent_finishes_its_task_from_a_terminal_below_its_own() {
     assert_eq!(refusal(&s, &["agents", "done"])["kind"], "invalid_params");
 }
 
+#[tokio::test]
+async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
+    let s = Session::new();
+    install_fake_pi(&s);
+    let start = || s.json(&["agents", "start", "--agent", "pi", "Go"])["terminal"].as_str().unwrap().to_owned();
+    let (first, second) = (start(), start());
+    let refused = |agent: &str, args: &[&str]| {
+        let out = s.cmd().env("HC_TERMINAL_ID", agent).args(args).output().unwrap();
+        assert!(!out.status.success(), "{args:?}");
+        serde_json::from_slice::<Value>(&out.stderr).unwrap()["error"].take()
+    };
+
+    as_parent(&s, &first, &["todo", "add", "Look", "Fix it"]);
+    let made = as_parent(&s, &first, &["tasks", "new", "Fix the login", "--priority", "high"]);
+    let number = made["number"].as_str().unwrap();
+    let taken = as_parent(&s, &first, &["tasks", "take", number]);
+    assert_eq!((taken["is_yours"].clone(), taken["todo"].as_array().unwrap().len()), (json!(true), 2));
+    refused(&second, &["tasks", "take", number]);
+    let half = refused(&first, &["tasks", "new", "Receipts", "--take"])["message"].to_string();
+    assert!(half.contains("Made ") && half.contains(number), "it names both tasks: {half}");
+    assert_eq!(refused(&second, &["tasks", "show", "NO-1"])["kind"], "not_found");
+    assert_eq!(refused(&first, &["tasks", "edit", number, "--priority", "huge"])["kind"], "invalid_params");
+
+    let version = as_parent(&s, &first, &["tasks", "edit", number, "--state", "Begun"])["version"].to_string();
+    as_parent(&s, &first, &["tasks", "edit", number, "--state", "Half", "--version", &version]);
+    refused(&second, &["tasks", "edit", number, "--state", "Mine", "--version", &version]);
+    let steps = as_parent(&s, &first, &["todo", "done", "1"]);
+    assert_eq!((&steps["steps"][0]["state"], &steps["steps"][1]["state"]), (&json!("done"), &json!("next")));
+    let own = as_parent(&s, &first, &["tasks", "show"])["task"].take();
+    assert_eq!(
+        (&own["title"], &own["state"], &own["steps"]),
+        (&json!("Fix the login"), &json!("Half"), &json!([1, 2]))
+    );
+
+    let helper = as_parent(&s, &first, &["agents", "start", "--agent", "pi", "just help"]);
+    let helper = helper["terminal"].as_str().unwrap();
+    wait_until("the helper hears of the task", || text(&s, helper).contains(number));
+
+    refused(&first, &["tasks", "done"]);
+    let done = as_parent(&s, &first, &["tasks", "done", "--verification", "The tests pass"]);
+    assert_eq!(done["status"], "done");
+    assert_eq!(as_parent(&s, &second, &["tasks", "ls"])["count"], 1);
+    assert_eq!(as_parent(&s, &second, &["tasks", "search", "login"])["count"], 1);
+}
+
 #[test]
 fn a_helper_with_a_wrong_option_does_not_start() {
     let s = Session::new();

@@ -65,6 +65,8 @@ pub struct Connection {
     open_requests: Mutex<OpenRequests>,
     /// The requests of the host itself without an answer, by their ID.
     own_requests: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+    /// The sessions that open right now, by the ID of the request.
+    resumes: Mutex<HashMap<String, String>>,
     prompts: Prompts,
 }
 
@@ -154,6 +156,7 @@ impl Connection {
             itself: itself.clone(),
             open_requests: Mutex::new(open_requests),
             own_requests: Mutex::default(),
+            resumes: Mutex::default(),
             prompts: Prompts::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
@@ -197,6 +200,11 @@ impl Connection {
         let seq = self.log.add(&entry);
 
         self.recorder.sent(&message);
+        if message["method"] == "session/resume"
+            && let Some(session) = message["params"]["sessionId"].as_str()
+        {
+            self.resumes().insert(message["id"].to_string(), session.to_owned());
+        }
 
         let mut outbox = self.outbox();
         let steps = outbox.send(&message, seq).unwrap_or_else(|| vec![Step::Give { message, cause: seq }]);
@@ -519,6 +527,12 @@ impl Connection {
 
         let message = entry.message.expect("the entry was made with a message");
         let answers = message.get("method").is_none();
+        if answers
+            && let Some(session) = self.resumes().remove(&message["id"].to_string())
+            && let Some(keepers) = &self.agent.keepers
+        {
+            keepers.opened(session, message.get("result").is_some());
+        }
         let asked = message["id"].as_str().filter(|_| answers).and_then(|id| self.own_requests().remove(id));
         if let Some(asked) = asked {
             // Whoever asked can have reached the limit meanwhile.
@@ -528,6 +542,10 @@ impl Connection {
 
     fn own_requests(&self) -> MutexGuard<'_, HashMap<String, oneshot::Sender<Value>>> {
         self.own_requests.lock().expect("no code panics while it holds the requests")
+    }
+
+    fn resumes(&self) -> MutexGuard<'_, HashMap<String, String>> {
+        self.resumes.lock().expect("no code panics while it holds the sessions")
     }
 
     fn check_outgoing(&self, message: &Value) -> Vec<String> {

@@ -57,6 +57,10 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   `undo` change it. A record is in a catalog of a project or of the personal memory of the user. An agent writes only to its
   own project. These are commands of the built-in extension
   [Memory](../crates/agent-host/src/extensions/commands/built-in/memory/core.ts).
+- `hc tasks` keeps the tasks of each project, and `hc todo` the steps of the work of one agent. Both stay after a
+  compaction and a restart. A chat has one task at most, and a task has one chat at most. A text is replaced only with
+  the version that the agent read. These are commands of the built-in extension
+  [Tasks](../crates/agent-host/src/extensions/commands/built-in/tasks/core.ts).
 - A message from an agent has its sender: `<hc from="t7 review">`. A script gives its name with
   `hc send --from <name>`. Without it the message looks like one from the user.
 - The API: `terminal.follow` sets or clears the `owner`. With `ends_with_owner`, the terminal ends when the owner

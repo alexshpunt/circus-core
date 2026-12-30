@@ -1147,6 +1147,170 @@ Options:
   -h, --help          Print help
 ```
 
+## hc tasks cancel
+
+```text
+End your task without a result
+
+Usage: hc tasks cancel [OPTIONS] <reason>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc tasks done
+
+```text
+Finish your task. It needs a Verification
+
+Usage: hc tasks done [OPTIONS]
+
+Options:
+  --verification <TEXT>  How you checked the result. It replaces the old one
+  --json                 JSON output even in a terminal
+  --help                 Print help
+```
+
+## hc tasks edit
+
+```text
+Change a task. A text replaces the old one, and this needs the version from `hc tasks show`
+
+Usage: hc tasks edit [OPTIONS] <number>
+
+Options:
+  --title <TEXT>         A new title
+  --status <STATUS>      next or backlog. This also opens a finished task again
+  --priority <PRIORITY>  urgent, high, medium or low
+  --reason <TEXT>        Why it has this priority
+  --milestone <NAME>     The larger goal that it belongs to
+  --label <LABEL>        Its kind or area
+  --project <NAME>       Its project, or none (default: the project of your chat)
+  --blocks <NUMBER>      A task that waits for this one
+  --blocked-by <NUMBER>  A task that must end first
+  --related <NUMBER>     Another task that belongs to it
+  --description <TEXT>   The problem, the wanted result and the decisions
+  --unlabel <LABEL>      Take a label away
+  --unlink <NUMBER>      Take all links to this task away
+  --state <TEXT>         Where the work is now, for you after a compaction or for the next agent
+  --findings <TEXT>      What you learned that others need
+  --deviations <TEXT>    Where the work differs from the description, and why
+  --verification <TEXT>  How you checked the result
+  --append               Add the texts to the end of the old ones. This needs no version
+  --version <VERSION>    The version of the texts that you read
+  --json                 JSON output even in a terminal
+  --help                 Print help
+```
+
+## hc tasks leave
+
+```text
+Let your task go, unfinished. Its State and steps stay for the next agent
+
+Usage: hc tasks leave [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc tasks ls
+
+```text
+List the open tasks of your project, those in work and the most important ones first
+
+Usage: hc tasks ls [OPTIONS]
+
+Options:
+  --status <STATUS>   One of: backlog, next, working, done, canceled
+  --label <LABEL>     Only tasks with this label
+  --milestone <NAME>  Only tasks of this milestone
+  --project <NAME>    Another project, or none (default: the project of your chat)
+  --all               The tasks of all projects
+  --limit <N>         How many to print (default: 50)
+  --json              JSON output even in a terminal
+  --help              Print help
+```
+
+## hc tasks new
+
+```text
+Make a task
+
+Usage: hc tasks new [OPTIONS] <title>
+
+Options:
+  --priority <PRIORITY>  urgent, high, medium or low
+  --reason <TEXT>        Why it has this priority
+  --milestone <NAME>     The larger goal that it belongs to
+  --label <LABEL>        Its kind or area
+  --project <NAME>       Its project, or none (default: the project of your chat)
+  --blocks <NUMBER>      A task that waits for this one
+  --blocked-by <NUMBER>  A task that must end first
+  --related <NUMBER>     Another task that belongs to it
+  --description <TEXT>   The problem, the wanted result and the decisions
+  --status <STATUS>      next or backlog (default: next)
+  --take                 Begin to work on it at once
+  --json                 JSON output even in a terminal
+  --help                 Print help
+```
+
+## hc tasks note
+
+```text
+Write a line into the log of a task, such as a milestone or a decision
+
+Usage: hc tasks note [OPTIONS] <number> <text>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc tasks search
+
+```text
+Find tasks by the words in all their texts, also finished ones
+
+Usage: hc tasks search [OPTIONS] <words...>
+
+Options:
+  --status <STATUS>   One of: backlog, next, working, done, canceled
+  --label <LABEL>     Only tasks with this label
+  --milestone <NAME>  Only tasks of this milestone
+  --project <NAME>    Another project, or none (default: the project of your chat)
+  --all               The tasks of all projects
+  --limit <N>         How many to print (default: 50)
+  --json              JSON output even in a terminal
+  --help              Print help
+```
+
+## hc tasks show
+
+```text
+Show a task with its State, steps and all other texts. Without a number: the task that you work on. Run it after your context was compacted or your chat started again
+
+Usage: hc tasks show [OPTIONS] [number]
+
+Options:
+  --log   The whole log, not only its end
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc tasks take
+
+```text
+Begin to work on a task. Your chat has one task at most, and a task has one chat at most
+
+Usage: hc tasks take [OPTIONS] <number>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
 ## hc templates
 
 ```text
@@ -1157,6 +1321,81 @@ Usage: hc templates [OPTIONS]
 Options:
       --json  JSON output even in a terminal
   -h, --help  Print help
+```
+
+## hc todo
+
+```text
+Show the steps of your work. They belong to your task, or to your chat while it has none
+
+Usage: hc todo [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc todo add
+
+```text
+Add steps, one for each text
+
+Usage: hc todo add [OPTIONS] <texts...>
+
+Options:
+  --after <STEP>  Put them behind this step, or behind 0 (default: at the end)
+  --json          JSON output even in a terminal
+  --help          Print help
+```
+
+## hc todo done
+
+```text
+Mark steps as done
+
+Usage: hc todo done [OPTIONS] [steps...]
+
+Options:
+  --all   All steps
+  --undo  Take the mark away
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc todo edit
+
+```text
+Change the text of a step
+
+Usage: hc todo edit [OPTIONS] <step> <text>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc todo rm
+
+```text
+Remove steps. The numbers of the later ones change
+
+Usage: hc todo rm [OPTIONS] <steps...>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
+## hc todo start
+
+```text
+Mark the step that you work on now
+
+Usage: hc todo start [OPTIONS] <step>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
 ```
 
 ## hc update
