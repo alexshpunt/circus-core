@@ -17,7 +17,11 @@ use agent_host::{
     platform,
     summaries::{Settings, SettingsFile},
 };
-use axum::{Json, Router, http::StatusCode, routing::{get, post}};
+use axum::{
+    Json, Router,
+    http::StatusCode,
+    routing::{get, post},
+};
 use serde_json::{Value, json};
 
 use common::hosts::until;
