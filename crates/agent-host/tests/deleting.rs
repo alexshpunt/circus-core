@@ -219,6 +219,8 @@ async fn nothing_of_a_deleted_chat_is_left() {
     for session in ["gone", "other"] {
         chats.store.mark_done(of(session)).unwrap();
     }
+    // The close also started it in the background, and the tables must not change any more.
+    chats.store.empty_pictures().unwrap();
 
     let before = chats.tables();
     for (name, rows) in before.iter().filter(|(name, _)| *name != "deleted") {

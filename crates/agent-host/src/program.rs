@@ -122,6 +122,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         store.clone(),
         settings,
     ));
+    host.empty_old_pictures(list.clone());
     let answers = host.clone();
     tokio::spawn(async move { answers.answer_door(door).await });
     let listens = host.clone();
@@ -134,7 +135,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let router = server::router(host.clone())
         .merge(server::clowns::router(clowns, keepers))
         .merge(server::commands::router(commands))
-        .merge(server::list::router(list.clone(), journal.clone()))
+        .merge(server::list::router(list.clone(), journal.clone(), store.clone()))
         .merge(server::history::router(host.clone(), list))
         .merge(server::tasks::router(tasks))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));

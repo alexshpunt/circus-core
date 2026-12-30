@@ -9,6 +9,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use super::{
     item::{Anchor, Item, Role, is_cursor},
+    pictures,
     rewind::cursor_key,
     store::{Conversation, item_of, read},
     told::Outline,
@@ -281,6 +282,7 @@ pub fn take_over(change: &Transaction, of: Conversation, from: Spot) -> Result<(
             )?
             .execute(params![of.agent, of.session, session, start, until])?;
     }
+    pictures::look_again(change, of)?;
     set_last(change, of, last_before(change, of, &parts, from)?.as_ref())
 }
 
