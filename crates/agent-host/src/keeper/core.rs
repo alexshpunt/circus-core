@@ -37,10 +37,16 @@ impl Core {
     }
 
     /// Starts the shell of the user with the label. The core brings it back after a crash and after a restart of the
-    /// machine.
-    pub async fn run_shell(&self, (name, value): (&str, &str), folder: &Path) -> Result<()> {
-        let mut run = self.start(&["run", "--bg", "--no-parent", "--no-notify", "--keep"]);
+    /// machine. A command in place of the shell runs only once.
+    pub async fn run_shell(&self, (name, value): (&str, &str), folder: &Path, command: &[String]) -> Result<()> {
+        let mut run = self.start(&["run", "--bg", "--no-parent", "--no-notify"]);
         run.args(["--label", &format!("{name}={value}"), "--cwd"]).arg(folder);
+        if !command.is_empty() {
+            run.arg("--").args(command);
+            answer(run).await?;
+            return Ok(());
+        }
+        run.arg("--keep");
         let started: Value = serde_json::from_slice(&answer(run).await?).context("read the new terminal")?;
         let address = started["address"].as_str().context("the new terminal has no address")?;
         // An agent that the user starts in it must not go to sleep either.

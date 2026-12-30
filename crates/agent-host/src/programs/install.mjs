@@ -24,9 +24,9 @@ export const PROGRAMS = {
   browser: { folder: "agent-browser-0.45.1", install: installBrowser },
   // For a new version, change also the lists of the packages in `adapters`.
   "claude-agent-acp": { folder: "claude-agent-acp-0.120.1", install: installAdapter },
-  codemode: { folder: "codemode-0.2.0", install: installCodemode },
+  codemode: { folder: "codemode-0.3.0", install: installCodemode },
   "codex-acp": { folder: "codex-acp-2.18.0", install: installAdapter },
-  desktop: { folder: "desktop-axi-0.1.3", install: installDesktop },
+  desktop: { folder: "desktop-axi-0.1.4", install: installDesktop },
   github: { folder: "gh-axi-0.4.0", install: installGitHub },
   linear: { folder: "linear-axi-0.4.6", install: installLinear },
   websearch: { folder: "websearch-axi-0.2.2", install: installWebsearch },
@@ -46,12 +46,12 @@ const FILES = {
     sha256: "a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526",
   },
   codemode: {
-    url: "https://github.com/alexshpunt/pi-agent-ide/releases/download/codemode-v0.2.0/hc-codemode.tgz",
-    sha256: "ca5df1378ff55171b1a2f3220f867eddb65a501fe3bd98559c6b1c1455f822cd",
+    url: "https://github.com/alexshpunt/pi-agent-ide/releases/download/codemode-v0.3.0/hc-codemode.tgz",
+    sha256: "98b949ba12c1c142ec63cbc9fc5788367a6dd3e446e0b90458c1b21a13859fc1",
   },
   desktop: {
-    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.3/hc-desktop.tgz",
-    sha256: "32bf7dc20537d6d059e3e53243e5634b87bdb967f00f26aca661b29c1605d22d",
+    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.4/hc-desktop.tgz",
+    sha256: "742df89d42c6dd50acf1be08856d73009d8c905331e1f768475e86877266c1fa",
   },
   github: {
     url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.0/hc-github.tgz",

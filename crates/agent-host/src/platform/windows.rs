@@ -191,6 +191,14 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
     resolve(name, &variable("PATH"), &endings).or_else(|| resolve(name, folders.to_str()?, &endings))
 }
 
+/// The folder with the npm of Circus, for a user without npm in `PATH`.
+pub fn folder_of_npm() -> Option<PathBuf> {
+    if find_program("npm").is_some() {
+        return None;
+    }
+    Some(node::choose(None, node::FOR_AGENTS)?.parent()?.to_owned())
+}
+
 /// What a script of npm starts.
 #[derive(Debug, PartialEq)]
 enum Behind {

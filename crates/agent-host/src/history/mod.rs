@@ -26,7 +26,7 @@ use tokio::{sync::Notify, time::sleep};
 
 pub use item::Item;
 pub use search::{Found, Search};
-pub use store::{Conversation, Message, Page, Store};
+pub use store::{About, ClosedChat, Conversation, Message, Owner, Page, Store};
 pub use work::{Work, told_part_length};
 
 use crate::{
@@ -366,7 +366,6 @@ impl Recorder {
     /// The newest finished work that the interface has and that has no line yet. A block with more calls than
     /// `part_size` has parts.
     pub fn next_work(&self, part_size: NonZeroUsize) -> Option<Work> {
-        self.save();
         loop {
             let (id, start, is_over, failed) = {
                 let mut state = self.state();
@@ -375,6 +374,8 @@ impl Recorder {
                 let (id, session) = changed.find(|(_, session)| session.may_have_work)?;
                 // It can change again while its items are read.
                 session.may_have_work = false;
+                // Under the same lock as `is_over`: else the turn can end between them, and its last steps are missing.
+                self.save_session(id, session);
                 (id.clone(), session.start.clone(), session.is_over, failed_work.clone())
             };
             let items = self

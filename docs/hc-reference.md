@@ -11,6 +11,9 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   `--agent claude`, `codex`, `opencode` or `pi`. `--model` and `--effort` take a part of a name that only one value
   has. `--set <option>=<value>` sets any other option of that agent. A wrong value is refused with the list of the
   right ones, and no helper stays behind.
+- `--title "<title>"` names the chat of the helper before it gets its task. Without it, the chat is called like the start
+  of the task until the helper gives itself a title. The helper can still rename itself. OpenCode takes no title: the
+  helper works without it, and `untitled_because` in the answer has the reason.
 - `hc agents profiles` lists the kinds of helpers that the user described in Circus, each with the reason to use it.
   `hc agents start --profile <name> "<task>"` takes the agent, the model and the effort from one, and puts its
   instructions before the task. `--agent`, `--model`, `--effort` and `--set` win over it. If the agent or the model
@@ -29,9 +32,9 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   waits for one for 30 minutes. A helper that is done while a program of it still runs, such as a server, writes
   `Status: done` on a line of its answer, and you hear of it at once.
 - `hc agents close <t>` ends a helper that you need no more, with its own helpers, and takes their chats away from
-  Circus. It works for a helper that ended already too. The conversation is gone there, and only the agent keeps its
-  session. The command refuses the helper of another agent, a chat that no agent started and a helper with which a
-  person talks. One such chat under the helper stops the whole command, before anything ends.
+  Circus. It works for a helper that ended already too. The history of the conversation stays, but no window shows the
+  chat. The command refuses the helper of another agent, a chat that no agent started and a helper with which a person
+  talks. One such chat under the helper stops the whole command, before anything ends.
 - A helper that you started ends with you, and `hc kill <t>` ends it with its own helpers. Their chats stay in the
   windows, and a message there wakes them. One that you claimed stays.
 - `hc agents last <t>` prints the last answer whole, up to 20,000 characters. The record of `hc get` and `hc ls` has
