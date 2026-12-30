@@ -31,6 +31,9 @@ pub const AUDIO: &str = "app.circus/audio";
 /// In a `usage_update`: a subscription pays the model that the session uses now.
 pub const SUBSCRIPTION: &str = "app.circus/subscription";
 
+/// In a pool of limits: the provider that it belongs to, as `id` and `name`. An agent such as Pi uses several.
+pub const PROVIDER: &str = "app.circus/provider";
+
 /// What ACP does not tell about a terminal in the background. Its presence tells it from the terminal of a call.
 pub const BACKGROUND: &str = "app.circus/background";
 

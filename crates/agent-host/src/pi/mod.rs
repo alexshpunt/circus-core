@@ -6,6 +6,7 @@ mod content;
 mod dialogs;
 mod events;
 mod history;
+mod limits;
 pub mod observer;
 mod process;
 mod queue;
@@ -16,21 +17,23 @@ mod tools;
 mod voice;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex, MutexGuard, Weak,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use futures_util::future;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::{sync::mpsc, time::timeout};
 use uuid::Uuid;
 
 pub use self::voice::Recordings;
 use self::{
     events::AFTER_ENTRY,
+    limits::Limits,
     process::{StartedPi, open_pi},
     queue::{Delivery, Prompt, prompt_command},
     session::Session,
@@ -49,6 +52,8 @@ use crate::{
     summaries::SettingsFile,
 };
 
+/// How long an answer waits for the limits. A provider has 10 seconds.
+const LIMITS_PATIENCE: Duration = Duration::from_secs(15);
 const NO_FORK: &str = "Pi did not make the fork. This place is not in the session any more, or an extension stopped it";
 
 /// Takes ACP v2 messages of the interface and sends the ones of Pi to the sink.
@@ -62,6 +67,7 @@ struct Shared {
     log: AgentLog,
     sink: Sink,
     switches: Switches,
+    limits: Arc<Limits>,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     opening: OpeningLocks,
 }
@@ -73,10 +79,12 @@ impl PiAgent {
         sender: mpsc::UnboundedSender<Told>,
         settings: Arc<SettingsFile>,
     ) -> Self {
+        let sink = Sink::new(sender);
         let shared = Arc::new(Shared {
             agent: agent.clone(),
             log,
-            sink: Sink::new(sender),
+            limits: Arc::new(Limits::new(sink.clone())),
+            sink,
             switches: Switches::new(agent.extensions.clone(), settings),
             sessions: Mutex::default(),
             opening: OpeningLocks::default(),
@@ -133,6 +141,9 @@ async fn follow_switches(agent: Weak<Shared>) {
             return;
         }
         let Some(agent) = agent.upgrade() else { return };
+        if !agent.switches.wants_limits() {
+            agent.limits.clear();
+        }
         let sessions: Vec<_> = agent.sessions().values().cloned().collect();
         for session in sessions {
             session.tell_switches();
@@ -207,6 +218,10 @@ impl Shared {
                 }
                 done(json!({}))
             }
+            "quota/status" => {
+                self.look_at_limits().await;
+                done(json!({ "pools": self.limits.pools() }))
+            }
             "session/set_config_option" => self.session(params)?.set_option(params, cause).await,
             "session/set_title" => {
                 let session = self.session(params)?;
@@ -227,6 +242,19 @@ impl Shared {
             }
             method => Err(Failure::new(METHOD_NOT_FOUND, format!("The converter for Pi does not know {method}"))),
         }
+    }
+
+    /// One Pi for each provider looks again.
+    async fn look_at_limits(&self) {
+        if !self.switches.wants_limits() {
+            return;
+        }
+        let mut sessions: Vec<_> = self.sessions().values().filter(|session| session.is_alive()).cloned().collect();
+        let mut seen = HashSet::new();
+        // One that told no provider yet can have any.
+        sessions.retain(|session| session.limits_provider().is_some_and(|told| told.is_none_or(|id| seen.insert(id))));
+        let looks = future::join_all(sessions.iter().map(|session| session.look_at_limits()));
+        let _ = timeout(LIMITS_PATIENCE, looks).await;
     }
 
     /// The stored sessions of the folder. Without a folder only the open ones, because Pi reads every stored
@@ -376,7 +404,15 @@ impl Shared {
             open_pi(self.agent.keepers.as_ref(), &self.agent.program(arguments, &folder), &id, self.log.clone())
                 .await?;
         let keepers = self.agent.keepers.clone();
-        let session = Session::new(id.clone(), folder, started, self.sink.clone(), self.switches.clone(), keepers);
+        let session = Session::new(
+            id.clone(),
+            folder,
+            started,
+            self.sink.clone(),
+            self.switches.clone(),
+            self.limits.clone(),
+            keepers,
+        );
         // Known from the start: an extension can ask a question before the session is ready.
         self.sessions().insert(id, session.clone());
         Ok(session)
@@ -410,6 +446,7 @@ fn initialized() -> Value {
         "info": { "name": "circus-pi", "title": "Pi", "version": env!("CARGO_PKG_VERSION") },
         "capabilities": {
             "session": { "prompt": { "image": {} }, "fork": {}, "title": {} },
+            "quota": {},
             "_meta": {
                 DELIVERY: ["steer", "follow_up"],
                 "app.circus/queue": {},

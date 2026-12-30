@@ -19,7 +19,7 @@ use agent_host::{
     journal::Journal,
     schema::Schema,
     server::Host,
-    summaries::SettingsFile,
+    summaries::{Settings, SettingsFile},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -436,9 +436,72 @@ async fn an_agent_without_the_ability_gets_no_instructions() {
 /// The bridge itself is JavaScript.
 #[test]
 fn the_bridge_hands_the_instructions_to_pi() {
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bridge.test.mjs");
+    run_script("/tests/bridge.test.mjs");
+}
+
+#[test]
+fn the_bridge_asks_the_providers_for_their_limits() {
+    run_script("/tests/limits.test.mjs");
+}
+
+fn run_script(path: &str) {
+    let script = format!("{}{path}", env!("CARGO_MANIFEST_DIR"));
     let output = Command::new("node").arg(script).output().unwrap();
     assert!(output.status.success(), "{output:?}");
+}
+
+/// The providers of the pools in the last update of the limits.
+fn told_providers(machine: &Machine) -> Vec<Value> {
+    let records = records(&machine.journal);
+    let last = records.iter().rev().find(|record| record["message"]["method"] == "quota/status_update");
+    let pools = last.and_then(|record| record["message"]["params"]["pools"].as_array().cloned()).unwrap_or_default();
+    pools.iter().map(|pool| pool["_meta"]["app.circus/provider"]["id"].clone()).collect()
+}
+
+#[tokio::test]
+async fn the_limits_of_all_providers_come_together_until_the_user_turns_them_off() {
+    let machine = Machine::start("extensions-limits").await;
+    let send = async |message: Value| {
+        ask(machine.address, "POST", "/agents/fake/messages", &message.to_string()).await;
+    };
+    let answer = |id: u64| {
+        let records = records(&machine.journal);
+        records
+            .into_iter()
+            .map(|record| record["message"].clone())
+            .find(|message| message["id"] == id && message["method"].is_null())
+    };
+    let questions = || {
+        let is_question = |record: &&Value| {
+            record["native"]["message"].as_str().is_some_and(|text| text.starts_with("/circus-limits "))
+        };
+        records(&machine.journal).iter().filter(is_question).count()
+    };
+    until("the limits of the first model are there", || told_providers(&machine) == ["small"]).await;
+
+    // The second session uses another provider, and the limits of the first one stay.
+    send(json!({ "jsonrpc": "2.0", "id": 2, "method": "session/new", "params": { "cwd": machine.home.0 } })).await;
+    until("the second session opens", || answer(2).is_some()).await;
+    let session = answer(2).unwrap()["result"]["sessionId"].clone();
+    let option = json!({ "sessionId": session, "configId": "model", "type": "id", "value": "fake/large" });
+    send(json!({ "jsonrpc": "2.0", "id": 3, "method": "session/set_config_option", "params": option })).await;
+    until("the limits of both are there", || told_providers(&machine) == ["large", "small"]).await;
+
+    let before = questions();
+    send(json!({ "jsonrpc": "2.0", "id": 4, "method": "quota/status", "params": {} })).await;
+    until("the host answers", || answer(4).is_some()).await;
+    let pools = answer(4).unwrap()["result"]["pools"].clone();
+    assert_eq!((pools[0]["poolId"].as_str(), pools[1]["poolId"].as_str()), (Some("large/plan"), Some("small/plan")));
+    // One session for each provider.
+    assert_eq!(questions(), before + 2);
+
+    machine.settings.set(Settings { provider_limits: false, ..machine.settings.get() }).unwrap();
+    until("the limits go away", || told_providers(&machine).is_empty()).await;
+    until("each Pi knows it", || questions() == before + 4).await;
+    send(json!({ "jsonrpc": "2.0", "id": 5, "method": "quota/status", "params": {} })).await;
+    until("the host answers", || answer(5).is_some()).await;
+    assert_eq!((answer(5).unwrap()["result"].clone(), questions()), (json!({ "pools": [] }), before + 4));
+    machine.stop().await;
 }
 
 /// Pi would give the command to the model as text.

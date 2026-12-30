@@ -17,6 +17,7 @@ const SEND_COMMAND: &str = "circus-send";
 const FORK_COMMAND: &str = "circus-fork";
 const REWIND_COMMAND: &str = "circus-rewind";
 const CONTEXT_COMMAND: &str = "circus-context";
+const LIMITS_COMMAND: &str = "circus-limits";
 
 /// What this Pi knows of the switches.
 #[derive(Default)]
@@ -28,6 +29,10 @@ pub struct Bridge {
     /// A Pi from before the report about the context has an older bridge.
     tells_context: bool,
     told: Vec<Switch>,
+    /// A Pi from before the limits has an older bridge.
+    tells_limits: bool,
+    /// Whether this Pi asks for the limits, as far as the host told it.
+    asks_for_limits: Option<bool>,
 }
 
 impl Bridge {
@@ -36,6 +41,7 @@ impl Bridge {
         self.is_there = has(SWITCH_COMMAND);
         self.rewinds = has(REWIND_COMMAND);
         self.tells_context = has(CONTEXT_COMMAND);
+        self.tells_limits = has(LIMITS_COMMAND);
     }
 
     pub fn rewinds(&self) -> bool {
@@ -50,6 +56,11 @@ impl Session {
     }
 
     pub(super) fn tell_switches_with(&self, state: &mut State) {
+        let wants_limits = self.switches.wants_limits();
+        if state.bridge.tells_limits && state.bridge.asks_for_limits != Some(wants_limits) {
+            state.bridge.asks_for_limits = Some(wants_limits);
+            self.tell_pi(command(LIMITS_COMMAND, &json!({ "on": wants_limits })), None);
+        }
         let current = self.switches.current();
         if !state.bridge.is_there || state.bridge.told == current {
             return;
@@ -60,6 +71,19 @@ impl Session {
             }
         }
         state.bridge.told = current;
+    }
+
+    /// The provider whose limits this Pi told last. The outer `None` means that it cannot tell them.
+    pub fn limits_provider(&self) -> Option<Option<String>> {
+        let state = self.state();
+        state.bridge.tells_limits.then(|| state.limits_provider.clone())
+    }
+
+    /// Returns when this Pi told the limits of its provider. The Pi of this machine together do not ask too often.
+    pub async fn look_at_limits(&self) {
+        // It says nothing about the switch, which the user can turn off at the same time. Without an answer the known
+        // limits stay.
+        let _ = self.call(command(LIMITS_COMMAND, &json!({})), None).await;
     }
 
     /// Hands data from the window half of an extension to its half in Pi.
@@ -111,7 +135,7 @@ pub fn is_for_bridge(prompt: &Value) -> bool {
     let name = message.split(' ').next().unwrap_or_default();
     matches!(
         name.strip_prefix('/'),
-        Some(SWITCH_COMMAND | SEND_COMMAND | FORK_COMMAND | REWIND_COMMAND | CONTEXT_COMMAND)
+        Some(SWITCH_COMMAND | SEND_COMMAND | FORK_COMMAND | REWIND_COMMAND | CONTEXT_COMMAND | LIMITS_COMMAND)
     )
 }
 

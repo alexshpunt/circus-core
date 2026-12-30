@@ -21,7 +21,7 @@ const PART_SIZE: NonZeroUsize = NonZeroUsize::new(10).unwrap();
 /// A line needs little thought.
 const FIRST_EFFORT: &str = "low";
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub summaries: Summaries,
@@ -29,6 +29,19 @@ pub struct Settings {
     pub extensions_off: Vec<String>,
     /// In the order of the user.
     pub profiles: Vec<Profile>,
+    /// Whether Pi asks the providers of its models for the limits of the account.
+    pub provider_limits: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            summaries: Summaries::default(),
+            extensions_off: Vec::new(),
+            profiles: Vec::new(),
+            provider_limits: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
