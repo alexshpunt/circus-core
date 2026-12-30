@@ -70,6 +70,9 @@ pub struct AgentSpec {
     /// The extensions of Circus.
     #[serde(skip)]
     pub extensions: Extensions,
+    /// For an agent that takes the instructions of the extensions only from a file.
+    #[serde(skip)]
+    pub instructions_file: Option<PathBuf>,
     /// Where Pi finds the voice messages. The other agents take the sound itself.
     #[serde(skip)]
     pub recordings: Option<Recordings>,
@@ -100,6 +103,7 @@ impl AgentSpec {
             command: command.iter().map(|part| (*part).to_owned()).collect(),
             keepers: None,
             extensions: Extensions::default(),
+            instructions_file: None,
             recordings: None,
             context: None,
             ask_once: Vec::new(),
@@ -137,6 +141,12 @@ impl AgentSpec {
         }
         self.extensions = extensions;
         self
+    }
+
+    /// OpenCode does not take instructions with the request that opens a session.
+    pub fn instructed_in(self, folder: &Path) -> Self {
+        let instructions_file = (self.id == "opencode").then(|| folder.join("opencode-instructions.md"));
+        Self { instructions_file, ..self }
     }
 
     pub fn recording_to(self, folder: PathBuf) -> Self {

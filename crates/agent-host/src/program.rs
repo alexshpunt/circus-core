@@ -80,8 +80,10 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         opencode_plugin: codemode::write_opencode_plugin(folder)?,
         codex_models: path::absolute(folder.join("codex-models.json"))?,
     };
+    // An agent runs in the folder of its project.
+    let whole_folder = path::absolute(folder)?;
     let extend = |agent: AgentSpec| {
-        let agent = agent.extended_by(extensions.clone(), &bridge);
+        let agent = agent.extended_by(extensions.clone(), &bridge).instructed_in(&whole_folder);
         agent.recording_to(recordings.clone()).with_codemode(&places).adapted_by(programs.clone())
     };
 
