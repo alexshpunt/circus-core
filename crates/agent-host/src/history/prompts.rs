@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 use jiff::{Timestamp, ToSpan};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sha2::{Digest, Sha256};
 
 use super::store::{Conversation, Store};
@@ -52,11 +52,15 @@ impl Store {
 
         let text = serde_json::to_string(prompt)?;
         let hash = format!("{:x}", Sha256::digest(&text));
-        write.execute("INSERT OR IGNORE INTO prompts (hash, prompt) VALUES (?, ?)", params![hash, text])?;
-        write.execute(
+        let added = write.execute(
             "INSERT INTO prompt_versions (agent, session, time, hash) VALUES (?, ?, ?, ?)",
             params![of.agent, of.session, format!("{time:.3}"), hash],
         )?;
+        if added == 0 {
+            // The user deleted the history of this session, and nothing of it must come back.
+            return Ok(false);
+        }
+        write.execute("INSERT OR IGNORE INTO prompts (hash, prompt) VALUES (?, ?)", params![hash, text])?;
         write.commit()?;
         Ok(true)
     }
@@ -75,16 +79,12 @@ impl Store {
         }
         Ok(versions)
     }
+}
 
-    /// Forgets the versions of a session. A text that another session had too stays.
-    pub fn forget_prompts(&self, of: Conversation) -> Result<()> {
-        let mut database = self.database();
-        let write = database.transaction()?;
-        write.execute("DELETE FROM prompt_versions WHERE agent = ? AND session = ?", params![of.agent, of.session])?;
-        write.execute("DELETE FROM prompts WHERE hash NOT IN (SELECT hash FROM prompt_versions)", [])?;
-        write.commit()?;
-        Ok(())
-    }
+/// Removes the texts that no session has any more.
+pub(super) fn drop_unused(change: &Transaction) -> Result<()> {
+    change.execute("DELETE FROM prompts WHERE hash NOT IN (SELECT hash FROM prompt_versions)", [])?;
+    Ok(())
 }
 
 fn last_version(database: &Connection, of: Conversation) -> Result<Option<PromptVersion>> {
@@ -156,17 +156,5 @@ mod tests {
         let times = [at(10), at(30)].concat();
         store.keep_prompt(ONE, &prompt("a", ""), &times).unwrap();
         assert_eq!(store.prompt_versions(ONE).unwrap()[2].since, at(30)[0]);
-    }
-
-    #[test]
-    fn a_forgotten_session_leaves_what_another_one_had() {
-        let (_folder, store) = open();
-        store.keep_prompt(ONE, &prompt("shared", ""), &at(10)).unwrap();
-        store.keep_prompt(ONE, &prompt("own", ""), &at(20)).unwrap();
-        store.keep_prompt(TWO, &prompt("shared", ""), &at(10)).unwrap();
-        store.forget_prompts(ONE).unwrap();
-        assert_eq!(store.prompt_versions(ONE).unwrap(), []);
-        assert_eq!(store.prompt_versions(TWO).unwrap().len(), 1);
-        assert_eq!(count(&store), 1);
     }
 }
