@@ -267,6 +267,10 @@ async fn change_of_the_model_never_shows_the_old_model_with_the_new_thinking() {
     };
     assert_eq!(current("model"), "fake/large");
     assert_eq!(current("thinking"), "off");
+    let models = &options.iter().find(|option| option["configId"] == "model").unwrap()["options"][0]["options"];
+    assert_eq!(models[0].get("_meta"), None);
+    let facts = json!({ "size": 272_000, "input": 1.25, "output": 10.0, "images": true });
+    assert_eq!(models[1]["_meta"]["app.circus/model"], facts);
     let records = run.records();
     let mut updates = records.iter().map(update);
     assert!(!updates.any(|update| update["sessionUpdate"] == "config_option_update"));

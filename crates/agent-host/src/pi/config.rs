@@ -1,8 +1,8 @@
 //! The settings and commands of a Pi session as ACP v2 config options and available commands.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::convert::meta::{SOURCE, add_meta};
+use crate::convert::meta::{self, SOURCE, add_meta};
 
 const MODEL: &str = "model";
 const THINKING: &str = "thinking";
@@ -78,10 +78,11 @@ impl Config {
         for model in &self.models {
             let provider = &model["provider"];
             let id = |part: &Value| part.as_str().unwrap_or_default().to_owned();
-            let option = json!({
+            let mut option = json!({
                 "value": format!("{}/{}", id(provider), id(&model["id"])),
                 "name": model["name"].as_str().unwrap_or_else(|| model["id"].as_str().unwrap_or_default()),
             });
+            add_meta(&mut option, meta::MODEL, &model_facts(model));
             match groups
                 .iter_mut()
                 .find(|group| group["groupId"] == *provider)
@@ -93,6 +94,26 @@ impl Config {
         }
         groups
     }
+}
+
+/// What Pi tells about a model, or null.
+fn model_facts(model: &Value) -> Value {
+    let mut facts = Map::new();
+    if let Some(size) = model["contextWindow"].as_u64().filter(|size| *size > 0) {
+        facts.insert("size".into(), size.into());
+    }
+    let price = |side: &str| model["cost"][side].as_f64().filter(|price| *price >= 0.0);
+    if let (Some(input), Some(output)) = (price("input"), price("output"))
+        // Pi writes zeros for a model whose price it does not know.
+        && input + output > 0.0
+    {
+        facts.insert("input".into(), input.into());
+        facts.insert("output".into(), output.into());
+    }
+    if let Some(kinds) = model["input"].as_array() {
+        facts.insert("images".into(), kinds.iter().any(|kind| kind == "image").into());
+    }
+    if facts.is_empty() { Value::Null } else { facts.into() }
 }
 
 /// The Pi command that sets one option, from the fields of `session/set_config_option`.
@@ -166,6 +187,22 @@ mod tests {
         let sources = commands.iter().map(|command| (command["name"].as_str(), command["_meta"][SOURCE].as_str()));
         let expected = [(Some("compact"), None), (Some("commit"), Some("prompt")), (Some("old"), None)];
         assert!(sources.eq(expected), "{commands:?}");
+    }
+
+    #[test]
+    fn model_tells_only_what_pi_knows_about_it() {
+        let facts = |model: Value| {
+            let config = Config { state: json!({ "model": model }), models: vec![model], ..Config::default() };
+            config.options()[0]["options"][0]["options"][0]["_meta"][meta::MODEL].clone()
+        };
+        let known = json!({ "size": 272_000, "input": 1.25, "output": 10.0, "images": true });
+        let cost = json!({ "input": 1.25, "output": 10.0, "cacheRead": 0.1, "cacheWrite": 0.0 });
+        assert_eq!(facts(json!({ "contextWindow": 272_000, "cost": cost, "input": ["text", "image"] })), known);
+        let unpriced = json!({ "contextWindow": 8000, "cost": { "input": 0, "output": 0 }, "input": ["text"] });
+        assert_eq!(facts(unpriced), json!({ "size": 8000, "images": false }));
+        // A router of many models has no price of its own.
+        assert_eq!(facts(json!({ "cost": { "input": -1, "output": -1 } })), Value::Null);
+        assert_eq!(facts(json!({ "id": "old" })), Value::Null);
     }
 
     #[test]

@@ -19,7 +19,7 @@ const isExtended = process.argv.includes("--extension");
 const bridge = ["circus-switch", "circus-send", "circus-fork", "circus-rewind"].map((name) => ({ name, source: "extension" }));
 
 const model = { provider: "fake", id: "small", name: "Small" };
-const large = { provider: "fake", id: "large", name: "Large" };
+const large = { provider: "fake", id: "large", name: "Large", contextWindow: 272000, cost: { input: 1.25, output: 10, cacheRead: 0.1, cacheWrite: 0 }, input: ["text", "image"] };
 const answers = {
   get_state: { sessionId, model, thinkingLevel: "low", steeringMode: "all", followUpMode: "all", autoCompactionEnabled: true },
   get_available_models: { models: [model, large] },
