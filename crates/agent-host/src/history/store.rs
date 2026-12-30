@@ -703,16 +703,8 @@ fn merge_into(change: &Transaction, of: Conversation, told: &Told, now: Option<&
     let outlines = &told.outlines()[known..];
     let mut merged = merge(&stored, outlines);
     let is_shared = |place: &Place| place.stored.is_some_and(|index| index < spots.len());
-    if !spots.is_empty() {
-        let is_new =
-            |place: &Place| place.stored.is_none() && place.told.is_some_and(|index| outlines[index].anchor.is_none());
-        let is_told = |place: &Place| is_shared(place) && (place.told.is_some() || place.twin.is_some());
-        let last_told = merged.iter().rposition(is_told).unwrap_or(0);
-        // The fork has something between the shared items that the source does not have.
-        if let Some(gap) = merged[..last_told].iter().position(is_new) {
-            let next = merged[gap..].iter().find(|place| is_shared(place)).and_then(|place| place.stored);
-            return Ok(next.map(|index| spots[index]));
-        }
+    if let Some(index) = first_after_gap(&merged, outlines, is_shared) {
+        return Ok(Some(spots[index]));
     }
     // The agent names the items next to its cursors by its own IDs.
     let names: HashMap<_, _> = merged
@@ -780,6 +772,15 @@ fn merge_into(change: &Transaction, of: Conversation, told: &Told, now: Option<&
         set_mark(change, of, settled)?;
     }
     Ok(None)
+}
+
+/// The first shared item after something new that the agent told between the shared items.
+fn first_after_gap(merged: &[Place], told: &[Outline], is_shared: impl Fn(&Place) -> bool) -> Option<usize> {
+    let is_new = |place: &Place| place.stored.is_none() && place.told.is_some_and(|index| told[index].anchor.is_none());
+    let is_told = |place: &Place| is_shared(place) && (place.told.is_some() || place.twin.is_some());
+    let last_told = merged.iter().rposition(is_told)?;
+    let gap = merged[..last_told].iter().position(is_new)?;
+    merged[gap..].iter().find(|place| is_shared(place))?.stored
 }
 
 /// The items after this position whose JSON has the text, with their positions. The first search for a text reads the
