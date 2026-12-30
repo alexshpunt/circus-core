@@ -92,7 +92,7 @@ impl Core {
     }
 
     /// What an agent in the project `other` can do with this chat.
-    fn from_outside(&self, session: &str) -> Access {
+    fn outsider_reads(&self, session: &str) -> Access {
         self.view().chat(&agent("in-other"), &chat(session))
     }
 }
@@ -151,12 +151,12 @@ fn a_list_without_a_private_project_leaves_nothing_out() {
 #[test]
 fn a_chat_follows_its_project_at_once() {
     let core = Core::new("move");
-    assert_eq!(core.from_outside("in-web"), Open);
+    assert_eq!(core.outsider_reads("in-web"), Open);
     core.move_to("row-in-web", Some("plans"));
-    assert_eq!(core.from_outside("in-web"), Private);
+    assert_eq!(core.outsider_reads("in-web"), Private);
     assert_eq!(core.view().project(&agent("in-web"), "secret"), Open);
     core.move_to("row-in-web", None);
-    assert_eq!(core.from_outside("in-web"), Open);
+    assert_eq!(core.outsider_reads("in-web"), Open);
     assert_eq!(core.view().project(&agent("in-web"), "secret"), Private);
 
     core.move_to("web", Some("secret"));
@@ -170,23 +170,23 @@ fn a_removed_chat_stays_as_closed_as_its_project() {
     let core = Core::new("removed");
     core.remove("row-in-plans");
     core.remove("row-in-web");
-    assert_eq!((core.from_outside("in-plans"), core.from_outside("in-web")), (Private, Open));
+    assert_eq!((core.outsider_reads("in-plans"), core.outsider_reads("in-web")), (Private, Open));
     core.remove("secret");
     for session in ["in-secret", "in-plans", "in-deep"] {
-        assert_eq!(core.from_outside(session), Private, "{session}");
+        assert_eq!(core.outsider_reads(session), Private, "{session}");
         assert_eq!(core.view().chat(&Caller::User, &chat(session)), Open);
     }
     core.change(json!({ "op": "set", "id": "shop", "fields": { "private": true } }));
-    assert_eq!(core.from_outside("in-web"), Private, "its project still has the switch");
+    assert_eq!(core.outsider_reads("in-web"), Private, "its project still has the switch");
 
     core.add_chat("again", Some("other"));
     core.remove("row-again");
     core.change(json!({ "op": "add", "id": "vault", "kind": "project", "fields": { "private": true } }));
     let identity = json!(["", "pi", "again"]).to_string();
     core.change(json!({ "op": "add", "id": "row-2", "kind": "chat", "parent": "vault", "identity": identity }));
-    assert_eq!(core.from_outside("again"), Private, "the row in the list counts");
+    assert_eq!(core.outsider_reads("again"), Private, "the row in the list counts");
     core.remove("row-2");
-    assert_eq!(core.from_outside("again"), Private, "the last removed row counts");
+    assert_eq!(core.outsider_reads("again"), Private, "the last removed row counts");
 }
 
 #[test]
@@ -200,7 +200,11 @@ fn an_unknown_chat_is_open_only_to_the_user_and_to_itself() {
     assert_eq!((view.chat(&Caller::User, &lost), view.chat(&agent("lost"), &lost)), (Open, Open));
     let elsewhere = json!(["laptop", "pi", "far"]).to_string();
     core.change(json!({ "op": "add", "id": "far", "kind": "chat", "parent": "shop", "identity": elsewhere }));
-    assert_eq!(core.from_outside("far"), Unknown, "a chat of another computer is not the one with the same name here");
+    assert_eq!(
+        core.outsider_reads("far"),
+        Unknown,
+        "a chat of another computer is not the one with the same name here"
+    );
 }
 
 #[test]
@@ -215,14 +219,14 @@ fn an_older_host_can_use_the_same_file() {
     older.execute_batch(&format!("{remove} ('row-in-web', 7)")).unwrap();
 
     core.list = List::new(file);
-    assert_eq!((core.from_outside("in-web"), core.from_outside("in-shop")), (Unknown, Open));
+    assert_eq!((core.outsider_reads("in-web"), core.outsider_reads("in-shop")), (Unknown, Open));
     // Now with the new columns.
     older
         .execute_batch("DELETE FROM rows WHERE id = 'web'; INSERT OR REPLACE INTO removed (id, rev) VALUES ('web', 8)")
         .unwrap();
     assert_eq!(core.view().project(&Caller::Unknown, "web"), Unknown);
     core.remove("secret");
-    assert_eq!(core.from_outside("in-secret"), Private);
+    assert_eq!(core.outsider_reads("in-secret"), Private);
 }
 
 #[tokio::test]
