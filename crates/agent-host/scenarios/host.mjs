@@ -1,5 +1,6 @@
 // Runs an agent host of its own and follows its journal.
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { connect as connectHttp } from "node:http2";
 import { connect } from "node:net";
 import { join, resolve } from "node:path";
@@ -54,14 +55,28 @@ export class Host {
   /** Answers with the stream of the body. */
   #ask(method, path, body) {
     return new Promise((resolve, reject) => {
-      const request = this.#http.request({ ":method": method, ":path": path, "content-type": "application/json" });
+      const request = this.#request(method, path, body);
       request.once("error", reject);
       request.once("response", async (headers) => {
         if (headers[":status"] < 300) return resolve(request);
         reject(new Error(await text(request)));
       });
-      request.end(body && JSON.stringify(body));
     });
+  }
+
+  #request(method, path, body) {
+    const request = this.#http.request({ ":method": method, ":path": path, "content-type": "application/json" });
+    request.end(body && JSON.stringify(body));
+    return request;
+  }
+
+  /** The answer to a request of a window. */
+  async json(method, path, body) {
+    const request = this.#request(method, path, body);
+    // A short answer can be over before its headers are read, and then its text is gone.
+    const [[headers], answer] = await Promise.all([once(request, "response"), text(request)]);
+    if (headers[":status"] >= 300) throw new Error(answer);
+    return JSON.parse(answer);
   }
 
   get last() {
@@ -74,7 +89,7 @@ export class Host {
   }
 
   async changeSettings(change) {
-    const { settings } = JSON.parse(await text(await this.#ask("GET", "/settings")));
+    const { settings } = await this.json("GET", "/settings");
     const answer = await this.#ask("PUT", "/settings", { ...settings, ...change });
     answer.resume();
   }

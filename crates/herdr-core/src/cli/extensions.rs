@@ -16,7 +16,7 @@ use std::process::Command;
 /// In the home of the user.
 const FOLDER: &str = ".circus/extensions";
 /// The commands of the built-in extensions begin with these words.
-const BUILT_IN_WORDS: [&str; 12] = [
+const BUILT_IN_WORDS: [&str; 13] = [
     "agents",
     "browser",
     "clowns",
@@ -25,6 +25,7 @@ const BUILT_IN_WORDS: [&str; 12] = [
     "github",
     "history",
     "linear",
+    "memory",
     "search-services",
     "tasks",
     "todo",
