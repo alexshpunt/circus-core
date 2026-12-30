@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{Context, Error, Result};
 use jiff::Timestamp;
-use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, backup::Backup};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Transaction, backup::Backup, ffi};
 
 const WAIT_FOR_LOCK: Duration = Duration::from_secs(5);
 const KEPT_BACKUPS: usize = 7;
@@ -156,6 +156,17 @@ impl<C: Content> SafeFile<C> {
         }
     }
 
+    /// Keeps the changes that came after the backup of an earlier day, also if no change follows them. A file without a
+    /// backup has nothing to keep yet, because its first change makes one.
+    pub fn back_up_former_day(&self) -> Result<()> {
+        self.with(|database| {
+            let backups = self.backups()?;
+            let Some(last) = backups.last() else { return Ok(()) };
+            let has_news = fs::metadata(&self.path)?.modified()? > fs::metadata(last)?.modified()?;
+            if has_news && !self.has_backup_of_today()? { self.back_up(database) } else { Ok(()) }
+        })
+    }
+
     fn has_backup_of_today(&self) -> Result<bool> {
         let today = &now()[..DATE_LENGTH];
         let backups = self.backups()?;
@@ -163,6 +174,7 @@ impl<C: Content> SafeFile<C> {
         Ok(last.is_some_and(|name| name.starts_with(today)))
     }
 
+    /// Fails if the file is damaged, so that bad copies do not push out the good ones.
     pub fn back_up(&self, database: &Connection) -> Result<()> {
         if self.content.is_empty(database)? {
             return Ok(());
@@ -174,6 +186,10 @@ impl<C: Content> SafeFile<C> {
         let _ = fs::remove_file(&new);
         let mut copy = Connection::open(&new)?;
         Backup::new(database, &mut copy)?.run_to_completion(i32::MAX, Duration::ZERO, None)?;
+        if !is_whole(&copy)? {
+            let damage = ffi::Error::new(ffi::SQLITE_CORRUPT);
+            return Err(rusqlite::Error::SqliteFailure(damage, None).into());
+        }
         drop(copy);
         fs::rename(&new, folder.join(name))?;
         let all = self.backups()?;

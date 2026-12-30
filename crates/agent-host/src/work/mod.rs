@@ -7,21 +7,25 @@ use std::{
     ops::Deref,
     path::PathBuf,
     sync::Arc,
+    time::Duration,
 };
 
 use anyhow::{Context, Result};
 use jiff::Timestamp;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
+use tokio::time::sleep;
 use uuid::Uuid;
 
 use crate::{
     journal::{Direction, Entry, Journal},
     safe_file::{Content, SafeFile},
+    waiting::waiting,
 };
 
 /// The note in the journal that the windows have to read a topic again. It has no text of the user.
 const WORK_CHANGED: &str = "_circus/work_changed";
+const LOOK_FOR_A_NEW_DAY: Duration = Duration::from_secs(60 * 60);
 const TABLES: &str = "
     CREATE TABLE about (file TEXT NOT NULL) STRICT;
     CREATE TABLE topics (name TEXT PRIMARY KEY, steps INTEGER NOT NULL) STRICT;
@@ -69,9 +73,21 @@ impl Work {
         Self { file: SafeFile::new(path, Topics { topics, journal }) }
     }
 
-    /// Makes or repairs the file now. Without it, the first use does.
-    pub fn open(&self) -> Result<()> {
-        self.file.with(|_| Ok(()))
+    /// Makes or repairs the file now, and keeps the changes of each day while the host runs. A file that does not open
+    /// must not stop the agents.
+    pub async fn keep_safe(self: Arc<Self>) {
+        loop {
+            let work = self.clone();
+            if let Err(error) = waiting(move || work.back_up()).await {
+                println!("The file work.sqlite has no new backup: {error:#}");
+            }
+            sleep(LOOK_FOR_A_NEW_DAY).await;
+        }
+    }
+
+    /// Makes a backup if the newest one is from an earlier day and misses changes.
+    pub fn back_up(&self) -> Result<()> {
+        self.file.back_up_former_day()
     }
 
     /// All queries of the work see the same state.

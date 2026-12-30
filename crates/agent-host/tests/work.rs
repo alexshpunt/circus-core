@@ -96,9 +96,19 @@ impl Core {
 
     fn backups(&self) -> Vec<PathBuf> {
         let files = fs::read_dir(self.folder.0.join("work-backups")).unwrap();
-        let mut files: Vec<_> = files.map(|file| file.unwrap().path()).collect();
+        let files = files.map(|file| file.unwrap().path());
+        let mut files: Vec<_> = files.filter(|file| file.extension().is_some_and(|end| end == "sqlite")).collect();
         files.sort();
         files
+    }
+
+    /// The only backup becomes one of an earlier day.
+    fn next_day(&self) -> PathBuf {
+        let backups = self.backups();
+        let [today] = &backups[..] else { panic!("one for each day") };
+        let former = today.with_file_name("2020-01-01T00-00-00.000000Z.sqlite");
+        fs::rename(today, &former).unwrap();
+        former
     }
 
     fn told(&self) -> Vec<Value> {
@@ -213,6 +223,54 @@ fn each_day_has_one_backup_and_seven_stay() {
 }
 
 #[test]
+fn a_day_without_a_change_keeps_the_last_changes() {
+    let mut core = Core::new("quiet-day");
+    core.work.back_up().unwrap();
+    let New { id, version } = core.add("First");
+    core.next_day();
+    core.work.back_up().unwrap();
+    assert_eq!(core.backups().len(), 1, "nothing new to keep");
+
+    // The times of some disks are coarse.
+    thread::sleep(Duration::from_millis(50));
+    core.save(&id, version, "Last").unwrap();
+    for backup in core.backups().iter().filter(|backup| !backup.ends_with("2020-01-01T00-00-00.000000Z.sqlite")) {
+        fs::remove_file(backup).unwrap();
+    }
+    core.work.back_up().unwrap();
+    assert_eq!(core.backups().len(), 2);
+    core.restart(&[]);
+    fs::write(core.file(), "damaged").unwrap();
+    core.restart(NOTES);
+    assert_eq!(core.texts(), ["Last"]);
+}
+
+#[test]
+fn a_damaged_file_makes_no_backup() {
+    let mut core = Core::new("bad-copy");
+    core.restart(NEWER);
+    core.add("Kept");
+    let good = core.next_day();
+    let page = "SELECT rootpage, page_size FROM sqlite_master, pragma_page_size WHERE name = 'plans'";
+    let page = |database: &Connection| Ok(database.query_row(page, [], |row| Ok((row.get(0)?, row.get(1)?)))?);
+    let (number, size): (usize, usize) = core.work.read(page).unwrap();
+    core.restart(NEWER);
+    let mut bytes = fs::read(core.file()).unwrap();
+    bytes[(number - 1) * size..number * size].fill(b'x');
+
+    // Only the table of the plans is damaged, so the notes do not see it.
+    core.work.read(|_| Ok(())).unwrap();
+    fs::write(core.file(), bytes).unwrap();
+    Connection::open(core.file()).unwrap().execute("UPDATE about SET file = file", []).unwrap();
+    core.add("Lost");
+    assert_eq!(core.backups(), [good.clone()]);
+
+    assert!(core.work.back_up().is_err());
+    assert_eq!(core.texts(), ["Kept"], "the next use takes the good backup");
+    assert_eq!(core.backups(), [good]);
+}
+
+#[test]
 fn an_older_host_loses_nothing_of_a_newer_one() {
     let mut core = Core::new("newer");
     core.add("Old");
@@ -270,7 +328,7 @@ async fn until_line(lines: &mut Lines<BufReader<TcpStream>>, text: &str) -> Stri
 #[tokio::test]
 async fn each_open_window_hears_of_a_change() {
     let core = Core::new("windows");
-    core.work.open().unwrap();
+    core.work.read(|_| Ok(())).unwrap();
     let settings = Arc::new(SettingsFile::open(&core.folder.0.join("settings.json")).unwrap());
     let schema = Arc::new(Schema::pinned());
     let host = Host::new(Vec::new(), Extensions::default(), core.journal.clone(), schema, empty_history(), settings);

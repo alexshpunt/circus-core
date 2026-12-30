@@ -17,7 +17,7 @@ A **topic** is one kind of this data. It has its own tables, its own Rust module
 
    A table with records has the columns `id` and `version`. The other columns are yours.
 2. Add the topic to the list that [program.rs](../program.rs) gives to `Work::new`.
-3. Put the `Work` into an `Arc`, if it is not in one yet, and merge the routes of the topic into the router there. [server/list.rs](../server/list.rs) is an example of such routes. Call the file inside `waiting`, because it can wait for the disk.
+3. Merge the routes of the topic into the router there. [server/list.rs](../server/list.rs) is an example of such routes. Call the file inside `waiting`, because it can wait for the disk.
 
 To change the tables later, add a step at the end of `steps`. The file remembers how many steps of each topic it has, and the host runs the others when it opens the file. Two rules keep the data of the user:
 
@@ -76,4 +76,4 @@ A note without `topic` means that the file is new or came back from a backup. Th
 
 ## Backups and damage
 
-[safe_file.rs](../safe_file.rs) does this for the list of chats and for this file. The first change of a day makes a backup in `work-backups/`, and the newest 7 stay. On a day without a change there is nothing new to keep. The host renames a damaged file to `work.sqlite.damaged-<time>` and takes the newest good backup, also while it runs. The changes after that backup are lost. The backups are on the same disk, so they do not help against a lost disk.
+[safe_file.rs](../safe_file.rs) does this for the list of chats and for this file. The first change of a day makes a backup in `work-backups/`, and the newest 7 stay. The host also looks each hour: if the newest backup is from an earlier day and changes came after it, it makes one. So a day without a change has a backup only if the day before left something to keep. A damaged file makes no backup. The host renames a damaged file to `work.sqlite.damaged-<time>` and takes the newest good backup, also while it runs. The changes after that backup are lost. The backups are on the same disk, so they do not help against a lost disk.

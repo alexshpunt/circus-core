@@ -95,11 +95,9 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
-    // The topics come with their routes. A file that does not open must not stop the agents.
-    let work = Work::new(folder.join("work.sqlite"), &[], journal.clone());
-    if let Err(error) = work.open() {
-        eprintln!("The file work.sqlite does not open: {error:#}");
-    }
+    // The topics come with their routes.
+    let work = Arc::new(Work::new(folder.join("work.sqlite"), &[], journal.clone()));
+    tokio::spawn(work.keep_safe());
     let host = Arc::new(Host::new(
         known_agents(Some(keepers)).into_iter().map(extend).collect(),
         extensions,
