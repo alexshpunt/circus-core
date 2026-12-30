@@ -258,9 +258,10 @@ const fitTo = (total, parts) => {
 
 /** A Windows without Git has no Bash, and Pi leaves its tool for PowerShell off. Then the agent could run no command. */
 export function useShellThatIsThere(pi, { hasBash, hasPowerShell }) {
+  if (hasBash || !hasPowerShell) return;
   const active = pi.getActiveTools();
   // Without `bash` the user chose the tools, and an older Pi has no `powershell`.
-  if (hasBash || !hasPowerShell || !active.includes('bash')) return;
+  if (!active.includes('bash')) return;
   if (!pi.getAllTools().some(({ name }) => name === 'powershell')) return;
   const others = active.filter(name => name !== 'bash' && name !== 'powershell');
   pi.setActiveTools([...others, 'powershell']);
