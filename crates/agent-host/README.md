@@ -126,6 +126,15 @@ Agents can use six programs without an install by the user, as commands of `hc`.
 - **An update** keeps the old version of a program as long as a process runs from it. A later start of the host removes it.
 - The host installs only on Linux and Windows, x86_64. `programs` in `extensions_off` turns off the commands and the text and, from the next start, the install. `HC_NO_PROGRAMS=1` in the environment of the core turns off only the install.
 
+### Adapters
+
+Codex and Claude Code speak no ACP, so a program stands between them and the host. An adapter of the user in `PATH` comes first. If there is none, the host installs its own one with the same installer as the programs above ([adapters.rs](./src/programs/adapters.rs)).
+
+- **Only for an agent that is there**, because each adapter brings its agent: 170 MB to download and 400 MB on the disk. The host installs it after its start, or when the first chat needs it. That chat waits. After a failure it tells the reason, and the next start of the agent tries again.
+- **The versions are fixed.** [adapters](./src/programs/adapters) has the lists of npm with a hash for each package, and no package runs a script. For a new version, change `package.json`, run `npm install --package-lock-only` next to it, and change the name of the folder in `install.mjs`.
+- **The names** on npm begin with `@agentclientprotocol/`. The packages without it are from other people.
+- **An agent that was installed while the host runs** needs no restart. After `PATH`, the host looks in the folders of the official installers, such as `~/.local/bin` ([platform](./src/platform/mod.rs)).
+
 ### Codemode
 
 With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent works with files and commands only through one tool, `codemode`. A script in it has the functions `read`, `write`, `edit`, `bash`, `tmux` and `lsp` of [Pi Agent IDE](https://github.com/alexshpunt/pi-agent-ide), so the same work goes the same way in each agent. The list is empty at first. Pi does not need it: it has the functions as an extension.

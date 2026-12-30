@@ -1,12 +1,13 @@
 //! Unix sockets, modes of files, symbolic links, signals and the terminal of a program.
 
 use std::{
+    env,
     ffi::OsStr,
     fs::{self, DirBuilder, File, OpenOptions},
     io,
     mem::MaybeUninit,
     os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt, symlink},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub use tokio::net::{
@@ -88,7 +89,23 @@ pub fn is_program(file: &Path) -> bool {
 }
 
 pub fn command(program: impl AsRef<OsStr>) -> Command {
-    Command::new(program)
+    let program = program.as_ref();
+    let is_elsewhere = |name: &&str| !name.contains('/') && find_in(folders_in_path(), name).is_none();
+    let found = program.to_str().filter(is_elsewhere).and_then(|name| find_in(super::folders_of_agents(), name));
+    Command::new(found.as_deref().map_or(program, Path::as_os_str))
+}
+
+/// The program with this name in `PATH`, or where an agent has it.
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    find_in(folders_in_path(), name).or_else(|| find_in(super::folders_of_agents(), name))
+}
+
+fn folders_in_path() -> Vec<PathBuf> {
+    env::split_paths(&env::var_os("PATH").unwrap_or_default()).collect()
+}
+
+fn find_in(folders: Vec<PathBuf>, name: &str) -> Option<PathBuf> {
+    folders.into_iter().map(|folder| folder.join(name)).find(|file| is_program(file))
 }
 
 /// One of the programs that the system brings.

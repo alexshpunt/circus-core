@@ -179,13 +179,16 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 
 /// By itself, Windows finds only `.exe` files. Only our own scripts name Node.js as their program.
 fn find(name: &str) -> Option<PathBuf> {
-    let found = find_in_path(name);
+    let found = find_program(name);
     if name == "node" { node::choose(found, node::FOR_OUR_SCRIPTS) } else { found }
 }
 
-fn find_in_path(name: &str) -> Option<PathBuf> {
+/// The program with this name in `PATH`, or where an agent has it.
+pub fn find_program(name: &str) -> Option<PathBuf> {
     let variable = |name| env::var(name).unwrap_or_default();
-    resolve(name, &variable("PATH"), &variable("PATHEXT"))
+    let folders = env::join_paths(super::folders_of_agents()).unwrap_or_default();
+    let endings = variable("PATHEXT");
+    resolve(name, &variable("PATH"), &endings).or_else(|| resolve(name, folders.to_str()?, &endings))
 }
 
 /// What a script of npm starts.
@@ -215,7 +218,7 @@ fn behind_npm_script(script: &Path) -> Option<Behind> {
     if !is_for_node {
         return None;
     }
-    let of_user = if own_node.is_file() { Some(own_node) } else { find_in_path("node") };
+    let of_user = if own_node.is_file() { Some(own_node) } else { find_program("node") };
     Some(Behind::Node { node: node::choose(of_user, node::FOR_AGENTS)?, script: program })
 }
 

@@ -1,12 +1,14 @@
-// Installs one program for the agents: `node install.mjs <folder> <command>`, where the command is the word after `hc`.
+// Installs one program for the agents: `node install.mjs <folder> <command>`, where the command is the word after `hc`
+// or the name of an adapter.
 // `hc` finds a program in the folder `bin` only after it worked here. A second run continues after a failure.
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
-import { chmod, mkdir, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { setTimeout } from "node:timers/promises";
@@ -18,9 +20,12 @@ const MINUTE = 60_000;
 const IS_WINDOWS = process.platform === "win32";
 
 /** For a new version, change the address, the checksum and the name of the folder. */
-const PROGRAMS = {
+export const PROGRAMS = {
   browser: { folder: "agent-browser-0.45.1", install: installBrowser },
+  // For a new version, change also the lists of the packages in `adapters`.
+  "claude-agent-acp": { folder: "claude-agent-acp-0.120.1", install: installAdapter },
   codemode: { folder: "codemode-0.1.0", install: installCodemode },
+  "codex-acp": { folder: "codex-acp-2.18.0", install: installAdapter },
   desktop: { folder: "desktop-axi-0.1.3", install: installDesktop },
   github: { folder: "gh-axi-0.4.0", install: installGitHub },
   linear: { folder: "linear-axi-0.4.6", install: installLinear },
@@ -90,7 +95,7 @@ export async function install(root, name) {
   // An older Circus installed the same version with another name of the command.
   if (!existsSync(complete) || !existsSync(command)) {
     await mkdir(folder, { recursive: true });
-    await program.install(folder, command);
+    await program.install(folder, command, name);
     await writeFile(complete, "");
   }
   await writeCommand(path.join(root, "bin", commandFile(name)), { start: command });
@@ -119,6 +124,47 @@ async function runningCommands() {
   const processes = (await readdir("/proc").catch(() => [])).filter((name) => /^\d+$/.test(name));
   // A process can end meanwhile.
   return Promise.all(processes.map((id) => readFile(`/proc/${id}/cmdline`, "utf8").catch(() => "")));
+}
+
+/** The adapter brings its agent, so it has 170 MB. npm compares the hash of each package with the list of the host. */
+async function installAdapter(folder, command, name) {
+  const lists = path.join(folder, "../adapters", name);
+  for (const file of ["package.json", "package-lock.json"]) await copyFile(path.join(lists, file), path.join(folder, file));
+  // None of the packages needs a script for its install.
+  const options = ["ci", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier"];
+  await runNpm(options, { cwd: folder, timeout: 20 * MINUTE });
+  await writeCommand(command, { script: path.join(folder, "node_modules/@agentclientprotocol", name, "dist/index.js") });
+  await tryAdapter(command);
+}
+
+/** The npm of this Node.js, because the one of Circus is not in `PATH`. A Linux can have npm in another package. */
+async function runNpm(args, options) {
+  const folder = path.dirname(process.execPath);
+  const own = ["node_modules", "../lib/node_modules"].map((modules) => path.join(folder, modules, "npm/bin/npm-cli.js"));
+  const script = own.find((file) => existsSync(file));
+  if (script) return run(process.execPath, [script, ...args], options);
+  if (IS_WINDOWS) throw new Error(`There is no npm next to ${process.execPath}`);
+  return run("npm", args, options);
+}
+
+/** Says hello as the host does. This needs no login. */
+export async function tryAdapter(command) {
+  const [program, args] = IS_WINDOWS ? [process.execPath, [command]] : [command, []];
+  const adapter = spawn(program, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, timeout: MINUTE });
+  let errors = "";
+  adapter.stderr.on("data", (text) => (errors += text));
+  adapter.stdin.on("error", () => {});
+  const gone = new Promise((resolve) => adapter.on("close", resolve).on("error", (error) => resolve((errors += error.message))));
+  const hello = { protocolVersion: 1, clientCapabilities: {} };
+  adapter.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: hello })}\n`);
+  let works = false;
+  for await (const line of createInterface({ input: adapter.stdout })) {
+    works = line.includes('"protocolVersion"');
+    if (works) break;
+  }
+  adapter.kill();
+  await gone;
+  if (!works) throw new Error(`The adapter does not answer: ${errors}`);
 }
 
 async function installCodemode(folder, command) {

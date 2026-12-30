@@ -111,6 +111,8 @@ impl Connection {
         store: Arc<Store>,
         settings: Arc<SettingsFile>,
     ) -> Result<Arc<Self>> {
+        let name = agent.name.clone();
+        let agent = agent.with_adapter().await.with_context(|| format!("start {name}"))?;
         let log = AgentLog::new(&agent.id, journal);
         let has_dated_replays = agent.protocol == Protocol::PiRpc;
         let recorder = Arc::new(Recorder::new(&agent.id, store.clone(), log.clone(), has_dated_replays));

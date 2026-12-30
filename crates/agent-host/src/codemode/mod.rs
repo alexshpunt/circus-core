@@ -96,6 +96,11 @@ impl Codemode {
         Some(Self { way, agent: command.to_vec(), places: places.clone() })
     }
 
+    /// Asks this command for what only the agent knows.
+    pub fn asking(self, command: &[String]) -> Self {
+        Self { agent: command.to_vec(), ..self }
+    }
+
     /// An agent without tools cannot work, so this fails if the program does not run a script now.
     pub async fn toolset(&self) -> Result<Toolset> {
         let environment = agent_environment();

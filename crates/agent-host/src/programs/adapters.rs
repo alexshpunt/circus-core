@@ -1,0 +1,93 @@
+//! The adapters: programs between the host and an agent that speaks no ACP. One of the user in `PATH` comes first. If
+//! there is none, the host installs its own version, but only for an agent that is there.
+
+use std::{fs, path::Path};
+
+use anyhow::{Context, Result, bail};
+
+use super::{Program, Programs, can_install};
+use crate::platform;
+
+pub(super) const ALL: [Program; 2] = [Program::ClaudeAdapter, Program::CodexAdapter];
+
+/// What npm installs, with the hash of each package.
+struct Packages {
+    list: &'static str,
+    lock: &'static str,
+}
+
+impl Program {
+    /// The agent behind the adapter: its command and its name.
+    const fn agent(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::ClaudeAdapter => Some(("claude", "Claude Code")),
+            Self::CodexAdapter => Some(("codex", "Codex")),
+            _ => None,
+        }
+    }
+
+    const fn packages(self) -> Option<Packages> {
+        match self {
+            Self::ClaudeAdapter => Some(Packages {
+                list: include_str!("adapters/claude-agent-acp/package.json"),
+                lock: include_str!("adapters/claude-agent-acp/package-lock.json"),
+            }),
+            Self::CodexAdapter => Some(Packages {
+                list: include_str!("adapters/codex-acp/package.json"),
+                lock: include_str!("adapters/codex-acp/package-lock.json"),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Whether the user has the agent, but not its adapter.
+    pub(super) fn is_wanted(self) -> bool {
+        let is_there = |name| platform::find_program(name).is_some();
+        self.agent().is_some_and(|(agent, _)| is_there(agent) && !is_there(self.name()))
+    }
+
+    /// Leaves the lists where install.mjs reads them.
+    pub(super) fn write_packages(self, folder: &Path) -> Result<()> {
+        let Some(packages) = self.packages() else { return Ok(()) };
+        let folder = folder.join("adapters").join(self.name());
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("package.json"), packages.list)?;
+        fs::write(folder.join("package-lock.json"), packages.lock)?;
+        Ok(())
+    }
+}
+
+impl Programs {
+    /// The command of an agent as it runs here. It waits for the install of an adapter that is missing, and each call
+    /// after a failure tries again.
+    pub async fn command_of_agent(&self, command: &[String]) -> Result<Vec<String>> {
+        let adapter = command.first().and_then(|name| ALL.into_iter().find(|adapter| adapter.name() == name));
+        let Some(adapter) = adapter.filter(|adapter| platform::find_program(adapter.name()).is_none()) else {
+            return Ok(command.to_vec());
+        };
+        let own = self.command(adapter);
+        if !platform::is_program(&own) {
+            let (agent, name) = adapter.agent().context("an adapter has an agent")?;
+            if platform::find_program(agent).is_none() {
+                bail!("{name} is not installed on this machine");
+            }
+            if !can_install() {
+                bail!("{name} needs {}, and Circus does not install it on this machine", adapter.name());
+            }
+            self.install_adapter(adapter).await.with_context(|| format!("install {} for {name}", adapter.name()))?;
+        }
+        let own = own.to_str().context("the path of the adapter is not UTF-8")?.to_owned();
+        // On Windows it is a script for Node.js.
+        let start = if cfg!(windows) { vec!["node".to_owned(), own] } else { vec![own] };
+        Ok(start.into_iter().chain(command[1..].iter().cloned()).collect())
+    }
+
+    /// The start of the host and the first chat can want the same adapter at the same time.
+    async fn install_adapter(&self, adapter: Program) -> Result<()> {
+        let _one = self.adapters.lock().await;
+        if platform::is_program(&self.command(adapter)) {
+            return Ok(());
+        }
+        self.install_one(adapter).await
+    }
+}

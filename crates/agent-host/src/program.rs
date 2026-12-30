@@ -81,14 +81,14 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     };
     let extend = |agent: AgentSpec| {
         let agent = agent.extended_by(extensions.clone(), &bridge);
-        agent.recording_to(recordings.clone()).with_codemode(&places)
+        agent.recording_to(recordings.clone()).with_codemode(&places).adapted_by(programs.clone())
     };
 
     let settings = Arc::new(SettingsFile::open(&folder.join("settings.json"))?);
     tokio::spawn(packages::keep(Switches::new(extensions.clone(), settings.clone())));
     if !settings.get().extensions_off.iter().any(|name| name == programs::NAME) {
         let known = extensions.clone();
-        tokio::spawn(programs.keep_installed(move || known.read_again()));
+        tokio::spawn(programs.clone().keep_installed(move || known.read_again()));
     }
     let reach = Reach { core: core.to_owned(), host: socket.to_owned() };
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
