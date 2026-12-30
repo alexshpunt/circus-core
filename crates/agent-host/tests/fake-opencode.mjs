@@ -1,7 +1,7 @@
 // Speaks ACP v1 like OpenCode. The text of a prompt chooses what happens:
 //   "finish"  one call and an answer
 //   "ask"     a call that waits for a permission
-//   "exit"    the process ends in the middle of the work
+//   "exit"    the process ends in the middle of the work, after the file `go-on` appears
 //   "away"    one part of the answer, the next one after the file `go-on` appears, then a permission
 // The file `settings` has the variable OPENCODE_CONFIG_CONTENT of the process that opened the last session.
 // A steering message "late" comes when the work is already over.
@@ -38,9 +38,13 @@ function write(text) {
   say("agent", "msg_2", text);
 }
 
+async function untilGoOn() {
+  while (!existsSync(join(folder, "go-on"))) await sleep(LOOK_AGAIN_MS);
+}
+
 async function workAway() {
   write("One ");
-  while (!existsSync(join(folder, "go-on"))) await sleep(LOOK_AGAIN_MS);
+  await untilGoOn();
   write("two ");
   askPermission();
   writeFileSync(join(folder, "went-on"), "");
@@ -112,7 +116,7 @@ const requests = {
     if (text === "finish") finish();
     if (text === "ask") askPermission();
     if (text === "away") workAway();
-    if (text === "exit") setTimeout(() => process.exit(3), 50);
+    if (text === "exit") untilGoOn().then(() => process.exit(3));
   },
   "_session/steering": ({ prompt: [{ text }] }) => {
     if (text !== "late") return { outcome: "injected" };

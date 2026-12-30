@@ -183,6 +183,9 @@ async fn exit_of_the_agent_ends_the_work_with_an_error() {
     let run = open("acp-v1-exit").await;
     prompt(&run, 2, "exit", "follow_up");
     prompt(&run, 3, "finish", "follow_up");
+    // A message that comes after the exit finds no session.
+    run.wait_for(|record| queue(record) == Some(vec!["finish"])).await;
+    std::fs::write(run.folder.join("go-on"), "").unwrap();
 
     let idle = run.wait_until_idle().await;
     assert_eq!(idle["stopReason"], "error");
