@@ -462,11 +462,11 @@ async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
     refused(&second, &["tasks", "edit", number, "--state", "Mine", "--version", &version]);
     let steps = as_parent(&s, &first, &["todo", "done", "1"]);
     assert_eq!((&steps["steps"][0]["state"], &steps["steps"][1]["state"]), (&json!("done"), &json!("next")));
-    let text = s.cmd().env("HC_TERMINAL_ID", &first).args(["tasks", "show"]).output().unwrap();
-    let text = String::from_utf8(text.stdout).unwrap();
-    for part in [number, "Fix the login", "Half", "[x] Look", "[ ] Fix it"] {
-        assert!(text.contains(part), "{part}: {text}");
-    }
+    let own = as_parent(&s, &first, &["tasks", "show"])["task"].take();
+    assert_eq!(
+        (&own["title"], &own["state"], &own["steps"]),
+        (&json!("Fix the login"), &json!("Half"), &json!([1, 2]))
+    );
 
     as_parent(&s, &first, &["agents", "start", "--agent", "pi", "just help"]);
     let names_task = |message: &Value| {
