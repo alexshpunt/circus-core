@@ -102,11 +102,12 @@ async fn next_login_takes_the_place_of_the_former_one() {
 #[tokio::test]
 async fn journal_gets_no_key() {
     let run = start("login-key").await;
-    let params = json!({ "methodId": "key", "_meta": { "api-key": { "apiKey": "key-of-the-user" } } });
+    let key = "key-of-the-user";
+    let params = json!({ "methodId": "key", "_meta": { "api-key": { "apiKey": key } } });
     run.send(1, "auth/login", params);
     assert_eq!(run.answer_to(1).await["result"], json!({}));
 
-    assert_eq!(traces(&run), ["key 23"]);
+    assert_eq!(traces(&run), [format!("key {}", key.len())]);
     let journal = json!(run.records()).to_string();
-    assert!(journal.contains("auth/login") && !journal.contains("key-of-the-user"));
+    assert!(journal.contains("auth/login") && !journal.contains(key));
 }
