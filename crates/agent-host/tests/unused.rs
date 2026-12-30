@@ -58,7 +58,10 @@ fn old_history(path: &Path) -> Store {
         put.execute(params![session, key, position, update(word)]).unwrap();
         let entry = json!({ "text": text(word, number) }).to_string();
         change.execute("INSERT INTO entries VALUES ('fake', ?, ?, ?)", params![session, key, entry]).unwrap();
-        change.execute("INSERT INTO of_an_older_host (text) VALUES (?)", [text(FREED, number)]).unwrap();
+        // The deletion makes an index, which takes a part of the free pages.
+        for _ in 0..3 {
+            change.execute("INSERT INTO of_an_older_host (text) VALUES (?)", [text(FREED, number)]).unwrap();
+        }
     }
     change.commit().unwrap();
     database.execute_batch("DROP TABLE of_an_older_host").unwrap();
