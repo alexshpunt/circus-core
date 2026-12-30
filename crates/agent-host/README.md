@@ -19,7 +19,7 @@ The agents must be installed and logged in. Each session has a process of its ow
 | Pi | `pi --mode rpc` |
 | OpenCode | `opencode acp` |
 
-The core starts the host through your login shell, so the host finds the same programs as you. Everything that it remembers is in the folder `agents` in the state of the core, such as `~/.local/state/herdr-core/default/agents`:
+The core starts the host through your login shell, so the host finds the same programs as you. On Windows it takes the environment of your user account from the registry, as for a new terminal. Everything that it remembers is in the folder `agents` in the state of the core, such as `~/.local/state/herdr-core/default/agents`, or the same folder below `%LOCALAPPDATA%` on Windows:
 
 | Path | Content |
 | --- | --- |
