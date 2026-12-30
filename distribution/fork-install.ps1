@@ -59,10 +59,13 @@ if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue) -or -not (Test-Pat
 if ($env:HC_FORK_RELEASE_BASE) {
     $base = $env:HC_FORK_RELEASE_BASE.TrimEnd('/')
 } else {
-    $release = Invoke-RestMethod 'https://api.github.com/repos/alexshpunt/herdr-core/releases/latest' -Headers @{ 'User-Agent' = 'herdr-core-installer' }
-    if ($release.tag_name -notmatch '^fork-[0-9]+-[0-9]+$') { Fail 'latest release is not a fork build' }
+    # The page and not the API of GitHub: the API allows 60 requests in an hour for all computers behind one address.
+    $latest = curl.exe -fsS -o NUL -w '%{redirect_url}' 'https://github.com/alexshpunt/circus-core/releases/latest'
+    if ($LASTEXITCODE) { Fail 'cannot reach github.com' }
+    if ($latest -notmatch '/tag/(fork-[0-9]+-[0-9]+)$') { Fail 'latest release is not a fork build' }
+    $tag = $Matches[1]
     # Pin both downloads to one release, even if latest changes between requests.
-    $base = "https://github.com/alexshpunt/herdr-core/releases/download/$($release.tag_name)"
+    $base = "https://github.com/alexshpunt/circus-core/releases/download/$tag"
 }
 $name = 'herdr-core-windows-x86_64.zip'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('hc-fork-' + [Guid]::NewGuid().ToString('N'))
