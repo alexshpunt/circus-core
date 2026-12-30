@@ -1,7 +1,12 @@
 //! The end of a helper that its owner needs no more. The agent asks for it with `hc agents close`. The chat of
-//! the helper leaves the windows, and its history stays.
+//! the helper leaves the windows, and its history stays without the pictures of its steps.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    collections::HashSet,
+    sync::Arc,
+    thread::{self, JoinHandle},
+    time::Duration,
+};
 
 use axum::{Json, extract::State};
 use serde::{Deserialize, Serialize};
@@ -11,7 +16,8 @@ use super::{Failure, Host, SessionName};
 use crate::{
     connection::Connection,
     history::{About, ClosedChat, Conversation, Owner},
-    keeper::{Knock, Member},
+    keeper::{Keepers, Knock, Member},
+    list::{Chat, List},
     waiting::waiting,
 };
 
@@ -77,6 +83,7 @@ impl Host {
             keepers.forget(&chat.session).await?;
             let (store, agent, session) = (self.store.clone(), chat.agent.clone(), chat.session.clone());
             waiting(move || store.close(Conversation { agent: &agent, session: &session }, &about)).await?;
+            self.store.empty_pictures_soon();
             self.announce_helper(&chat.agent, &chat.session)?;
         }
         let closed = family.into_iter().map(|Member { chat, terminal, .. }| Closed {
@@ -85,6 +92,29 @@ impl Host {
             terminal,
         });
         Ok(closed.collect())
+    }
+
+    /// Goes on with what the last host left, and once takes the chats that were closed before the history knew of it: all
+    /// that are not in the list and have no terminal.
+    pub fn empty_old_pictures(&self, list: Arc<List>) -> JoinHandle<()> {
+        let (store, sessions) = (self.store.clone(), self.keepers().map(Keepers::sessions));
+        thread::spawn(move || {
+            let work = || {
+                let open = list.chats()?;
+                // A window did not bring its chats yet.
+                if !open.is_empty() {
+                    let running: HashSet<_> = sessions.transpose()?.unwrap_or_default().into_iter().collect();
+                    store.let_old_pictures_go(|of| {
+                        let chat = Chat { agent: of.agent.to_owned(), session: of.session.to_owned() };
+                        open.contains(&chat) || running.contains(of.session)
+                    })?;
+                }
+                store.empty_pictures()
+            };
+            if let Err(error) = work() {
+                eprintln!("The pictures of closed chats are still in the history: {error:#}");
+            }
+        })
     }
 
     /// The user can open a session again that the agent kept. Then the windows show it like any other chat.

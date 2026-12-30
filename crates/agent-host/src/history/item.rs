@@ -270,6 +270,13 @@ impl Item {
         }
     }
 
+    /// Empties each picture in the content, the arguments and the raw output of a call.
+    pub fn drop_pictures(&mut self) {
+        if self.is_call() {
+            drop_pictures(&mut self.update);
+        }
+    }
+
     pub fn is_user_message(&self) -> bool {
         self.update["sessionUpdate"] == "user_message"
     }
@@ -375,6 +382,21 @@ impl Item {
             let duration = end.duration_since(start).as_millis().max(0) as u64;
             add_meta(&mut self.update, DURATION, &duration.into());
         }
+    }
+}
+
+fn drop_pictures(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            if fields.get("type").is_some_and(|kind| kind == "image")
+                && let Some(data) = fields.get_mut("data")
+            {
+                *data = "".into();
+            }
+            fields.values_mut().for_each(drop_pictures);
+        }
+        Value::Array(values) => values.iter_mut().for_each(drop_pictures),
+        _ => {}
     }
 }
 

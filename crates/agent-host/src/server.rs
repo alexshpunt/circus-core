@@ -13,6 +13,7 @@ mod helpers;
 pub mod history;
 mod installs;
 pub mod list;
+pub mod memory;
 pub mod recordings;
 pub mod routines;
 pub mod runs;
@@ -489,6 +490,7 @@ impl From<anyhow::Error> for Failure {
             Some(Why::Missing) => StatusCode::NOT_FOUND,
             Some(Why::Stale) => StatusCode::CONFLICT,
             None if error.is::<Stale>() || error.is::<Kept>() => StatusCode::CONFLICT,
+            None if error.is::<crate::memory::Refused>() => StatusCode::BAD_REQUEST,
             None => StatusCode::BAD_GATEWAY,
         };
         Self { status, message: format!("{error:#}") }

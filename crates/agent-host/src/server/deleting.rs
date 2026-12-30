@@ -39,6 +39,7 @@ pub async fn close(State(host): State<Arc<Host>>, Json(chats): Json<Vec<Deleted>
         let of = waiting(move || store.close(of.conversation(), &about).map(|()| of)).await?;
         host.announce_helper(&of.agent, &of.session)?;
     }
+    host.store.empty_pictures_soon();
     Ok(StatusCode::NO_CONTENT)
 }
 

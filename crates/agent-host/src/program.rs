@@ -27,6 +27,7 @@ use crate::{
     journal::Journal,
     keeper::{self, Door, Keepers},
     list::List,
+    memory::{MEMORY, Memory},
     pi::Recordings,
     platform,
     programs::{self, Programs, System},
@@ -36,10 +37,12 @@ use crate::{
     summaries::SettingsFile,
     tasks::{TASKS, Tasks},
     waiting::waiting,
-    work::Work,
+    work::{Topic, Work},
 };
 
 const USAGE: &str = "usage: host <socket> <folder> <Herdr Core> | keep <folder> <session>";
+/// What the file of the work has in it.
+const TOPICS: &[Topic] = &[CLOWNS, MEMORY, ROUTINES, TASKS];
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 /// In the home of the user, with a folder for each clown.
 const CLOWN_HOMES: &str = ".circus/clowns";
@@ -87,8 +90,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         opencode_plugin: codemode::write_opencode_plugin(folder)?,
         codex_models: path::absolute(folder.join("codex-models.json"))?,
     };
-    // Each topic comes with its routes.
-    let work = Arc::new(Work::new(folder.join("work.sqlite"), &[CLOWNS, ROUTINES, TASKS], journal.clone()));
+    let work = Arc::new(Work::new(folder.join("work.sqlite"), TOPICS, journal.clone()));
     tokio::spawn(work.clone().keep_safe());
     let homes = env::home_dir().context("find the home of the user")?.join(CLOWN_HOMES);
     let clowns = Arc::new(Clowns::new(work.clone(), homes));
@@ -116,7 +118,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
     let list = Arc::new(List::new(folder.join("list.sqlite")));
-    let tasks = Arc::new(Tasks::new(work, list.clone(), store.clone(), Some(keepers.clone())));
+    let tasks = Arc::new(Tasks::new(work.clone(), list.clone(), store.clone(), Some(keepers.clone())));
     tokio::spawn(tasks.clone().follow());
     let host = Arc::new(Host::new(
         known_agents(Some(keepers.clone())).into_iter().map(extend).collect(),
@@ -126,6 +128,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         store.clone(),
         settings,
     ));
+    host.empty_old_pictures(list.clone());
     let answers = host.clone();
     tokio::spawn(async move { answers.answer_door(door).await });
     let listens = host.clone();
@@ -142,8 +145,9 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         .merge(server::clowns::router(clowns.clone(), keepers.clone(), runner.clone()))
         .merge(server::routines::router(clowns, routines, runner.clone(), keepers))
         .merge(server::commands::router(commands))
-        .merge(server::list::router(list.clone(), journal.clone()))
-        .merge(server::history::router(host.clone(), list))
+        .merge(server::list::router(list.clone(), journal.clone(), store.clone()))
+        .merge(server::history::router(host.clone(), list.clone()))
+        .merge(server::memory::router(host.clone(), list, Memory::new(work)))
         .merge(server::tasks::router(tasks))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {

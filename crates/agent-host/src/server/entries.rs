@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use anyhow::Result;
 use axum::{
     Json,
     extract::{Query, State},
@@ -51,11 +52,16 @@ pub async fn add(
     Json(New { to: Wanted { of, kind }, data }): Json<New>,
 ) -> Result<Json<Value>, Failure> {
     host.slot(&of.agent)?;
-    Ok(Json(host.add_entry(of, &kind, data).await?))
+    let kept = waiting(move || host.keep_entry(of.conversation(), &kind, &data)).await?;
+    kept.map(Json).ok_or_else(|| Failure::refused("The chat is closed"))
 }
 
 impl Host {
-    pub(super) async fn add_entry(&self, of: SessionName, kind: &str, data: Value) -> Result<Value, Failure> {
+    /// Nothing if the chat is closed. Waits for the disk.
+    pub(super) fn keep_entry(&self, of: Conversation, kind: &str, data: &Value) -> Result<Option<Value>> {
+        if self.store.is_closed(of)? {
+            return Ok(None);
+        }
         let entry = json!({
             "type": "custom",
             "customType": kind,
@@ -63,22 +69,11 @@ impl Host {
             "timestamp": format!("{:.3}", Timestamp::now()),
             "data": data,
         });
-        let agent = of.agent.clone();
+        self.store.keep_entries(of, std::slice::from_ref(&entry))?;
         let params = json!({ "sessionId": of.session, "entries": [entry] });
-        let (store, new) = (self.store.clone(), entry.clone());
-        let is_kept = waiting(move || {
-            let is_open = !store.is_closed(of.conversation())?;
-            if is_open {
-                store.keep_entries(of.conversation(), &[new])?;
-            }
-            anyhow::Ok(is_open)
-        });
-        if !is_kept.await? {
-            return Err(Failure::refused("The chat is closed"));
-        }
         let message = json!({ "jsonrpc": "2.0", "method": ENTRIES, "params": params });
-        self.journal.append(&Entry { message: Some(message), ..Entry::new(&agent, Direction::Host) })?;
-        Ok(entry)
+        self.journal.append(&Entry { message: Some(message), ..Entry::new(of.agent, Direction::Host) })?;
+        Ok(Some(entry))
     }
 }
 

@@ -20,7 +20,7 @@ use tokio::{
 use super::{
     Frame, Knock, LOST, Order, PROGRAM, Pipe, Record, Report, STOPPED, Size, View, control_line,
     core::Core,
-    files::{SessionFiles, Start, helpers, session_in},
+    files::{SessionFiles, Start, helpers, session_in, started},
     incoming::Incoming,
     keep_command,
     lives::{Holder, Lives},
@@ -209,6 +209,11 @@ impl Keepers {
     /// Remembers who started the session. `owner` is a terminal, because the session in it can change.
     pub fn set_owner(&self, session: &str, owner: Option<&str>) -> Result<()> {
         self.files(session).write_owner(owner.unwrap_or_default()).context("write the owner of the helper")
+    }
+
+    /// The sessions that can still have an agent.
+    pub fn sessions(&self) -> Result<Vec<String>> {
+        started(&self.folder).context("read the sessions")
     }
 
     /// The helpers that work, wait or sleep.

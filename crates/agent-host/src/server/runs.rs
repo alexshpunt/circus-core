@@ -15,7 +15,7 @@ use tokio::{
 };
 
 use super::{
-    Failure, Host, SessionName,
+    Failure, Host,
     closing::CLOSE_LIMIT,
     helpers::{OPEN_LIMIT, set_options},
     titles::set_title,
@@ -366,7 +366,9 @@ impl Runner {
             "started": run.started,
             "ended": run.ended,
         });
-        self.host.add_entry(SessionName { agent, session }, RESULT, data).await?;
+        let host = self.host.clone();
+        // The next message for the model still has the result if the user closed the chat.
+        waiting(move || host.keep_entry(Conversation { agent: &agent, session: &session }, RESULT, &data)).await?;
         Ok(())
     }
 
