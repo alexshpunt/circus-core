@@ -248,6 +248,16 @@ Usage: hc browser [ARGS]...
 The program reads its arguments itself.
 ```
 
+## hc codemode
+
+```text
+Run JavaScript that reads and changes files, runs commands and asks language servers
+
+Usage: hc codemode [ARGS]...
+
+The program reads its arguments itself.
+```
+
 ## hc connect
 
 ```text
