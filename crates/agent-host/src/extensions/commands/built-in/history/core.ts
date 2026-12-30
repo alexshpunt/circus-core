@@ -130,8 +130,9 @@ export default function history(core: Core) {
 /** A length of time counts back from now. A time without a zone is one of this computer. */
 function toTime(text: string): string {
   const length = /^(\d+)([mhdw])$/.exec(text);
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(text);
-  const time = length ? new Date(Date.now() - Number(length[1]) * UNITS[length[2]]) : new Date(day ? `${text}T00:00` : text);
+  const [, day, clock] = /^(\d{4}-\d{2}-\d{2})(T.+)?$/.exec(text) ?? [];
+  // JavaScript reads almost any text as a time, such as 5 as a day in May 2001.
+  const time = length ? new Date(Date.now() - Number(length[1]) * UNITS[length[2]]) : new Date(`${day}${clock ?? "T00:00"}`);
   if (Number.isNaN(time.getTime())) throw refusal(`${text} is no time. Write it as 3d or 2026-12-24T18:30`);
   return time.toISOString();
 }

@@ -16,7 +16,6 @@ use axum::{
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-
 use similar::TextDiff;
 
 use super::{Cancel, Failure, Host};
@@ -231,7 +230,7 @@ impl Shared {
             "chat": self.tell_chat(&reader, &chat)?,
             "versions": brief_versions(&versions),
             "since": version.since,
-            "missing": version.prompt.missing,
+            "missing": version.prompt.missing_names(),
         });
         let texts: Vec<(Kind, String, String)> = match &wanted.since {
             Some(since) => {
@@ -276,7 +275,7 @@ impl Shared {
             Moment::Start => return Ok(&versions[0]),
             Moment::Time(time) => *time,
             Moment::Step(name) => {
-                let id = name.trim_start_matches("#step-").replace(TOLD_PIPE, "|");
+                let id = read_id(name);
                 let id = id.strip_prefix(&format!("{}/{}/", of.agent, of.session));
                 let found = id.map(|id| self.host.store.around(of, id, 0, 0)).transpose()?.flatten();
                 let found = found.ok_or_else(|| Failure::refused(format!("This chat has no step {name}")))?;
@@ -412,7 +411,7 @@ impl Shared {
     }
 
     fn show(&self, wanted: &WantedStep) -> Result<Value, Failure> {
-        let id = wanted.id.trim_start_matches("#step-").replace(TOLD_PIPE, "|");
+        let id = read_id(&wanted.id);
         let mut parts = id.splitn(3, '/');
         let (Some(agent), Some(session), Some(id)) = (parts.next(), parts.next(), parts.next()) else {
             return Err(Failure::refused("The ID of a step is AGENT/CHAT/STEP, as `hc history search` prints it"));
@@ -494,7 +493,7 @@ fn brief_versions(versions: &[PromptVersion]) -> Vec<Value> {
         let changes = older.map(|older| version.prompt.changes_since(&older.prompt)).unwrap_or_default();
         let changed: Vec<_> =
             changes.iter().map(|change| json!({ "kind": change.kind, "name": change.name })).collect();
-        json!({ "since": version.since, "changed": changed, "missing": version.prompt.missing })
+        json!({ "since": version.since, "changed": changed, "missing": version.prompt.missing_names() })
     });
     brief.collect()
 }
@@ -540,6 +539,11 @@ fn whole_text(step: &Step) -> String {
 /// The ID of a step as an agent writes it into a command. The steps of Codex and Pi can have a pipe in their IDs.
 fn told_id(agent: &str, session: &str, step: &str) -> String {
     format!("{agent}/{session}/{step}").replace('|', TOLD_PIPE)
+}
+
+/// Reads what [`told_id`] wrote. An agent can also take the link out of an answer.
+fn read_id(told: &str) -> String {
+    told.trim_start_matches("#step-").replace(TOLD_PIPE, "|")
 }
 
 /// The start of the text in one line.

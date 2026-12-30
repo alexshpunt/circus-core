@@ -101,7 +101,9 @@ impl Core {
             { "kind": "prompt", "name": "rules", "text": rules },
             { "kind": "tools", "name": "bash", "text": "Runs a command" },
         ]);
-        let prompt = serde_json::from_value(json!({ "parts": parts, "missing": ["Skills"] })).unwrap();
+        let prompt =
+            serde_json::from_value(json!({ "parts": parts, "missing": [{ "kind": "skills", "name": "Skills" }] }))
+                .unwrap();
         self.store.keep_prompt(Conversation { agent: "fake", session }, &prompt, &[time.parse().unwrap()]).unwrap();
     }
 

@@ -45,12 +45,20 @@ pub fn read_prompt(path: &Path, session: &str) -> Result<Option<Told>> {
         let value: Option<String> = blob.query_row([hash.as_str()], |row| row.get(0)).optional()?;
         match value {
             Some(value) => add(&mut prompt, name, &serde_json::from_str(&value)?),
-            None => prompt.miss(name),
+            None => prompt.miss(kind_of(name), name),
         }
     }
-    prompt.miss("System prompt of OpenCode");
-    prompt.miss("Tools");
+    prompt.miss(Kind::Prompt, "System prompt of OpenCode");
+    prompt.miss(Kind::Tools, "Tools");
     Ok(Some(Told { prompt, since: None }))
+}
+
+fn kind_of(name: &str) -> Kind {
+    match name {
+        "instructions" => Kind::Files,
+        "skill-guidance" => Kind::Skills,
+        _ => Kind::Prompt,
+    }
 }
 
 fn add(prompt: &mut Prompt, name: &str, value: &Value) {
@@ -114,7 +122,7 @@ mod tests {
         ];
         assert_eq!(parts, expected);
         assert_eq!(prompt.parts[0].text, "Use tabs.");
-        assert_eq!(prompt.missing, ["System prompt of OpenCode", "Tools"]);
+        assert_eq!(prompt.missing_names(), ["System prompt of OpenCode", "Tools"]);
         assert_eq!(since, None);
         assert_eq!(read_prompt(&path, "ses_2").unwrap(), None);
     }

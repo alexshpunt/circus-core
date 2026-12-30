@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 pub use claude::projects_folder as claude_projects;
 pub use codex::sessions_folder as codex_sessions;
 pub use opencode::database as opencode_database;
-pub use prompt::{Change, Prompt, PromptPart, Told};
+pub use prompt::{Change, Missing, Prompt, PromptPart, Told};
 
 /// Pi counts a picture as this many characters too.
 const PICTURE_CHARACTERS: usize = 4800;

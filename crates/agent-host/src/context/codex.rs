@@ -17,7 +17,6 @@ use crate::json_line;
 
 const BASE: &str = "Base prompt";
 const ADDED: &str = "Developer instructions";
-const REMOVED: &str = "This tool is not there any more.";
 /// Only lines with one of these can have a part of the prompt. Most lines are the conversation, and they can be long.
 const WORTH: [&str; 5] =
     ["\"session_meta\"", "\"compacted\"", "\"developer\"", "# AGENTS.md instructions", "<environment_context>"];
@@ -26,6 +25,7 @@ const STATE: &str = "command_sessions";
 /// How Codex tells what changed in the tools that work only in a script.
 const DEFINITIONS: &str = "Use these definitions";
 const REMOVALS: &str = "Listed `Tool:` entries are unavailable";
+const NAMESPACE_REMOVALS: &str = "The following namespaces are no longer available";
 const TOOLS_NOTE: &str = "This is an incremental tools update";
 /// A fork of a fork reads its sources too. No real chain is that long.
 const MAX_SOURCES: usize = 50;
@@ -45,7 +45,7 @@ pub fn read_prompt(folder: &Path, session: &str) -> Result<Option<Told>> {
     }
     for (kind, name) in [(Kind::Prompt, "System prompt"), (Kind::Tools, "Tools")] {
         if prompt.parts.iter().all(|part| part.kind != kind) {
-            prompt.miss(name);
+            prompt.miss(kind, name);
         }
     }
     Ok(Some(Told { prompt, since }))
@@ -155,7 +155,13 @@ impl Reader {
             self.take_definitions(text);
         } else if text.starts_with(REMOVALS) {
             for name in text.lines().filter_map(|line| line.strip_prefix("- Tool: ")) {
-                self.prompt.set(Kind::Tools, name.trim().trim_start_matches("tools."), REMOVED);
+                let name = name.trim().trim_start_matches("tools.");
+                self.remove_tools(|tool| tool == name);
+            }
+        } else if text.starts_with(NAMESPACE_REMOVALS) {
+            for space in text.lines().filter_map(|line| line.strip_prefix("- ")) {
+                let start = format!("{}.", space.trim());
+                self.remove_tools(|tool| tool.starts_with(&start));
             }
         } else if text.starts_with("You are Codex") {
             self.prompt.set(Kind::Prompt, BASE, text);
@@ -171,6 +177,10 @@ impl Reader {
             return text.starts_with(TOOLS_NOTE);
         }
         true
+    }
+
+    fn remove_tools(&mut self, is_removed: impl Fn(&str) -> bool) {
+        self.prompt.parts.retain(|part| part.kind != Kind::Tools || !is_removed(&part.name));
     }
 
     /// Each tool stands below a heading with its name.
