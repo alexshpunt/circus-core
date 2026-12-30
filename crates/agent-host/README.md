@@ -140,7 +140,7 @@ With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent 
 - **A change of the setting** counts from the next start of an agent. The start file of the keeper has the additions, so the next host repeats them for an agent that runs. With other servers in a later request, Claude Code would start its session again.
 - **Before each start of an agent** the host runs a small script with the program. If this fails, the agent keeps its own tools, and the chat gets a notice with the reason.
 - The program tells the chat about each edit and command with [`POST /calls`](#requests). The variable `CODEMODE_CALLS_SOCKET` has the socket.
-- After an update of an agent, run its scenario `codemode`: new names of tools or settings could give the agent its own tools back, or leave it without any.
+- After an update of an agent, run [its scenarios](./scenarios/codemode.mjs) with codemode, `run.mjs claude codemode`: new names of tools or settings could give the agent its own tools back, or leave it without any.
 - The program is only for Linux. On Windows without WSL, `codemode` of `GET /agents` is `false` for all agents.
 
 ### History
@@ -357,7 +357,7 @@ The user can start [terminals of their own](./src/keeper/shells.rs) in a chat. T
 
 ## Scenarios
 
-[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build `herdr-core` first, or name another `hc` with `HC=/path/to/hc`. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core. The scenarios of [helpers.mjs](./scenarios/helpers.mjs) start a core of their own, because the core of the user must not get its commands: `run.mjs codex helpers`.
+[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build `herdr-core` first, or name another `hc` with `HC=/path/to/hc`. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core. The scenarios of [helpers.mjs](./scenarios/helpers.mjs) start a core of their own, because the core of the user must not get its commands: `run.mjs codex helpers`. The ones of [codemode.mjs](./scenarios/codemode.mjs) install [codemode](#codemode) for a host of their own: `run.mjs codex codemode`.
 
 `hc: question` fails for Pi: its question waits in the form of an [extension](#extensions), and the keeper does not see it, so `hc` shows `working`.
 

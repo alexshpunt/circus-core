@@ -73,6 +73,12 @@ export class Host {
     answer.resume();
   }
 
+  async changeSettings(change) {
+    const { settings } = JSON.parse(await text(await this.#ask("GET", "/settings")));
+    const answer = await this.#ask("PUT", "/settings", { ...settings, ...change });
+    answer.resume();
+  }
+
   async stopAgent(agent) {
     const answer = await this.#ask("POST", `/agents/${agent}/stop`);
     answer.resume();

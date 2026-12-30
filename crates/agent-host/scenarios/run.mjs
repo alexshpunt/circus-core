@@ -1,9 +1,10 @@
-// Runs the scenarios with one agent: node crates/agent-host/scenarios/run.mjs codex [helpers] ["short answer" …]
+// Runs the scenarios with one agent: node crates/agent-host/scenarios/run.mjs codex [helpers|codemode] ["short answer" …]
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agents } from "./agents.mjs";
+import { codemodeScenarios, installCodemode } from "./codemode.mjs";
 import { CoreHost } from "./core-host.mjs";
 import { helperScenarios } from "./helpers.mjs";
 import { Host } from "./host.mjs";
@@ -14,9 +15,11 @@ import { terminalScenarios } from "./terminal.mjs";
 const [name, ...wanted] = process.argv.slice(2);
 const agent = agents[name];
 if (!agent) throw new Error(`Choose an agent: ${Object.keys(agents).join(", ")}`);
-const withHelpers = wanted[0] === "helpers";
-if (withHelpers) wanted.shift();
-const scenarios = withHelpers ? helperScenarios : { ...chatScenarios, ...terminalScenarios };
+const special = { helpers: helperScenarios, codemode: codemodeScenarios };
+const set = special[wanted[0]] && wanted.shift();
+const withHelpers = set === "helpers";
+const withCodemode = set === "codemode";
+const scenarios = special[set] ?? { ...chatScenarios, ...terminalScenarios };
 const names = wanted.length ? wanted : Object.keys(scenarios);
 const unknown = names.filter((each) => !scenarios[each]);
 if (unknown.length) throw new Error(`There is no scenario: ${unknown.join(", ")}`);
@@ -30,9 +33,15 @@ for (const [file, content] of Object.entries(agent.files ?? {})) await writeFile
 const host = withHelpers ? new CoreHost() : new Host();
 // Another folder than the one of Herdr Core, which has a host of its own. Short, because the path of a socket has a limit.
 const state = await mkdtemp(join(tmpdir(), "agent-host-"));
-await host.start(state, { PI_CODING_AGENT_SESSION_DIR: join(results, "pi-sessions") });
+if (withCodemode) await installCodemode(join(state, "agents"));
+await host.start(state, {
+  PI_CODING_AGENT_SESSION_DIR: join(results, "pi-sessions"),
+  ...(withCodemode && { HC_NO_PROGRAMS: "1" }),
+});
+if (withCodemode) await host.changeSettings({ codemode_agents: [agent.id] });
 const talk = new Talk(host, agent, folder);
 talk.sessions = join(host.state ?? state, "agents", "sessions");
+talk.programs = join(state, "agents", "programs", "bin");
 talk.answerQuestions();
 
 const parts = [];
