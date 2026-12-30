@@ -139,9 +139,14 @@ impl Member {
         self.process.is_alive()
     }
 
+    /// Whether a session was opened here.
+    pub fn is_open(&self) -> bool {
+        self.state().is_open
+    }
+
     /// Whether the next host can find the process and its session.
     pub fn outlives_host(&self) -> bool {
-        matches!(*self.process, AgentProcess::Kept(_)) && self.state().is_open
+        matches!(*self.process, AgentProcess::Kept(_)) && self.is_open()
     }
 
     /// Leaves the process to the next host, with everything that it does from now on.
