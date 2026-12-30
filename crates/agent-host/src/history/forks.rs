@@ -114,7 +114,7 @@ pub fn delete_cursor(change: &Transaction, of: Conversation, key: &str) -> Resul
     Ok(())
 }
 
-/// The key of the item next to a cursor of the shared part.
+/// The key of the item next to a cursor of the shared part. The stored cursor names the same one.
 pub fn anchor_of(database: &Connection, of: Conversation, cursor: &str) -> Result<Option<String>> {
     let mut query =
         database.prepare_cached("SELECT anchor FROM fork_cursors WHERE agent = ? AND session = ? AND key = ?")?;
@@ -187,7 +187,6 @@ pub fn last_shared(
             else {
                 return Ok(None);
             };
-            let key = anchor_of(database, of, &cursor_key(cursor))?.unwrap_or(key);
             let Some(spot) = spot_of(database, of, &parts, &key)? else {
                 return Ok(None);
             };

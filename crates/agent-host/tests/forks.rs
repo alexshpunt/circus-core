@@ -355,6 +355,10 @@ async fn agent_can_give_the_shared_messages_other_ids() {
     let anchors = agent.recorder.page("f", None).unwrap().updates;
     assert_eq!(anchors[1]["anchor"]["messageId"], "u1", "the window knows only this ID");
 
+    // The agent can offer something else there at any time, and it still uses its own ID.
+    agent.tell("f", &[cursor("y2", "x3")]);
+    agent.fork("f", Some("y2"), "g");
+    assert_eq!(agent.ids("g"), "u1 a1");
     agent.rewind("f", "y2");
     assert_eq!(agent.ids("f"), "u1 y1 a1");
     assert_eq!(agent.ids("s"), "u1 c1 a1 u2 c2 a2");

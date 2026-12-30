@@ -248,7 +248,7 @@ impl Store {
             if is_cursor(&item.key)
                 && let Some(anchor) = forks::anchor_of(&change, of, &item.key)?
             {
-                forks::put_cursor(&change, of, &anchor, item)?;
+                forks::put_cursor(&change, of, &anchor, &item.clone().with_anchor(&anchor))?;
                 continue;
             }
             if parts.len() > 1 && forks::spot_of(&change, of, &parts, &item.key)?.is_some_and(|spot| spot.part > 0) {
