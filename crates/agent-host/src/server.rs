@@ -13,6 +13,7 @@ pub mod history;
 mod installs;
 pub mod list;
 pub mod recordings;
+pub mod tasks;
 mod terminals;
 mod titles;
 
@@ -57,6 +58,7 @@ use crate::{
     platform,
     schema::Schema,
     summaries::{DEFAULT_PROMPT, Settings, SettingsFile},
+    tasks::{Refused, Why},
     work::Stale,
 };
 
@@ -476,7 +478,13 @@ impl Failure {
 
 impl From<anyhow::Error> for Failure {
     fn from(error: anyhow::Error) -> Self {
-        let status = if error.is::<Stale>() { StatusCode::CONFLICT } else { StatusCode::BAD_GATEWAY };
+        let status = match error.downcast_ref::<Refused>().map(|refused| refused.why) {
+            Some(Why::Wrong) => StatusCode::BAD_REQUEST,
+            Some(Why::Missing) => StatusCode::NOT_FOUND,
+            Some(Why::Stale) => StatusCode::CONFLICT,
+            None if error.is::<Stale>() => StatusCode::CONFLICT,
+            None => StatusCode::BAD_GATEWAY,
+        };
         Self { status, message: format!("{error:#}") }
     }
 }
