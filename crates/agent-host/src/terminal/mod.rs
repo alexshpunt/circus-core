@@ -212,7 +212,7 @@ impl Screen {
             }
             "user_message" | "user_message_chunk" if self.title.is_none() => {
                 let text = text_of(&update["content"]);
-                let mut lines = text.lines().map(str::trim);
+                let mut lines = without_tag(&text).lines().map(str::trim);
                 self.title = lines.find(|line| !line.is_empty()).map(shorten);
             }
             _ => {}
@@ -291,6 +291,12 @@ pub fn note(text: &str) {
     write(&format!("{ERASE_LINE}{text}\r\n"));
 }
 
+/// The first message of a helper comes from another agent, in the tag of the core.
+fn without_tag(message: &str) -> &str {
+    let tagged = message.trim().strip_prefix("<hc").and_then(|rest| rest.split_once('>'));
+    tagged.map_or(message, |(_, text)| text.trim_end_matches("</hc>"))
+}
+
 fn shorten(title: impl AsRef<str>) -> String {
     let title = title.as_ref().chars();
     title.filter(|character| !character.is_control()).take(TITLE_LENGTH).collect()
@@ -327,6 +333,20 @@ mod tests {
             });
         }
         told
+    }
+
+    #[test]
+    fn a_chat_without_a_title_is_called_like_its_first_message() {
+        let title_after = |message: &str| {
+            let mut screen = Screen::open("fake", None, mpsc::unbounded_channel().0);
+            let content = json!([{ "type": "text", "text": message }]);
+            screen.show(Sign::Update(json!({ "sessionUpdate": "user_message", "content": content })));
+            screen.title().map(str::to_owned)
+        };
+        assert_eq!(title_after("\nPaint the shop\nand the door").as_deref(), Some("Paint the shop"));
+        let task = "<hc from=\"t7 boss\" reach=\"hc send t7 when done or stuck\">Paint the shop</hc>";
+        assert_eq!(title_after(task).as_deref(), Some("Paint the shop"));
+        assert_eq!(title_after("What does <hc> mean?").as_deref(), Some("What does <hc> mean?"));
     }
 
     #[test]

@@ -84,7 +84,7 @@ For all extensions:
 - A model call that failed because of a used up limit ends with the ACP error `-32003`. Pi passes on only the words of the provider, so the host knows such an error by its words ([limits.rs](./src/pi/limits.rs)).
 - An extension of Pi can write a message in the name of the user, such as Plannotator after an approval. Directly before such a message, the bridge stores a `custom` entry `circus:extension-message` with the time of the message. The message gets `_meta["app.circus/fromExtension"]`. A message without it counts as one of the user.
 - `_app.circus/entries` gives the interface the `custom` entries of the session whose type is in `circus.entries`. The host keeps a copy of them, and the last page of the history has it as `entries`. So the interface has them while the agent sleeps.
-- An extension can also store data in a chat without the agent, so this works for each kind of agent: `POST /entries`. Such an entry has the form of a `custom` entry of Pi, and the interface gets it in the same way. Entries are only added, and they go away when the chat is closed.
+- An extension can also store data in a chat without the agent, so this works for each kind of agent: `POST /entries`. Such an entry has the form of a `custom` entry of Pi, and the interface gets it in the same way. Entries are only added, and a closed chat takes no new ones.
 
 #### Commands of `hc`
 
@@ -179,20 +179,44 @@ Work with more calls than `summaries.part_size` in the settings, 10 at first, al
 
 For a step that the interface knows already, a line comes as an update without `content` and `status`.
 
-`session/delete` does not delete the history yet.
+The history stays, also when an agent [closes its helper](#requests) and after `session/delete`. A closed helper is only out of sight: the windows do not show its chat, and a host that starts later does not bring it back. What its agent still says while it ends goes to the history too.
 
 ### List of projects and chats
 
 All windows and apps on a computer show one list, so the host has it. It asks no other machine for a list: a chat there is a row of this one.
 
-- A row has an `id`, a `kind`, a `parent`, a `position` and `fields`. The host does not know what the kinds and fields mean. It keeps what it does not understand, so an older app does not remove what a newer one wrote.
+- A row has an `id`, a `kind`, a `parent`, a `position` and `fields`. The host understands only [the field `private` of a project](#private-projects). It keeps what it does not understand, so an older app does not remove what a newer one wrote.
 - `identity` is a text that only one row can have, such as the session of a chat. If two windows add the same session, the second one gets the ID of the first row.
 - A part is a value beside the fields, such as a draft or a comment. A window names the `rev` that it began `from`, and a change that came meanwhile stops it. The window then joins the two texts, because only it understands them.
 - Each change is an operation with an ID of the window. The same ID has an effect only once, so a window can send it again after a lost connection.
-- The table `changes` has the values from before each operation: at most 30 days, 5,000 operations and 5 MB. It has no parts, and only the size of a value above 4 KB. A removed row leaves only its ID, so that a window that was away does not add it again.
+- The table `changes` has the values from before each operation: at most 30 days, 5,000 operations and 5 MB. It has no parts, and only the size of a value above 4 KB. A removed row leaves its ID, so that a window that was away does not add it again. It also leaves its parent, its `identity` and `private`, so that the stored conversation of a private project stays closed.
 - `rev` grows with each change. The note `_circus/list_changed` in the journal has only this number, because the journal is no place for texts of the user.
 
 The first operation of a day, each import and each restore make a backup. The newest 7 stay, and an empty list makes none. The host renames a damaged file to `list.sqlite.damaged-<time>` and takes the newest good backup. The list then has the same ID and another `generation`, and each window sends its last copy to `/list/restore`. That adds what is missing and takes what is newer than the backup, but it removes nothing. So a chat that the user removed after the backup can come back.
+
+### Private projects
+
+A project with the field `private: true` closes itself and all that is in it to every agent outside of it. The memory, the search, the copies and each other thing that gives the data of one chat to another one ask [the same check](./src/list/access.rs). A window asks nothing: it shows everything to the user.
+
+```rust
+let caller = Caller::in_terminal(keepers, request.terminal.as_deref());
+let view = list.view(keepers.helpers()?, store.closed_chats()?)?;
+if view.chat(&caller, &chat) == Access::Open { /* it can read this chat */ }
+if view.has_closed_to(&caller) { /* the answer has LEFT_OUT */ }
+```
+
+| Caller | What it reads |
+| --- | --- |
+| `User` | Everything. Only a request of a window is one, never a request that names no caller |
+| `Agent` | Itself, all usual projects, and each private project that it is in, with the usual projects inside. A private project inside that one is closed again. An agent of the project around a private one is outside |
+| `Clown` | The usual projects, and the private ones that the user named. A private project inside another one needs both names |
+| `Unknown` | The usual projects. It is a caller without a terminal, or with a terminal without a chat. A copy that leaves the computer asks as this one |
+
+- Make a new `View` for each request. A chat that moves then follows its new project at once.
+- A helper without a row in the list is where its owner is. A removed chat or project stays where it was.
+- `Access::Unknown` is a no: nothing tells the project of this chat, so it can be a private one. This is so for a chat of another computer and for a chat that was removed before the host kept its place.
+- `has_closed_to` does not depend on what the caller looked for. An answer that says only sometimes that something was left out would tell that a private project has it.
+- It is a rule for `hc` and no wall. An agent with a shell can still open the files of the project and of the host.
 
 ### Agents that outlive the host
 
@@ -323,11 +347,12 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /files/names?path=~/dev/shop` | `{names, cut}`: the files in a folder and in all its folders, for a search. What Git ignores is left out. `cut` tells that there are more than 100,000 |
 | `GET /folders?within=dev` | `{home, folders}`: the home of the user, and the names of the folders in this folder of it |
 | `GET /helpers` | The chats that agents started with `hc agents start`: `[{agent, session, folder, title, owner, with_user}]`. `owner` is `{agent, session}` or `null`. `with_user` tells that the user wrote to the helper, so its owner hears nothing from it. After each start and each change of the owner or of `with_user`, also by a command of an agent, the journal has the note `_circus/helpers_changed` |
-| `POST /helpers` | Starts a helper: `{owner, agent, folder, fork, model, options}` |
+| `POST /helpers` | Starts a helper: `{owner, agent, folder, title, fork, model, options}`. An agent that takes no title starts too, and `untitled_because` in the answer has the reason |
 | `GET /commands` | The commands of the extensions that are on, and the extensions that do not work: `{commands: [{extension, words, usage, description, help}], problems: [{extension, message}]}` |
 | `POST /commands` | Runs one: `{argv, folder, terminal, caller}`, with the words after `hc`. The answer is `{done: {text, json}}`, `{help}`, `{failed: {kind, message, hint}}` or `{unknown: {problems}}`. Status 200 in all cases, because the failure is for the caller of `hc` |
 | `GET /helpers/closed` | The helpers that their owners closed in the last year: `[{agent, session}]`. A window takes these chats away, also one that was closed meanwhile. After each change the journal has the note `_circus/helpers_changed`. A `session/resume` takes the session out of the list |
-| `POST /helpers/closed` | Closes a helper with all helpers under it and deletes their conversations: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
+| `GET /chats/closed` | All closed helpers for the search of the user, the newest first: `[{agent, session, time, title, folder, owner}]`. `title`, `folder` and `owner` are `null` if an older host closed the helper. The other requests about a conversation take such a session like any other, and none of them starts its agent |
+| `POST /helpers/closed` | Closes a helper with all helpers under it and takes their chats away from the windows: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. Their history stays. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
 | `GET /journal` | All lines, the comment `caught up`, then each new line, as server-sent events. The header `last-event-id` continues after a line. The header `circus-journal-first` of the answer is the number from which no line is missing. An interface that comes back with an older `last-event-id` missed lines and has to ask for replays. `?native=false` leaves out the lines with only a raw record, which are most of the journal |
 | `GET /list?after=17` | The [list](#list-of-projects-and-chats), or what changed after this `rev`: `{list, generation, rev, rows, parts, removed, imports}`. `removed` has IDs, and a removed part has the value `null`. With another `list` or `generation` the numbers of the window are not valid |

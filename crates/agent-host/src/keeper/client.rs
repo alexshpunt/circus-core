@@ -33,7 +33,7 @@ use crate::{
     entries::{Entries, Spooled},
     json_line,
     platform::{self, Reader, Writer},
-    process::Output,
+    process::{Output, limit},
 };
 
 const START_LIMIT: Duration = Duration::from_secs(20);
@@ -507,8 +507,8 @@ impl Share {
         let wanted = kilobytes.try_into().expect("the room is small");
         // The last free line can be longer than the rest. If it waited, the buffer of the socket could stay full.
         let is_free = self.free_kilobytes > 0;
-        let limit = if is_free { Duration::ZERO } else { NO_ROOM_LIMIT };
-        if let Ok(room) = timeout(limit, self.room.clone().acquire_many_owned(wanted)).await {
+        let wait = if is_free { Duration::ZERO } else { limit("HC_KEEPER_NO_ROOM_MS", NO_ROOM_LIMIT) };
+        if let Ok(room) = timeout(wait, self.room.clone().acquire_many_owned(wanted)).await {
             return Some(room.expect("nobody closes the room"));
         }
         if !is_free {

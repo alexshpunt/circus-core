@@ -226,14 +226,20 @@ impl Edit<'_> {
         Ok(if gone.is_empty() { skipped("no_row") } else { json!({ "removed": gone }) })
     }
 
-    /// Only the ID stays, so that a window that was away does not add the row again.
+    /// Only the ID stays, so that a window that was away does not add the row again, and the place with the switch
+    /// `private`, so that the stored conversation of a private project stays closed.
     pub fn forget(&self, id: &str) -> Result<()> {
+        self.change.execute(
+            "INSERT OR REPLACE INTO removed (id, rev, parent, identity, private)
+                SELECT id, ?2, parent, identity, kind = 'project' AND COALESCE(fields ->> 'private' = 1, 0)
+                FROM rows WHERE id = ?1",
+            params![id, self.rev],
+        )?;
         for delete in
             ["DELETE FROM rows WHERE id = ?", "DELETE FROM parts WHERE row = ?", "DELETE FROM changes WHERE row = ?"]
         {
             self.change.execute(delete, [id])?;
         }
-        self.change.execute("INSERT OR REPLACE INTO removed (id, rev) VALUES (?, ?)", params![id, self.rev])?;
         Ok(())
     }
 

@@ -63,7 +63,7 @@ Commands:
   last       The last answer of a helper, whole
   claim      Follow an agent that runs already: its stops come to you as messages
   release    Stop following a helper. It works on, for nobody
-  close      Close your helper and all helpers under it for good. Their chats go away from Circus, also after `hc kill`. Only the agents keep their sessions
+  close      Close your helper and all helpers under it for good. Their chats go away from Circus, also after `hc kill`. Their history stays
   give-back  Give a helper back to its owner after a person talked with it
   rename     Give your own chat a title. Only an agent in a chat of Circus can run this
   help       Print this message or the help of the given subcommand(s)
@@ -93,7 +93,7 @@ Options:
 ## hc agents close
 
 ```text
-Close your helper and all helpers under it for good. Their chats go away from Circus, also after `hc kill`. Only the agents keep their sessions
+Close your helper and all helpers under it for good. Their chats go away from Circus, also after `hc kill`. Their history stays
 
 Usage: hc agents close [OPTIONS] <TERMINAL>
 
@@ -210,6 +210,7 @@ Start an agent in a chat of its own and give it a task. When an agent runs this,
 Usage: hc agents start [OPTIONS] <message>
 
 Options:
+  --title <TITLE>       A few words that name its chat for your user. Without it, the chat shows the start of the task
   --profile <NAME>      One of `hc agents profiles`: it sets the agent, the model and the effort. Your own options win
   --agent <AGENT>       claude, codex, opencode or pi (default: the same as yours)
   --fork                Let the helper start with your whole conversation

@@ -86,10 +86,10 @@ async fn an_agent_works_on_through_a_restart_a_crash_and_an_update_of_the_core()
     hosts.push(host);
 
     let core = hc(&exe, &s, &["server", "status"])["pid"].as_u64().unwrap();
-    Command::new("taskkill").args(["/F", "/PID", &core.to_string()]).output().unwrap();
-    wait_until("the next core", || {
-        !alive(core) && at(&exe, &s).args(["server", "status"]).output().unwrap().status.success()
-    });
+    let killed = Command::new("taskkill").args(["/F", "/PID", &core.to_string()]).output().unwrap();
+    assert!(killed.status.success(), "{killed:?}");
+    wait_until("the end of the core", || !alive(core));
+    wait_until("the next core", || at(&exe, &s).args(["server", "status"]).output().unwrap().status.success());
     let (again, host) = asked_again(&exe, &s, &session).await;
     assert_eq!(again, asked, "after a crash");
     hosts.push(host);

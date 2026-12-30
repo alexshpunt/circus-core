@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{Context, Error, Result};
 use jiff::Timestamp;
-use rusqlite::{Connection, ErrorCode, OptionalExtension, backup::Backup, params};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior, backup::Backup, params};
 use uuid::Uuid;
 
 /// An older host can use the file too, so a new version only adds tables and columns.
@@ -54,6 +54,12 @@ const TABLES: &str = "
         PRIMARY KEY (import, old)
     ) STRICT;
 ";
+/// What a removed row was. An older host writes only its ID, and then these are empty.
+const REMOVED_COLUMNS: &str = "
+    ALTER TABLE removed ADD COLUMN parent TEXT;
+    ALTER TABLE removed ADD COLUMN identity TEXT;
+    ALTER TABLE removed ADD COLUMN private INTEGER;
+";
 const WAIT_FOR_LOCK: Duration = Duration::from_secs(5);
 const KEPT_BACKUPS: usize = 7;
 /// The lost changes after a backup had numbers too. The next ones are at least so much higher.
@@ -74,6 +80,18 @@ pub fn is_damage(error: &Error) -> bool {
 
 /// Opens the list. Without a good file it takes the newest good backup, or it begins an empty list.
 pub fn open(path: &Path) -> Result<Connection> {
+    let mut database = open_any(path)?;
+    // Another host can do the same now.
+    let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let find = "SELECT 1 FROM pragma_table_info('removed') WHERE name = 'private'";
+    if change.query_row(find, [], |_| Ok(())).optional()?.is_none() {
+        change.execute_batch(REMOVED_COLUMNS)?;
+    }
+    change.commit()?;
+    Ok(database)
+}
+
+fn open_any(path: &Path) -> Result<Connection> {
     match examine(path)? {
         State::Good(database) => return Ok(database),
         State::Damaged => set_aside(path)?,
