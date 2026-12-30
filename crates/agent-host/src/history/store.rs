@@ -1,7 +1,7 @@
 //! The file with the conversations. It belongs to the machine with the project, as the agents do.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    item::{Item, Role},
-    merge::{merge, tell_again},
+    forks::{self, FORKS_TABLES, Last, Part, Spot},
+    item::{Item, Role, is_cursor},
+    merge::{Place, merge, tell_again},
     rewind::{cursor_key, removed},
     told::{Outline, Told},
 };
@@ -210,19 +211,49 @@ impl Store {
     }
 
     pub fn find(&self, of: Conversation, key: &str) -> Result<Option<Item>> {
-        let text: Option<String> = self
-            .database()
-            .prepare_cached("SELECT item FROM items WHERE agent = ? AND session = ? AND key = ?")?
-            .query_row(params![of.agent, of.session, key], |row| row.get(0))
-            .optional()?;
-        text.map(|text| read(key.to_owned(), &text)).transpose()
+        forks::find(&self.database(), of, key)
     }
 
-    /// Writes items. New ones stand at the end.
+    /// What a new fork of the conversation shares with it. `cursor` is the place of the fork, or the end.
+    pub fn last_shared(&self, of: Conversation, cursor: Option<&str>, is_working: bool) -> Result<Option<Last>> {
+        forks::last_shared(&self.database(), of, cursor, is_working)
+    }
+
+    /// Remembers what a new fork shares with its source.
+    pub fn link(&self, fork: Conversation, last: &Last) -> Result<()> {
+        let mut database = self.database();
+        let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        forks::link(&change, fork, last)?;
+        Ok(change.commit()?)
+    }
+
+    /// Writes what only we know about an item. A shared one is still in the source, and it is the same for all.
+    pub fn save_known(&self, of: Conversation, item: &Item) -> Result<()> {
+        let database = self.database();
+        let parts = forks::parts(&database, of)?;
+        if let Some(Spot { part, .. }) = forks::spot_of(&database, of, &parts, &item.key)? {
+            database
+                .prepare_cached("UPDATE items SET item = ?4 WHERE agent = ?1 AND session = ?2 AND key = ?3")?
+                .execute(params![of.agent, parts[part].session, item.key, item.update.to_string()])?;
+        }
+        Ok(())
+    }
+
+    /// Writes items. New ones stand at the end. A shared one belongs to the source, so it stays as it is.
     pub fn save(&self, of: Conversation, items: &[Item]) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let parts = forks::parts(&change, of)?;
         for item in items {
+            if is_cursor(&item.key)
+                && let Some(anchor) = forks::anchor_of(&change, of, &item.key)?
+            {
+                forks::put_cursor(&change, of, &anchor, &item.clone().with_anchor(&anchor))?;
+                continue;
+            }
+            if parts.len() > 1 && forks::spot_of(&change, of, &parts, &item.key)?.is_some_and(|spot| spot.part > 0) {
+                continue;
+            }
             change
                 .prepare_cached(
                     "INSERT INTO items (agent, session, key, item, position)
@@ -241,69 +272,8 @@ impl Store {
     pub fn merge(&self, of: Conversation, told: &Told, now: Option<&str>) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if now.is_some() {
-            take_back_cursors(&change, of, told.outlines())?;
-        }
-        let settled = &told.outlines()[..settled_part(told.outlines())];
-        let mut start = 1;
-        let mut known = 0;
-        if now.is_some()
-            && let Some((key, position)) = mark(&change, of)?
-            && let Some(marked) = told.outlines().iter().position(|item| item.key == key)
-        {
-            // What the agent offers at a cursor can change at any time.
-            let first = told.outlines()[..marked].iter().enumerate();
-            for (index, _) in first.filter(|(_, item)| item.anchor.is_some()) {
-                let cursor = told.read(index)?;
-                change
-                    .prepare_cached(
-                        "UPDATE items SET item = ?4 WHERE agent = ?1 AND session = ?2 AND key = ?3 AND item != ?4",
-                    )?
-                    .execute(params![of.agent, of.session, cursor.key, cursor.update.to_string()])?;
-            }
-            start = position;
-            known = marked;
-        }
-        let (stored, positions): (Vec<_>, Vec<_>) = outlines_from(&change, of, start)?.into_iter().unzip();
-        let merged = merge(&stored, &told.outlines()[known..]);
-        // Without a new item each one keeps its position.
-        let has_new = merged.len() != stored.len();
-        // An item without a time happened after the one before it. Nobody knows more about it.
-        let mut last_time = now.map(Value::from);
-        for (index, place) in merged.iter().enumerate() {
-            let position = if has_new { start + index as i64 } else { positions[index] };
-            let old = place.stored.map(|index| &stored[index]);
-            let told = place.told.map(|index| told.read(known + index)).transpose()?;
-            let changed = match (told, old) {
-                (Some(item), Some(old)) => tell_again(item, &item_with(&change, of, &old.key)?),
-                (told, _) => told,
-            };
-            let Some(mut item) = changed else {
-                let old = old.expect("each place has an item");
-                if last_time.is_some() && old.time.is_some() {
-                    last_time = Some(old.time_text.clone());
-                }
-                if has_new {
-                    change
-                        .prepare_cached(
-                            "UPDATE items SET position = ?4
-                            WHERE agent = ?1 AND session = ?2 AND key = ?3 AND position != ?4",
-                        )?
-                        .execute(params![of.agent, of.session, old.key, position])?;
-                }
-                continue;
-            };
-            if let Some(last_time) = &mut last_time {
-                if item.time().is_some() {
-                    last_time.clone_from(&item.update["_meta"][TIME]);
-                } else {
-                    item.begin_at(last_time);
-                }
-            }
-            put(&change, of, &item, position)?;
-        }
-        if now.is_some() {
-            set_mark(&change, of, settled)?;
+        while let Some(gap) = merge_into(&change, of, told, now)? {
+            forks::take_over(&change, of, gap)?;
         }
         Ok(change.commit()?)
     }
@@ -312,27 +282,46 @@ impl Store {
     pub fn rewind(&self, of: Conversation, cursor: &str) -> Result<HashSet<String>> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let anchor: Option<String> = change
-            .prepare_cached("SELECT item FROM items WHERE agent = ? AND session = ? AND key = ?")?
-            .query_row(params![of.agent, of.session, cursor_key(cursor)], |row| row.get(0))
-            .optional()?;
-        let Some(anchor) =
-            anchor.map(|text| read(cursor_key(cursor), &text)).transpose()?.and_then(|item| item.anchor())
-        else {
+        let parts = forks::parts(&change, of)?;
+        let key = cursor_key(cursor);
+        let Some(anchor) = forks::find(&change, of, &key)?.and_then(|cursor| cursor.anchor()) else {
             return Ok(HashSet::new());
         };
-        let start: Option<i64> = change
-            .prepare_cached("SELECT MIN(position) FROM items WHERE agent = ? AND session = ? AND key IN (?, ?)")?
-            .query_row(params![of.agent, of.session, anchor.key, cursor_key(cursor)], |row| row.get(0))?;
-        let items: Vec<_> =
-            outlines_from(&change, of, start.unwrap_or_default())?.into_iter().map(|(item, _)| item).collect();
+        let Some(place) = forks::spot_of(&change, of, &parts, &anchor.key)? else {
+            return Ok(HashSet::new());
+        };
+        let end = if anchor.is_before { place } else { Spot { position: place.position + 1, ..place } };
+        // A cursor can stand before the item next to it.
+        let start = match forks::spot_of(&change, of, &parts, &key)? {
+            _ if place.part > 0 => i64::MIN,
+            Some(cursor) => place.position.min(cursor.position),
+            None => place.position,
+        };
+        let own = outlines_from(&change, of, start)?;
+        let shared = if place.part > 0 { forks::shared(&change, of, &parts)? } else { Vec::new() };
+        let cursors = forks::cursors(&change, of)?.into_values().flatten().map(|cursor| Outline::of(&cursor));
+        let first_lost = own.iter().find(|(item, position)| item.anchor.is_none() && *position >= end.position);
+        let first_lost = if place.part > 0 { Some(i64::MIN) } else { first_lost.map(|(_, position)| *position) };
+        let items: Vec<_> = shared
+            .into_iter()
+            .map(|(item, _)| item)
+            .chain(own.into_iter().map(|(item, _)| item))
+            .chain(cursors)
+            .collect();
         let Some(removed) = removed(&items, cursor) else {
             return Ok(HashSet::new());
         };
+        if let Some(first_lost) = first_lost {
+            forks::save_forks(&change, of, first_lost)?;
+        }
         for key in &removed {
             change
                 .prepare_cached("DELETE FROM items WHERE agent = ? AND session = ? AND key = ?")?
                 .execute(params![of.agent, of.session, key])?;
+            forks::delete_cursor(&change, of, key)?;
+        }
+        if place.part > 0 {
+            forks::set_last(&change, of, forks::last_before(&change, of, &parts, end)?.as_ref())?;
         }
         let first = items.iter().find(|item| item.anchor.is_none() && removed.contains(&item.key));
         if let Some(time) = first.and_then(|item| item.time) {
@@ -463,30 +452,41 @@ impl Store {
             None => (entries_of(&database, of)?, transcripts_of(&database, of)?),
             Some(_) => Default::default(),
         };
+        let parts = forks::parts(&database, of)?;
+        let mut cursors = forks::cursors(&database, of)?;
+        let end = match before {
+            None => Some(Spot::END),
+            Some(key) => forks::spot_of(&database, of, &parts, key)?,
+        };
         let mut query = database.prepare_cached(
             "SELECT key, item FROM items
-            WHERE agent = ?1 AND session = ?2 AND (?3 IS NULL OR position < (
-                SELECT position FROM items WHERE agent = ?1 AND session = ?2 AND key = ?3
-            ))
+            WHERE agent = ?1 AND session = ?2 AND position <= ?3 AND position < ?4
+                AND (?5 OR key NOT GLOB 'cursorId/*')
             ORDER BY position DESC",
         )?;
-        let mut rows = query.query(params![of.agent, of.session, before])?;
 
         let mut updates = Vec::new();
         let mut start = None;
         let mut is_complete = false;
-        while let Some(row) = rows.next()? {
-            if is_complete {
-                // There is one more, so the last item is not the first of the conversation.
-                updates.reverse();
-                return Ok(Page { updates, before: start, entries, transcripts });
+        for (end, (index, Part { session, until })) in
+            end.iter().flat_map(|end| parts.iter().enumerate().skip(end.part).map(move |part| (end, part)))
+        {
+            let mut rows = query.query(params![of.agent, session, until, end.end_in(index), index == 0])?;
+            while let Some(row) = rows.next()? {
+                if is_complete {
+                    // There is one more, so the last item is not the first of the conversation.
+                    updates.reverse();
+                    return Ok(Page { updates, before: start, entries, transcripts });
+                }
+                let mut item = read(row.get(0)?, &row.get::<_, String>(1)?)?;
+                item.empty_tool_pictures();
+                let next_to = cursors.remove(&item.key).unwrap_or_default();
+                updates.extend(next_to.into_iter().rev().map(|cursor| cursor.update));
+                let count = updates.len() + 1;
+                is_complete = count >= PAGE_ITEMS && item.is_user_message() || count >= MAX_PAGE_ITEMS;
+                updates.push(item.update);
+                start = Some(item.key);
             }
-            let mut item = read(row.get(0)?, &row.get::<_, String>(1)?)?;
-            item.empty_tool_pictures();
-            let count = updates.len() + 1;
-            is_complete = count >= PAGE_ITEMS && item.is_user_message() || count >= MAX_PAGE_ITEMS;
-            updates.push(item.update);
-            start = Some(item.key);
         }
         updates.reverse();
         Ok(Page { updates, before: None, entries, transcripts })
@@ -494,20 +494,40 @@ impl Store {
 
     /// The items from the one with this key to the end, or all.
     pub fn since(&self, of: Conversation, start: Option<&str>) -> Result<Vec<Item>> {
-        let rows: Vec<(String, String)> = {
+        let mut rows: Vec<(String, String)> = Vec::new();
+        let mut cursors = {
             let database = self.database();
+            let parts = forks::parts(&database, of)?;
+            let start = match start {
+                None => Spot { part: parts.len() - 1, position: i64::MIN },
+                Some(key) => match forks::spot_of(&database, of, &parts, key)? {
+                    Some(start) => start,
+                    None => return Ok(Vec::new()),
+                },
+            };
             let mut query = database.prepare_cached(
                 "SELECT key, item FROM items
-                WHERE agent = ?1 AND session = ?2 AND (?3 IS NULL OR position >= (
-                    SELECT position FROM items WHERE agent = ?1 AND session = ?2 AND key = ?3
-                ))
+                WHERE agent = ?1 AND session = ?2 AND position <= ?3 AND position >= ?4
+                    AND (?5 OR key NOT GLOB 'cursorId/*')
                 ORDER BY position",
             )?;
-            let rows = query.query_map(params![of.agent, of.session, start], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            rows.collect::<rusqlite::Result<_>>()?
+            for (index, Part { session, until }) in parts.iter().enumerate().take(start.part + 1).rev() {
+                let from = if index == start.part { start.position } else { i64::MIN };
+                let found = query.query_map(params![of.agent, session, until, from, index == 0], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?;
+                rows.extend(found.collect::<rusqlite::Result<Vec<_>>>()?);
+            }
+            forks::cursors(&database, of)?
         };
         // Other conversations can use the file while this one is read.
-        rows.into_iter().map(|(key, text)| read(key, &text)).collect()
+        let mut items = Vec::new();
+        for (key, text) in rows {
+            let next_to = cursors.remove(&key).unwrap_or_default();
+            items.push(read(key, &text)?);
+            items.extend(next_to);
+        }
+        Ok(items)
     }
 
     /// The messages of the agent that have a code block of this language, and each message of the user after the
@@ -515,18 +535,28 @@ impl Store {
     /// The search is by text, so a language that only begins with this name counts too.
     pub fn blocks(&self, of: Conversation, language: &Name) -> Result<Vec<Message>> {
         let database = self.database();
-        let answers = items_with(&database, of, &format!("blocks_{language}"), &format!("```{language}"), 0)?;
-        let answers: Vec<_> = answers.into_iter().filter(|(_, item)| item.role() == Role::Reply).collect();
-        let Some((first, _)) = answers.first() else {
-            return Ok(Vec::new());
-        };
-        let replies = items_with(&database, of, "user_messages", r#""sessionUpdate":"user_message""#, *first)?;
-        let from_core = core_messages(&database, of)?;
-        let is_from_user = |item: &Item| !item.is_from_extension() && !from_core.contains(item.text().trim());
-        let replies = replies.into_iter().filter(|(_, item)| is_from_user(item));
-        let mut found: Vec<_> = answers.into_iter().chain(replies).collect();
-        found.sort_by_key(|(position, _)| *position);
-        Ok(found.into_iter().map(|(_, item)| Message::from(item)).collect())
+        let mut messages = Vec::new();
+        for Part { session, until } in forks::parts(&database, of)?.iter().rev() {
+            let of = Conversation { session, ..of };
+            let is_here = |(position, _): &(i64, Item)| position <= until;
+            let answers =
+                items_with(&database, of, &format!("blocks_{language}"), &format!("```{language}"), i64::MIN)?;
+            let answers: Vec<_> =
+                answers.into_iter().filter(is_here).filter(|(_, item)| item.role() == Role::Reply).collect();
+            let start = match answers.first() {
+                _ if !messages.is_empty() => i64::MIN,
+                Some((first, _)) => *first,
+                None => continue,
+            };
+            let replies = items_with(&database, of, "user_messages", r#""sessionUpdate":"user_message""#, start)?;
+            let from_core = core_messages(&database, of)?;
+            let is_from_user = |item: &Item| !item.is_from_extension() && !from_core.contains(item.text().trim());
+            let replies = replies.into_iter().filter(is_here).filter(|(_, item)| is_from_user(item));
+            let mut found: Vec<_> = answers.into_iter().chain(replies).collect();
+            found.sort_by_key(|(position, _)| *position);
+            messages.extend(found.into_iter().map(|(_, item)| Message::from(item)));
+        }
+        Ok(messages)
     }
 
     /// Keeps the messages that wait in the host. Without content nothing waits.
@@ -611,7 +641,146 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(CLOSED_CHATS_TABLE)?;
     database.execute_batch(DONE_TABLE)?;
     database.execute_batch(WAITING_TABLE)?;
+    database.execute_batch(FORKS_TABLES)?;
     Ok(database)
+}
+
+/// Returns the place where a fork has something that its source does not have. Then nothing changed, and the fork needs
+/// its own copy of what follows this place.
+fn merge_into(change: &Transaction, of: Conversation, told: &Told, now: Option<&str>) -> Result<Option<Spot>> {
+    if now.is_some() {
+        take_back_cursors(change, of, told.outlines())?;
+    }
+    let settled = &told.outlines()[..settled_part(told.outlines())];
+    let told_keys: HashSet<_> = told.outlines().iter().map(|item| item.key.as_str()).collect();
+    let mut offered = HashMap::new();
+    for (anchor, cursor) in forks::cursors(change, of)?
+        .into_iter()
+        .flat_map(|(anchor, cursors)| cursors.into_iter().map(move |cursor| (anchor.clone(), cursor)))
+    {
+        if told_keys.contains(cursor.key.as_str()) {
+            offered.insert(cursor.key, anchor);
+        } else {
+            forks::delete_cursor(change, of, &cursor.key)?;
+        }
+    }
+    let mut start = 1;
+    let mut known = 0;
+    let mut marked_at = None;
+    if now.is_some()
+        && let Some((key, position)) = mark(change, of)?
+        && let Some(marked) = told.outlines().iter().position(|item| item.key == key)
+    {
+        // What the agent offers at a cursor can change at any time.
+        let first = told.outlines()[..marked].iter().enumerate();
+        for (index, _) in first.filter(|(_, item)| item.anchor.is_some()) {
+            let cursor = told.read(index)?;
+            if let Some(anchor) = offered.get(&cursor.key) {
+                forks::put_cursor(change, of, anchor, &cursor.with_anchor(anchor))?;
+                continue;
+            }
+            change
+                .prepare_cached(
+                    "UPDATE items SET item = ?4 WHERE agent = ?1 AND session = ?2 AND key = ?3 AND item != ?4",
+                )?
+                .execute(params![of.agent, of.session, cursor.key, cursor.update.to_string()])?;
+        }
+        start = position;
+        known = marked;
+        marked_at = Some(position);
+    }
+    // Nothing before the mark changed, so the shared part is not necessary there.
+    let shared = match marked_at {
+        Some(_) => Vec::new(),
+        None => forks::shared(change, of, &forks::parts(change, of)?)?,
+    };
+    let (mut stored, spots): (Vec<_>, Vec<_>) = shared.into_iter().unzip();
+    let mut positions = Vec::new();
+    for (item, position) in outlines_from(change, of, marked_at.unwrap_or(i64::MIN))? {
+        stored.push(item);
+        positions.push(position);
+    }
+    let outlines = &told.outlines()[known..];
+    let mut merged = merge(&stored, outlines);
+    let is_shared = |place: &Place| place.stored.is_some_and(|index| index < spots.len());
+    if let Some(index) = first_after_gap(&merged, outlines, is_shared) {
+        return Ok(Some(spots[index]));
+    }
+    // The agent names the items next to its cursors by its own IDs.
+    let names: HashMap<_, _> = merged
+        .iter()
+        .filter(|place| is_shared(place))
+        .filter_map(|place| Some((outlines[place.told.or(place.twin)?].key.as_str(), place.stored?)))
+        .collect();
+    let mut cursors = Vec::new();
+    merged.retain(|place| {
+        let (None, Some(index)) = (place.stored, place.told) else {
+            return !is_shared(place);
+        };
+        let Some(anchor) = &outlines[index].anchor else {
+            return true;
+        };
+        let shared = names.get(anchor.key.as_str()).map(|stored_at| stored[*stored_at].key.clone());
+        let next_to = shared.or_else(|| offered.get(&outlines[index].key).cloned());
+        let is_own = next_to.is_none();
+        cursors.extend(next_to.map(|next_to| (index, next_to)));
+        is_own
+    });
+    for (index, anchor) in cursors {
+        forks::put_cursor(change, of, &anchor, &told.read(known + index)?.with_anchor(&anchor))?;
+    }
+    // Without a new item each one keeps its position.
+    let has_new = merged.len() != positions.len();
+    // An item without a time happened after the one before it. Nobody knows more about it.
+    let last_shared = spots.len().checked_sub(1).map(|index| &stored[index]).filter(|item| item.time.is_some());
+    let mut last_time = now.map(|now| last_shared.map_or_else(|| now.into(), |item| item.time_text.clone()));
+    for (index, place) in merged.iter().enumerate() {
+        let position = if has_new { start + index as i64 } else { positions[index] };
+        let old = place.stored.map(|index| &stored[index]);
+        let told = place.told.map(|index| told.read(known + index)).transpose()?;
+        let changed = match (told, old) {
+            (Some(item), Some(old)) => {
+                tell_again(item, &item_of(change, of, &old.key)?.context("each stored item is in the file")?)
+            }
+            (told, _) => told,
+        };
+        let Some(mut item) = changed else {
+            let old = old.expect("each place has an item");
+            if last_time.is_some() && old.time.is_some() {
+                last_time = Some(old.time_text.clone());
+            }
+            if has_new {
+                change
+                    .prepare_cached(
+                        "UPDATE items SET position = ?4
+                        WHERE agent = ?1 AND session = ?2 AND key = ?3 AND position != ?4",
+                    )?
+                    .execute(params![of.agent, of.session, old.key, position])?;
+            }
+            continue;
+        };
+        if let Some(last_time) = &mut last_time {
+            if item.time().is_some() {
+                last_time.clone_from(&item.update["_meta"][TIME]);
+            } else {
+                item.begin_at(last_time);
+            }
+        }
+        put(change, of, &item, position)?;
+    }
+    if now.is_some() {
+        set_mark(change, of, settled)?;
+    }
+    Ok(None)
+}
+
+/// The first shared item after something new that the agent told between the shared items.
+fn first_after_gap(merged: &[Place], told: &[Outline], is_shared: impl Fn(&Place) -> bool) -> Option<usize> {
+    let is_new = |place: &Place| place.stored.is_none() && place.told.is_some_and(|index| told[index].anchor.is_none());
+    let is_told = |place: &Place| is_shared(place) && (place.told.is_some() || place.twin.is_some());
+    let last_told = merged.iter().rposition(is_told)?;
+    let gap = merged[..last_told].iter().position(is_new)?;
+    merged[gap..].iter().find(|place| is_shared(place))?.stored
 }
 
 /// The items after this position whose JSON has the text, with their positions. The first search for a text reads the
@@ -717,10 +886,11 @@ fn set_mark(change: &Transaction, of: Conversation, settled: &[Outline]) -> Resu
     Ok(())
 }
 
-fn item_with(change: &Transaction, of: Conversation, key: &str) -> Result<Item> {
-    let mut query = change.prepare_cached("SELECT item FROM items WHERE agent = ? AND session = ? AND key = ?")?;
-    let text: String = query.query_row(params![of.agent, of.session, key], |row| row.get(0))?;
-    read(key.to_owned(), &text)
+/// Only an item that this session has itself.
+pub(super) fn item_of(database: &Connection, of: Conversation, key: &str) -> Result<Option<Item>> {
+    let mut query = database.prepare_cached("SELECT item FROM items WHERE agent = ? AND session = ? AND key = ?")?;
+    let text: Option<String> = query.query_row(params![of.agent, of.session, key], |row| row.get(0)).optional()?;
+    text.map(|text| read(key.to_owned(), &text)).transpose()
 }
 
 /// The items from this position on, with their positions.
@@ -971,5 +1141,70 @@ mod tests {
         let stored = store.since(CHAT, None).unwrap();
         assert_eq!(stored.iter().map(Item::id).collect::<Vec<_>>(), ["1", "2", "3", "4", "5", "6", "7"]);
         assert_eq!(stored, expected);
+    }
+
+    const FORK: Conversation = Conversation { session: "f", ..CHAT };
+
+    /// A fork of the conversation with these items.
+    fn forked(shared: &[Item]) -> Store {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.save(CHAT, shared).unwrap();
+        store.link(FORK, &store.last_shared(CHAT, None, false).unwrap().unwrap()).unwrap();
+        store
+    }
+
+    #[test]
+    fn pages_of_a_fork_go_on_in_its_source() {
+        let items: Vec<_> = (0..750)
+            .map(|number| match number % 100 {
+                0 => message("user_message", number),
+                _ => message("agent_message", number),
+            })
+            .collect();
+        for shared in [350, 500, 749] {
+            let store = forked(&items[..shared]);
+            store.save(FORK, &items[shared..]).unwrap();
+            store.save(CHAT, &[message("user_message", 1000)]).unwrap();
+
+            let mut told = Vec::new();
+            let mut before = None;
+            loop {
+                let page = store.page(FORK, before.as_deref()).unwrap();
+                told.splice(..0, page.updates);
+                before = page.before;
+                if before.is_none() {
+                    break;
+                }
+            }
+            assert!(told.iter().eq(items.iter().map(|item| &item.update)), "{shared}");
+            let since = store.since(FORK, Some(&items[300].key)).unwrap();
+            assert!(since == items[300..], "{shared}");
+        }
+    }
+
+    #[test]
+    fn blocks_of_a_fork_come_from_both_parts() {
+        let block = |number: usize| {
+            let mut item = message("agent_message", number);
+            item.update["content"][0]["text"] = "```notes\nA\n```".into();
+            item
+        };
+        let user = |number| message("user_message", number);
+        let store = forked(&[user(1), block(2), user(3)]);
+        store.save(CHAT, &[block(4)]).unwrap();
+        store.save(FORK, &[user(5), block(6)]).unwrap();
+        let notes = Name::try_from("notes".to_owned()).unwrap();
+        let ids: Vec<_> = store.blocks(FORK, &notes).unwrap().into_iter().map(|message| message.id).collect();
+        assert_eq!(ids, ["2", "3", "5", "6"]);
+    }
+
+    #[test]
+    fn what_only_we_know_about_a_shared_item_goes_to_the_source() {
+        let mut item = message("agent_message", 1);
+        let store = forked(std::slice::from_ref(&item));
+        item.update["_meta"]["known"] = true.into();
+        store.save_known(FORK, &item).unwrap();
+        assert_eq!(store.since(CHAT, None).unwrap(), std::slice::from_ref(&item));
+        assert_eq!(store.since(FORK, None).unwrap(), [item]);
     }
 }

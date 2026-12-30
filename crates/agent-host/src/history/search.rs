@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    Store,
+    Conversation, Store,
+    forks::{self, Part, Spot},
     item::{Item, Role},
     store::{core_messages, read},
 };
@@ -175,38 +176,52 @@ fn look_in(
     is_cancelled: &AtomicBool,
 ) -> Result<Found> {
     let mut found = Found { agent: agent.clone(), session: session.clone(), count: 0, places: 0, hits: Vec::new() };
-    let from_core = core_messages(database, super::Conversation { agent, session })?;
+    let of = Conversation { agent, session };
+    let parts = forks::parts(database, of)?;
+    let end = match before {
+        None => Some(Spot::END),
+        Some(key) => forks::spot_of(database, of, &parts, key)?,
+    };
+    let Some(end) = end else {
+        return Ok(found);
+    };
     // SQLite takes the index only for a query with the same condition.
     let only = if search.steps { "" } else { ONLY_MESSAGES };
     let mut query = database.prepare_cached(&format!(
         "SELECT key, item FROM items
-        WHERE agent = ?1 AND session = ?2 AND (?3 IS NULL OR position < (
-            SELECT position FROM items WHERE agent = ?1 AND session = ?2 AND key = ?3
-        )) {only}
+        WHERE agent = ?1 AND session = ?2 AND position <= ?3 AND position < ?4 {only}
         ORDER BY position DESC"
     ))?;
-    let mut rows = query.query(params![agent, session, before])?;
-    while let Some(row) = rows.next()? {
-        if is_cancelled.load(Relaxed) {
+    // A source that is searched too shows what it shares, also what it shares with its own source.
+    let is_searched = |session: &str| search.sessions.iter().any(|of| of.agent == *agent && of.session == session);
+    for (index, Part { session, until }) in parts.iter().enumerate().skip(end.part) {
+        if index > 0 && is_searched(session) {
             break;
         }
-        let (key, json) = (row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
-        if !key.starts_with("messageId/") && !words.can_be_in(json) {
-            continue;
-        }
-        let item = read(key.to_owned(), json)?;
-        let Some((from, text)) = text_of(&item, &from_core) else {
-            continue;
-        };
-        let is_wanted = if from == Writer::Step { search.steps } else { search.messages };
-        if !is_wanted || !words.are_in(&text) {
-            continue;
-        }
-        found.count += 1;
-        found.places += words.any.find_iter(&text).count();
-        if found.hits.len() < search.limit {
-            let time = item.update["_meta"][TIME].clone();
-            found.hits.push(Hit { id: item.id().to_owned(), from, quote: words.quote(&text), time });
+        let from_core = core_messages(database, Conversation { agent, session })?;
+        let mut rows = query.query(params![agent, session, until, end.end_in(index)])?;
+        while let Some(row) = rows.next()? {
+            if is_cancelled.load(Relaxed) {
+                return Ok(found);
+            }
+            let (key, json) = (row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
+            if !key.starts_with("messageId/") && !words.can_be_in(json) {
+                continue;
+            }
+            let item = read(key.to_owned(), json)?;
+            let Some((from, text)) = text_of(&item, &from_core) else {
+                continue;
+            };
+            let is_wanted = if from == Writer::Step { search.steps } else { search.messages };
+            if !is_wanted || !words.are_in(&text) {
+                continue;
+            }
+            found.count += 1;
+            found.places += words.any.find_iter(&text).count();
+            if found.hits.len() < search.limit {
+                let time = item.update["_meta"][TIME].clone();
+                found.hits.push(Hit { id: item.id().to_owned(), from, quote: words.quote(&text), time });
+            }
         }
     }
     Ok(found)
