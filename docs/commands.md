@@ -705,6 +705,133 @@ Options:
   -h, --help  Print help
 ```
 
+## hc memory add
+
+```text
+Store what other chats of your project need later, such as a decision or a lesson. Search first: a record that exists needs a correction. Your user sees it in the chat and can undo it
+
+Usage: hc memory add [OPTIONS] <name>
+
+Options:
+  --catalog <NAME>  The catalog. `hc memory ls` shows them
+  --about <TEXT>    What belongs into the catalog, in one line. A new catalog needs it
+  --summary <TEXT>  What the record says, in one line. Other agents decide by it if they read the record
+  --kind <KIND>     fact, reading, episode, decision, lesson (default for a new record: fact)
+  --date <DAY>      The day that the record is about, as 2026-12-24 (default for a new record: today)
+  --text <TEXT>     The details in Markdown, with the reason and the source. [[m12]] is a link to a record
+  --file <FILE>     Take the text from this file
+  --personal        Store it in the personal memory of your user
+  --json            JSON output even in a terminal
+  --help            Print help
+```
+
+## hc memory catalog
+
+```text
+Give a catalog of your project another name or description
+
+Usage: hc memory catalog [OPTIONS] <catalog>
+
+Options:
+  --name <TEXT>   Another name
+  --about <TEXT>  What belongs into it, in one line
+  --personal      A catalog of the personal memory of your user
+  --json          JSON output even in a terminal
+  --help          Print help
+```
+
+## hc memory delete
+
+```text
+Delete a record that is wrong or has no use any more. It can be undone
+
+Usage: hc memory delete [OPTIONS] <id>
+
+Options:
+  --version <N>  Required: the version that you read
+  --json         JSON output even in a terminal
+  --help         Print help
+```
+
+## hc memory edit
+
+```text
+Correct a record or move it to another catalog. What you leave out stays as it is
+
+Usage: hc memory edit [OPTIONS] <id>
+
+Options:
+  --version <N>     Required: the version that you read
+  --name <TEXT>     Another name
+  --catalog <NAME>  The catalog. `hc memory ls` shows them
+  --about <TEXT>    What belongs into the catalog, in one line. A new catalog needs it
+  --summary <TEXT>  What the record says, in one line. Other agents decide by it if they read the record
+  --kind <KIND>     fact, reading, episode, decision, lesson (default for a new record: fact)
+  --date <DAY>      The day that the record is about, as 2026-12-24 (default for a new record: today)
+  --text <TEXT>     The details in Markdown, with the reason and the source. [[m12]] is a link to a record
+  --file <FILE>     Take the text from this file
+  --to <PLACE>      Move it to the personal memory or to your own project: personal or project
+  --json            JSON output even in a terminal
+  --help            Print help
+```
+
+## hc memory ls
+
+```text
+List the catalogs of the memory with what belongs into them, or the records of one catalog
+
+Usage: hc memory ls [OPTIONS] [catalog]
+
+Options:
+  --project <NAME>  Only this project
+  --personal        Only the personal memory of your user
+  --json            JSON output even in a terminal
+  --help            Print help
+```
+
+## hc memory search
+
+```text
+Find what agents and your user stored about a subject, in all projects that you can read. A record needs only one of the words, and the best ones come first
+
+Usage: hc memory search [OPTIONS] <words...>
+
+Options:
+  --project <NAME>  Only this project
+  --personal        Only the personal memory of your user
+  --limit <N>       How many records to print (default: 10, at most 100)
+  --json            JSON output even in a terminal
+  --help            Print help
+```
+
+## hc memory show
+
+```text
+Read a record with its links, its source and the version that a change of it needs
+
+Usage: hc memory show [OPTIONS] <id>
+
+Options:
+  --page <N>     The next page of a long text
+  --history      Also who changed it, and when
+  --version <N>  An older version of it, as --history shows it
+  --json         JSON output even in a terminal
+  --help         Print help
+```
+
+## hc memory undo
+
+```text
+Take back the last change of a record, also a deletion
+
+Usage: hc memory undo [OPTIONS] <id>
+
+Options:
+  --version <N>  Required: the version that this change made
+  --json         JSON output even in a terminal
+  --help         Print help
+```
+
 ## hc process
 
 ```text
