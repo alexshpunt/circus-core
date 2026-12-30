@@ -13,7 +13,7 @@ import { setTimeout } from "node:timers/promises";
 // The installer reads the home folder when it loads.
 const home = mkdtempSync(join(tmpdir(), "circus-home-"));
 process.env[process.platform === "win32" ? "USERPROFILE" : "HOME"] = home;
-const { download, installChrome, removeOthers, writeCommand } = await import("../src/programs/install.mjs");
+const { PROGRAMS, download, installChrome, removeOthers, tryAdapter, writeCommand } = await import("../src/programs/install.mjs");
 test.after(() => rmSync(home, { recursive: true }));
 
 test("a file with another checksum does not stay, and a good one is not downloaded again", async (t) => {
@@ -35,6 +35,35 @@ test("a file with another checksum does not stay, and a good one is not download
   assert.equal(readFileSync(await download(good, folder), "utf8"), "program");
   await download(good, folder);
   assert.equal(requests, 2);
+});
+
+test("the lists of an adapter have its version and a hash for each package, and no package runs a script", () => {
+  for (const name of ["claude-agent-acp", "codex-acp"]) {
+    const list = (file) => JSON.parse(readFileSync(new URL(`../src/programs/adapters/${name}/${file}`, import.meta.url), "utf8"));
+    const wanted = list("package.json").dependencies[`@agentclientprotocol/${name}`];
+    assert.equal(PROGRAMS[name].folder, `${name}-${wanted}`);
+    const { "": _, ...packages } = list("package-lock.json").packages;
+    assert.equal(packages[`node_modules/@agentclientprotocol/${name}`].version, wanted);
+    for (const [place, { integrity, hasInstallScript }] of Object.entries(packages)) {
+      assert.match(integrity ?? "", /^sha512-/, place);
+      assert.ok(!hasInstallScript, place);
+    }
+  }
+});
+
+test("an adapter works only when it answers, and it is gone after the try", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "circus-install-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const adapter = async (name, source) => {
+    const script = join(folder, `${name}.mjs`);
+    writeFileSync(script, source);
+    const command = join(folder, process.platform === "win32" ? `${name}-command.mjs` : name);
+    await writeCommand(command, { script });
+    return command;
+  };
+  const answers = 'process.stdin.on("data", () => console.log(JSON.stringify({ id: 1, result: { protocolVersion: 1 } })));';
+  await tryAdapter(await adapter("good", answers));
+  await assert.rejects(tryAdapter(await adapter("bad", 'console.error("no space"); process.exit(1);')), /no space/);
 });
 
 test("a server that fails for a moment does not stop an install, and a missing file does at once", async (t) => {

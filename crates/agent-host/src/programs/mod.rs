@@ -1,6 +1,9 @@
 //! The programs that each agent of Circus can use without an install, as commands of `hc`: `hc browser`, `hc desktop`,
 //! `hc github`, `hc linear`, `hc websearch` and `hc codemode`. The host installs them after its start, in the background, and always
-//! runs its own versions. The built-in extension `programs` adds the commands.
+//! runs its own versions. The built-in extension `programs` adds the commands. [`adapters`] are not for the agents, but
+//! they come from the same installer.
+
+mod adapters;
 
 use std::{
     collections::BTreeMap,
@@ -12,7 +15,10 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use tokio::time::{sleep, timeout};
+use tokio::{
+    sync::Mutex,
+    time::{sleep, timeout},
+};
 
 use crate::{extensions::Extension, name::Name, platform, process::agent_environment};
 
@@ -34,8 +40,10 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(24 * 60 * 60);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Program {
     Browser,
+    ClaudeAdapter,
     /// The tool of [`crate::codemode`], also as a command.
     Codemode,
+    CodexAdapter,
     Desktop,
     GitHub,
     Linear,
@@ -53,14 +61,18 @@ pub enum System {
 pub struct Programs {
     folder: PathBuf,
     system: System,
+    /// Only one install of an adapter runs at a time.
+    adapters: Mutex<()>,
 }
 
 impl Program {
-    /// The word after `hc`.
+    /// The word after `hc`, or the command of an adapter.
     const fn name(self) -> &'static str {
         match self {
             Self::Browser => "browser",
+            Self::ClaudeAdapter => "claude-agent-acp",
             Self::Codemode => "codemode",
+            Self::CodexAdapter => "codex-acp",
             Self::Desktop => "desktop",
             Self::GitHub => "github",
             Self::Linear => "linear",
@@ -77,7 +89,7 @@ impl Program {
     const fn instructions(self) -> Option<&'static str> {
         let text = match self {
             // An agent has it as a tool or works with its own tools.
-            Self::Codemode => return None,
+            Self::Codemode | Self::ClaudeAdapter | Self::CodexAdapter => return None,
             Self::Browser => {
                 "- `hc browser` is for web pages, also those of a local server: it opens a page in a browser of its own, reads it, clicks, types and takes screenshots. Before the first use, run `hc browser skills get core`. It is the program agent-browser: where its texts say `agent-browser`, write `hc browser`. Your chat has its own session already, so leave out `--session`, also where its texts want it: a name from `session id` can be the same for two chats."
             }
@@ -125,7 +137,7 @@ impl System {
 impl Programs {
     /// `folder` is the one of the host.
     pub fn new(folder: &Path, system: System) -> Self {
-        Self { folder: folder.join("programs"), system }
+        Self { folder: folder.join("programs"), system, adapters: Mutex::default() }
     }
 
     /// Tells the agents about the programs that are really there. Nothing if there are none.
@@ -169,14 +181,18 @@ impl Programs {
 
     async fn install(&self, changed: &impl Fn()) -> bool {
         let mut all = true;
-        for program in self.system.programs() {
-            let result = self.install_one(program).await;
+        let adapters = adapters::ALL.into_iter().filter(|adapter| adapter.is_wanted());
+        for program in adapters.chain(self.system.programs()) {
+            let result = {
+                let _one = if adapters::ALL.contains(&program) { Some(self.adapters.lock().await) } else { None };
+                self.install_one(program).await
+            };
             if let Err(error) = &result {
                 all = false;
-                eprintln!("Cannot install hc {} for the agents: {error:#}", program.name());
+                eprintln!("Cannot install {} for the agents: {error:#}", program.name());
             }
             if let Err(error) = self.note(program, result.err()) {
-                eprintln!("Cannot note the state of hc {}: {error:#}", program.name());
+                eprintln!("Cannot note the state of {}: {error:#}", program.name());
             }
             changed();
         }
@@ -188,6 +204,7 @@ impl Programs {
         fs::create_dir_all(&self.folder).with_context(context)?;
         let script = self.folder.join("install.mjs");
         fs::write(&script, INSTALLER).with_context(context)?;
+        program.write_packages(&self.folder).with_context(context)?;
         let mut installer = platform::separate(&mut platform::command("node"))
             .arg(&script)
             .arg(&self.folder)

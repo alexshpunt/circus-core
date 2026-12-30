@@ -73,6 +73,37 @@ async fn one_failed_install_leaves_its_reason_and_does_not_stop_the_others() {
     assert_eq!(fs::read_to_string(bin.join("browser.failed")).unwrap(), "no space");
 }
 
+/// The user has `claude` only where its installer puts it, and the first install fails.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_agent_gets_its_adapter_only_when_it_is_there_and_the_user_has_none() {
+    let folder = Folder::new("programs-adapter");
+    let (own, home) = (folder.0.join("own"), folder.0.join("home"));
+    add(&own.join("node"), &NODE.replace("[ \"$3\" = browser ]", "mkdir \"$2/failed\" 2>/dev/null"));
+    // SAFETY: nextest gives each test a process of its own, and no other thread reads the environment now.
+    unsafe {
+        env::set_var("PATH", format!("{}:/usr/bin:/bin", own.display()));
+        env::set_var("HOME", &home);
+    }
+    let programs = Programs::new(&folder.0, System::Other);
+    let command = |parts: &[&str]| parts.iter().map(|part| (*part).to_owned()).collect::<Vec<_>>();
+    let claude = command(&["claude-agent-acp", "--some"]);
+
+    assert_eq!(programs.command_of_agent(&command(&["pi", "--mode", "rpc"])).await.unwrap()[0], "pi");
+    let error = programs.command_of_agent(&claude).await.unwrap_err();
+    assert_eq!(error.to_string(), "Claude Code is not installed on this machine");
+
+    add(&home.join(".local/bin/claude"), "#!/bin/sh\n");
+    let error = programs.command_of_agent(&claude).await.unwrap_err();
+    assert_eq!(format!("{error:#}"), "install claude-agent-acp for Claude Code: no space");
+    let adapter = folder.0.join("programs/bin/claude-agent-acp");
+    assert_eq!(programs.command_of_agent(&claude).await.unwrap(), [adapter.to_str().unwrap(), "--some"]);
+    assert!(folder.0.join("programs/adapters/claude-agent-acp/package-lock.json").is_file());
+
+    add(&own.join("claude-agent-acp"), "#!/bin/sh\n");
+    assert_eq!(programs.command_of_agent(&claude).await.unwrap(), claude);
+}
+
 #[test]
 fn the_tests_of_the_installer_pass() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/install.test.mjs");

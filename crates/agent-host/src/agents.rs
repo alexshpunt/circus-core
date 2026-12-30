@@ -1,7 +1,11 @@
 //! The agents that the host can start.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
+use anyhow::Result;
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::{
@@ -11,6 +15,7 @@ use crate::{
     keeper::Keepers,
     pi::Recordings,
     process::{Environment, agent_environment},
+    programs::Programs,
 };
 
 /// The protocol that the process of the agent speaks.
@@ -74,6 +79,9 @@ pub struct AgentSpec {
     /// Answers one question and keeps no session, for [`crate::summaries`]. Empty if the agent cannot do this.
     #[serde(skip)]
     pub ask_once: Vec<String>,
+    /// Has the adapter of an agent if the user has none. Without it, the command runs as it is.
+    #[serde(skip)]
+    pub programs: Option<Arc<Programs>>,
     /// The interface learns only whether the agent can work with it.
     #[serde(serialize_with = "is_there")]
     pub codemode: Option<Codemode>,
@@ -95,6 +103,7 @@ impl AgentSpec {
             recordings: None,
             context: None,
             ask_once: Vec::new(),
+            programs: None,
             codemode: None,
         }
     }
@@ -136,6 +145,19 @@ impl AgentSpec {
 
     pub fn with_codemode(self, places: &Places) -> Self {
         Self { codemode: Codemode::for_agent(&self.id, &self.command, places), ..self }
+    }
+
+    pub fn adapted_by(self, programs: Arc<Programs>) -> Self {
+        Self { programs: Some(programs), ..self }
+    }
+
+    /// The same agent with a command that is on this machine. It can wait for an install.
+    pub async fn with_adapter(mut self) -> Result<Self> {
+        if let Some(programs) = &self.programs {
+            self.command = programs.command_of_agent(&self.command).await?;
+            self.codemode = self.codemode.map(|codemode| codemode.asking(&self.command));
+        }
+        Ok(self)
     }
 
     pub fn kept_by(self, keepers: Option<Keepers>) -> Self {
