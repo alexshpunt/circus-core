@@ -267,9 +267,9 @@ impl Translator {
     }
 
     /// Marks the place before the oldest user message without a cursor. A fork from there names the stored entry.
-    pub fn cursor(&mut self, entry: &Value) -> Option<Value> {
+    pub fn cursor(&mut self, entry: Option<&str>) -> Option<Value> {
         let message = self.without_cursor.pop_front()?;
-        let id = entry["id"].as_str()?;
+        let id = entry?;
         self.cursors.push((id.to_owned(), id.to_owned()));
         let capabilities = if self.rewinds { json!({ "fork": {}, "rewind": {} }) } else { json!({ "fork": {} }) };
         Some(json!({

@@ -28,6 +28,8 @@ pub const FOLDER: &str = "app.circus/folder";
 
 /// Whether the session takes audio now. It counts more than `session.prompt.audio`, which stands for all sessions.
 pub const AUDIO: &str = "app.circus/audio";
+/// In a `usage_update`: a subscription pays the model that the session uses now.
+pub const SUBSCRIPTION: &str = "app.circus/subscription";
 
 /// What ACP does not tell about a terminal in the background. Its presence tells it from the terminal of a call.
 pub const BACKGROUND: &str = "app.circus/background";
