@@ -5,6 +5,7 @@ mod common;
 use std::{
     fs,
     net::SocketAddr,
+    path::Path,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -337,6 +338,8 @@ async fn a_run_goes_on_in_the_next_host() {
     let id = circus.add("Tea", QUESTION, json!({})).await;
     circus.run(&id).await;
     let run = circus.until(&id, 1, "waiting").await;
+    let instructions = Path::new(circus.clown["folder"].as_str().unwrap()).join("instructions");
+    fs::remove_file(&instructions).unwrap();
     circus.restart().await;
     // The window opens the chat again too.
     let params = json!({ "sessionId": run["session"], "cwd": circus.clown["folder"], "mcpServers": [] });
@@ -347,6 +350,8 @@ async fn a_run_goes_on_in_the_next_host() {
             record["message"]["id"] == "open" && record["message"]["result"].is_object()
         })
         .await;
+    let instructions = fs::read_to_string(instructions).unwrap();
+    assert!(instructions.contains("Your name is"), "a run knows its clown: {instructions}");
     circus.say(&run["session"], "say<<Tea it is.>>").await;
     assert_eq!(circus.until(&id, 1, "done").await["text"], "Tea it is.");
     assert_eq!(circus.rows(1).await, ["Tea it is."]);
