@@ -185,14 +185,38 @@ The history stays, also when an agent [closes its helper](#requests) and after `
 
 All windows and apps on a computer show one list, so the host has it. It asks no other machine for a list: a chat there is a row of this one.
 
-- A row has an `id`, a `kind`, a `parent`, a `position` and `fields`. The host does not know what the kinds and fields mean. It keeps what it does not understand, so an older app does not remove what a newer one wrote.
+- A row has an `id`, a `kind`, a `parent`, a `position` and `fields`. The host understands only [the field `private` of a project](#private-projects). It keeps what it does not understand, so an older app does not remove what a newer one wrote.
 - `identity` is a text that only one row can have, such as the session of a chat. If two windows add the same session, the second one gets the ID of the first row.
 - A part is a value beside the fields, such as a draft or a comment. A window names the `rev` that it began `from`, and a change that came meanwhile stops it. The window then joins the two texts, because only it understands them.
 - Each change is an operation with an ID of the window. The same ID has an effect only once, so a window can send it again after a lost connection.
-- The table `changes` has the values from before each operation: at most 30 days, 5,000 operations and 5 MB. It has no parts, and only the size of a value above 4 KB. A removed row leaves only its ID, so that a window that was away does not add it again.
+- The table `changes` has the values from before each operation: at most 30 days, 5,000 operations and 5 MB. It has no parts, and only the size of a value above 4 KB. A removed row leaves its ID, so that a window that was away does not add it again. It also leaves its parent, its `identity` and `private`, so that the stored conversation of a private project stays closed.
 - `rev` grows with each change. The note `_circus/list_changed` in the journal has only this number, because the journal is no place for texts of the user.
 
 The first operation of a day, each import and each restore make a backup. The newest 7 stay, and an empty list makes none. The host renames a damaged file to `list.sqlite.damaged-<time>` and takes the newest good backup. The list then has the same ID and another `generation`, and each window sends its last copy to `/list/restore`. That adds what is missing and takes what is newer than the backup, but it removes nothing. So a chat that the user removed after the backup can come back.
+
+### Private projects
+
+A project with the field `private: true` closes itself and all that is in it to every agent outside of it. The memory, the search, the copies and each other thing that gives the data of one chat to another one ask [the same check](./src/list/access.rs). A window asks nothing: it shows everything to the user.
+
+```rust
+let caller = Caller::in_terminal(keepers, request.terminal.as_deref());
+let view = list.view(keepers.helpers()?, store.closed_chats()?)?;
+if view.chat(&caller, &chat) == Access::Open { /* it can read this chat */ }
+if view.has_closed_to(&caller) { /* the answer has LEFT_OUT */ }
+```
+
+| Caller | What it reads |
+| --- | --- |
+| `User` | Everything. Only a request of a window is one, never a request that names no caller |
+| `Agent` | Itself, all usual projects, and each private project that it is in, with the usual projects inside. A private project inside that one is closed again. An agent of the project around a private one is outside |
+| `Clown` | The usual projects, and the private ones that the user named. A private project inside another one needs both names |
+| `Unknown` | The usual projects. It is a caller without a terminal, or with a terminal without a chat. A copy that leaves the computer asks as this one |
+
+- Make a new `View` for each request. A chat that moves then follows its new project at once.
+- A helper without a row in the list is where its owner is. A removed chat or project stays where it was.
+- `Access::Unknown` is a no: nothing tells the project of this chat, so it can be a private one. This is so for a chat of another computer and for a chat that was removed before the host kept its place.
+- `has_closed_to` does not depend on what the caller looked for. An answer that says only sometimes that something was left out would tell that a private project has it.
+- It is a rule for `hc` and no wall. An agent with a shell can still open the files of the project and of the host.
 
 ### Agents that outlive the host
 
