@@ -232,8 +232,9 @@ export function useShellThatIsThere(pi, { hasBash, hasPowerShell }) {
 }
 
 async function shellsOfPi(folder) {
-  // Only Pi can load this name, and only an extension that runs in it.
-  const { SettingsManager, getPowerShellConfig, getShellConfig } = await import('@earendil-works/pi-coding-agent');
+  // Only an extension that runs in Pi can load this name. An older Pi has another one, and then its tools stay.
+  const pi = await import('@earendil-works/pi-coding-agent').catch(() => ({}));
+  const { SettingsManager, getPowerShellConfig, getShellConfig } = pi;
   const isThere = find => {
     try {
       return !!find();
