@@ -19,6 +19,8 @@ The agents must be installed and logged in. Each session has a process of its ow
 | Pi | `pi --mode rpc` |
 | OpenCode | `opencode acp` |
 
+On a Windows without Git, Pi finds no Bash. Then [the bridge](./src/extensions/bridge.js) gives the agent the tool `powershell` of Pi in place of `bash`. It changes no settings, and it changes nothing if Bash is there or if you chose the tools yourself.
+
 The core starts the host through your login shell, so the host finds the same programs as you. On Windows it takes the environment of your user account from the registry, as for a new terminal. Everything that it remembers is in the folder `agents` in the state of the core, such as `~/.local/state/herdr-core/default/agents`, or the same folder below `%LOCALAPPDATA%` on Windows:
 
 | Path | Content |
