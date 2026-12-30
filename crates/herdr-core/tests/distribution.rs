@@ -47,11 +47,11 @@ fn archive() -> PathBuf {
     if cfg!(target_os = "linux") {
         assert!(Command::new("strip").arg("--strip-debug").arg(&program).status().unwrap().success());
     }
-    let part = dir.join("part.tar.gz");
-    assert!(
-        Command::new("tar").arg("-czf").arg(&part).arg("-C").arg(&dir).arg("herdr-core").status().unwrap().success()
-    );
-    std::fs::rename(part, &packed).unwrap();
+    // The other tests wait for this, so it packs fast and not small.
+    let tar = dir.join("part.tar");
+    assert!(Command::new("tar").arg("-cf").arg(&tar).arg("-C").arg(&dir).arg("herdr-core").status().unwrap().success());
+    assert!(Command::new("gzip").arg("-1").arg(&tar).status().unwrap().success());
+    std::fs::rename(dir.join("part.tar.gz"), &packed).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
     packed
 }
