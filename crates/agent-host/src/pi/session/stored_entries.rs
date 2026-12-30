@@ -174,6 +174,9 @@ impl Session {
         let stored = self.rpc.read_entries(since.as_deref(), None).await?;
         let outlines = stored.outlines().await?;
         let mut state = self.state();
+        if state.has_ended {
+            return Ok(());
+        }
         // Another request for them can be faster.
         let is_known = |outline: &Outline| state.last_entry.is_some() && outline.id == state.last_entry;
         let known = outlines.iter().position(is_known).map_or(0, |known| known + 1);
