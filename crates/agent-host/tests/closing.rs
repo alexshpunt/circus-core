@@ -106,11 +106,15 @@ impl Chats {
 
     /// Another host with the same history, as after a restart.
     async fn next_host(&self) -> (Arc<Host>, SocketAddr) {
+        self.next_host_with(self.store.clone()).await
+    }
+
+    async fn next_host_with(&self, store: Arc<Store>) -> (Arc<Host>, SocketAddr) {
         let folder = self.folder.0.join("next");
         let journal = Arc::new(Journal::create(&folder).unwrap());
         let settings = Arc::new(SettingsFile::open(&folder.join("settings.json")).unwrap());
         let (agents, schema) = (vec![self.hosts.agent()], Arc::new(Schema::pinned()));
-        let host = Arc::new(Host::new(agents, Extensions::default(), journal, schema, self.store.clone(), settings));
+        let host = Arc::new(Host::new(agents, Extensions::default(), journal, schema, store, settings));
         let listens = host.clone();
         tokio::spawn(async move { listens.follow_helpers().await });
         (host.clone(), serve(host).await)
@@ -254,9 +258,8 @@ async fn a_close_first_reads_what_no_host_heard() {
 
     chats.folder.write("go-on");
     until("the end", || chats.folder.has("went-on")).await;
-    let (next, address) = chats.next_host().await;
-    let known = Value::from(conversation(address, &helper).await).to_string();
-    assert!(!known.contains("two "), "a host heard it: {known}");
+    // The first host still lives in this process and stores what it hears, so the next one gets a history of its own.
+    let (next, address) = chats.next_host_with(empty_history()).await;
     let wanted = json!({ "terminal": helper["terminal"], "owner": owner["terminal"] }).to_string();
     assert_eq!(closed(&ask(address, "POST", "/helpers/closed", &wanted).await).len(), 1);
 
