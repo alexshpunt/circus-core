@@ -326,7 +326,7 @@ A routine is work that a [clown](#clowns) does at set times. [The routines and t
 - **A run is a chat of its own**, a fork of the chat of the clown or, with `clean`, a new one. It has the options of the clown, except the `model` and the `level` of the routine. The next host follows a run that works on.
 - **The end** comes when the agent rests, no command of it runs in the background and no helper of it works. A request of the agent, or a `question` block in the last message, makes the run wait for the user. An error, a stop by the user, the end of the process and `hc routines failed` make it fail. Three failures in a row pause the routine.
 - **The result** is the last message, or the reason of the failure. It goes into the chat of the clown as an entry of the type `routine-result`, which starts no work. `tell` limits this to important results and failures, or to failures. The host adds the results to the next message for the agent, and hides them in what the agent tells of that message.
-- **The chat of a finished run closes** and leaves the list, and its history stays. One that failed or waits stays open. The host keeps the last 20 runs of each routine.
+- **The chat of a finished run closes** and leaves the list, and its history stays. One that failed or waits stays open. The host keeps the last 20 runs of each routine. The user can open them from the routine, so the pictures in their steps stay. They go when the run leaves the list or the user deletes the routine or the clown.
 
 ### Chats in hc
 

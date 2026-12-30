@@ -5,7 +5,6 @@ mod common;
 use std::{
     fs,
     net::SocketAddr,
-    path::Path,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -13,7 +12,7 @@ use std::{
 use agent_host::{
     agents::Protocol,
     clowns::{CLOWNS, Clowns},
-    history::Store,
+    history::{Conversation, Item, Store},
     journal::Journal,
     routines::{ROUTINES, Routines},
     schema::Schema,
@@ -56,6 +55,7 @@ struct Running {
     address: SocketAddr,
     journal: Arc<Journal>,
     host: Arc<Host>,
+    clowns: Arc<Clowns>,
     runner: Arc<Runner>,
 }
 
@@ -76,11 +76,11 @@ impl Running {
         let runner = Runner::new(host.clone(), clowns.clone(), routines.clone(), keepers.clone());
         let router = server::router(host.clone())
             .merge(server::clowns::router(clowns.clone(), keepers.clone(), runner.clone()))
-            .merge(server::routines::router(clowns, routines, runner.clone(), keepers));
+            .merge(server::routines::router(clowns.clone(), routines, runner.clone(), keepers));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, server::service(router)).await });
-        Self { address, journal, host, runner }
+        Self { address, journal, host, clowns, runner }
     }
 
     async fn ask(&self, method: &str, path: &str, body: Value) -> Value {
@@ -338,8 +338,6 @@ async fn a_run_goes_on_in_the_next_host() {
     let id = circus.add("Tea", QUESTION, json!({})).await;
     circus.run(&id).await;
     let run = circus.until(&id, 1, "waiting").await;
-    let instructions = Path::new(circus.clown["folder"].as_str().unwrap()).join("instructions");
-    fs::remove_file(&instructions).unwrap();
     circus.restart().await;
     // The window opens the chat again too.
     let params = json!({ "sessionId": run["session"], "cwd": circus.clown["folder"], "mcpServers": [] });
@@ -350,8 +348,8 @@ async fn a_run_goes_on_in_the_next_host() {
             record["message"]["id"] == "open" && record["message"]["result"].is_object()
         })
         .await;
-    let instructions = fs::read_to_string(instructions).unwrap();
-    assert!(instructions.contains("Your name is"), "a run knows its clown: {instructions}");
+    let known = circus.running.clowns.instructions("fake", run["session"].as_str(), &json!({})).await;
+    assert!(known.is_some(), "the agent of a run does not learn again that it is a clown");
     circus.say(&run["session"], "say<<Tea it is.>>").await;
     assert_eq!(circus.until(&id, 1, "done").await["text"], "Tea it is.");
     assert_eq!(circus.rows(1).await, ["Tea it is."]);
@@ -391,8 +389,12 @@ async fn the_user_takes_a_change_back_and_deletes_a_routine_with_its_run() {
     circus.stop().await;
 }
 
+fn chat(session: &Value) -> Conversation<'_> {
+    Conversation { agent: "fake", session: session.as_str().unwrap() }
+}
+
 #[tokio::test]
-async fn ten_runs_do_not_store_the_chat_of_the_clown_again() {
+async fn ten_runs_do_not_store_the_chat_of_the_clown_again_and_keep_their_pictures() {
     let circus = Circus::new("routine-ten").await;
     circus.say(&circus.clown["session"], "say<<The only answer.>>").await;
     let page = json!({ "session": circus.clown["session"] });
@@ -404,10 +406,20 @@ async fn ten_runs_do_not_store_the_chat_of_the_clown_again() {
     timeout(PATIENCE, has_answer).await.expect("the clown does not answer");
 
     let id = circus.add("Mail", "say<<Nothing new.>>", json!({})).await;
+    let store = Store::open(&circus.folder.0.join("history.sqlite")).unwrap();
+    let content =
+        json!([{ "type": "content", "content": { "type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo=" } }]);
+    let step = json!({ "sessionUpdate": "tool_call_update", "toolCallId": "look", "content": content });
+    let step = Item::new("toolCallId/look".to_owned(), &step, None);
+    let mut first = Value::Null;
     for number in 1..=10 {
         circus.run(&id).await;
         let run = circus.until(&id, number, "done").await;
         circus.until_closed(&run["session"]).await;
+        if number == 1 {
+            first = run["session"].clone();
+            store.save(chat(&first), std::slice::from_ref(&step)).unwrap();
+        }
         let page = circus.ask("POST", "/agents/fake/history", json!({ "session": run["session"] })).await.to_string();
         assert!(page.contains("The only answer.") && page.contains("Nothing new."), "{page}");
     }
@@ -415,5 +427,16 @@ async fn ten_runs_do_not_store_the_chat_of_the_clown_again() {
     let count = "SELECT count(DISTINCT session) FROM items WHERE item LIKE '%The only answer.%'";
     let count: i64 = history.query_row(count, [], |row| row.get(0)).unwrap();
     assert_eq!(count, 1);
+
+    let has_picture = || store.find(chat(&first), "toolCallId/look").unwrap().unwrap() == step;
+    assert!(has_picture());
+    let version = circus.routine(&id).await["version"].clone();
+    assert_eq!(circus.status("DELETE", &format!("/routines/{id}?version={version}"), Value::Null).await, "204");
+    let is_gone = async {
+        while has_picture() {
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(PATIENCE, is_gone).await.expect("the run of a deleted routine keeps its picture");
     circus.stop().await;
 }

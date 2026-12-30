@@ -145,7 +145,7 @@ impl Runner {
             if let Some(task) = self.tasks().remove(&run.id) {
                 task.abort();
             }
-            if let Err(failure) = self.close(&run, routine, None).await {
+            if let Err(failure) = self.forget(&run, routine, None).await {
                 println!("The chat of a deleted routine stays: {}", failure.message);
             }
         }
@@ -200,7 +200,7 @@ impl Runner {
         }
         let (routines, id) = (self.routines.clone(), routine.id.clone());
         for old in waiting(move || routines.forget_old(&id)).await? {
-            self.close(&old, &routine, Some(clown)).await?;
+            self.forget(&old, &routine, Some(clown)).await?;
         }
         Ok(())
     }
@@ -372,6 +372,18 @@ impl Runner {
         Ok(())
     }
 
+    /// The user cannot open the run from its routine any more, so the pictures of its steps go. The texts stay.
+    async fn forget(&self, run: &Run, routine: &Routine, clown: Option<&Clown>) -> Result<(), Failure> {
+        self.close(run, routine, clown).await?;
+        let Some(session) = run.session.clone() else {
+            return Ok(());
+        };
+        let (store, agent) = (self.host.store.clone(), run.agent.clone());
+        waiting(move || store.let_pictures_go(Conversation { agent: &agent, session: &session })).await?;
+        self.host.store.empty_pictures_soon();
+        Ok(())
+    }
+
     /// Ends the process of the chat and takes it out of the sidebar. Its history stays.
     async fn close(&self, run: &Run, routine: &Routine, clown: Option<&Clown>) -> Result<(), Failure> {
         let Some(session) = run.session.clone() else {
@@ -397,7 +409,7 @@ impl Runner {
         let folder = clown.map(|clown| clown.folder.clone());
         let about = About { title: Some(routine.about.name.clone()), folder, owner };
         let (store, agent, name) = (self.host.store.clone(), run.agent.clone(), session.clone());
-        waiting(move || store.close(Conversation { agent: &agent, session: &name }, &about)).await?;
+        waiting(move || store.close_with_pictures(Conversation { agent: &agent, session: &name }, &about)).await?;
         self.host.announce_helper(&run.agent, &session)?;
         Ok(())
     }
