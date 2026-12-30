@@ -73,9 +73,16 @@ function stop(terminal, number) {
   else process.kill(-number, "SIGTERM");
 }
 
+/** A test that ended removed its files, so what this waits for may never come. */
+const PATIENCE_MS = 30_000;
+
 function waitUntil(isTrue) {
   const clock = new Int32Array(new SharedArrayBuffer(4));
-  while (!isTrue()) Atomics.wait(clock, 0, 0, 10);
+  const end = Date.now() + PATIENCE_MS;
+  while (!isTrue()) {
+    if (Date.now() > end) throw new Error(`${command} ${address} waited too long`);
+    Atomics.wait(clock, 0, 0, 10);
+  }
 }
 
 function shell() {
