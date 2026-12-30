@@ -57,6 +57,11 @@ impl Keepers {
         })
     }
 
+    /// Whether the agent said something that no host settled yet. An agent that sleeps or ended has nothing.
+    pub fn has_unread(&self, session: &str) -> bool {
+        self.files(session).transcript().metadata().is_ok_and(|file| file.len() > 0)
+    }
+
     /// Ends the terminal of the chat for its owner. The core also ends one that sleeps.
     pub async fn end_for(&self, owner: &str, member: &Member) -> Result<()> {
         // Another command can have ended it meanwhile.

@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
@@ -83,6 +83,16 @@ const CLOSED_TABLE: &str = "
         PRIMARY KEY (agent, session)
     ) STRICT;
 ";
+/// What a closed chat was, as JSON. The keeper and the windows forget it, and the search of the user still shows the chat.
+/// A chat that an older host closed has no row.
+const CLOSED_CHATS_TABLE: &str = "
+    CREATE TABLE IF NOT EXISTS closed_chats (
+        agent TEXT NOT NULL,
+        session TEXT NOT NULL,
+        about TEXT NOT NULL,
+        PRIMARY KEY (agent, session)
+    ) STRICT;
+";
 /// The chats whose agents finished the task of their user, until the next message of the user.
 const DONE_TABLE: &str = "
     CREATE TABLE IF NOT EXISTS done (
@@ -117,6 +127,29 @@ const MAX_PAGE_ITEMS: usize = 1500;
 pub struct Conversation<'a> {
     pub agent: &'a str,
     pub session: &'a str,
+}
+
+/// What a chat was when its owner closed it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct About {
+    pub title: Option<String>,
+    pub folder: Option<String>,
+    pub owner: Option<Owner>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Owner {
+    pub agent: String,
+    pub session: String,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct ClosedChat {
+    pub agent: String,
+    pub session: String,
+    pub time: String,
+    #[serde(flatten)]
+    pub about: About,
 }
 
 /// A part of a conversation, in its order and without the pictures of the tools.
@@ -341,13 +374,17 @@ impl Store {
 
     /// Remembers that the conversation is closed, so that no window shows its chat. Its history stays, and what its agent
     /// still tells goes there too.
-    pub fn close(&self, of: Conversation) -> Result<()> {
+    pub fn close(&self, of: Conversation, about: &About) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
         change.execute("DELETE FROM done WHERE agent = ? AND session = ?", params![of.agent, of.session])?;
         change.execute(
             "INSERT OR REPLACE INTO closed (agent, session, time) VALUES (?, ?, datetime('now'))",
             params![of.agent, of.session],
+        )?;
+        change.execute(
+            "INSERT OR REPLACE INTO closed_chats (agent, session, about) VALUES (?, ?, ?)",
+            params![of.agent, of.session, serde_json::to_string(about)?],
         )?;
         Ok(change.commit()?)
     }
@@ -373,6 +410,23 @@ impl Store {
             .prepare_cached("SELECT agent, session FROM closed WHERE time >= datetime('now', ?) ORDER BY time")?;
         let rows = query.query_map([KEEP_LISTED], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// All of them, also from more than a year ago. The newest is the first.
+    pub fn closed_chats(&self) -> Result<Vec<ClosedChat>> {
+        let database = self.database();
+        let mut query = database.prepare_cached(
+            "SELECT agent, session, strftime('%Y-%m-%dT%H:%M:%SZ', time), about
+            FROM closed LEFT JOIN closed_chats USING (agent, session)
+            ORDER BY time DESC",
+        )?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
+        rows.map(|row| {
+            let (agent, session, time, about): (_, _, _, Option<String>) = row?;
+            let about = about.map(|about| serde_json::from_str(&about)).transpose()?.unwrap_or_default();
+            Ok(ClosedChat { agent, session, time, about })
+        })
+        .collect()
     }
 
     /// Another call gives the chat a new time.
@@ -554,6 +608,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(CORE_MESSAGES_TABLE)?;
     database.execute_batch(TRANSCRIPTS_TABLE)?;
     database.execute_batch(CLOSED_TABLE)?;
+    database.execute_batch(CLOSED_CHATS_TABLE)?;
     database.execute_batch(DONE_TABLE)?;
     database.execute_batch(WAITING_TABLE)?;
     Ok(database)
@@ -831,7 +886,7 @@ mod tests {
         );
         assert!(transcripts(Conversation { session: "s2", ..CHAT }).is_empty());
 
-        store.close(CHAT).unwrap();
+        store.close(CHAT, &About::default()).unwrap();
         // One that was on its way when the chat closed.
         store.keep_transcript(CHAT, "/c.wav", &json!({ "state": "done", "text": "C" })).unwrap();
         assert_eq!(transcripts(CHAT).len(), 3);

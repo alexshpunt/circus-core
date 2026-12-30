@@ -7,7 +7,7 @@ use std::{fs, net::SocketAddr, path::Path, process::Command, sync::Arc, time::Du
 use agent_host::{
     agents::Protocol,
     extensions::Extensions,
-    history::{Conversation, Item, Store},
+    history::{About, Conversation, Item, Store},
     journal::Journal,
     schema::Schema,
     server::Host,
@@ -41,11 +41,17 @@ impl Chats {
 
     /// The host just started and did not hear from the core yet.
     async fn without_relations(name: &'static str) -> Self {
-        let hosts = Hosts::new(name, Protocol::PiRpc, "fake-pi.mjs");
+        Self::with(Hosts::new(name, Protocol::PiRpc, "fake-pi.mjs")).await
+    }
+
+    async fn with(hosts: Hosts) -> Self {
+        let name = hosts.name();
         let folder = Folder::new(name);
         let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
         let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
-        let (schema, store) = (Arc::new(Schema::pinned()), empty_history());
+        let schema = Arc::new(Schema::pinned());
+        // The search has connections of its own, so the history needs a file.
+        let store = Arc::new(Store::open(&folder.0.join("history.sqlite")).unwrap());
         let agents = vec![hosts.agent()];
         let host = Host::new(agents, Extensions::default(), journal.clone(), schema, store.clone(), settings);
         let host = Arc::new(host);
@@ -99,12 +105,19 @@ impl Chats {
     }
 
     /// Another host with the same history, as after a restart.
-    async fn next_host(&self) -> SocketAddr {
+    async fn next_host(&self) -> (Arc<Host>, SocketAddr) {
+        self.next_host_with(self.store.clone()).await
+    }
+
+    async fn next_host_with(&self, store: Arc<Store>) -> (Arc<Host>, SocketAddr) {
         let folder = self.folder.0.join("next");
         let journal = Arc::new(Journal::create(&folder).unwrap());
         let settings = Arc::new(SettingsFile::open(&folder.join("settings.json")).unwrap());
         let (agents, schema) = (vec![self.hosts.agent()], Arc::new(Schema::pinned()));
-        serve(Host::new(agents, Extensions::default(), journal, schema, self.store.clone(), settings)).await
+        let host = Arc::new(Host::new(agents, Extensions::default(), journal, schema, store, settings));
+        let listens = host.clone();
+        tokio::spawn(async move { listens.follow_helpers().await });
+        (host.clone(), serve(host).await)
     }
 
     fn follow(&self, chat: &Value, parent: &Value, with_user: bool) {
@@ -135,6 +148,11 @@ async fn conversation(address: SocketAddr, chat: &Value) -> Vec<Value> {
     let mut updates = serde_json::from_str::<Value>(&page).unwrap()["updates"].as_array().unwrap().clone();
     updates.retain(|update| update["sessionUpdate"] != "cursor_update");
     updates
+}
+
+/// A replay can bring other times and more facts about a call.
+fn texts(updates: &[Value]) -> Vec<(&str, &Value)> {
+    ids(updates).into_iter().zip(updates.iter().map(|update| &update["content"])).collect()
 }
 
 fn ids(updates: &[Value]) -> Vec<&str> {
@@ -203,11 +221,12 @@ async fn a_closed_helper_keeps_its_history() {
     assert_eq!(before.each_ref().map(Vec::len), [4, 4], "{before:#?}");
 
     assert_eq!(closed(&chats.close(&helper, &owner).await).len(), 2);
-    assert_eq!([chats.conversation(&helper).await, chats.conversation(&under).await], before);
+    let after = [chats.conversation(&helper).await, chats.conversation(&under).await];
+    assert_eq!(after.each_ref().map(|told| texts(told)), before.each_ref().map(|told| texts(told)));
 
     // After a restart the history is there, and the chats stay away.
-    let next = chats.next_host().await;
-    assert_eq!([conversation(next, &helper).await, conversation(next, &under).await], before);
+    let (_, next) = chats.next_host().await;
+    assert_eq!([conversation(next, &helper).await, conversation(next, &under).await], after);
     let gone = listed(next, "/helpers/closed").await;
     assert!(gone.contains(&helper["session"]) && gone.contains(&under["session"]), "{gone:?}");
     assert_eq!(listed(next, "/helpers").await, [owner["session"].clone()]);
@@ -225,6 +244,64 @@ async fn a_closed_helper_keeps_its_history() {
     chats.stop().await;
 }
 
+#[tokio::test]
+async fn a_close_first_reads_what_no_host_heard() {
+    let chats = Chats::with(Hosts::new("closing-unheard", Protocol::AcpV2, "fake-codex.mjs")).await;
+    let owner = chats.start(None).await;
+    let helper = chats.start(Some(&owner)).await;
+    let params = json!({ "sessionId": helper["session"], "prompt": [{ "type": "text", "text": "alone" }] });
+    let prompt = json!({ "jsonrpc": "2.0", "id": "go", "method": "session/prompt", "params": params });
+    chats.post("/agents/fake/messages", &prompt).await;
+    let is_answer = |record: &Value| record.to_string().contains("One ");
+    until("the answer", || records(&chats.journal).iter().any(is_answer)).await;
+    chats.host.leave_all().await;
+
+    chats.folder.write("go-on");
+    until("the end", || chats.folder.has("went-on")).await;
+    // The first host still lives in this process and stores what it hears, so the next one gets a history of its own.
+    let (next, address) = chats.next_host_with(empty_history()).await;
+    let wanted = json!({ "terminal": helper["terminal"], "owner": owner["terminal"] }).to_string();
+    assert_eq!(closed(&ask(address, "POST", "/helpers/closed", &wanted).await).len(), 1);
+
+    let told = Value::from(conversation(address, &helper).await).to_string();
+    assert!(told.contains("One two "), "{told}");
+    next.leave_all().await;
+    chats.stop().await;
+}
+
+#[tokio::test]
+async fn search_finds_a_closed_chat_without_its_agent() {
+    let chats = Chats::new("closing-search").await;
+    let owner = chats.start(None).await;
+    let helper = chats.start(Some(&owner)).await;
+    let rename = json!({ "terminal": helper["terminal"], "title": "Look for a lamp" });
+    chats.post("/titles", &rename).await;
+    chats.work(&helper).await;
+    chats.close(&helper, &owner).await;
+
+    let told: Value = serde_json::from_str(&ask(chats.address, "GET", "/chats/closed", "").await).unwrap();
+    assert!(told[0]["time"].as_str().unwrap().ends_with('Z'), "{told}");
+    let owner = json!({ "agent": "fake", "session": owner["session"] });
+    let expected = json!([{
+        "agent": "fake",
+        "session": helper["session"],
+        "time": told[0]["time"],
+        "title": "Look for a lamp",
+        "folder": chats.folder.0,
+        "owner": owner,
+    }]);
+    assert_eq!(told, expected);
+
+    let starts = chats.hosts.starts();
+    let wanted = json!({ "words": ["done"], "messages": true, "steps": false, "sessions": told, "limit": 5 });
+    let found: Value = serde_json::from_str(&chats.post("/search", &wanted).await).unwrap();
+    let last = chats.conversation(&helper).await.pop().unwrap();
+    assert_eq!(found[0]["hits"][0]["id"], last["messageId"], "{found}");
+    assert_eq!(chats.hosts.starts(), starts);
+    assert!(!is_there(&helper));
+    chats.stop().await;
+}
+
 /// The core kills an agent in the middle of its work, and the last words come after the close.
 #[test]
 fn late_words_of_a_closed_helper_go_to_its_history() {
@@ -235,7 +312,7 @@ fn late_words_of_a_closed_helper_go_to_its_history() {
         Item::new(format!("messageId/{id}"), &update, None)
     };
     store.save(of, &[said("1")]).unwrap();
-    store.close(of).unwrap();
+    store.close(of, &About::default()).unwrap();
     store.save(of, &[said("2")]).unwrap();
     assert_eq!(ids(&store.page(of, None).unwrap().updates), ["1", "2"]);
 }
