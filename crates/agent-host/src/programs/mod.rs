@@ -3,7 +3,7 @@
 //! runs its own versions. The built-in extension `programs` adds the commands. [`adapters`] are not for the agents, but
 //! they come from the same installer.
 
-mod adapters;
+pub mod adapters;
 
 use std::{
     collections::BTreeMap,
