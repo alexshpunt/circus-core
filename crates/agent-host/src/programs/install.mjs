@@ -21,9 +21,9 @@ const IS_WINDOWS = process.platform === "win32";
 const PROGRAMS = {
   browser: { folder: "agent-browser-0.45.1", install: installBrowser },
   desktop: { folder: "desktop-axi-0.1.3", install: installDesktop },
-  github: { folder: "gh-axi-0.3.0", install: installGitHub },
+  github: { folder: "gh-axi-0.3.1", install: installGitHub },
   linear: { folder: "linear-axi-0.4.4", install: installLinear },
-  websearch: { folder: "websearch-axi-0.2.1", install: installWebsearch },
+  websearch: { folder: "websearch-axi-0.2.2", install: installWebsearch },
 };
 const FILES = {
   browser: IS_WINDOWS
@@ -44,8 +44,8 @@ const FILES = {
     sha256: "32bf7dc20537d6d059e3e53243e5634b87bdb967f00f26aca661b29c1605d22d",
   },
   github: {
-    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.3.0/hc-github.tgz",
-    sha256: "3039b04be318451bb65765fb75e2e90365ca94a57e3c0736df7c01805af14c0f",
+    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.3.1/hc-github.tgz",
+    sha256: "93612ede191cab4206dd5c43927f4a646da6bc784edac8ecc416fcc243a7d5b7",
   },
   gh: IS_WINDOWS
     ? {
@@ -61,8 +61,8 @@ const FILES = {
     sha256: "0a5f48869be94f6a80c10db3b0e4178455300213ec58736a1b2bd28246fbb7b4",
   },
   websearch: {
-    url: "https://github.com/alexshpunt/websearch-axi/releases/download/v0.2.1/websearch-axi.tgz",
-    sha256: "7145529fbd932a2231597fae56f12cbf23223b6b95388bf059c0b7d53ddd5219",
+    url: "https://github.com/alexshpunt/websearch-axi/releases/download/v0.2.2/websearch-axi.tgz",
+    sha256: "ea3a734fb76c222d7228e4e72cce2821c279522a803f8d41b26f1694d2c2aca9",
   },
 };
 
