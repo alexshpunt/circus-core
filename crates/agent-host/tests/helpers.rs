@@ -257,7 +257,8 @@ async fn an_agent_starts_a_helper_and_forks_itself() {
     let values: Vec<_> = records(&journal).iter().filter_map(set).collect();
     assert_eq!(values, ["fake/large", "low"], "the model comes first");
 
-    let forked = started(&start(json!({ "folder": folder.0, "owner": terminal, "fork": true })).await);
+    let other = Folder::new("helpers-other");
+    let forked = started(&start(json!({ "folder": other.0, "owner": terminal, "fork": true })).await);
     assert_eq!(forked["session"], format!("{}-fork", owner["session"].as_str().unwrap()));
 
     // The windows learn about each helper, and which chat it belongs to.
@@ -268,11 +269,12 @@ async fn an_agent_starts_a_helper_and_forks_itself() {
         let mut entries = listed.as_array().unwrap().iter();
         let entry = entries.find(|entry| entry["session"] == chat["session"]).unwrap_or_else(|| panic!("{listed}"));
         assert_eq!(entry["agent"], "fake");
-        assert_eq!(entry["folder"], json!(folder.0));
-        entry["owner"].clone()
+        (entry["owner"].clone(), entry["folder"].clone())
     };
     let expected = json!({ "agent": "fake", "session": owner["session"] });
-    assert_eq!([&owner, &helper, &forked].map(owner_of), [Value::Null, expected.clone(), expected]);
+    let (here, there) = (json!(folder.0), json!(other.0));
+    let relations = [(Value::Null, here.clone()), (expected.clone(), here), (expected, there)];
+    assert_eq!([&owner, &helper, &forked].map(owner_of), relations);
 
     // A helper that ended is in no list.
     let close = json!({ "id": 1, "method": "session/close", "params": { "sessionId": helper["session"] } });
