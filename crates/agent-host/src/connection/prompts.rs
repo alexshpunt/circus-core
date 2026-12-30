@@ -1,5 +1,6 @@
 //! When the host reads the system prompt of a session. An agent tells no change, so the host looks after the first answer
-//! and at the end of each turn. After a compaction and in a new process, the next answer counts as the first one again.
+//! and at the end of each turn. After a compaction and in a new process, the next answer counts as the first one again: a
+//! new process of Pi does not know yet what its extensions change in a request.
 
 use std::{collections::HashMap, sync::Mutex};
 
@@ -27,6 +28,7 @@ pub struct Prompts {
 
 struct Turn {
     began: Timestamp,
+    is_running: bool,
     has_answer: bool,
 }
 
@@ -39,13 +41,19 @@ impl Prompts {
         let mut turns = self.turns.lock().expect("no code panics while it holds the turns");
         let kind = update["sessionUpdate"].as_str()?;
         if kind == "state_update" && update["state"] == "idle" {
-            let turn = turns.get(session).filter(|turn| turn.has_answer)?;
-            return Some((session.to_owned(), turn.began));
+            let turn = turns.get_mut(session)?;
+            // A process that opens the session says this too.
+            turn.has_answer &= turn.is_running;
+            turn.is_running = false;
+            return turn.has_answer.then(|| (session.to_owned(), turn.began));
         }
-        let turn =
-            turns.entry(session.to_owned()).or_insert_with(|| Turn { began: Timestamp::now(), has_answer: false });
+        let new = || Turn { began: Timestamp::now(), is_running: false, has_answer: false };
+        let turn = turns.entry(session.to_owned()).or_insert_with(new);
         match kind {
-            "state_update" if update["state"] == "running" => turn.began = Timestamp::now(),
+            "state_update" if update["state"] == "running" => {
+                turn.began = Timestamp::now();
+                turn.is_running = true;
+            }
             "compaction_update" => turn.has_answer = false,
             "agent_message" | "agent_message_chunk" | "tool_call_update" if !turn.has_answer => {
                 turn.has_answer = true;
@@ -126,7 +134,13 @@ mod tests {
         assert!(is_time(&prompts, &answer));
         assert!(!is_time(&prompts, &answer));
         assert!(is_time(&prompts, &state("idle")));
+        assert!(!is_time(&prompts, &state("running")));
+        assert!(!is_time(&prompts, &answer));
         assert!(!is_time(&prompts, &json!({ "sessionUpdate": "compaction_update" })));
+        assert!(is_time(&prompts, &answer));
+        assert!(is_time(&prompts, &state("idle")));
+        assert!(!is_time(&prompts, &state("idle")), "a new process opened the session");
+        assert!(!is_time(&prompts, &state("running")));
         assert!(is_time(&prompts, &answer));
     }
 }

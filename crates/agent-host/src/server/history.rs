@@ -16,7 +16,6 @@ use axum::{
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-
 use similar::TextDiff;
 
 use super::{Cancel, Failure, Host};
