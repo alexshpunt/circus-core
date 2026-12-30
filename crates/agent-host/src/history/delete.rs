@@ -1,5 +1,5 @@
-//! The user deletes the history of a closed chat for good. Its forks go with it, because they read its part. Afterwards
-//! the text is also not on the disk any more: SQLite writes zeros over what it deletes, and the log becomes empty.
+//! The user deletes the history of a closed chat for good. Its forks go with it, because they read its part. SQLite
+//! writes zeros over the rows that it deletes, and the log becomes empty. Pieces can stay in unused parts of the pages.
 
 use std::{
     collections::HashSet,

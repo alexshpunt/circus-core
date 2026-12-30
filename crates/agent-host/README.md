@@ -198,7 +198,7 @@ Only the user removes a history: `POST /chats/deleted` [deletes it for good](./s
 
 - The messages, the steps, the pictures and all other rows of the chat go in one step. A recording goes too if no other chat has it.
 - Forks read a part of their source, so they go with it. The request names the forks that the user saw. If they are other ones now, or if one of the chats is open, nothing changes. A fork that an older host stored has its own copy of all messages, and it stays.
-- The text is also gone from the disk: SQLite writes zeros over what it deletes, and the host empties `history.sqlite-wal`. Only a former version of a message that an older host changed can stay in an unused part of a page until SQLite uses it again.
+- SQLite writes zeros over the rows that it deletes, and the host empties `history.sqlite-wal`. But pieces of the text can stay in unused parts of the pages of `history.sqlite`, because SQLite does not clear all copies when it moves rows between pages. A chat from an older host leaves more of them. No request shows them, but a program that reads the file can find them. Only a rebuild of the file with `VACUUM` removes them.
 - The [journal](#journal) is not changed. It loses its old lines when it is full.
 - A task keeps what an agent wrote into it, because the task belongs to its project and not to the chat.
 - The agent keeps its own copy of the session. The table `deleted` has the agent and the ID of the session, so that late words of the agent do not come back. When the user opens the session again, its history begins again with the copy of the agent.
