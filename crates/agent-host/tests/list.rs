@@ -190,11 +190,9 @@ fn a_move_keeps_the_order_of_all_others() {
     to("c", None, Some("d"));
     assert_eq!(core.order(None), ["c", "d", "b", "a"]);
 
-    // So often that no number is left between two rows.
-    for _ in 0..60 {
-        to("b", None, Some("d"));
-        to("a", None, Some("d"));
-    }
+    // So often that no number is left between two rows. As one operation it is one write to the disk.
+    let moves = ["b", "a"].map(|id| json!({ "op": "move", "id": id, "parent": null, "before": "d" }));
+    core.run("many-moves", vec![moves; 60].concat().into());
     assert_eq!(core.order(None), ["c", "b", "a", "d"]);
 
     assert_eq!(to("a", Some("d"), Some("gone")), json!({}));

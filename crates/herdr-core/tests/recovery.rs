@@ -16,9 +16,13 @@ fn session() -> Session {
 
 /// Seconds until a relaunch is stable. The core reads its settings again each time.
 fn stable_after(s: &Session, secs: u32) {
+    configure(s, &format!("stable_after = {secs}\n"));
+}
+
+fn configure(s: &Session, settings: &str) {
     let config = s.root.join("config/herdr-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-    std::fs::write(&config, format!("stable_after = {secs}\nrecovery_stagger_ms = 50\n")).unwrap();
+    std::fs::write(&config, format!("{settings}recovery_stagger_ms = 50\n")).unwrap();
 }
 
 /// `terminal.keep` with a full record; returns the whole reply.
@@ -160,7 +164,8 @@ fn a_slow_program_that_reports_late_is_relaunched_through_a_storm_of_losses() {
 fn a_command_that_exits_at_once_is_retried_forever_with_no_shell_until_it_is_fixed() {
     let s = session();
     // A loaded core can hear of an exit after more than a second: that must not read as a stable program.
-    stable_after(&s, 60);
+    // The pause doubles after each attempt, so ten of them take long. A unit test has the default of ten.
+    configure(&s, "stable_after = 60\nfailed_after = 5\n");
     let t = run(&s, &["--keep", "sleep", "100"]);
     let body = format!("echo boom >> {}/starts.log; exit 7", s.root.display());
     set_record(&s, &t, json!({"command": ["sh", "-c", body]}), None);
@@ -169,7 +174,7 @@ fn a_command_that_exits_at_once_is_retried_forever_with_no_shell_until_it_is_fix
     unsafe { libc::kill(holder_pid(&s), libc::SIGKILL) };
     wait_record(&s, &t, "many failed attempts", 40, |r| r["recovery"]["state"] == "failed");
     let r = get(&s, &t);
-    assert!(r["recovery"]["attempts"].as_u64().unwrap() >= 10, "{r}");
+    assert!(r["recovery"]["attempts"].as_u64().unwrap() >= 5, "{r}");
     assert_eq!(r["recovery"]["error"]["kind"], "exited_early", "{r}");
     assert_eq!(r["recovery"]["error"]["exit_code"], 7, "{r}");
     assert_eq!(r["state"], "live", "kept terminals stay: {r}");
