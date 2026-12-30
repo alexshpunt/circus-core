@@ -82,6 +82,74 @@ async fn call_of_a_script_stands_in_the_call_that_runs_it() {
     assert_eq!(call["_meta"]["app.circus/time"], "2026-01-01T10:00:00.000Z");
 }
 
+/// A command that a script left in the background ends: while the agent works, after its turn, and after its process.
+#[tokio::test]
+async fn notice_reaches_the_agent_of_an_open_chat() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("notices");
+    let journal = Arc::new(Journal::create(&folder).unwrap());
+    let settings = Arc::new(SettingsFile::open(&folder.join("settings.json")).unwrap());
+    let agents = vec![fake_agent(Protocol::AcpV1, "fake-opencode.mjs")];
+    let schema = Arc::new(Schema::pinned());
+    let host = Host::new(agents, Extensions::default(), journal.clone(), schema, empty_history(), settings);
+    let address = serve(host).await;
+    let send = async |id: u64, method: &str, params: Value| {
+        let message = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        ask(address, "POST", "/agents/fake/messages", &message.to_string()).await;
+    };
+    let prompt = |text: &str| json!({ "sessionId": SESSION, "prompt": [{ "type": "text", "text": text }] });
+    let notice = async |script: Value, text: &str| {
+        let body = json!({ "script": script, "text": text });
+        let answer = exchange(address, "POST", "/notices", "", &body.to_string()).await;
+        answer.split(' ').nth(1).unwrap().parse::<u16>().unwrap()
+    };
+    // What the agent itself got, in its own protocol: the method and the text.
+    let given = || -> Vec<(String, String)> {
+        let records = records(&journal);
+        let native = records.iter().map(|record| &record["native"]);
+        let notices = native.filter_map(|message| {
+            let text = message["params"]["prompt"][0]["text"].as_str().filter(|text| text.starts_with("<hc"))?;
+            Some((message["method"].as_str()?.to_owned(), text.to_owned()))
+        });
+        notices.collect()
+    };
+    let states = |state: &str| records(&journal).iter().filter(|record| update(record)["state"] == state).count();
+    let call = json!({ "call": "t1" });
+    let in_session = json!({ "session": SESSION, "code": "await bash('make')" });
+
+    assert_eq!(notice(call.clone(), "early").await, 409);
+    send(1, "session/new", json!({ "cwd": folder, "mcpServers": [] })).await;
+    until("the session", || records(&journal).iter().any(|record| record["message"]["id"] == 1)).await;
+
+    send(2, "session/prompt", prompt("ask")).await;
+    until("the call", || records(&journal).iter().any(|record| update(record)["toolCallId"] == "t1")).await;
+    assert_eq!(notice(json!({ "call": "t9" }), "of another chat").await, 409);
+    assert_eq!(notice(call.clone(), "make ended\n").await, 202);
+    until("the steering", || given().len() == 1).await;
+    let text = |text: &str| format!("<hc from=\"Codemode\">{text}</hc>");
+    assert_eq!(given()[0], ("_session/steering".to_owned(), text("make ended")));
+
+    let idle = states("idle");
+    let stop = json!({ "jsonrpc": "2.0", "method": "session/cancel", "params": { "sessionId": SESSION } });
+    ask(address, "POST", "/agents/fake/messages", &stop.to_string()).await;
+    until("the end of the turn", || states("idle") > idle).await;
+    assert_eq!(notice(in_session.clone(), "test ended").await, 202);
+    until("the new turn", || given().len() == 2).await;
+    assert_eq!(given()[1], ("session/prompt".to_owned(), text("test ended")));
+
+    let idle = states("idle");
+    ask(address, "POST", "/agents/fake/messages", &stop.to_string()).await;
+    until("the end of the new turn", || states("idle") > idle).await;
+    send(3, "session/close", json!({ "sessionId": SESSION })).await;
+    until("the end of the session", || {
+        records(&journal).iter().any(|record| record["message"]["id"] == 3 && !record["message"]["result"].is_null())
+    })
+    .await;
+    for script in [call, in_session] {
+        assert_eq!(notice(script, "too late").await, 409);
+    }
+    assert_eq!(given().len(), 2);
+}
+
 fn recorder(name: &str, store: Arc<Store>) -> Arc<Recorder> {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let log = AgentLog::new("fake", Arc::new(Journal::create(&folder).unwrap()));

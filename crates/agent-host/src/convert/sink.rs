@@ -40,6 +40,13 @@ pub enum Told {
         call: Arc<InnerCall>,
         answer: oneshot::Sender<Option<String>>,
     },
+    /// A notice of the tool that runs scripts, for the agent whose call ran the script. The answer tells whether the
+    /// agent gets it.
+    Notice {
+        script: Script,
+        text: String,
+        answer: oneshot::Sender<bool>,
+    },
     /// The lines of an agent until here are converted. See `Output::Room`.
     Room(OwnedSemaphorePermit),
     /// Tells that everything before it is done.
