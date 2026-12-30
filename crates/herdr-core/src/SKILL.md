@@ -35,10 +35,13 @@ that profile, also when you would choose another model. If none fits, name the o
 
 ```sh
 hc agents profiles
-hc agents start --profile Reviewer "Review src/x.rs for bugs. Read-only. End with the list of bugs."
-hc agents start --agent codex --effort low --cwd ~/app "Run the tests and tell me what fails."
-hc agents start --fork "Write the documents for what we just built."   # knows your whole conversation
+hc agents start --title "Review of x.rs" --profile Reviewer "Review src/x.rs for bugs. Read-only. End with the list of bugs."
+hc agents start --title "Failing tests" --agent codex --effort low --cwd ~/app "Run the tests and tell me what fails."
+hc agents start --title "Documents" --fork "Write the documents for what we just built."   # knows your whole conversation
 ```
+
+Give each helper a `--title`: a few words, with the number of its task if there is one. Your user finds its chat by it.
+Without a title the chat shows the start of your task, which often says little.
 
 The life of a helper:
 
@@ -247,7 +250,7 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc kill <t>`, `hc rm <t>` | End the program, remove the finished terminal |
 | `hc keep <t>`, `hc sleep <t>`, `hc wake <t>`, `hc restart <t>` | Bring back after a loss, rest, wake, run again |
 | `hc process <t>` | Registers or observes one process |
-| `hc agents start <task>`, `hc agents last <t>` | Start a helper, print its last answer |
+| `hc agents start --title <title> <task>`, `hc agents last <t>` | Start a helper, print its last answer |
 | `hc agents claim <t>`, `hc agents release <t>`, `hc agents give-back <t>` | Take a helper, let it go, give it back after a person talked with it |
 | `hc agents close <t>` | Ends a helper with its own helpers, and takes their chats away |
 | `hc agents rename <title>` | Names your own chat |

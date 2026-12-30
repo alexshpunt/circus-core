@@ -23,7 +23,7 @@ type Core = {
   host<Result>(method: string, path: string, body?: object): Promise<Result>;
   ownAgent(context: Context): Promise<string | null>;
 };
-type Helper = { terminal: string; agent: string; fallback_because?: string };
+type Helper = { terminal: string; agent: string; fallback_because?: string; untitled_because?: string };
 type Choice = { agent: string; model?: string; effort?: string };
 /** A kind of helper that the user described. An agent chooses one by its description. */
 type Profile = Choice & {
@@ -38,12 +38,14 @@ type Wanted = {
   owner?: string;
   agent?: string;
   folder: string;
+  title?: string;
   fork: boolean;
   model?: string;
   options: Record<string, string>;
 };
 type Start = {
   message: string;
+  title?: string;
   profile?: string;
   agent?: string;
   fork?: boolean;
@@ -60,6 +62,10 @@ export default function helpers(core: Core) {
       "Start an agent in a chat of its own and give it a task. When an agent runs this, the new one is its helper: " +
       "each stop comes back as a message.",
     options: {
+      title: {
+        value: "TITLE",
+        description: "A few words that name its chat for your user. Without it, the chat shows the start of the task",
+      },
       profile: {
         value: "NAME",
         description: "One of `hc agents profiles`: it sets the agent, the model and the effort. Your own options win",
@@ -90,6 +96,7 @@ async function start(core: Core, args: Start, context: Context) {
     owner,
     agent: args.agent,
     folder: resolve(folder, args.cwd ?? "."),
+    title: args.title,
     fork: args.fork ?? false,
     model: args.model,
     options,
@@ -113,8 +120,9 @@ async function start(core: Core, args: Start, context: Context) {
     ? "Its stops come to you as messages: end your turn when you have nothing else to do"
     : "Nobody follows it";
   const fallback = helper.fallback_because ? ` This is the fallback: ${helper.fallback_because}.` : "";
+  const untitled = helper.untitled_because ? " It did not take the title." : "";
   return {
-    text: `${helper.terminal} works (${helper.agent}).${fallback} ${news}.`,
+    text: `${helper.terminal} works (${helper.agent}).${fallback}${untitled} ${news}.`,
     json: { ...helper, followed: owner !== undefined, sent },
   };
 }
