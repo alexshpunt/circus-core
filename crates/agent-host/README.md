@@ -197,7 +197,8 @@ The history stays, also when an agent [closes its helper](#requests) and after `
 An agent finds its own former work and that of others with `hc history` ([the command](./src/extensions/commands/built-in/history/core.ts), [the requests](./src/server/history.rs)). It uses the search of the interface and reads all conversations of the file, also those of closed and deleted chats.
 
 - What an agent gets is decided by [the check of private projects](#private-projects) and by `agents_read` in the settings: `all` for all chats, which is the first value, `project` for the chats of its project, or `own` for its own chat. A chat that is closed to the agent answers in the same way as one that is not there.
-- The ID of a result is `<agent>/<session>/<step>`. The interface opens a link `#step-<ID>` in an answer at this step.
+- The ID of a result is `<agent>/<session>/<step>`. The interface opens a link `#step-<ID>` in an answer at this step. A pipe in an ID is `%7C` there, because an agent writes the ID into a command of a shell.
+- A chat without a known project can be private, so no other agent gets it. This is so for the chats that were deleted before the list kept the project of a deleted chat. The answer has their number.
 - The searches of the agents themselves are not in the results.
 - Without the agent of a terminal, the caller counts as an agent outside of all private projects.
 
