@@ -246,7 +246,8 @@ async fn page_comes_without_the_agent() {
     let told: Vec<_> = known["updates"].as_array().unwrap().iter().collect();
     let is_cursor = |update: &&&Value| update["sessionUpdate"] == "cursor_update";
     assert_eq!((told.len(), told.iter().filter(is_cursor).count()), (6, 2));
-    assert_eq!(told[4]["content"][0]["text"], "Done");
+    // Pi can tell the place before the message of the user earlier or later than the answer.
+    assert!(told.iter().any(|update| update["content"][0]["text"] == "Done"), "{told:#?}");
     assert_eq!(known["before"], Value::Null);
 
     assert_eq!(page("none").await["updates"], json!([]));

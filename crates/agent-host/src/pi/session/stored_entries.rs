@@ -173,7 +173,10 @@ impl Session {
 
     /// Asks for the entries that Pi stored since the last time, because their IDs are the cursors.
     pub(super) async fn tell_cursors(&self) -> Result<(), Failure> {
-        let since = self.state().last_entry.clone();
+        let (since, ended_with) = {
+            let state = self.state();
+            (state.last_entry.clone(), state.translator.ended_with().map(str::to_owned))
+        };
         let stored = self.rpc.read_entries(since.as_deref(), None).await?;
         let outlines = stored.outlines().await?;
         let mut state = self.state();
@@ -187,8 +190,9 @@ impl Session {
         for cursor in history::new_cursors(&mut state.translator, new) {
             self.update(cursor, stored.cause);
         }
-        // The next work can begin before the answer of Pi comes. Then this is no end any more.
-        if !state.translator.is_running()
+        // The work can begin or end before the answer of Pi comes. Then the last entry of the answer is not the end.
+        if ended_with.is_some()
+            && state.translator.ended_with() == ended_with.as_deref()
             && let Some(cursor) = history::end_cursor(&mut state.translator, &stored.leaf)
         {
             self.update(cursor, stored.cause);

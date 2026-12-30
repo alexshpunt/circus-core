@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{
     content::{MessageIds, MessageKind, to_blocks, to_user_blocks},
-    tools,
+    limits, tools,
 };
 use crate::convert::{
     meta::{COMPACTION_REASON, CUSTOM_TYPE, DURATION, FROM_EXTENSION, PARENT_CALL, TOKENS_BEFORE, add_meta},
@@ -280,11 +280,20 @@ impl Translator {
         }))
     }
 
+    /// The last answer, if the work is over.
+    pub fn ended_with(&self) -> Option<&str> {
+        self.last_answer.as_deref().filter(|_| !self.is_running())
+    }
+
     /// Marks the place after the last answer, which is also the place after this entry. Pi has no answer to name if
     /// the work ended without one.
     pub fn end_cursor(&mut self, entry: &str) -> Option<Value> {
         let message = self.last_answer.as_ref()?;
         let cursor = format!("{AFTER_ENTRY}{entry}");
+        // Two requests for the entries can be on their way at once.
+        if self.cursors.iter().any(|(known, _)| *known == cursor) {
+            return None;
+        }
         self.cursors.push((cursor.clone(), entry.to_owned()));
         Some(json!({
             "sessionUpdate": "cursor_update",
@@ -452,7 +461,10 @@ impl Translator {
         self.last_stop = match text(&message["stopReason"]) {
             "length" => json!({ "stopReason": "max_tokens" }),
             "aborted" => json!({ "stopReason": "cancelled" }),
-            "error" => error_stop(message["errorMessage"].as_str().unwrap_or("The model call failed")),
+            "error" => match limits::used_up(message) {
+                Some(error) => json!({ "stopReason": "error", "error": error }),
+                None => error_stop(message["errorMessage"].as_str().unwrap_or("The model call failed")),
+            },
             _ => end_turn(),
         };
         if message["usage"]["totalTokens"].as_u64().unwrap_or_default() == 0 {
