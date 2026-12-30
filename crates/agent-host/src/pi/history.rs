@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use anyhow::Result;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
@@ -10,44 +11,40 @@ use super::{
     content::plain_text,
     events::{Translator, completed_compaction, extension_message},
 };
-use crate::convert::meta::{TIME, add_meta};
+use crate::{
+    convert::meta::{TIME, add_meta},
+    entries::{Entries, Outline},
+};
 
 const BRANCH_SUMMARY: &str = "branch_summary";
 
-/// The updates of the active branch. Reads the other branches too, because messages of one time get numbers.
-pub fn replay(translator: &mut Translator, entries: &[Value], leaf: &Value) -> Vec<Value> {
-    let active = active_branch(entries, leaf);
-    let mut updates = Vec::new();
-    for entry in entries {
-        let mut converted = convert(translator, entry);
-        if entry["id"].as_str().is_some_and(|id| active.contains(id)) {
-            for update in &mut converted {
-                add_meta(update, TIME, &entry["timestamp"]);
-            }
-            updates.extend(converted);
-        }
+/// The updates of one entry, or none if it is not in the active branch. Call it for the entries of all branches,
+/// because messages of one time get numbers.
+pub fn replay(translator: &mut Translator, entry: &Value, active: &HashSet<&str>) -> Vec<Value> {
+    let mut updates = convert(translator, entry);
+    if !entry["id"].as_str().is_some_and(|id| active.contains(id)) {
+        return Vec::new();
     }
-    translator.take_lost_cursors(usize::MAX, &active);
+    for update in &mut updates {
+        add_meta(update, TIME, &entry["timestamp"]);
+    }
     updates
 }
 
-/// Ends the calls without a result after a replay, if the agent does not work on them any more.
-pub fn end_open_calls(translator: &mut Translator, entries: &[Value]) -> Vec<Value> {
-    let end = entries.last().map(|entry| &entry["timestamp"]);
+/// Ends the calls without a result after a replay, if the agent does not work on them any more. `end` is the time of
+/// the last entry.
+pub fn end_open_calls(translator: &mut Translator, end: &Value) -> Vec<Value> {
     let mut cancelled = translator.cancel_open_calls();
     for update in &mut cancelled {
-        add_meta(update, TIME, end.unwrap_or(&Value::Null));
+        add_meta(update, TIME, end);
     }
     cancelled
 }
 
 /// The cursors of the user messages that Pi stored since the last call.
-pub fn new_cursors(translator: &mut Translator, entries: &[Value]) -> Vec<Value> {
-    entries
-        .iter()
-        .filter(|entry| entry["message"]["role"] == "user")
-        .filter_map(|entry| translator.cursor(entry))
-        .collect()
+pub fn new_cursors(translator: &mut Translator, entries: &[Outline]) -> Vec<Value> {
+    let messages = entries.iter().filter(|entry| entry.is_user_message);
+    messages.filter_map(|entry| translator.cursor(entry.id.as_deref())).collect()
 }
 
 /// The cursor after the work that Pi just ended, if it had an answer.
@@ -57,17 +54,18 @@ pub fn end_cursor(translator: &mut Translator, leaf: &Value) -> Option<Value> {
 
 /// Takes back those of the first `count` cursors whose entries are not in the session any more. `entries` is all that
 /// Pi has.
-pub fn lost_cursors(translator: &mut Translator, count: usize, entries: &[Value]) -> Vec<Value> {
-    let entries = entries.iter().filter_map(|entry| entry["id"].as_str()).collect();
+pub fn lost_cursors(translator: &mut Translator, count: usize, entries: &[Outline]) -> Vec<Value> {
+    let entries = entries.iter().filter_map(|entry| entry.id.as_deref()).collect();
     let lost = translator.take_lost_cursors(count, &entries).into_iter();
     lost.map(|cursor| json!({ "sessionUpdate": "cursor_update", "cursorId": cursor, "capabilities": null })).collect()
 }
 
 /// Every branch of the session, for `_app.circus/session/tree`.
-pub fn tree(entries: &[Value], leaf: &Value) -> Value {
-    let nodes: Vec<_> = entries
+pub fn tree(entries: &Entries, leaf: &Value) -> Result<Value> {
+    let nodes: Result<Vec<_>> = entries
         .iter()
         .map(|entry| {
+            let entry = entry?;
             let message = &entry["message"];
             let mut node = json!({
                 "id": entry["id"],
@@ -83,10 +81,10 @@ pub fn tree(entries: &[Value], leaf: &Value) -> Value {
             if message["role"] != "system" && !text.is_empty() {
                 node["text"] = text.into();
             }
-            node
+            Ok(node)
         })
         .collect();
-    json!({ "nodes": nodes, "leafId": leaf })
+    Ok(json!({ "nodes": nodes?, "leafId": leaf }))
 }
 
 pub fn shell_start(id: &str, command: &str, folder: &str) -> Value {
@@ -114,14 +112,10 @@ pub fn shell_end(id: &str, exit_code: &Value) -> Value {
     })
 }
 
-pub fn active_entries<'a>(entries: &'a [Value], leaf: &'a Value) -> impl Iterator<Item = &'a Value> {
-    let active = active_branch(entries, leaf);
-    entries.iter().filter(move |entry| entry["id"].as_str().is_some_and(|id| active.contains(id)))
-}
-
-fn active_branch<'a>(entries: &'a [Value], leaf: &'a Value) -> HashSet<&'a str> {
+/// The IDs of the entries from the start of the session to the leaf.
+pub fn active_branch<'a>(entries: &'a [Outline], leaf: &'a Value) -> HashSet<&'a str> {
     let parents: HashMap<_, _> =
-        entries.iter().filter_map(|entry| Some((entry["id"].as_str()?, entry["parentId"].as_str()))).collect();
+        entries.iter().filter_map(|entry| Some((entry.id.as_deref()?, entry.parent.as_deref()))).collect();
     let mut branch = HashSet::new();
     let mut next = leaf.as_str();
     while let Some(id) = next {
@@ -138,7 +132,7 @@ fn convert(translator: &mut Translator, entry: &Value) -> Vec<Value> {
     match entry["type"].as_str().unwrap_or_default() {
         "message" if entry["message"]["role"] == "user" => {
             let message = translator.user_message(&entry["message"]);
-            [message].into_iter().chain(translator.cursor(entry)).collect()
+            [message].into_iter().chain(translator.cursor(entry["id"].as_str())).collect()
         }
         "message" => convert_message(translator, entry),
         "custom_message" => translator.custom_message(entry).into_iter().collect(),

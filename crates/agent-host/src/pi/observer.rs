@@ -10,7 +10,7 @@ use super::{
     history,
     session::extensions::is_for_bridge,
 };
-use crate::{json_line, terminal::Sign};
+use crate::{entries::Outline, json_line, terminal::Sign};
 
 const STATE_ID: &str = "circus-keeper/state";
 const ENTRIES_ID: &str = "circus-keeper/entries";
@@ -119,8 +119,10 @@ impl Observer {
             ENTRIES_ID => {
                 let mut stored = Translator::new(self.folder.clone());
                 let entries = data["entries"].as_array().map_or(&[][..], Vec::as_slice);
-                let updates = history::replay(&mut stored, entries, &data["leafId"]);
-                Seen::own(vec![Sign::History(updates)])
+                let outlines: Vec<_> = entries.iter().map(Outline::of).collect();
+                let active = history::active_branch(&outlines, &data["leafId"]);
+                let updates = entries.iter().flat_map(|entry| history::replay(&mut stored, entry, &active));
+                Seen::own(vec![Sign::History(updates.collect())])
             }
             // The start of the work follows.
             _ if data["disposition"] == "started" => Seen::default(),

@@ -34,8 +34,14 @@ const LOOK_AGAIN: Duration = Duration::from_millis(10);
 
 /// The memory of this process. Linux only.
 pub fn resident_bytes() -> usize {
+    status_bytes("VmRSS")
+}
+
+/// A number that Linux tells about the memory of this process.
+#[cfg(target_os = "linux")]
+pub fn status_bytes(name: &str) -> usize {
     let status = fs::read_to_string("/proc/self/status").unwrap();
-    let line = status.lines().find(|line| line.starts_with("VmRSS:"));
+    let line = status.lines().find(|line| line.strip_prefix(name).is_some_and(|rest| rest.starts_with(':')));
     let kilobytes = line.unwrap().split_whitespace().nth(1).unwrap();
     kilobytes.parse::<usize>().unwrap() * 1024
 }

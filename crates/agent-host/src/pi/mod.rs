@@ -310,7 +310,7 @@ impl Shared {
                     continue;
                 };
                 if record["type"] == "response" {
-                    reader.receive_answer(record);
+                    reader.receive_answer(record, None);
                     continue;
                 }
                 let question = (record["type"] == "extension_ui_request")

@@ -250,7 +250,8 @@ impl Member {
     async fn read(self: Arc<Self>, mut output: mpsc::UnboundedReceiver<Output>) {
         while let Some(output) = output.recv().await {
             match output {
-                Output::Line(line) => self.receive(line),
+                // Only Pi has such answers.
+                Output::Line(line) | Output::LongAnswer { line, .. } => self.receive(line),
                 Output::Typed(typed) => self.take_typed(typed),
                 Output::Room(room) => self.sink.release(room),
                 Output::ErrorLine(line) => self.log.text(Direction::Stderr, line),

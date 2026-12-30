@@ -209,7 +209,7 @@ impl Keeper {
                 printed = output.recv() => match printed {
                     Some(Output::Line(line)) => self.print(Pipe::Output, &line).await?,
                     Some(Output::ErrorLine(line)) => self.print(Pipe::Error, &line).await?,
-                    Some(Output::Typed(_) | Output::Room(_)) => {}
+                    Some(Output::Typed(_) | Output::Room(_) | Output::LongAnswer { .. }) => {}
                     Some(Output::Exited(note)) => {
                         if timeout(SIGNAL_DELAY, &mut stopped).await.is_ok() {
                             return Ok(End::Terminal);

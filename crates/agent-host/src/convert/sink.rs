@@ -1,7 +1,7 @@
 //! The way of the converted messages to the interface.
 
 use serde_json::{Value, json};
-use tokio::sync::{OwnedSemaphorePermit, mpsc};
+use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
 
 use crate::keeper::Typed;
 
@@ -30,6 +30,8 @@ pub enum Told {
     },
     /// The lines of an agent until here are converted. See `Output::Room`.
     Room(OwnedSemaphorePermit),
+    /// Tells that everything before it is done.
+    Reached(oneshot::Sender<()>),
 }
 
 /// An ACP v2 message and the journal line that it was made from.
@@ -129,6 +131,14 @@ impl Sink {
 
     pub fn release(&self, room: OwnedSemaphorePermit) {
         let _ = self.0.send(Told::Room(room));
+    }
+
+    /// Returns when the connection is done with everything until now. Call it only where a thread may wait.
+    pub fn wait_until_told(&self) {
+        let (reached, wait) = oneshot::channel();
+        let _ = self.0.send(Told::Reached(reached));
+        // Without a connection nobody needs to wait.
+        let _ = wait.blocking_recv();
     }
 
     pub fn update(&self, session: &str, update: Value, cause: Option<usize>) {
