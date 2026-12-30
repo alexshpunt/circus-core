@@ -188,3 +188,26 @@ test("a prompt that an extension forces shows the text of the extension", () => 
   const other = itemsOf(report(FULL_CONTEXT, { sent: FULL_CONTEXT, forced: "You paint." }), "prompt");
   assert.deepEqual(other.filter(([, , mark]) => mark !== "removed"), [["An extension", "You paint.", "added"]]);
 });
+
+test("a section that a forced prompt has with another text shows as changed", () => {
+  const { project_context, skills } = FULL_CONTEXT[0].sections;
+  const promptOf = (...texts) => itemsOf(report(FULL_CONTEXT, { sent: FULL_CONTEXT, forced: texts.join("\n\n") }), "prompt").filter(([, , mark]) => mark);
+  const longer = "<rules>\nNew\nBe short.\n</rules>";
+  assert.deepEqual(promptOf("You help.", longer, project_context, skills), [["rules", longer, "changed"]]);
+  assert.deepEqual(promptOf("You help.", longer, project_context, "Stay kind."), [
+    ["rules", longer, "changed"], ["skills", "<skills>\n</skills>", "removed"], ["An extension", "Stay kind.", "added"],
+  ]);
+});
+
+test("the same tag inside a changed section, or one without an end, does not break the report", () => {
+  const { project_context, skills } = FULL_CONTEXT[0].sections;
+  const promptOf = (rules) => itemsOf(report(FULL_CONTEXT, { sent: FULL_CONTEXT, forced: ["You help.", rules, project_context, skills, "Stay kind."].join("\n\n") }), "prompt").filter(([, , mark]) => mark);
+  for (const inside of ["<rules>\nInner\n</rules>", "Write <rules> or </rules> in the text."]) {
+    const nested = `<rules>\nNew\n${inside}\nBe short.\n</rules>`;
+    assert.deepEqual(promptOf(nested), [["rules", nested, "changed"], ["An extension", "Stay kind.", "added"]]);
+  }
+  const [removed, added, ...others] = promptOf("<rules>\nNew\nBe short.");
+  assert.deepEqual(removed, ["rules", "<rules>\nNew\n</rules>", "removed"]);
+  assert.deepEqual([added[0], added[2], others], ["An extension", "added", []]);
+  assert.match(added[1], /^<rules>\nNew\nBe short\.\s+Stay kind\.$/);
+});

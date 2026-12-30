@@ -199,6 +199,7 @@ How the report about Pi comes near to what the model gets:
 - Hidden thinking has the size that the provider counted, `usage.reasoning`, and the scaling leaves it as it is. If the estimates alone are larger than the total, the scaling includes it. OpenAI Completions counts thinking that does not come back to the model, so there only the visible text counts.
 - Thinking of another model and answers that failed or were stopped are not in it, because Pi does not send them.
 - The bridge compares each request with the session in the event `context_with_system`, and keeps only the changes in memory. Before the first request after a start of Pi there are no changes to show. A change ends when its message leaves the session or changes there, such as with a compaction.
+- An extension can force a whole prompt. The bridge finds the sections of Pi in it by their tags: a section with another text is `changed`, and the text outside of the known sections is `added` by `An extension`. A section without its end tag counts as `removed`, and its text goes to `An extension`.
 - Pi runs an extension of `--extension` before all others, and it has no way to come last. So the bridge sees all changes of `context` and of `before_agent_start`, but not those that another extension makes in `context_with_system` or `before_provider_request`.
 
 #### The transcript of Claude Code

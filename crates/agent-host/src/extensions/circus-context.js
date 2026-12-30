@@ -6,6 +6,8 @@ import { isDeepStrictEqual } from 'node:util';
 const IMAGE_CHARACTERS = 4800;
 const FILE = /<project_instructions path="([^"]*)">\n([\s\S]*?)\n<\/project_instructions>\n*/g;
 const SKILL = /[ \t]*<skill>\s*<name>([\s\S]*?)<\/name>[\s\S]*?<\/skill>\n*/g;
+// Pi puts each tag of a section on a line of its own.
+const TAG_LINE = /^<\/?[a-z][a-z0-9_-]*>$/gm;
 const SIGNS = { quot: '"', apos: "'", lt: '<', gt: '>', amp: '&' };
 const KINDS = ['prompt', 'tools', 'files', 'skills', 'talk', 'results'];
 // Nobody can tell which extension wrote a text that has no type of its own.
@@ -70,13 +72,29 @@ const promptItems = (messages, forced) => {
 // Most extensions that force a prompt add their text to the one of Pi. So the known sections stay, and the rest is theirs.
 const splitForced = (forced, texts) => {
   let rest = forced;
-  const kept = texts.filter(([, text]) => {
-    const start = rest.indexOf(text);
-    if (start === -1) return false;
+  const take = text => {
+    const start = text === undefined ? -1 : rest.indexOf(text);
+    if (start === -1) return undefined;
     rest = rest.slice(0, start) + rest.slice(start + text.length);
-    return true;
-  });
-  return [...kept, [UNKNOWN, rest]];
+    return text;
+  };
+  // The unchanged sections go first, so that a tag in their text cannot pass for a changed section.
+  const same = texts.map(([name, text]) => [name, take(text)]);
+  const found = same.map(([name, text]) => [name, text ?? take(taggedText(rest, name))]);
+  return [...found.filter(([, text]) => text !== undefined), [UNKNOWN, rest]];
+};
+// Returns the section with its tags. The same tags inside it come in pairs.
+const taggedText = (text, name) => {
+  let start, depth = 0;
+  for (const { 0: tag, index } of text.matchAll(TAG_LINE)) {
+    if (tag === `<${name}>`) {
+      start ??= index;
+      depth++;
+    } else if (tag === `</${name}>` && depth) {
+      depth--;
+      if (!depth) return text.slice(start, index + tag.length);
+    }
+  }
 };
 // The instruction files and the skills are parts of the prompt.
 const promptTextItems = (name, text) => {
