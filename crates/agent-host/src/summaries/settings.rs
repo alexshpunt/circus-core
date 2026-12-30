@@ -12,6 +12,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::sync::watch;
 
 use super::models::small_model;
@@ -33,6 +34,9 @@ pub struct Settings {
     pub provider_limits: bool,
     /// The IDs of the agents that work with [`crate::codemode`] in place of their own tools.
     pub codemode_agents: Vec<String>,
+    /// The options of a new session by the ID of the agent and of the option. One that is not here keeps the value of the
+    /// agent. The model and the effort are not here, because the user chooses them for each chat.
+    pub agent_options: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
 impl Default for Settings {
@@ -43,6 +47,7 @@ impl Default for Settings {
             profiles: Vec::new(),
             provider_limits: true,
             codemode_agents: Vec::new(),
+            agent_options: BTreeMap::new(),
         }
     }
 }

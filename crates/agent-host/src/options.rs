@@ -35,6 +35,20 @@ pub fn choose(options: &Value, name: &str, wanted: &str) -> Result<(String, Valu
     }
 }
 
+/// Whether the agent has this option with another value now and takes this one. The user can have a value from an older
+/// version of the agent, or a mode that is not in every folder.
+pub fn can_change(options: &Value, id: &str, wanted: &Value) -> bool {
+    let option = options.as_array().into_iter().flatten().find(|option| option["configId"] == id);
+    option.is_some_and(|option| {
+        let takes = match wanted {
+            Value::Bool(_) => option["type"] == "boolean",
+            Value::String(wanted) => values(&option["options"]).contains(&wanted.as_str()),
+            _ => false,
+        };
+        takes && option["currentValue"] != *wanted
+    })
+}
+
 /// The values of a list, also the ones in its groups.
 pub fn values(options: &Value) -> Vec<&str> {
     let options = options.as_array().into_iter().flatten();
@@ -49,6 +63,23 @@ pub fn values(options: &Value) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_value_that_the_agent_takes_changes_an_option() {
+        let options = json!([
+            { "configId": "mode", "type": "select", "currentValue": "ask", "options": [{ "value": "ask" }, { "value": "plan" }] },
+            { "configId": "compact", "type": "boolean", "currentValue": true },
+        ]);
+        let can_change = |id, wanted| can_change(&options, id, &wanted);
+        assert!(can_change("mode", json!("plan")));
+        assert!(can_change("compact", json!(false)));
+
+        assert!(!can_change("mode", json!("ask")), "it has this value already");
+        assert!(!can_change("mode", json!("gone")));
+        assert!(!can_change("mode", json!(true)));
+        assert!(!can_change("compact", json!("false")));
+        assert!(!can_change("speed", json!("fast")));
+    }
 
     #[test]
     fn short_names_choose_only_one_value() {
