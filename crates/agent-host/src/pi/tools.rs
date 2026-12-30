@@ -85,7 +85,7 @@ fn kind(name: &str) -> &'static str {
     match name {
         "read" => "read",
         "edit" | "write" => "edit",
-        "bash" => "execute",
+        "bash" | "powershell" => "execute",
         "grep" | "find" | "ls" => "search",
         // Common names in extensions. ACP asks for the closest kind, so a wrong guess costs only an icon.
         "replace" | "insert" | "copy" => "edit",

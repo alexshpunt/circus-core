@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{extensions::Extensions, keeper::Keepers, pi::Recordings};
+use crate::{context, extensions::Extensions, keeper::Keepers, pi::Recordings};
 
 /// The protocol that the process of the agent speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +51,9 @@ pub struct AgentSpec {
     /// Where Pi finds the voice messages. The other agents take the sound itself.
     #[serde(skip)]
     pub recordings: Option<Recordings>,
+    /// What tells the parts of the context. `None` if only the total is known. Pi tells them itself.
+    #[serde(skip)]
+    pub context: Option<context::Source>,
     /// Answers one question and keeps no session, for [`crate::summaries`]. Empty if the agent cannot do this.
     #[serde(skip)]
     pub ask_once: Vec<String>,
@@ -66,6 +69,7 @@ impl AgentSpec {
             keepers: None,
             extensions: Extensions::default(),
             recordings: None,
+            context: None,
             ask_once: Vec::new(),
         }
     }
@@ -84,6 +88,10 @@ impl AgentSpec {
     pub fn asked_by(self, command: &[&str]) -> Self {
         let ask_once = command.iter().map(|part| (*part).to_owned()).collect();
         Self { ask_once, ..self }
+    }
+
+    pub fn telling_context(self, source: context::Source) -> Self {
+        Self { context: Some(source), ..self }
     }
 
     /// The bridge is an extension of Pi, so no other agent gets it.
@@ -123,21 +131,23 @@ pub fn known_agents(keepers: Option<Keepers>) -> Vec<AgentSpec> {
             "{effort}",
             "-",
         ]),
-        AgentSpec::new("claude", "Claude Code", Protocol::AcpV2, &["claude-agent-acp"]).asked_by(&[
-            "claude",
-            "--print",
-            "--no-session-persistence",
-            "--setting-sources",
-            "",
-            "--tools",
-            "",
-            "--system-prompt",
-            "{prompt}",
-            "--model",
-            "{model}",
-            "--effort",
-            "{effort}",
-        ]),
+        AgentSpec::new("claude", "Claude Code", Protocol::AcpV2, &["claude-agent-acp"])
+            .telling_context(context::Source::ClaudeTranscripts(context::claude_projects()))
+            .asked_by(&[
+                "claude",
+                "--print",
+                "--no-session-persistence",
+                "--setting-sources",
+                "",
+                "--tools",
+                "",
+                "--system-prompt",
+                "{prompt}",
+                "--model",
+                "{model}",
+                "--effort",
+                "{effort}",
+            ]),
         AgentSpec::new("pi", "Pi", Protocol::PiRpc, &["pi", "--mode", "rpc"]).asked_by(&[
             "pi",
             "--print",

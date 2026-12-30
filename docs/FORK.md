@@ -20,7 +20,7 @@ The second half of the first sentence is needed: without it, an agent with a sub
 
 ## Agent host
 
-The fork contains the agent host of Circus, [`crates/agent-host`](../crates/agent-host/README.md). It is a part of the `herdr-core` program, but it runs as a child process of the core: a failure there does not touch the terminals. `hc agents connect` starts it when a client needs it ([commands](commands.md)). It works on Linux and macOS, not on Windows. Its code is a crate of its own, so that merges from upstream seldom touch it.
+The fork contains the agent host of Circus, [`crates/agent-host`](../crates/agent-host/README.md). It is a part of the `herdr-core` program, but it runs as a child process of the core: a failure there does not touch the terminals. `hc agents connect` starts it when a client needs it ([commands](commands.md)). It works on Linux, macOS and Windows; on Windows it needs no WSL. A core in WSL and a core on Windows can run side by side, each with its own agents and history. Its code is a crate of its own, so that merges from upstream seldom touch it.
 
 [Extensions](extensions.md) add commands to `hc` in TypeScript. The agent host runs them, and `hc` gives it each command that it does not know itself. `hc --skill extensions` prints how to write one, from [a skill](../skills/hc-extensions/SKILL.md) and that page. `hc agents start` is such a command, so `cli_docs` takes its help from the script and needs Node.js.
 
@@ -30,7 +30,7 @@ On Windows, set `HC_NO_REGISTRY_ENV=1` in the Core's environment to make new pro
 
 ## Releases
 
-The fork builds Windows and Linux x86_64 on GitHub. Linux builds target glibc 2.35 or later. The workflow waits for successful core CI on the exact release commit before creating a GitHub Release. Windows binaries are unsigned. Each archive has a SHA-256 checksum asset. GitHub and HTTPS are trusted for both the archive and checksum; the checksum is not an independent signature. The personal fork does not publish macOS builds.
+The fork builds Windows and Linux x86_64 on GitHub. Linux builds target glibc 2.35 or later. The workflow waits for successful core CI on the exact release commit before creating a GitHub Release. Windows binaries are unsigned, so Smart App Control of Windows 11 blocks them where it is on. Each archive has a SHA-256 checksum asset. GitHub and HTTPS are trusted for both the archive and checksum; the checksum is not an independent signature. The personal fork does not publish macOS builds.
 
 Install on Linux, including WSL:
 

@@ -19,7 +19,9 @@ The agents must be installed and logged in. Each session has a process of its ow
 | Pi | `pi --mode rpc` |
 | OpenCode | `opencode acp` |
 
-The core starts the host through your login shell, so the host finds the same programs as you. Everything that it remembers is in the folder `agents` in the state of the core, such as `~/.local/state/herdr-core/default/agents`:
+On a Windows without Git, Pi finds no Bash. Then [the bridge](./src/extensions/bridge.js) gives the agent the tool `powershell` of Pi in place of `bash`. It changes no settings, and it changes nothing if Bash is there or if you chose the tools yourself.
+
+The core starts the host through your login shell, so the host finds the same programs as you. On Windows it takes the environment of your user account from the registry, as for a new terminal. Everything that it remembers is in the folder `agents` in the state of the core, such as `~/.local/state/herdr-core/default/agents`, or the same folder below `%LOCALAPPDATA%` on Windows:
 
 | Path | Content |
 | --- | --- |
@@ -51,6 +53,7 @@ The journal and the history hold your real messages. The errors of the host are 
 | [keeper](./src/keeper) | Keeps an agent and its last output while no host runs |
 | [terminal](./src/terminal) | What the terminal of a session shows and takes: the status, the title, the text and the typed messages |
 | [acp](./src/acp) | Runs the processes of an agent that speaks ACP and shows them to the interface as one agent |
+| [context](./src/context) | Reads [what fills the context](./protocol/README.md#what-fills-the-context) of an agent that does not tell it. Each agent has a reader, and `AgentSpec` names it |
 | [pi](./src/pi) | Converts Pi RPC to ACP v2 |
 | [acp_v1](./src/acp_v1) | Converts ACP v1 to v2 |
 | [convert](./src/convert) | What both converters use: [diffs](./src/convert/patch.rs) and [sink.rs](./src/convert/sink.rs), which passes the results on, each with the record that caused it |
@@ -122,7 +125,7 @@ Agents can use five programs without an install by the user, as commands of `hc`
 
 ### History
 
-The host writes each message, call and compaction to a SQLite file as the agent tells it. It never reads the session files of the agents.
+The host writes each message, call and compaction to a SQLite file as the agent tells it. It never reads the session files of the agents. Only the [context](./src/context) comes from them.
 
 When the interface asks for a replay, the agent tells its conversation to the host. The host [merges](./src/history/merge.rs) it with the file and sends the last part of the result:
 

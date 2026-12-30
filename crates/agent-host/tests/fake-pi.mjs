@@ -4,6 +4,7 @@
 // the terminal write a message each, in the same millisecond. One that starts with "just" is a turn without work.
 // The answer to one with "half" ends in the middle of an emoji, as when a program cuts a text by its UTF-16 units.
 // "just past <count> <length>" first stores so many long messages, as if the session were old.
+// During one with "late", Pi reads its entries at once, but its answer comes only after the end of the run.
 // With the bridge, an extension takes voice messages after a change of the model, and a subscription pays the new model.
 // As the bridge, it tells the limits while the host wants them. Each model has a provider of its own there.
 // A compaction by itself keeps what follows from the last message on.
@@ -44,6 +45,8 @@ let aborts = 0;
 let queued = false;
 let moreCalls = [];
 let writesMore = false;
+let answersLate = false;
+let lateAnswers = [];
 let settles = false;
 let compacts = false;
 
@@ -147,6 +150,8 @@ function endRun() {
   }
   print({ type: "made_up_event" });
   print({ type: "agent_settled", aborted: false });
+  answersLate = false;
+  for (const answer of lateAnswers.splice(0)) answer();
 }
 
 let wantsLimits = false;
@@ -163,7 +168,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "extension_ui_response") return rest.confirmed ? endRun() : process.exit(3);
   if (type === "get_entries") {
     const known = entries.findIndex((entry) => entry.id === rest.since);
-    return respond({ entries: entries.slice(known + 1), leafId: leaf });
+    const data = { entries: entries.slice(known + 1), leafId: leaf };
+    return answersLate ? lateAnswers.push(() => respond(data)) : respond(data);
   }
   if (type === "set_model") {
     answers.get_state = { ...answers.get_state, model: large, thinkingLevel: "off" };
@@ -242,6 +248,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     const [, folder] = /^jump (.+)$/.exec(rest.message) ?? [];
     if (folder) jumpTo(folder);
     writesMore = rest.message.includes("more");
+    answersLate = rest.message.includes("late");
     says = rest.message.includes("block") ? "Look:\n\n```notes\nA\n```" : "Done";
     if (rest.message.includes("half")) says = "Flag 🇮".slice(0, -1);
     return startRun(rest.message.includes("compact"), rest.message.includes("archive"));

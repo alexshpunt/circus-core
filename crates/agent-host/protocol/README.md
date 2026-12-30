@@ -180,7 +180,7 @@ Checked on 2026-12-30:
 | Agent | Total | Sizes of the parts | Text of the parts | Where it comes from |
 | --- | --- | --- | --- | --- |
 | Pi 1.12.0 | Yes | Estimates | Yes | Our [bridge](../src/extensions/circus-context.js) reads the projection of the session, `buildSessionProjection`, and adds what the extensions changed in the last request |
-| Claude Code, `claude-agent-acp` 0.119.2 | Yes | No | No | Claude Code knows the sizes (`getContextUsage` of its SDK), but the adapter passes on only the total and offers no request for the rest |
+| Claude Code 2.1.358 with `claude-agent-acp` 0.119.2 | Yes | Estimates | Yes, but not of hidden thinking | The host reads the last request from [the transcript of the session](#the-transcript-of-claude-code) |
 | Codex, `codex-acp` 2.18.0 | Yes | No | No | `thread/tokenUsage/updated` of its app server has only counts of tokens by input, output and cache |
 | OpenCode 2.6.7 | Yes | No | No | `usage_update` of ACP v1 |
 
@@ -200,6 +200,25 @@ How the report about Pi comes near to what the model gets:
 - Thinking of another model and answers that failed or were stopped are not in it, because Pi does not send them.
 - The bridge compares each request with the session in the event `context_with_system`, and keeps only the changes in memory. Before the first request after a start of Pi there are no changes to show. A change ends when its message leaves the session or changes there, such as with a compaction.
 - Pi runs an extension of `--extension` before all others, and it has no way to come last. So the bridge sees all changes of `context` and of `before_agent_start`, but not those that another extension makes in `context_with_system` or `before_provider_request`.
+
+#### The transcript of Claude Code
+
+Claude Code writes each request to the model into `projects/<folder>/<session>.jsonl` in its config folder, `~/.claude` or `CLAUDE_CONFIG_DIR`. The [reader](../src/context/claude/mod.rs) works only when a window asks. The report has these differences from the one of Pi:
+
+- `size` is `null`, because the transcript does not have it. The window knows it from `usage_update`.
+- The report ends with the last answer that has a count of tokens. Results after it are not in the context of a model yet.
+- The text of hidden thinking is empty. Its size is the count of the provider if the transcript has it, or else an estimate from the length of its signature.
+- A tool that loads on demand is in the report only after it was loaded. Before that, only its name is in the context.
+
+The answer is `null` in these cases, and the window shows only the total:
+
+- A part of the request is missing. A list with holes would look complete.
+- The transcript does not have the records. Claude Code writes them since 2.1.300. They are not documented, and `CLAUDE_CODE_ELEGANT_MEADOW=0` turns them off.
+- The conversation was compacted or rewound, and there is no request after that.
+
+A transcript can have hundreds of megabytes, and the context is at its end. So the reader takes the last 16 MB first and the last 256 MB only if something is missing. To see if a new version of Claude Code still writes what the reader expects, run the test `own_transcripts_are_complete` on a machine with transcripts: `cargo test -p agent-host --lib own_transcripts -- --ignored --nocapture`. It prints only numbers.
+
+`getContextUsage` of its SDK is not used: it has no texts, and its first call sent 26 requests to the token counter of the provider.
 
 ### Not converted
 
