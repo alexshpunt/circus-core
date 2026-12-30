@@ -13,6 +13,8 @@ const SESSION_UPDATES: [&str; 4] =
     ["available_commands_update", "config_option_update", "session_info_update", "usage_update"];
 const SESSION_NOTES: [&str; 4] =
     ["_app.circus/outbox", "_app.circus/queue", "_app.circus/status", "_app.circus/widget"];
+/// What the agent tells about itself and not about a session.
+const AGENT_NOTES: [&str; 2] = ["auth/status_update", "quota/status_update"];
 /// How the notes about the end of a session begin.
 const ENDS: [&str; 2] = ["Exited", "Lost the connection"];
 
@@ -62,6 +64,10 @@ impl Change {
         }
         if method == "$/cancel_request" && matches!(entry.direction, Direction::FromAgent) {
             return Some(Self::Settles(request(sender, &params["requestId"])));
+        }
+
+        if matches!(entry.direction, Direction::FromAgent) && AGENT_NOTES.contains(&method) {
+            return Some(Self::Stays { topic: method.to_owned(), session: None });
         }
 
         let session = session?;
@@ -206,6 +212,19 @@ mod tests {
             told(&json!({ "sessionUpdate": "usage_update", "used": 2 })),
         ];
         assert_eq!(left_of(entries), [2, 4, 5, 7]);
+    }
+
+    #[test]
+    fn last_limits_and_login_of_the_agent_stay_after_its_sessions() {
+        let told = |method: &str| message(Direction::FromAgent, json!({ "method": method, "params": {} }));
+        let entries = vec![
+            told("quota/status_update"),
+            told("auth/status_update"),
+            told("quota/status_update"),
+            told("other/update"),
+            note("Exited: 0 (session s)"),
+        ];
+        assert_eq!(left_of(entries), [2, 3, 5]);
     }
 
     #[test]
