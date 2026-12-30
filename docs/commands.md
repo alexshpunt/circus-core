@@ -210,6 +210,7 @@ Start an agent in a chat of its own and give it a task. When an agent runs this,
 Usage: hc agents start [OPTIONS] <message>
 
 Options:
+  --title <TITLE>       A few words that name its chat for your user. Without it, the chat shows the start of the task
   --profile <NAME>      One of `hc agents profiles`: it sets the agent, the model and the effort. Your own options win
   --agent <AGENT>       claude, codex, opencode or pi (default: the same as yours)
   --fork                Let the helper start with your whole conversation

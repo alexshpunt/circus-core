@@ -11,6 +11,9 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   `--agent claude`, `codex`, `opencode` or `pi`. `--model` and `--effort` take a part of a name that only one value
   has. `--set <option>=<value>` sets any other option of that agent. A wrong value is refused with the list of the
   right ones, and no helper stays behind.
+- `--title "<title>"` names the chat of the helper before it gets its task. Without it, the chat is called like the start
+  of the task until the helper gives itself a title. The helper can still rename itself. OpenCode takes no title: the
+  helper works without it, and `untitled_because` in the answer has the reason.
 - `hc agents profiles` lists the kinds of helpers that the user described in Circus, each with the reason to use it.
   `hc agents start --profile <name> "<task>"` takes the agent, the model and the effort from one, and puts its
   instructions before the task. `--agent`, `--model`, `--effort` and `--set` win over it. If the agent or the model

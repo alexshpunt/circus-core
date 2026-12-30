@@ -114,7 +114,8 @@ impl Hosts {
     pub fn tell(&self, event: &Value) {
         let path = self.events();
         let mut events = OpenOptions::new().create(true).append(true).open(path).unwrap();
-        writeln!(events, "{event}").unwrap();
+        // In one piece: the fake Core reads the file all the time, and half a line breaks its connection.
+        events.write_all(format!("{event}\n").as_bytes()).unwrap();
     }
 
     /// Gives the fake Core a terminal that no chat runs in. Returns its address.
