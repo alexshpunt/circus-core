@@ -181,6 +181,7 @@ fn cursor(name: &str, id: &str) -> Value {
         "cursorId": name,
         "anchor": { "type": "user_message", "messageId": id, "position": "before" },
         "capabilities": { "fork": {}, "rewind": {} },
+        "_meta": { "app.circus/time": TIME },
     })
 }
 
