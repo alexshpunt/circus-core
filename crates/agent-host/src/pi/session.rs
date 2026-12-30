@@ -27,7 +27,7 @@ use super::{
 use crate::{
     agent_process::AgentProcess,
     convert::{
-        meta::{AUDIO, COMPACTION_REASON, FIRST_KEPT, FOLDER, add_meta},
+        meta::{AUDIO, COMPACTION_REASON, FIRST_KEPT, FOLDER, SUBSCRIPTION, add_meta},
         notice,
         sink::{Failure, INVALID_REQUEST, NOT_FOUND, Outcome, Sink},
         text_block,
@@ -61,6 +61,8 @@ struct State {
     bridge: Bridge,
     /// Whether an extension in this Pi takes voice messages.
     takes_audio: bool,
+    /// Whether the bridge says that a subscription pays the model of this Pi.
+    on_subscription: bool,
     title: Option<String>,
     /// The file that told the folder of the session.
     file: Option<String>,
@@ -116,6 +118,7 @@ impl Session {
             commands: Vec::new(),
             bridge: Bridge::default(),
             takes_audio: false,
+            on_subscription: false,
             title: None,
             file: None,
             last_entry: None,
@@ -742,6 +745,13 @@ impl Session {
             }
             return;
         }
+        if let Some(on_subscription) = subscription_told(&record) {
+            self.log_event(record, past, None, false);
+            if on_subscription != mem::replace(&mut state.on_subscription, on_subscription) {
+                tokio::spawn(self.clone().refresh(false));
+            }
+            return;
+        }
         let pi_id = record["id"].clone();
         match state.dialogs.show(&self.id, &record) {
             Shown::Question { id, request, limit } => {
@@ -806,7 +816,8 @@ impl Session {
 
     async fn try_refresh(&self, settled: bool) -> Result<(), Failure> {
         let stats = self.call(json!({ "type": "get_session_stats" }), None).await?;
-        self.update(usage_update(&stats.result), stats.cause);
+        let on_subscription = self.state().on_subscription;
+        self.update(usage_update(&stats.result, on_subscription), stats.cause);
         if !settled {
             return Ok(());
         }
@@ -1044,14 +1055,24 @@ fn compact_instructions(message: &str) -> Option<&str> {
     (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim())
 }
 
-fn usage_update(stats: &Value) -> Value {
-    json!({
+fn usage_update(stats: &Value, on_subscription: bool) -> Value {
+    let mut update = json!({
         "sessionUpdate": "usage_update",
         "used": stats["contextUsage"]["tokens"],
         "size": stats["contextUsage"]["contextWindow"],
         "cost": { "amount": stats["cost"], "currency": "USD" },
         "cumulativeUsage": token_counts(&stats["tokens"]),
-    })
+    });
+    if on_subscription {
+        update["_meta"] = json!({ SUBSCRIPTION: true });
+    }
+    update
+}
+
+/// The bridge says it in a status line, as in [`voice`].
+fn subscription_told(request: &Value) -> Option<bool> {
+    (request["method"] == "setStatus" && request["statusKey"] == "circus:subscription")
+        .then(|| request["statusText"] == "true")
 }
 
 fn config_update(options: Vec<Value>) -> Value {
