@@ -272,6 +272,24 @@ async fn session_that_a_former_host_left_can_be_closed() {
 }
 
 #[tokio::test]
+async fn deleted_session_keeps_its_history() {
+    let (hosts, folder) = (Hosts::new("deleted", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("deleted"));
+    let run = hosts.start(1).await;
+    let session = open(&run, 1, &folder).await;
+    folder.write("go-on");
+    prompt(&run, 2, &session, "alone").await;
+    run.wait_until_idle().await;
+    let before = run.agent.page(&session, None).unwrap();
+    // The request, the answer and the call.
+    assert_eq!(before.updates.len(), 3);
+
+    assert_eq!(run.request(3, "session/delete", json!({ "sessionId": session })).await, json!({}));
+    run.wait_for(|_| hosts.files() == 0).await;
+    assert_eq!(run.agent.page(&session, None).unwrap(), before);
+    run.agent.stop().await;
+}
+
+#[tokio::test]
 async fn list_of_the_sessions_needs_no_session() {
     let hosts = Hosts::new("list", Protocol::AcpV2, "fake-codex.mjs");
     let run = hosts.start(1).await;

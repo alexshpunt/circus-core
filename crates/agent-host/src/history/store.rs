@@ -74,7 +74,7 @@ const TRANSCRIPTS_TABLE: &str = "
         PRIMARY KEY (agent, session, recording)
     ) STRICT;
 ";
-/// The helpers that their owners closed. A window can be away for a long time, but not forever.
+/// The helpers that their owners closed. A row stays, because nothing else tells later that the conversation was closed.
 const CLOSED_TABLE: &str = "
     CREATE TABLE IF NOT EXISTS closed (
         agent TEXT NOT NULL,
@@ -189,9 +189,6 @@ impl Store {
     pub fn save(&self, of: Conversation, items: &[Item]) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if is_closed(&change, of)? {
-            return Ok(());
-        }
         for item in items {
             change
                 .prepare_cached(
@@ -211,9 +208,6 @@ impl Store {
     pub fn merge(&self, of: Conversation, told: &Told, now: Option<&str>) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if is_closed(&change, of)? {
-            return Ok(());
-        }
         if now.is_some() {
             take_back_cursors(&change, of, told.outlines())?;
         }
@@ -323,14 +317,10 @@ impl Store {
         Ok(removed)
     }
 
-    /// Keeps the new ones. An agent can forget old entries, and it never changes one. Returns whether it kept them: a
-    /// closed conversation takes nothing.
-    pub fn keep_entries(&self, of: Conversation, entries: &[Value]) -> Result<bool> {
+    /// Keeps the new ones. An agent can forget old entries, and it never changes one.
+    pub fn keep_entries(&self, of: Conversation, entries: &[Value]) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if is_closed(&change, of)? {
-            return Ok(false);
-        }
         for entry in entries {
             change
                 .prepare_cached(
@@ -339,8 +329,7 @@ impl Store {
                 )?
                 .execute(params![of.agent, of.session, entry["id"].as_str().unwrap_or_default(), entry.to_string()])?;
         }
-        change.commit()?;
-        Ok(true)
+        Ok(change.commit()?)
     }
 
     /// The entries of this type, in the order in which they came.
@@ -350,17 +339,12 @@ impl Store {
         Ok(entries)
     }
 
-    /// Deletes the conversation and remembers that it is closed. What its agent still tells is not written any more.
+    /// Remembers that the conversation is closed, so that no window shows its chat. Its history stays, and what its agent
+    /// still tells goes there too.
     pub fn close(&self, of: Conversation) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for table in ["items", "entries", "cursor_marks", "transcripts", "done"] {
-            change.execute(
-                &format!("DELETE FROM {table} WHERE agent = ? AND session = ?"),
-                params![of.agent, of.session],
-            )?;
-        }
-        change.execute("DELETE FROM closed WHERE time < datetime('now', ?)", [KEEP_LISTED])?;
+        change.execute("DELETE FROM done WHERE agent = ? AND session = ?", params![of.agent, of.session])?;
         change.execute(
             "INSERT OR REPLACE INTO closed (agent, session, time) VALUES (?, ?, datetime('now'))",
             params![of.agent, of.session],
@@ -376,11 +360,18 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// The agents and sessions of the closed conversations.
+    pub fn is_closed(&self, of: Conversation) -> Result<bool> {
+        let database = self.database();
+        let mut query = database.prepare_cached("SELECT 1 FROM closed WHERE agent = ? AND session = ?")?;
+        Ok(query.exists(params![of.agent, of.session])?)
+    }
+
+    /// The agents and sessions of the conversations that were closed in the last year.
     pub fn closed(&self) -> Result<Vec<(String, String)>> {
         let database = self.database();
-        let mut query = database.prepare_cached("SELECT agent, session FROM closed ORDER BY time")?;
-        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let mut query = database
+            .prepare_cached("SELECT agent, session FROM closed WHERE time >= datetime('now', ?) ORDER BY time")?;
+        let rows = query.query_map([KEEP_LISTED], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -522,9 +513,6 @@ impl Store {
     pub fn keep_transcript(&self, of: Conversation, recording: &str, transcript: &Value) -> Result<()> {
         let mut database = self.database();
         let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if is_closed(&change, of)? {
-            return Ok(());
-        }
         change
             .prepare_cached(
                 "INSERT INTO transcripts (agent, session, recording, transcript) VALUES (?, ?, ?, ?)
@@ -612,11 +600,6 @@ fn transcripts_of(database: &Connection, of: Conversation) -> Result<Vec<Value>>
         database.prepare_cached("SELECT transcript FROM transcripts WHERE agent = ? AND session = ? ORDER BY rowid")?;
     let texts = query.query_map(params![of.agent, of.session], |row| row.get(0))?;
     texts.map(|text| Ok(serde_json::from_str(&text.map(|text: String| text)?)?)).collect()
-}
-
-fn is_closed(change: &Transaction, of: Conversation) -> Result<bool> {
-    let mut query = change.prepare_cached("SELECT 1 FROM closed WHERE agent = ? AND session = ?")?;
-    Ok(query.exists(params![of.agent, of.session])?)
 }
 
 /// How many of the first items the agent does not change any more. It did not store an item without a time yet. A call
@@ -836,7 +819,7 @@ mod tests {
     }
 
     #[test]
-    fn a_transcript_stays_with_its_conversation_and_goes_with_it() {
+    fn a_transcript_stays_with_its_conversation() {
         let store = Store::open(Path::new(":memory:")).unwrap();
         store.keep_transcript(CHAT, "/a.wav", &json!({ "state": "failed" })).unwrap();
         store.keep_transcript(CHAT, "/b.wav", &json!({ "state": "done", "text": "B" })).unwrap();
@@ -849,9 +832,9 @@ mod tests {
         assert!(transcripts(Conversation { session: "s2", ..CHAT }).is_empty());
 
         store.close(CHAT).unwrap();
-        // One that was on its way when the user closed the chat.
-        store.keep_transcript(CHAT, "/a.wav", &json!({ "state": "done", "text": "A" })).unwrap();
-        assert!(transcripts(CHAT).is_empty());
+        // One that was on its way when the chat closed.
+        store.keep_transcript(CHAT, "/c.wav", &json!({ "state": "done", "text": "C" })).unwrap();
+        assert_eq!(transcripts(CHAT).len(), 3);
     }
 
     #[test]
