@@ -78,6 +78,10 @@ fn text<'a>(told: &'a Told, name: &str) -> &'a str {
     &told.prompt.parts.iter().find(|part| part.name == name).unwrap_or_else(|| panic!("no {name}")).text
 }
 
+fn has(told: &Told, name: &str) -> bool {
+    told.prompt.parts.iter().any(|part| part.name == name)
+}
+
 fn second(told: &Told) -> i64 {
     told.since.unwrap().as_second() % 60
 }
@@ -122,7 +126,7 @@ fn later_texts_change_only_their_parts() {
     ));
     let told = read(&rows);
     assert_eq!(text(&told, "web"), "Reads pages.");
-    assert_eq!(text(&told, "draw"), REMOVED);
+    assert!(!has(&told, "draw"));
     assert_eq!(text(&told, "Base prompt"), "The current model is large.\nBe short.");
     assert_eq!(text(&told, "Developer instructions"), "Speak like a person.");
     assert_eq!(second(&told), 10);
@@ -135,8 +139,8 @@ fn removed_namespace_takes_its_tools_and_no_other_text() {
     let notice = "The following namespaces are no longer available. Do not call tools in them.\n- clock";
     rows.push(row("response_item", 7, message("developer", &[notice])));
     let told = read(&rows);
-    assert_eq!(text(&told, "clock.sleep"), REMOVED);
-    assert_ne!(text(&told, "exec"), REMOVED);
+    assert!(!has(&told, "clock.sleep"));
+    assert!(has(&told, "exec"));
     assert_eq!(text(&told, "Developer instructions"), "Speak like a person.");
     assert_eq!(second(&told), 7);
 }
