@@ -24,4 +24,4 @@ It takes about 15 seconds. The core runs for a user of its own in a new folder i
 
 - The agents are [stand-ins](../../crates/agent-host/tests) that call no model. The check does not find a change in a real agent.
 - It does not start Circus itself. It talks with the core in the same way, through `hc agents connect`.
-- On Windows, only [the installer and an update with a running terminal](../test-fork-install.ps1) are checked. The agent host does not run there.
+- On Windows, only [the installer and an update with a running terminal](../test-fork-install.ps1) are checked. The agents run there too, but only [the tests of the agent host](../../crates/agent-host/tests) check them, in CI.

@@ -107,13 +107,14 @@ export default function (pi, limitsOf = createLimits({ folder: join(dirname(file
     voice = declared;
     tellVoice();
   });
-  pi.on('session_start', (event, ctx) => {
+  pi.on('session_start', async (event, ctx) => {
     // In a terminal the user would see the line.
     if (ctx.mode === 'rpc') ui = ctx.ui;
     // Also without a voice: before a reload an extension could have one.
     tellVoice();
     tellSubscription(ctx);
     for (const [name, on] of switches) pi.events.emit('circus:switch', { name, on });
+    if (process.platform === 'win32') useShellThatIsThere(pi, await shellsOfPi(ctx.cwd));
   });
   pi.on('model_select', ({ model }, { modelRegistry }) => {
     tellSubscription({ model, modelRegistry });
@@ -254,3 +255,33 @@ const fitTo = (total, parts) => {
   };
   return parts.map(({ kind, items }) => ({ kind, items: items.map(round) }));
 };
+
+/** A Windows without Git has no Bash, and Pi leaves its tool for PowerShell off. Then the agent could run no command. */
+export function useShellThatIsThere(pi, { hasBash, hasPowerShell }) {
+  if (hasBash || !hasPowerShell) return;
+  const active = pi.getActiveTools();
+  // Without `bash` the user chose the tools, and an older Pi has no `powershell`.
+  if (!active.includes('bash')) return;
+  if (!pi.getAllTools().some(({ name }) => name === 'powershell')) return;
+  const others = active.filter(name => name !== 'bash' && name !== 'powershell');
+  pi.setActiveTools([...others, 'powershell']);
+}
+
+async function shellsOfPi(folder) {
+  // Only an extension that runs in Pi can load this name. An older Pi has another one, and then its tools stay.
+  const pi = await import('@earendil-works/pi-coding-agent').catch(() => ({}));
+  const { SettingsManager, getPowerShellConfig, getShellConfig } = pi;
+  const isThere = find => {
+    try {
+      return !!find();
+    } catch {
+      return false;
+    }
+  };
+  // A shell that the user named stays, also when it is missing: Pi tells the reason then.
+  const chosen = SettingsManager?.create(folder).getShellPath();
+  return {
+    hasBash: !!chosen || !getShellConfig || isThere(() => getShellConfig()),
+    hasPowerShell: !!getPowerShellConfig && isThere(getPowerShellConfig),
+  };
+}

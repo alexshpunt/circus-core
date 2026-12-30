@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import bridge from "../src/extensions/bridge.js";
+import bridge, { useShellThatIsThere } from "../src/extensions/bridge.js";
 
 /** Plays a Pi that loads its extensions again with each call of load. */
 function createPi() {
@@ -235,4 +235,22 @@ test("the sizes of the parts add up to the total that Pi knows", async () => {
 
 test("an empty session has no parts", async () => {
   assert.deepEqual(await createPi().tellContext([], { tokens: 0, contextWindow: 9 }), { used: 0, size: 9, parts: [] });
+});
+
+test("an agent on a Windows without Bash gets PowerShell, unless the user chose the tools", () => {
+  const ALL = ["read", "bash", "powershell", "edit", "write"];
+  const toolsAfter = (active, shells, all = ALL) => {
+    useShellThatIsThere({
+      getActiveTools: () => active,
+      getAllTools: () => all.map((name) => ({ name })),
+      setActiveTools: (names) => { active = names; },
+    }, { hasBash: false, hasPowerShell: true, ...shells });
+    return active;
+  };
+  const usual = ["read", "bash", "edit", "write"];
+  assert.deepEqual(toolsAfter(usual), ["read", "edit", "write", "powershell"]);
+  assert.deepEqual(toolsAfter(usual, { hasBash: true }), usual);
+  assert.deepEqual(toolsAfter(usual, { hasPowerShell: false }), usual);
+  assert.deepEqual(toolsAfter(["read"]), ["read"]);
+  assert.deepEqual(toolsAfter(usual, {}, usual), usual);
 });
