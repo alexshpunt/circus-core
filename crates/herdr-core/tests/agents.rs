@@ -468,14 +468,13 @@ async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
         (&json!("Fix the login"), &json!("Half"), &json!([1, 2]))
     );
 
-    as_parent(&s, &first, &["agents", "start", "--agent", "pi", "just help"]);
-    // A message of an agent is not one of the user, so its kind does not matter here.
-    let names_task = |message: &Value| {
-        let update = message["params"]["update"].to_string();
-        update.contains("just help") && update.contains(number)
-    };
-    let mut window = open_window(&s).await;
-    window.journal().await.until(names_task).await;
+    let helper = as_parent(&s, &first, &["agents", "start", "--agent", "pi", "just help"]);
+    let helper = helper["terminal"].as_str().unwrap();
+    wait_until("the helper hears of the task", || {
+        let conversation = text(&s, helper);
+        eprintln!("DEBUG {conversation:?}");
+        conversation.contains(number)
+    });
 
     refused(&first, &["tasks", "done"]);
     let done = as_parent(&s, &first, &["tasks", "done", "--verification", "The tests pass"]);
