@@ -172,7 +172,8 @@ fn a_damaged_file_comes_back_from_the_newest_good_backup() {
     let lost = core.save(&id, version, "Lost").unwrap();
     let backups = core.backups();
     let [backup] = &backups[..] else { panic!("the first change of a day makes one") };
-    fs::write(backup.with_file_name("2999-01-01T00-00-00.000000Z.sqlite"), "damaged too").unwrap();
+    let day = &backup.file_name().unwrap().to_str().unwrap()[.."2026-12-30".len()];
+    fs::write(backup.with_file_name(format!("{day}T23-59-59.999999Z.sqlite")), "damaged too").unwrap();
     let told = core.told().len();
 
     // While the host runs.
@@ -287,9 +288,11 @@ async fn each_open_window_hears_of_a_change() {
 
 /// Runs the real program without a window.
 fn run_host(folder: &Path) -> String {
-    let mut host = Command::new(env!("CARGO_BIN_EXE_agent-host"))
+    let program = Path::new(env!("CARGO_BIN_EXE_agent-host"));
+    // On Windows, the host makes a link to the program of the core, so it needs one that is there.
+    let mut host = Command::new(program)
         .arg("host")
-        .args([&folder.join("host.sock"), folder, Path::new("hc")])
+        .args([&folder.join("host.sock"), folder, program])
         .env("HOME", folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -315,7 +318,6 @@ fn run_host(folder: &Path) -> String {
 #[test]
 fn the_host_keeps_the_file_over_a_restart() {
     let folder = Folder::new("work-host");
-    // A short path, because a socket takes no long one.
     let first = run_host(&folder.0);
     assert_eq!(run_host(&folder.0), first);
 }
