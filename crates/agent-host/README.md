@@ -203,6 +203,13 @@ Only the user removes a history: `POST /chats/deleted` [deletes it for good](./s
 - A task keeps what an agent wrote into it, because the task belongs to its project and not to the chat.
 - The agent keeps its own copy of the session. The table `deleted` has the agent and the ID of the session, so that late words of the agent do not come back. When the user opens the session again, its history begins again with the copy of the agent.
 
+Only the [pictures in the steps](./src/history/pictures.rs) go away, because they are half of the file. They go when an agent closes its helper, and when the user deletes the chat: a window sends `POST /chats/closed` or removes the row of the chat from the list. The texts, the calls and the pictures of the user stay. A chat that sleeps or that is in the archive keeps all its pictures.
+
+- A closed chat keeps them while a fork of it is open, because the fork reads them from there.
+- If the user opens the session again, its agent tells the pictures again, and they stay.
+- A host with this rule for the first time takes the pictures of all chats that are not in the list and have no terminal. It waits until the list has a chat. A chat that only the list of another computer has loses its pictures here until somebody opens it again.
+- The file does not get smaller. SQLite puts new data into the free space first.
+
 #### Search of the agents
 
 An agent finds its own former work and that of others with `hc history` ([the command](./src/extensions/commands/built-in/history/core.ts), [the requests](./src/server/history.rs)). It uses the search of the interface and reads all conversations of the file, also those of closed and deleted chats.

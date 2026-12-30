@@ -9,6 +9,7 @@ use agent_host::{
     extensions::Extensions,
     history::{About, Conversation, Item, Store},
     journal::Journal,
+    list::List,
     schema::Schema,
     server::Host,
     summaries::SettingsFile,
@@ -249,6 +250,75 @@ async fn a_closed_helper_keeps_its_history() {
     until("the replay", || records(&chats.journal).iter().any(is_answer)).await;
     assert_eq!(ids(&chats.conversation(&helper).await), ids(&before[0]));
     assert_eq!(chats.listed("/helpers/closed").await, [under["session"].clone()]);
+    chats.stop().await;
+}
+
+/// A step with a picture, in the history of this chat.
+fn step_with_picture() -> Item {
+    let picture = json!({ "type": "image", "mimeType": "image/png", "data": "iVBORw0KGgo=" });
+    let content = json!([{ "type": "content", "content": picture }]);
+    let update = json!({ "sessionUpdate": "tool_call_update", "toolCallId": "look", "content": content });
+    Item::new("toolCallId/look".to_owned(), &update, None)
+}
+
+impl Chats {
+    fn of(chat: &Value) -> Conversation<'_> {
+        Conversation { agent: "fake", session: chat["session"].as_str().unwrap() }
+    }
+
+    fn show_picture(&self, chat: &Value) {
+        self.store.save(Self::of(chat), &[step_with_picture()]).unwrap();
+    }
+
+    fn has_picture(&self, chat: &Value) -> bool {
+        self.store.find(Self::of(chat), "toolCallId/look").unwrap().unwrap() == step_with_picture()
+    }
+}
+
+#[tokio::test]
+async fn a_closed_helper_loses_the_pictures_of_its_steps() {
+    let chats = Chats::new("closing-pictures").await;
+    let owner = chats.start(None).await;
+    let helper = chats.start(Some(&owner)).await;
+    let asleep = chats.start(Some(&owner)).await;
+    [&owner, &helper, &asleep].iter().for_each(|chat| chats.show_picture(chat));
+    let params = json!({ "sessionId": asleep["session"] });
+    let sleep = json!({ "jsonrpc": "2.0", "id": "sleep", "method": "session/close", "params": params });
+    chats.post("/agents/fake/messages", &sleep).await;
+
+    assert_eq!(closed(&chats.close(&helper, &owner).await).len(), 1);
+    until("the picture goes", || !chats.has_picture(&helper)).await;
+    assert!(chats.has_picture(&owner) && chats.has_picture(&asleep));
+    chats.stop().await;
+}
+
+#[tokio::test]
+async fn a_chat_that_a_window_closes_loses_the_pictures_of_its_steps() {
+    let chats = Chats::new("closing-window").await;
+    let [gone, open] = ["gone", "open"].map(|session| json!({ "agent": "fake", "session": session }));
+    [&gone, &open].iter().for_each(|chat| chats.show_picture(chat));
+    assert_eq!(chats.post("/chats/closed", &json!([gone])).await, "");
+    until("the picture goes", || !chats.has_picture(&gone)).await;
+    assert!(chats.has_picture(&open));
+    chats.stop().await;
+}
+
+#[tokio::test]
+async fn only_old_chats_without_a_row_and_a_terminal_lose_their_pictures() {
+    let chats = Chats::new("closing-old").await;
+    let works = chats.start(None).await;
+    let [listed, old] = ["listed", "old"].map(|session| json!({ "session": session }));
+    [&works, &listed, &old].iter().for_each(|chat| chats.show_picture(chat));
+    let list = Arc::new(List::new(chats.folder.0.join("list.sqlite")));
+    // No window brought its chats yet, so nobody knows which ones are closed.
+    chats.host.empty_old_pictures(list.clone()).join().unwrap();
+    assert!(chats.has_picture(&old));
+
+    let row = json!({ "op": "add", "id": "a", "kind": "chat", "identity": r#"["","fake","listed"]"# });
+    let operation = json!({ "id": "1", "name": "test", "changes": [row] });
+    list.change(serde_json::from_value(operation).unwrap()).unwrap();
+    chats.host.empty_old_pictures(list).join().unwrap();
+    assert_eq!([&works, &listed, &old].map(|chat| chats.has_picture(chat)), [true, true, false]);
     chats.stop().await;
 }
 
