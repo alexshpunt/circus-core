@@ -15,10 +15,12 @@ use agent_host::{
     history::{Conversation, Item, Store},
     journal::Journal,
     keeper::Keepers,
+    list::{Access, Caller, Chat, List},
     routines::{ROUTINES, Routines},
     schema::Schema,
     server::{self, Host, runs::Runner},
     summaries::SettingsFile,
+    tasks::{Linear, TASKS, Tasks},
     work::Work,
 };
 use jiff::{ToSpan, ZonedDateTime};
@@ -57,6 +59,7 @@ struct Running {
     journal: Arc<Journal>,
     host: Arc<Host>,
     clowns: Arc<Clowns>,
+    list: Arc<List>,
     routines: Arc<Routines>,
     keepers: Keepers,
     runner: Arc<Runner>,
@@ -66,8 +69,10 @@ impl Running {
     async fn start(number: usize, hosts: &Hosts, folder: &Folder, now: &Arc<Mutex<ZonedDateTime>>) -> Self {
         let path = |name: &str| folder.0.join(name);
         let journal = Arc::new(Journal::create(&path(&format!("journal-{number}"))).unwrap());
-        let work = Arc::new(Work::new(path("work.sqlite"), &[CLOWNS, ROUTINES], journal.clone()));
+        let work = Arc::new(Work::new(path("work.sqlite"), &[TASKS, CLOWNS, ROUTINES], journal.clone()));
         let clowns = Arc::new(Clowns::new(work.clone(), path("clowns")));
+        let list = Arc::new(List::new(path("list.sqlite")));
+        let tasks_work = work.clone();
         let clock = now.clone();
         let routines = Arc::new(Routines::new(work, Arc::new(move || clock.lock().unwrap().clone())));
         let agent = hosts.agent().with_clowns(clowns.clone()).with_routines(routines.clone());
@@ -75,15 +80,19 @@ impl Running {
         let settings = Arc::new(SettingsFile::open(&path("settings.json")).unwrap());
         let store = Arc::new(Store::open(&path("history.sqlite")).unwrap());
         let schema = Arc::new(Schema::pinned());
+        let linear = Linear::new(path("no-linear"));
+        let (known, own) = (store.clone(), clowns.clone());
+        let tasks = Arc::new(Tasks::new(tasks_work, list.clone(), known, Some(keepers.clone()), own, linear));
         let host = Arc::new(Host::new(vec![agent], Default::default(), journal.clone(), schema, store, settings));
         let runner = Runner::new(host.clone(), clowns.clone(), routines.clone(), keepers.clone());
         let router = server::router(host.clone())
             .merge(server::clowns::router(clowns.clone(), keepers.clone(), runner.clone()))
+            .merge(server::clowns::makers(tasks, list.clone(), keepers.clone(), runner.clone()))
             .merge(server::routines::router(clowns.clone(), routines.clone(), runner.clone(), keepers.clone()));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, server::service(router)).await });
-        Self { address, journal, host, clowns, routines, keepers, runner }
+        Self { address, journal, host, clowns, list, routines, keepers, runner }
     }
 
     async fn ask(&self, method: &str, path: &str, body: Value) -> Value {
@@ -553,6 +562,87 @@ async fn the_user_takes_a_change_back_and_deletes_a_routine_with_its_run() {
     let version = circus.routine(&id).await["version"].clone();
     assert_eq!(circus.status("DELETE", &format!("{path}?version={version}"), Value::Null).await, "204");
     circus.until_closed(&run["session"]).await;
+    circus.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_makes_a_clown_that_works_in_its_project_as_each_other_agent_there() {
+    let circus = Circus::new("routine-project").await;
+    let shop = circus.folder.0.join("shop");
+    fs::create_dir(&shop).unwrap();
+    let files = || {
+        let mut names: Vec<_> = fs::read_dir(&shop).unwrap().map(|file| file.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    let maker = circus.ask("POST", "/helpers", json!({ "folder": shop, "agent": "fake" })).await;
+    let make = |more: Value| {
+        let mut asked = json!({ "terminal": maker["terminal"], "name": "Bob", "task": "say<<Swept.>>" });
+        asked.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        asked
+    };
+    let identity = json!(["", "fake", maker["session"]]).to_string();
+    let changes = json!([
+        { "op": "add", "id": "shop", "kind": "project", "parent": null, "fields": { "name": "Shop", "private": true } },
+        { "op": "add", "id": "other", "kind": "project", "parent": null, "fields": { "name": "Other" } },
+        { "op": "add", "id": "maker", "kind": "chat", "parent": null, "identity": identity },
+    ]);
+    let operation = json!({ "id": "1", "name": "test", "changes": changes });
+    circus.running.list.change(serde_json::from_value(operation).unwrap()).unwrap();
+    assert_eq!(circus.status("POST", "/clowns/new", make(json!({}))).await, "400", "the maker is in no project");
+    let operation =
+        json!({ "id": "2", "name": "test", "changes": [{ "op": "move", "id": "maker", "parent": "shop" }] });
+    circus.running.list.change(serde_json::from_value(operation).unwrap()).unwrap();
+    assert_eq!(circus.status("POST", "/clowns/new", make(json!({ "project": "Other" }))).await, "400", "no folder");
+    let before = files();
+
+    let bob = circus.ask("POST", "/clowns/new", make(json!({}))).await;
+    assert_eq!((&bob["project"], &bob["works_in"]), (&json!("shop"), &json!(shop)));
+    let home = circus.folder.0.join("clowns").join("Bob");
+    assert_eq!(bob["folder"], json!(home));
+    assert!(fs::read_to_string(home.join("AGENTS.md")).unwrap().contains("Swept."));
+    let begin = async {
+        while !circus.prompts().iter().any(|prompt| {
+            prompt.contains("made you just now") && prompt.contains("Your name is Bob.") && prompt.contains("Swept.")
+        }) {
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(PATIENCE, begin).await.expect("the clown does not begin");
+
+    // No window gave it a row yet.
+    let running = &circus.running;
+    let chat = |session: &Value| Chat { agent: "fake".to_owned(), session: session.as_str().unwrap().to_owned() };
+    let caller = |session: &Value| Caller::in_chat(&running.clowns, chat(session)).unwrap();
+    let view = || running.list.view(Vec::new(), Vec::new()).unwrap().with_homes(running.clowns.homes().unwrap());
+    assert_eq!(caller(&bob["session"]), Caller::Agent(chat(&bob["session"])));
+    assert_eq!(view().project(&caller(&bob["session"]), "shop"), Access::Open);
+    assert_eq!(view().project_of(&chat(&bob["session"])), Some(("shop", "Shop")));
+    assert_eq!(view().chat(&Caller::Unknown, &chat(&bob["session"])), Access::Private);
+
+    // Its routine works there too, also after it moved.
+    let terminal = running.keepers.address_of(bob["session"].as_str().unwrap()).unwrap();
+    let when = json!({ "kind": "every", "count": 1, "unit": "hours" });
+    let routine = json!({ "name": "Sweep", "task": "say<<Clean.>>", "when": when, "clean": true });
+    let made = circus.ask("POST", "/routines", json!({ "terminal": terminal, "routine": routine })).await;
+    let id = made["id"].as_str().unwrap();
+    circus.pass(1).await;
+    let run = circus.until(id, 1, "done").await;
+    assert_eq!(run["text"], "Clean.");
+    assert_eq!(view().project_of(&chat(&run["session"])), Some(("shop", "Shop")));
+    circus.until_closed(&run["session"]).await;
+    let closed = circus.ask("GET", "/chats/closed", Value::Null).await;
+    let about = closed.as_array().unwrap().iter().find(|chat| chat["session"] == run["session"]).unwrap();
+    assert_eq!(about["folder"], json!(shop), "{about}");
+    let own = |name: &std::ffi::OsString| !before.contains(name) && name.to_string_lossy().ends_with(".md");
+    assert!(!files().iter().any(own), "the project has files of the clown: {:?}", files());
+
+    let path = format!("/clowns/{}", bob["id"].as_str().unwrap());
+    let change = |project: Value| json!({ "version": bob["version"], "changes": { "project": project } });
+    assert_ne!(circus.status("PATCH", &path, change(Value::Null)).await, "200", "it has no work above the projects");
+    let moved = circus.ask("PATCH", &path, change(json!("other"))).await;
+    assert_eq!((&moved["project"], &moved["works_in"]), (&json!("other"), &json!(shop)));
+    assert_eq!(view().project_of(&chat(&bob["session"])), Some(("other", "Other")));
     circus.stop().await;
 }
 

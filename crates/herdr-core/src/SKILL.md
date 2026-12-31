@@ -323,6 +323,7 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc agents close <t>` | Ends a helper with its own helpers, and takes their chats away |
 | `hc agents rename <title>` | Names your own chat |
 | `hc agents done` | Tells your user that the task is finished |
+| `hc clowns new <name> <task>` | Makes a clown in your project, a permanent agent with a chat and a name of its own. Only if your user asks for one |
 | `hc clowns icon <file>` | Gives you an icon of your own, if you are a clown, a permanent agent of your user |
 | `hc routines ls` | Your routines, if you are a clown: work that you do at set times, each run in a chat of its own |
 | `hc routines new <name> <task>` | Makes one, such as with `--at 08:30 --days weekdays` or `--every 2h` |

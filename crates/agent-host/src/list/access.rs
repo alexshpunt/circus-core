@@ -84,6 +84,8 @@ pub struct View {
     chats: HashMap<String, String>,
     /// The owner of each helper.
     owners: HashMap<Chat, Chat>,
+    /// The project of a chat that can have no row.
+    homes: HashMap<Chat, String>,
 }
 
 struct Place {
@@ -140,6 +142,8 @@ impl Caller {
     pub fn in_chat(clowns: &Clowns, chat: Chat) -> Result<Self> {
         Ok(match clowns.working_in(&chat.agent, &chat.session)? {
             None => Self::Agent(chat),
+            // In a project it is an agent as each other one.
+            Some(Clown { about, .. }) if about.project.is_some() => Self::Agent(chat),
             Some(Clown { id, about, .. }) => Self::Clown {
                 chat,
                 id,
@@ -169,7 +173,7 @@ impl List {
         // A helper that works again counts as it is now.
         let owners = closed.chain(helpers).collect();
         self.file.with(|database| {
-            let mut view = View { places: HashMap::new(), chats: HashMap::new(), owners };
+            let mut view = View { places: HashMap::new(), chats: HashMap::new(), owners, homes: HashMap::new() };
             let mut find = database.prepare_cached(PLACES)?;
             let mut rows = find.query([])?;
             while let Some(row) = rows.next()? {
@@ -181,6 +185,11 @@ impl List {
 }
 
 impl View {
+    /// `homes`: chats with the row of their project. One that has a row of its own is where this row is.
+    pub fn with_homes(self, homes: Vec<(Chat, String)>) -> Self {
+        Self { homes: homes.into_iter().collect(), ..self }
+    }
+
     fn take(&mut self, row: &Row) -> Result<()> {
         let id: String = row.get(0)?;
         if let Some(identity) = row.get(2)? {
@@ -369,6 +378,9 @@ impl View {
         loop {
             if let Some(row) = self.chats.get(&chat.identity()) {
                 return self.way_up(row);
+            }
+            if let Some(project) = self.homes.get(chat) {
+                return self.way_up(project);
             }
             if !seen.insert(chat) {
                 return None;

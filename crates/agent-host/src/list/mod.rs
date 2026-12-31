@@ -5,6 +5,7 @@
 mod access;
 mod edit;
 mod file;
+mod folder;
 mod log;
 mod merge;
 mod standing;
@@ -22,6 +23,7 @@ use tokio::sync::watch;
 
 pub use self::{
     access::{Access, Caller, Chat, Home, LEFT_OUT, Reads, View},
+    folder::Folder,
     merge::{Copy, Import},
     standing::{Known, Standing},
 };

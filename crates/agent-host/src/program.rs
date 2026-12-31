@@ -170,6 +170,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let listener = platform::listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
     let router = server::router(host.clone())
         .merge(server::clowns::router(clowns.clone(), keepers.clone(), runner.clone()))
+        .merge(server::clowns::makers(tasks.clone(), list.clone(), keepers.clone(), runner.clone()))
         .merge(server::routines::router(clowns.clone(), routines, runner.clone(), keepers))
         .merge(server::commands::router(commands))
         .merge(server::list::router(list.clone(), journal.clone(), store.clone()))

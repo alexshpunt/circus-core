@@ -300,7 +300,7 @@ impl Shared {
             (Chat { agent: agent.clone(), session: session.clone() }, about.title.clone())
         });
         let titles = titles.collect();
-        let view = self.list.view(helpers, closed)?;
+        let view = self.list.view(helpers, closed)?.with_homes(self.clowns.homes()?);
         Ok(Reader { caller, view, reads: self.host.settings.get().agents_read, closed: titles })
     }
 
