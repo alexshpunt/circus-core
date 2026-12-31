@@ -879,9 +879,9 @@ async fn a_message_that_waits_takes_its_records_along_and_the_window_does_not_se
     core.work().await;
     core.prompts(3).await;
     core.queue("just the shop").await;
-    core.searched("just the shop").await;
     let request = json!({ "requestId": "just the shop" });
     core.send("_app.circus/outbox/hold", Some("hold"), request.clone()).await;
+    core.searched("just the shop").await;
     let prompt = json!([{ "type": "text", "text": "Which animals live in the shop?" }]);
     core.send("_app.circus/outbox/release", Some("release"), with(&request, json!({ "prompt": prompt }))).await;
     assert_eq!(core.prompts(4).await[3], "Which animals live in the shop?", "the records of the former words are gone");
