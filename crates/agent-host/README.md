@@ -279,9 +279,9 @@ The [memory](./src/memory) has what agents and the user want to keep for all cha
 
 #### Records with each message
 
-An agent does not know what is in the memory, so it does not search for it. If the user chose a decision model, the agent gets the records that match each message. A decision model does not chat: it answers a question with the probability of a yes. Without one, an agent finds records only with `hc memory search`.
+An agent does not know what is in the memory, so it does not search for it. If the user chose a decision model, the agent gets the records that match each message of the user. A decision model does not chat: it answers a question with the probability of a yes. Without one, an agent finds records only with `hc memory search`.
 
-1. [The queue of the session](./src/connection/recall.rs) holds a message of the user or of another agent while the host searches, for 5 seconds at most. Later messages wait behind it. A stop of the user ends the search, and the message goes on without records. A command, such as `/compact`, does not wait.
+1. [The queue of the session](./src/connection/recall.rs) holds a message of the user while the host searches, for 5 seconds at most. Later messages wait behind it. A message of another agent or of Circus starts no search and no model, because an agent can search with `hc memory`. A stop of the user ends the search, and the message goes on without records. A command, such as `/compact`, does not wait.
 2. [The host](./src/server/recall.rs) takes the 100 best records that `hc memory search` would find for this chat without options, by their words and by [their meaning](./src/memory/meaning.rs). So the size of the request does not grow with the memory.
 3. [The decision model](./src/extensions/commands/built-in/memory/judge.ts) compares these with the message and the last answer of the agent. Each model has a limit of its own for a match, because the same number means something else in another model. So a new version of a model needs a new measurement, and a model whose limit nobody measured is not in the list.
 4. The names and summaries go to the agent at the end of the message, as `<hc from="Memory">`. [No window shows this block](./src/asides.rs). The chat gets an entry of the type `memory_recall` with `{records: [{number, name}]}`, or with `{failed}` and the reason.

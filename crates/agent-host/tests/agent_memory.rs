@@ -729,6 +729,12 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     settings["extensions_off"] = json!([]);
     ask(core.address, "PUT", "/settings", &settings.to_string()).await;
 
+    let of_the_parent = "<hc from=\"t7 boss\">Look when the shop opens</hc>";
+    core.say(of_the_parent).await;
+    count += 1;
+    assert_eq!(core.prompts(count).await.pop().unwrap(), of_the_parent, "only the user gets records with a message");
+    assert_eq!(core.recalls().len(), shown);
+
     core.say("/help").await;
     assert_eq!(core.prompts(count + 1).await.pop().unwrap(), "/help");
     let shown: Vec<_> = records(&core.journal)
