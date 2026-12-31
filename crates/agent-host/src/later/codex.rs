@@ -106,7 +106,7 @@ struct Codex {
 impl Codex {
     fn start(program: &Program) -> Result<Self> {
         let (name, arguments) = program.command.split_first().context("the command of Codex is empty")?;
-        let mut process = platform::command(name.as_ref());
+        let mut process = platform::command(name);
         process.args(arguments).current_dir(&program.folder).env_clear().envs(program.environment());
         process.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
         let mut process = process.spawn().context("start Codex")?;
