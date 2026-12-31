@@ -16,7 +16,7 @@ use super::{Failure, runs::Runner};
 use crate::{
     clowns::{Clown, Clowns},
     keeper::{Keepers, Knock},
-    routines::{About, By, Listed, Routine, Routines, Run},
+    routines::{About, By, Listed, Removed, Routine, Routines, Run, Undone},
     waiting::waiting,
     work::Stale,
 };
@@ -121,13 +121,7 @@ async fn remove(
     Query(Known { version }): Query<Known>,
 ) -> Result<StatusCode, Failure> {
     let routines = shared.routines.clone();
-    let removed = waiting(move || {
-        let (routine, runs) = (routines.find(&id)?, routines.runs(&id)?);
-        routines.remove(&id, version)?;
-        anyhow::Ok((routine, runs))
-    });
-    let (routine, runs) = removed.await.map_err(refused)?;
-    shared.end(routine, runs);
+    shared.end(waiting(move || routines.remove(&id, version)).await.map_err(refused)?);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -138,15 +132,13 @@ async fn undo(
     Query(Known { version }): Query<Known>,
 ) -> Result<Json<Option<Routine>>, Failure> {
     let routines = shared.routines.clone();
-    let undone = waiting(move || {
-        let (routine, runs) = (routines.find(&id)?, routines.runs(&id)?);
-        anyhow::Ok((routines.undo(&id, version)?, routine, runs))
-    });
-    let (now, routine, runs) = undone.await.map_err(refused)?;
-    if now.is_none() {
-        shared.end(routine, runs);
+    match waiting(move || routines.undo(&id, version)).await.map_err(refused)? {
+        Undone::Changed(routine) => Ok(Json(Some(routine))),
+        Undone::Removed(removed) => {
+            shared.end(removed);
+            Ok(Json(None))
+        }
     }
-    Ok(Json(now))
 }
 
 async fn run(State(shared): State<Arc<Shared>>, Path(id): Path<String>) -> Result<Json<Run>, Failure> {
@@ -199,9 +191,9 @@ impl Shared {
     }
 
     /// The window does not wait for the end of the chats.
-    fn end(&self, routine: Routine, runs: Vec<Run>) {
+    fn end(&self, removed: Removed) {
         let runner = self.runner.clone();
-        tokio::spawn(async move { runner.end(runs, &routine).await });
+        tokio::spawn(async move { runner.end(removed).await });
     }
 }
 

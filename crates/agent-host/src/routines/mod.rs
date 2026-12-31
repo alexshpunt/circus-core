@@ -172,6 +172,19 @@ pub struct Listed {
     pub runs: Vec<Run>,
 }
 
+/// A deleted routine with all its runs. A run without a session opens its chat only after this.
+#[derive(Debug)]
+pub struct Removed {
+    pub routine: Routine,
+    pub runs: Vec<Run>,
+}
+
+#[derive(Debug)]
+pub enum Undone {
+    Changed(Routine),
+    Removed(Removed),
+}
+
 impl Routines {
     pub fn new(work: Arc<Work>, now: Clock) -> Self {
         Self { work, now, results: Results::default() }
@@ -256,37 +269,37 @@ impl Routines {
     }
 
     /// Takes back what the clown did last. A routine that the clown made then goes away.
-    pub fn undo(&self, id: &str, from: i64) -> Result<Option<Routine>> {
+    pub fn undo(&self, id: &str, from: i64) -> Result<Undone> {
         let edit = self.find(id)?.edit.context("The clown changed nothing here")?;
         let Some(before) = edit.before else {
-            self.remove(id, from)?;
-            return Ok(None);
+            return self.remove(id, from).map(Undone::Removed);
         };
         let now = self.now();
-        let undone = self.update(id, from, |_, routine| {
+        let undone = self.update(id, from, |change, routine| {
+            // Another routine can have the old name now.
+            check_name(change, &routine.clown, &before.name, Some(id))?;
             let after = std::mem::replace(&mut routine.about, before);
             routine.plan_again(&now, &after)?;
             routine.edit = None;
             Ok(())
         });
-        undone.map(Some)
+        undone.map(Undone::Changed)
     }
 
-    pub fn remove(&self, id: &str, from: i64) -> Result<()> {
+    pub fn remove(&self, id: &str, from: i64) -> Result<Removed> {
         self.work.change(&ROUTINES, |change| {
             change.replace("routines", id, from)?;
+            let removed = Removed { routine: routine(change, id)?, runs: runs(change, id)? };
             change.execute("DELETE FROM routines WHERE id = ?", [id])?;
             change.execute("DELETE FROM runs WHERE routine = ?", [id])?;
-            Ok(())
+            Ok(removed)
         })
     }
 
     /// The clown is gone.
-    pub fn remove_all(&self, clown: &str) -> Result<()> {
-        for Listed { routine: Routine { id, version, .. }, .. } in self.list(Some(clown))? {
-            self.remove(&id, version)?;
-        }
-        Ok(())
+    pub fn remove_all(&self, clown: &str) -> Result<Vec<Removed>> {
+        let listed = self.list(Some(clown))?.into_iter();
+        listed.map(|Listed { routine, .. }| self.remove(&routine.id, routine.version)).collect()
     }
 
     /// The routines whose time is there.
@@ -356,8 +369,9 @@ impl Routines {
         })
     }
 
-    pub fn opened(&self, run: &str, session: &str) -> Result<()> {
-        self.update_run(run, |run| run.session = Some(session.to_owned())).map(drop)
+    /// Returns nothing if the user deleted the routine meanwhile.
+    pub fn opened(&self, run: &str, session: &str) -> Result<Option<Run>> {
+        self.update_run(run, |run| run.session = Some(session.to_owned()))
     }
 
     /// The agent has the task.
@@ -384,35 +398,29 @@ impl Routines {
     /// routine meanwhile.
     pub fn finish(&self, run: &str, result: Result<String, String>) -> Result<Option<(Routine, Run)>> {
         let ended = self.now().timestamp();
-        let run = self.update_run(run, |run| {
+        self.work.change(&ROUTINES, |change| {
+            let Some(mut run) = open_run(change, run)? else {
+                return Ok(None);
+            };
             let result = run.text.take().map_or(result, Err);
+            let has_failed = result.is_err();
+            run.version = change.replace("runs", &run.id, run.version)?;
             run.ended = Some(ended);
-            run.state = if result.is_ok() { State::Done } else { State::Failed };
+            run.state = if has_failed { State::Failed } else { State::Done };
             run.text = Some(result.unwrap_or_else(|reason| reason));
-        })?;
-        let Some(run) = run else {
-            return Ok(None);
-        };
-        let has_failed = run.state == State::Failed;
-        let from = self.find(&run.routine)?;
-        if run.is_told(from.about.tell) {
-            self.work.change(&ROUTINES, |change| {
+            run.save(change)?;
+
+            let mut routine = routine(change, &run.routine)?;
+            if run.is_told(routine.about.tell) {
                 change.execute("UPDATE runs SET untold = 1 WHERE id = ?", [&run.id])?;
-                Ok(())
-            })?;
-        }
-        if !has_failed && from.failures == 0 {
-            return Ok(Some((from, run)));
-        }
-        let routine = self.update(&from.id, from.version, |_, routine| {
-            routine.failures = if has_failed { routine.failures + 1 } else { 0 };
-            if routine.failures >= MAX_FAILURES && routine.paused.is_none() {
-                routine.next = None;
-                routine.paused = Some(Pause::Failures);
             }
-            Ok(())
-        })?;
-        Ok(Some((routine, run)))
+            if has_failed || routine.failures > 0 {
+                routine.version = change.replace("routines", &routine.id, routine.version)?;
+                routine.count(has_failed);
+                routine.save(change)?;
+            }
+            Ok(Some((routine, run)))
+        })
     }
 
     /// The runs whose results the models of their clowns do not have yet, the oldest first.
@@ -425,13 +433,10 @@ impl Routines {
 
     /// All runs of a routine, also the ones that the lists leave out.
     pub fn runs(&self, routine: &str) -> Result<Vec<Run>> {
-        self.work.read(|database| {
-            let mut find = database.prepare("SELECT * FROM runs WHERE routine = ? ORDER BY id DESC")?;
-            Ok(find.query_map([routine], Run::read)?.collect::<rusqlite::Result<_>>()?)
-        })
+        self.work.read(|database| runs(database, routine))
     }
 
-    /// Forgets the runs that no list has any more, and returns them.
+    /// Forgets the runs that no list has any more, and returns them. The models do not get their results any more.
     pub fn forget_old(&self, routine: &str) -> Result<Vec<Run>> {
         let runs = self.runs(routine)?;
         let old: Vec<_> = runs.into_iter().skip(KEPT_RUNS).filter(|run| run.ended.is_some()).collect();
@@ -442,6 +447,8 @@ impl Routines {
                 }
                 Ok(())
             })?;
+            // Else the results of a week without the user fill the next message.
+            self.keep_from_model(&old);
         }
         Ok(old)
     }
@@ -465,8 +472,7 @@ impl Routines {
     /// Nothing changes if the run is gone or over.
     fn update_run(&self, id: &str, work: impl FnOnce(&mut Run)) -> Result<Option<Run>> {
         self.work.change(&ROUTINES, |change: &mut Change| {
-            let find = "SELECT * FROM runs WHERE id = ? AND ended IS NULL";
-            let Some(mut run) = change.query_row(find, [id], Run::read).optional()? else {
+            let Some(mut run) = open_run(change, id)? else {
                 return Ok(None);
             };
             run.version = change.replace("runs", id, run.version)?;
@@ -561,6 +567,15 @@ impl Routine {
         self.save(change)
     }
 
+    /// Counts the failures in a row. Too many of them pause the routine.
+    fn count(&mut self, has_failed: bool) {
+        self.failures = if has_failed { self.failures + 1 } else { 0 };
+        if self.failures >= MAX_FAILURES && self.paused.is_none() {
+            self.next = None;
+            self.paused = Some(Pause::Failures);
+        }
+    }
+
     /// A new schedule of a routine that is not paused begins now.
     fn plan_again(&mut self, now: &ZonedDateTime, before: &About) -> Result<()> {
         let is_over = self.paused == Some(Pause::Over);
@@ -632,6 +647,16 @@ fn time(milliseconds: i64) -> Timestamp {
 fn routine(database: &Connection, id: &str) -> Result<Routine> {
     let found = database.query_row("SELECT * FROM routines WHERE id = ?", [id], Routine::read).optional()?;
     found.context("The routine does not exist any more")
+}
+
+fn runs(database: &Connection, routine: &str) -> Result<Vec<Run>> {
+    let mut find = database.prepare("SELECT * FROM runs WHERE routine = ? ORDER BY id DESC")?;
+    Ok(find.query_map([routine], Run::read)?.collect::<rusqlite::Result<_>>()?)
+}
+
+fn open_run(database: &Connection, id: &str) -> Result<Option<Run>> {
+    let find = "SELECT * FROM runs WHERE id = ? AND ended IS NULL";
+    Ok(database.query_row(find, [id], Run::read).optional()?)
 }
 
 /// The clown names its routines in commands.

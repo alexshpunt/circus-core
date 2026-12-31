@@ -27,7 +27,7 @@ use crate::{
     history::{About, Conversation, Owner},
     journal::Reader,
     keeper::{Keepers, Life},
-    routines::{Listed, Routine, Routines, Run, State},
+    routines::{Listed, Removed, Routine, Routines, Run, State},
     waiting::waiting,
 };
 
@@ -39,6 +39,7 @@ const LOOK_AT_RUN: Duration = Duration::from_secs(1);
 /// The end of a helper or of a command in the background reaches the agent a moment later and wakes it.
 const REST: Duration = Duration::from_secs(3);
 const RESTARTED: &str = "Circus restarted before the clown began";
+const DELETED: &str = "The routine was deleted before the clown began";
 const ENDED: &str = "The agent ended before the work was done";
 
 pub struct Runner {
@@ -79,6 +80,7 @@ impl Runner {
 
     /// Takes over what the former host left: runs that work on, and results that no model got.
     pub async fn go_on(self: &Arc<Self>) -> Result<()> {
+        self.end_lost().await?;
         let (routines, clowns) = (self.routines.clone(), self.clowns.clone());
         let open = waiting(move || {
             for run in routines.untold()? {
@@ -140,12 +142,16 @@ impl Runner {
     }
 
     /// The user deleted the routine of these runs, so their chats go too.
-    pub async fn end(&self, runs: Vec<Run>, routine: &Routine) {
+    pub async fn end(&self, Removed { routine, runs }: Removed) {
         for run in runs {
+            // Its task closes the chat as soon as it is open.
+            if run.session.is_none() {
+                continue;
+            }
             if let Some(task) = self.tasks().remove(&run.id) {
                 task.abort();
             }
-            if let Err(failure) = self.forget(&run, routine, None).await {
+            if let Err(failure) = self.forget(&run, &routine, None).await {
                 println!("The chat of a deleted routine stays: {}", failure.message);
             }
         }
@@ -154,15 +160,26 @@ impl Runner {
     /// The clown is gone, and its routines go with it.
     pub async fn end_clown(&self, clown: &str) -> Result<()> {
         let (routines, id) = (self.routines.clone(), clown.to_owned());
-        let removed = waiting(move || {
-            let listed = routines.list(Some(&id))?.into_iter();
-            let all = listed.map(|Listed { routine, .. }| Ok((routines.runs(&routine.id)?, routine)));
-            let all = all.collect::<Result<Vec<_>>>()?;
-            routines.remove_all(&id)?;
-            anyhow::Ok(all)
+        for removed in waiting(move || routines.remove_all(&id)).await? {
+            self.end(removed).await;
+        }
+        Ok(())
+    }
+
+    /// The former host can end after it deleted a clown and before it deleted the routines.
+    async fn end_lost(&self) -> Result<()> {
+        let (routines, clowns) = (self.routines.clone(), self.clowns.clone());
+        let lost = waiting(move || {
+            let mut lost = HashSet::new();
+            for Listed { routine, .. } in routines.list(None)? {
+                if clowns.find(&routine.clown)?.is_none() {
+                    lost.insert(routine.clown);
+                }
+            }
+            anyhow::Ok(lost)
         });
-        for (runs, routine) in removed.await? {
-            self.end(runs, &routine).await;
+        for clown in lost.await? {
+            self.end_clown(&clown).await?;
         }
         Ok(())
     }
@@ -233,7 +250,12 @@ impl Runner {
         let mut opened = connection.ask(method, params, OPEN_LIMIT).await?;
         let session = opened["sessionId"].as_str().context("the agent named no session")?.to_owned();
         let (routines, id, name) = (self.routines.clone(), run.id.clone(), session.clone());
-        waiting(move || routines.opened(&id, &name)).await?;
+        if waiting(move || routines.opened(&id, &name)).await?.is_none() {
+            let mut lost = run.clone();
+            lost.session = Some(session);
+            self.close(&lost, routine, Some(clown)).await?;
+            return Err(Failure::refused(DELETED));
+        }
 
         let mut known = opened["configOptions"].take();
         if origin.is_none() {

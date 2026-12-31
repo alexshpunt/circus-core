@@ -55,6 +55,13 @@ impl Routines {
         self.results.known().untold.entry(chat).or_default().push(Told { run: run.id.clone(), text });
     }
 
+    pub(super) fn keep_from_model(&self, runs: &[Run]) {
+        self.results.known().untold.retain(|_, results| {
+            results.retain(|told| runs.iter().all(|run| run.id != told.run));
+            !results.is_empty()
+        });
+    }
+
     /// Adds the results to a message for the agent. A command takes no other text.
     pub fn add_results(&self, agent: &str, message: &mut Value) {
         if message["method"] != "session/prompt" {
@@ -141,7 +148,54 @@ fn hide_in(block: &mut Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::{env, fs, process, sync::Arc};
+
+    use jiff::ZonedDateTime;
+
     use super::*;
+    use crate::{
+        journal::Journal,
+        routines::{By, KEPT_RUNS},
+        work::Work,
+    };
+
+    #[test]
+    fn the_model_gets_only_the_results_that_the_user_can_still_open() {
+        let folder = env::temp_dir().join(format!("routine-results-{}", process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let journal = Arc::new(Journal::create(&folder.join("journal")).unwrap());
+        let work = Arc::new(Work::new(folder.join("work.sqlite"), &[ROUTINES], journal));
+        let routines = Routines::new(work, Arc::new(ZonedDateTime::now));
+        let about = json!({ "name": "Mail", "task": "Read", "when": { "kind": "every", "count": 1, "unit": "hours" } });
+        let id = routines.add("ada", serde_json::from_value(about).unwrap(), By::User).unwrap().id;
+
+        let mut forgotten = Vec::new();
+        for number in 0..KEPT_RUNS + 2 {
+            let run = routines.begin(&id, "pi").unwrap().unwrap();
+            let (routine, run) = routines.finish(&run.id, Ok(format!("Result {number}."))).unwrap().unwrap();
+            routines.tell_model("pi", "chat", &routine, &run);
+            forgotten.extend(routines.forget_old(&id).unwrap());
+        }
+        let forgotten: Vec<_> = forgotten.into_iter().filter_map(|run| run.text).collect();
+        assert_eq!(forgotten, ["Result 0.", "Result 1."]);
+        assert_eq!(routines.untold().unwrap().len(), KEPT_RUNS);
+
+        let mut message =
+            json!({ "id": 1, "method": "session/prompt", "params": { "sessionId": "chat", "prompt": [] } });
+        routines.add_results("pi", &mut message);
+        let text = message["params"]["prompt"][0]["text"].as_str().unwrap();
+        assert!(!text.contains("Result 1.") && text.contains("Result 2.") && text.contains("Result 21."), "{text}");
+
+        let last = routines.runs(&id).unwrap().remove(0);
+        routines.tell_model("pi", "chat", &routines.find(&id).unwrap(), &last);
+        routines.keep_from_model(&[last]);
+        message["params"]["prompt"] = json!([]);
+        routines.add_results("pi", &mut message);
+        assert_eq!(message["params"]["prompt"], json!([]), "nothing is left to tell");
+        drop(routines);
+        // Windows keeps the files of the journal until its thread ends.
+        let _ = fs::remove_dir_all(folder);
+    }
 
     #[test]
     fn the_window_never_sees_the_results() {
