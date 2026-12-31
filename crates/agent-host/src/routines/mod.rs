@@ -24,7 +24,8 @@ use told::Results;
 
 pub const ROUTINES: Topic = Topic {
     name: "routines",
-    steps: &["CREATE TABLE routines (
+    steps: &[
+        "CREATE TABLE routines (
         id TEXT PRIMARY KEY,
         version INTEGER NOT NULL,
         clown TEXT NOT NULL,
@@ -47,7 +48,10 @@ pub const ROUTINES: Topic = Topic {
         text TEXT,
         untold INTEGER NOT NULL DEFAULT 0
     ) STRICT;
-    CREATE INDEX runs_of_routine ON runs (routine, id);"],
+    CREATE INDEX runs_of_routine ON runs (routine, id);",
+        // The run is over, but its row and the end of its chat can be missing.
+        "ALTER TABLE runs ADD COLUMN unsettled INTEGER NOT NULL DEFAULT 0",
+    ],
 };
 /// After so many failures in a row, a routine pauses.
 const MAX_FAILURES: u32 = 3;
@@ -409,6 +413,7 @@ impl Routines {
             run.state = if has_failed { State::Failed } else { State::Done };
             run.text = Some(result.unwrap_or_else(|reason| reason));
             run.save(change)?;
+            change.execute("UPDATE runs SET unsettled = 1 WHERE id = ?", [&run.id])?;
 
             let mut routine = routine(change, &run.routine)?;
             if run.is_told(routine.about.tell) {
@@ -420,6 +425,22 @@ impl Routines {
                 routine.save(change)?;
             }
             Ok(Some((routine, run)))
+        })
+    }
+
+    /// The runs that are over, but the host ended before it showed their results and closed their chats.
+    pub fn unsettled(&self) -> Result<Vec<Run>> {
+        self.work.read(|database| {
+            let mut find = database.prepare("SELECT * FROM runs WHERE unsettled ORDER BY ended")?;
+            Ok(find.query_map([], Run::read)?.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// The chat of the clown has the result, and the chat of the run closed if nobody needs it.
+    pub fn settled(&self, run: &str) -> Result<()> {
+        self.work.change(&ROUTINES, |change| {
+            change.execute("UPDATE runs SET unsettled = 0 WHERE id = ?", [run])?;
+            Ok(())
         })
     }
 
