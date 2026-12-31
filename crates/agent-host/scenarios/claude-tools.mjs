@@ -104,7 +104,7 @@ async function runScript(host, code, next = async () => {}) {
     await talk.turn("Run the script.");
   }
   equal(isDone(), true);
-  const [last] = requests.slice(-1);
+  const last = requests.at(-1);
   script = "";
   await next();
   const updates = host.lines.filter(({ seq }) => seq > before).map(updateOf);
