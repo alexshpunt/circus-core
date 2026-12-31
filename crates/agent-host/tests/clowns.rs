@@ -27,7 +27,7 @@ use tokio::net::TcpListener;
 
 use common::{
     Run, ask, empty_history, exchange, fake_agent,
-    hosts::{CORE, Folder, Hosts},
+    hosts::{CORE, Folder, Hosts, until},
     records,
 };
 
@@ -221,6 +221,54 @@ async fn an_acp_agent_learns_at_each_start_that_it_is_a_clown() {
     assert!(instructions.contains("Your name is Bob."), "{instructions}");
     assert_eq!(text(home(&ada).join("AGENTS.md")), "I am Bob.");
     second.agent.stop().await;
+}
+
+#[tokio::test]
+async fn a_clown_hears_its_new_name_with_the_next_message() {
+    let circus = Circus::without_agents("clown-news").await;
+    let codex = || fake_agent(Protocol::AcpV2, "fake-codex.mjs");
+    for (number, agent) in [codex(), fake_agent(Protocol::PiRpc, "fake-pi.mjs")].into_iter().enumerate() {
+        let is_pi = agent.protocol == Protocol::PiRpc;
+        let ada = circus.create("Ada", "").await;
+        let run = Run::start_agent(&format!("clown-news-{number}"), agent.with_clowns(circus.clowns.clone())).await;
+        let opening = json!({ "cwd": home(&ada), "mcpServers": [], "_meta": { CLOWN: ada["id"] } });
+        let session = run.request(1, "session/new", opening).await["sessionId"].clone();
+        let ada = circus.change(&ada, json!({ "session": session })).await;
+        // What the agent got as the message.
+        let prompts = || -> Vec<String> {
+            if is_pi {
+                let commands = run.records().into_iter().filter(|record| record["native"]["type"] == "prompt");
+                let messages = commands.filter_map(|record| record["native"]["message"].as_str().map(str::to_owned));
+                return messages.filter(|message| !message.starts_with("/circus-")).collect();
+            }
+            fs::read_to_string(home(&ada).join("prompts")).unwrap_or_default().lines().map(str::to_owned).collect()
+        };
+        let say = async |id: u64| {
+            let prompt = json!([{ "type": "text", "text": if is_pi { "say<<Yes.>>" } else { "alone" } }]);
+            run.request(id, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
+            // The first prompt has the ID 2. One that comes during the work waits.
+            until("the prompt", || prompts().len() as u64 == id - 1).await;
+            prompts().pop().unwrap()
+        };
+        // The fake Codex ends each work at once.
+        fs::write(home(&ada).join("go-on"), "").unwrap();
+        let first = say(2).await;
+        assert!(!first.contains("Your name is"), "it knows its name from the begin: {first}");
+
+        // The process runs all the time.
+        circus.change(&ada, json!({ "name": "Bob" })).await;
+        let news = say(3).await;
+        assert!(news.contains("Your name is Bob."), "{news}");
+        let next = say(4).await;
+        assert!(!next.contains("Your name is"), "{next}");
+        let shown = run.records().iter().any(|record| {
+            let update = &record["message"]["params"]["update"];
+            update["sessionUpdate"] == "user_message" && update.to_string().contains("Your name is Bob.")
+        });
+        assert!(!shown, "the window shows the text of Circus as words of the user");
+        assert!(text(home(&ada).join("AGENTS.md")).contains("Your name is Ada."), "the file belongs to the clown");
+        run.agent.stop().await;
+    }
 }
 
 #[tokio::test]

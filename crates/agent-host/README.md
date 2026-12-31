@@ -282,16 +282,35 @@ The [memory](./src/memory) has what agents and the user want to keep for all cha
 
 An agent does not know what is in the memory, so it does not search for it. If the user chose a decision model, the agent gets the records that match each message of the user. A decision model does not chat: it answers a question with the probability of a yes. Without one, an agent finds records only with `hc memory search`.
 
-1. [The queue of the session](./src/connection/recall.rs) holds a message of the user while the host searches, for 5 seconds at most. Later messages wait behind it. A message of another agent or of Circus starts no search and no model, because an agent can search with `hc memory`. A stop of the user ends the search, and the message goes on without records. A command, such as `/compact`, does not wait.
+1. [The host](./src/connection/recall.rs) starts the search when a message of the user comes, and the message never waits for it. A message of another agent or of Circus starts no search and no model, because an agent can search with `hc memory`. A command, such as `/compact`, starts none either. The search has 20 seconds.
 2. [The host](./src/server/recall.rs) takes the 100 best records that `hc memory search` would find for this chat without options, by their words and by [their meaning](./src/memory/meaning.rs). So the size of the request does not grow with the memory.
 3. [The decision model](./src/extensions/commands/built-in/memory/judge.ts) compares these with the message and the last answer of the agent. Each model has a limit of its own for a match, because the same number means something else in another model. So a new version of a model needs a new measurement, and a model whose limit nobody measured is not in the list.
-4. The names and summaries go to the agent at the end of the message, as `<hc from="Memory">`. [No window shows this block](./src/asides.rs). The chat gets an entry of the type `memory_recall` with `{records: [{number, name}]}`, or with `{failed}` and the reason.
+4. The names and summaries go to the agent as `<hc from="Memory">`. They stand at the end of the message, if they are ready before the agent gets it, such as for a message that waits behind the work. Else they follow with the result of [the next tool](#records-after-a-tool). [No window shows this block](./src/asides.rs). The chat gets an entry of the type `memory_recall` with `{records: [{number, name}]}`, or with `{failed}` and the reason. An entry with `isLate` has records that the agent did not get, because its turn was over.
 
 - **The message, the last answer and up to 100 summaries go to the service of the decision model**, also those of private projects that the chat can read. If the service fails, the host does not try another one, because the user did not choose it for this text.
-- The meaning comes from a [local model](./src/extensions/commands/built-in/memory/local-model.mjs), harrier-oss-v1-270m of Microsoft in the program llama-server. The host [downloads both](./src/extensions/commands/built-in/memory/local-files.ts) to `~/.circus/memory-model` when the user has a decision model and at least one record: 278 MB, checked by hash. A download that stops goes on where it stopped. Until it is there, the search uses only words. After that, a local model that fails or needs too long fails the search: the message goes on without records, and the chat shows why. The model ends after 5 minutes without a question and then takes no memory.
+- The meaning comes from a [local model](./src/extensions/commands/built-in/memory/local-model.mjs), harrier-oss-v1-270m of Microsoft in the program llama-server. The host [downloads both](./src/extensions/commands/built-in/memory/local-files.ts) to `~/.circus/memory-model` when the user has a decision model and at least one record: 278 MB, checked by hash. A download that stops goes on where it stopped. Until it is there, the search uses only words. After that, a local model that fails or needs too long fails the search, and the chat shows why. The model ends after 1 minute without a question and then takes no memory.
 - **The user turns it off and on** with `memory_recall` in the settings, which keeps the model, and for one chat with the field `recall` of its row in the list, `on` or `off`. The helpers of that chat follow the settings. While it is off, nothing goes to a model: no message, no summary, and no record gets a vector.
 - After a rest, both models need some seconds to start. So a window sends `POST /memory/wake` when the user begins to write or to speak, without the text.
 - The decision models are those of [the services with a key](./src/extensions/commands/decisions.mjs) and [those of the installed Pi](./src/extensions/commands/decisions-of-pi.mjs) with its login. `memory_model` in the settings has the ID of the chosen one.
+
+##### Records after a tool
+
+A hook of the agent asks the host after each tool with `POST /memory/later`. The agent reads the answer together with the result of the tool, so it starts no turn, and no agent shows it as a message.
+
+| Agent | [The hook](./src/later/mod.rs) |
+| --- | --- |
+| Claude Code | `PostToolUse` in the settings of the session. It runs `hc agent-host later` |
+| Codex | `PostToolUse` in `CODEX_CONFIG`, with the same command |
+| Pi | `tool_result` in the [bridge](./src/extensions/bridge.js) |
+| OpenCode | `execute.after` in [a plugin](./src/later/opencode.js) |
+
+- The records belong to the turn of their message. The host drops them when the agent rests, when the user stops it, and when the process ends. Two messages in one turn keep their own records, and the text quotes the message.
+- Only one of several tools that end together gets the records. A subagent and a fork get none.
+- A hook waits 0.3 seconds for the host, and Claude Code and Codex end the command after 2 seconds. A hook without an answer leaves the result as it is.
+- The hooks of the user and of a project run too, because the host only adds one.
+- An agent has its hook from its start. A process from before an update of the host has none until it starts again.
+- **Codex runs a hook only after somebody trusts it.** The host [gives this trust](./src/later/codex.rs) only for its own command, and only when a chat of Codex starts while the user has a decision model. A chat that ran before the choice gets no records until its process starts again. Codex writes the trust to its `config.toml` as one entry in `hooks.state`. The host removes the entry when no chat gets records any more, and changes no other line.
+- Pi and OpenCode have the text in the result of the tool, so the host takes it out before a window sees it.
 
 ### List of projects and chats
 
@@ -371,7 +390,7 @@ A slow disk alone does not stop the host from reading: up to 32 MB of lines from
 A clown is a permanent agent of the user with one chat and a home, `~/.circus/clowns/<name>`. [This module](./src/clowns/mod.rs) keeps what Circus knows of it.
 
 - **The home belongs to the clown.** The host writes `AGENTS.md` with the name and the task, and `CLAUDE.md` that includes it, only when the user makes the clown. The home is no sandbox. It stays after the clown is deleted, and the next clown of that name gets `<name>-2`.
-- **The same text for all clowns** is [prompt.md](./src/clowns/prompt.md). It goes to the instructions of the agent each time a session of a clown opens, so an update changes no file of a clown. Claude Code and Codex keep the text that a conversation began with, so a new name or a new text does not reach a clown there at once. OpenCode takes no instructions for one session, so a clown there has only its `AGENTS.md`.
+- **The same text for all clowns** is [prompt.md](./src/clowns/prompt.md). It goes to the instructions of the agent each time a session of a clown opens, so an update changes no file of a clown. Claude Code and Codex keep the text that a conversation began with, and OpenCode takes no instructions for one session. So [the host remembers](./src/clowns/told.rs) which text each conversation has. If it is not the current one, such as after a new name, the next message for the agent brings the text once, and no window shows it there. After a compaction it comes again if the agent itself has another one.
 - **The session** comes with the first message, because the agents store no session without one. The interface puts the ID of the clown into `_meta["app.circus/clown"]` of `session/new`, and then writes the session into the clown. Later the host knows the clown by its session. A helper in the same folder is no clown.
 - **What it sees** is the choice of the user: `closed_projects` has the private projects that are closed for it, as rows of the list, and `personal_memory` tells if it uses the personal memory. A new clown sees everything, and so does each clown in a project that becomes private later. A change applies to the next request, also in a routine that runs. See [the check of private projects](#private-projects). It limits `hc` and is no sandbox.
 - **A built-in clown** comes with Circus. The interface has its name, its look and its task, and the host keeps only its key in `built_in`. It is made once. After that the host gives it as the user left it, so it does not come back from the archive by itself. A deletion puts it into the archive without its chat.
@@ -507,6 +526,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /memory/models` | The decision models that can pick the [records with each message](#records-with-each-message), the chosen one and the state of the local model: `{chosen, models: [{id, name, by, isReady, keyPage}], local: {state, received, total, reason}}`. `state` is `missing`, `loading`, `ready` or `failed` |
 | `POST /memory/model` | Chooses `{model}`, or nobody with `null`. The host tries the model first, and refuses one that does not answer with status 400 |
 | `POST /memory/wake` | Starts the models for the [records with each message](#records-with-each-message), because the user begins to write in the `{chat: {agent, session}}`. A new chat has no session, so without `chat` only the settings decide. The answer comes at once |
+| `POST /memory/later` | The records for the message that this `{agent, session}` works on, for [its hook](#records-after-a-tool): `{text}`, once, or `null` |
 | `POST /memory/key` | Saves the `{key}` of a `{service}` for all extensions. The host tries it first, and refuses one that does not work with status 400. Without a key it forgets the saved one |
 | `POST /memory/list`, `/memory/search`, `/memory/show`, `/memory/add`, `/memory/correct`, `/memory/delete`, `/memory/undo`, `/memory/catalog` | What `hc memory` asks for the agent in the `terminal`. With `user: true` a window asks for the user, who can read, correct, delete and undo everything. New records and catalogs of a project come only from its agents |
 | `POST /history/search`, `/history/show`, `/history/prompt` | What `hc history` asks for an agent, see [Search of the agents](#search-of-the-agents) |

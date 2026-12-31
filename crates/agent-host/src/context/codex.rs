@@ -30,10 +30,15 @@ const TOOLS_NOTE: &str = "This is an incremental tools update";
 /// A fork of a fork reads its sources too. No real chain is that long.
 const MAX_SOURCES: usize = 50;
 
-/// Where Codex keeps its sessions. The agent gets the environment of the host.
-pub fn sessions_folder() -> PathBuf {
+/// The agent gets the environment of the host.
+pub fn home() -> PathBuf {
     let own = env::var_os("CODEX_HOME").filter(|folder| !folder.is_empty()).map(PathBuf::from);
-    own.unwrap_or_else(|| env::home_dir().unwrap_or_default().join(".codex")).join("sessions")
+    own.unwrap_or_else(|| env::home_dir().unwrap_or_default().join(".codex"))
+}
+
+/// Where Codex keeps its sessions.
+pub fn sessions_folder() -> PathBuf {
+    home().join("sessions")
 }
 
 pub fn read_prompt(folder: &Path, session: &str) -> Result<Option<Told>> {

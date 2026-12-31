@@ -21,6 +21,7 @@ use super::{
 use crate::{
     clowns::{Clowns, Named},
     history::Conversation,
+    later,
     list::{Access, Caller, Chat, Home, LEFT_OUT, List},
     memory::{
         Catalog, Correction, Draft, Links, Meaning, Memory, PERSONAL_CLOSED, Place, Record, Refused, Rights, Step,
@@ -73,8 +74,20 @@ pub fn router(
         .route("/memory/model", post(choose_model))
         .route("/memory/key", post(set_key))
         .route("/memory/wake", post(wake))
+        .route(later::ROUTE, post(tell_later_records))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
         .with_state(shared)
+}
+
+#[derive(Deserialize)]
+struct Later {
+    agent: String,
+    session: String,
+}
+
+/// The hook of an agent asks this after each tool, so it must not wait for anything.
+async fn tell_later_records(State(shared): State<Arc<Shared>>, Json(asked): Json<Later>) -> Json<Value> {
+    Json(json!({ "text": shared.host().later_records(&asked.agent, &asked.session) }))
 }
 
 /// Who asks.

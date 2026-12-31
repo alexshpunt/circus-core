@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 
 import { refusal } from "./json-files.mjs";
 
-const REST_MS = 5 * 60_000;
+const REST_MS = 60_000;
 
 /**
  * @param {string} script

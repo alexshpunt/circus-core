@@ -26,6 +26,7 @@ use crate::{
     history::Store,
     journal::Journal,
     keeper::{self, Door, Keepers},
+    later::{self, Hooks},
     list::List,
     mcp::{Homes, Servers},
     memory::{MEMORY, Memory},
@@ -41,7 +42,7 @@ use crate::{
     work::{Topic, Work},
 };
 
-const USAGE: &str = "usage: host <socket> <folder> <Herdr Core> | keep <folder> <session>";
+const USAGE: &str = "usage: host <socket> <folder> <Herdr Core> | keep <folder> <session> | later <socket> <agent>";
 /// What the file of the work has in it.
 const TOPICS: &[Topic] = &[CLOWNS, MEMORY, ROUTINES, TASKS];
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
@@ -62,6 +63,10 @@ async fn run(arguments: &[&str]) -> Result<()> {
     match arguments {
         ["host", socket, folder, core] => host(Path::new(socket), Path::new(folder), Path::new(core)).await,
         ["keep", folder, session] => keeper::serve(Path::new(folder), session).await,
+        ["later", socket, agent] => {
+            later::ask(Path::new(socket), agent).await;
+            Ok(())
+        }
         _ => bail!(USAGE),
     }
 }
@@ -84,6 +89,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let programs = Arc::new(Programs::new(folder, System::here()));
     let extensions = Extensions::open(folder.join("extensions.json"), programs.clone());
     let bridge = write_bridge(folder)?;
+    let hooks = Arc::new(Hooks::open(command, socket, folder)?);
     let recordings = folder.join("recordings");
     // An agent runs in the folder of its project.
     let whole_folder = path::absolute(folder)?;
@@ -116,7 +122,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
     let memory = Memory::new(work.clone());
     let changes = settings.follow();
-    let recaller = Arc::new(Recaller::new(commands.clone(), memory.clone()));
+    let recaller = Arc::new(Recaller::new(commands.clone(), memory.clone(), hooks.clone()));
     let extend = |agent: AgentSpec| {
         let agent = agent.extended_by(extensions.clone(), &bridge).instructed_in(&whole_folder);
         agent
@@ -126,6 +132,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
             .with_clowns(clowns.clone())
             .with_routines(routines.clone())
             .with_recall(recaller.clone())
+            .with_hooks(hooks.clone())
     };
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);

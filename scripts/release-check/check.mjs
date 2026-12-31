@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { checkData } from "./data.mjs";
 import { Stand, kill, until } from "./stand.mjs";
 import { Window } from "./window.mjs";
 
@@ -175,6 +176,7 @@ async function readFiles() {
 
 try {
   await check();
+  await checkData(candidate);
   console.log("The candidate passed");
 } catch (error) {
   console.error(error, `\n${stand.logs()}`);

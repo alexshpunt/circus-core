@@ -113,6 +113,7 @@ impl Connection {
         let Some(session) = self.compactions.hear(message) else {
             return;
         };
+        self.look_for_lost_instructions(&session);
         let Some(text) = self.task_of(&session) else {
             return;
         };
@@ -132,15 +133,30 @@ impl Connection {
         }
     }
 
-    pub(super) fn add_task(&self, message: &mut Value) {
+    /// Adds what the agent has to know again after a compaction, and what is new for a clown.
+    pub(super) fn remind(&self, message: &mut Value) {
         let Some(session) = message["params"]["sessionId"].as_str().map(str::to_owned) else {
             return;
         };
-        if prompt_of(message).is_some()
-            && self.compactions.take_for(&session, &message["id"])
-            && let Some(text) = self.task_of(&session)
+        let is_after_compaction = prompt_of(message).is_some() && self.compactions.take_for(&session, &message["id"]);
+        if is_after_compaction {
+            self.look_for_lost_instructions(&session);
+        }
+        if let Some(clowns) = &self.agent.clowns
+            && let Err(error) = clowns.add_news(&self.agent.id, message)
         {
+            self.log.note(format!("A clown does not get its new instructions: {error:#}"));
+        }
+        if is_after_compaction && let Some(text) = self.task_of(&session) {
             TASK.add(message, &text);
+        }
+    }
+
+    fn look_for_lost_instructions(&self, session: &str) {
+        if let Some(clowns) = &self.agent.clowns
+            && let Err(error) = clowns.compacted(&self.agent.id, session)
+        {
+            self.log.note(format!("A clown can miss its new instructions: {error:#}"));
         }
     }
 

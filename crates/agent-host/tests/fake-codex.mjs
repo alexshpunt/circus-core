@@ -6,7 +6,7 @@
 //   "exit"  the process ends in the middle of the work
 // A prompt during the work waits for its end, and so does the answer. The file `instructions` has the ones of the last
 // request that opened a session, and `openings` has all these requests with the variable CODEMODE_CALLS_SOCKET,
-// one in each line.
+// one in each line. The file `prompts` has all prompts, one in each line.
 import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -122,14 +122,19 @@ const requests = {
     folder = cwd;
     return { sessionId: session, ...setup };
   },
-  "session/resume": ({ replayFrom }) => {
+  "session/resume": ({ cwd, replayFrom }) => {
+    folder ??= cwd;
     if (asks) works = false;
     if (replayFrom) replay();
     return setup;
   },
   "session/close": () => ({}),
   "session/delete": () => ({}),
-  "session/prompt": ({ prompt: [{ text }], idempotencyKey }) => (works ? wait(text, idempotencyKey) : take(text)),
+  "session/prompt": ({ prompt, idempotencyKey }) => {
+    const [{ text }] = prompt;
+    appendFileSync(join(folder, "prompts"), `${JSON.stringify(prompt)}\n`);
+    return works ? wait(text, idempotencyKey) : take(text);
+  },
 };
 
 for await (const line of createInterface({ input: process.stdin })) {

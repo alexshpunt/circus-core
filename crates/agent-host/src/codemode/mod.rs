@@ -184,6 +184,10 @@ impl Toolset {
         merge(&mut request["params"], &self.opening);
     }
 
+    pub fn add_to_opening(&mut self, parameters: &Value) {
+        merge(&mut self.opening, parameters);
+    }
+
     /// Adds settings to a variable of the process. Those of the user and of codemode in it stay.
     pub fn add_settings(&mut self, name: &str, settings: &Value) -> Result<()> {
         let mut environment = agent_environment();

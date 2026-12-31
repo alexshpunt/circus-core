@@ -459,6 +459,7 @@ async fn an_agent_without_the_ability_gets_no_instructions() {
 #[test]
 fn the_bridge_hands_the_instructions_to_pi() {
     run_script("/tests/bridge.test.mjs");
+    run_script("/tests/records.test.mjs");
 }
 
 #[test]
