@@ -65,13 +65,14 @@ impl Search {
     }
 }
 
-/// The words of a message that a search is worth. Circus itself writes only notices.
+/// The words of a message of the user. An agent searches the memory itself for the rest: Circus writes only notices, and a
+/// parent writes to its helper without the mark of Core, but with a tag.
 fn words_of(message: &Value) -> Option<String> {
     if message["params"]["_meta"][FROM_CORE] == true {
         return None;
     }
     let texts: Vec<_> = prompt_of(message)?.iter().filter_map(|block| block["text"].as_str()).collect();
-    Some(texts.join("\n")).filter(|text| !text.trim().is_empty())
+    Some(texts.join("\n")).filter(|text| !text.trim().is_empty() && !text.trim_start().starts_with("<hc from=\""))
 }
 
 impl Connection {

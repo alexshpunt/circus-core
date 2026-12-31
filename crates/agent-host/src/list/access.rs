@@ -96,7 +96,7 @@ struct Place {
     name: Option<String>,
     /// Whether its agents, and those in the projects inside of it, use the personal memory.
     personal_memory: bool,
-    /// Whether the agent of this chat gets records with each message. Without a choice, the settings decide.
+    /// Whether the agent of this chat gets records with each message of the user. Without a choice, the settings decide.
     recall: Option<bool>,
 }
 
