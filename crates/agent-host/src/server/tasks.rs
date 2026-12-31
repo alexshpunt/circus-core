@@ -16,8 +16,8 @@ use super::{Failure, MAX_MESSAGE_BYTES, SessionName};
 use crate::{
     list::Chat,
     tasks::{
-        CopyChange, CopyState, Earlier, Edit, End, Filter, Found, Full, Imported, Own, Reader, Restored, StepsChange,
-        Tasks,
+        All, CopyChange, CopyState, Earlier, Edit, Edited, EditedAll, End, Filter, Found, Full, FullMilestone,
+        Imported, MilestoneBrief, MilestoneEdit, Named, Own, Reader, Restored, StepsChange, Tasks,
     },
     waiting::waiting,
 };
@@ -32,6 +32,12 @@ pub fn router(tasks: Arc<Tasks>) -> Router {
         .route("/tasks/find", post(find))
         .route("/tasks/new", post(add))
         .route("/tasks/edit", post(edit))
+        .route("/tasks/edit-all", post(edit_all))
+        .route("/tasks/milestones", post(milestones))
+        .route("/tasks/milestones/read", post(show_milestone))
+        .route("/tasks/milestones/new", post(add_milestone))
+        .route("/tasks/milestones/edit", post(edit_milestone))
+        .route("/tasks/milestones/remove", post(remove_milestone))
         .route("/tasks/note", post(note))
         .route("/tasks/take", post(take))
         .route("/tasks/leave", post(leave))
@@ -86,6 +92,31 @@ struct WantedEdit {
     wanted: Edit,
 }
 
+#[derive(Deserialize)]
+struct WantedEdits {
+    numbers: Vec<String>,
+    wanted: Edit,
+}
+
+#[derive(Deserialize)]
+struct InProject {
+    /// The name or the ID, or that of the caller.
+    project: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct NewMilestone {
+    project: Option<String>,
+    wanted: MilestoneEdit,
+}
+
+#[derive(Deserialize)]
+struct WantedMilestone {
+    #[serde(flatten)]
+    named: Named,
+    wanted: MilestoneEdit,
+}
+
 type Answer<T> = Result<Json<T>, Failure>;
 
 /// Runs the work for the agent where it can wait for the disk.
@@ -98,8 +129,8 @@ async fn answer<T: Serialize + Send + 'static>(
     Ok(Json(done?))
 }
 
-async fn list(State(tasks): State<Arc<Tasks>>) -> Answer<Value> {
-    Ok(Json(json!({ "tasks": waiting(move || tasks.list()).await? })))
+async fn list(State(tasks): State<Arc<Tasks>>) -> Answer<All> {
+    Ok(Json(waiting(move || tasks.list()).await?))
 }
 
 async fn show(State(tasks): State<Arc<Tasks>>, Path(number): Path<String>) -> Answer<Full> {
@@ -129,9 +160,45 @@ async fn add(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Wanted<Edi
     answer(tasks, asked.terminal, move |tasks, reader| tasks.add(reader, &asked.wanted.wanted)).await
 }
 
-async fn edit(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<WantedEdit>>) -> Answer<Full> {
+async fn edit(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<WantedEdit>>) -> Answer<Edited> {
     let WantedEdit { number, wanted } = asked.wanted;
     answer(tasks, asked.terminal, move |tasks, reader| tasks.edit(reader, &number, &wanted)).await
+}
+
+async fn edit_all(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<WantedEdits>>) -> Answer<EditedAll> {
+    let WantedEdits { numbers, wanted } = asked.wanted;
+    answer(tasks, asked.terminal, move |tasks, reader| tasks.edit_all(reader, &numbers, &wanted)).await
+}
+
+async fn milestones(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<InProject>>) -> Answer<Value> {
+    answer(tasks, asked.terminal, move |tasks, reader| {
+        Ok(json!({ "milestones": tasks.milestones(reader, asked.wanted.project.as_deref())? }))
+    })
+    .await
+}
+
+async fn show_milestone(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Named>>) -> Answer<FullMilestone> {
+    answer(tasks, asked.terminal, move |tasks, reader| tasks.show_milestone(reader, &asked.wanted)).await
+}
+
+async fn add_milestone(
+    State(tasks): State<Arc<Tasks>>,
+    Json(asked): Json<Asked<NewMilestone>>,
+) -> Answer<MilestoneBrief> {
+    let NewMilestone { project, wanted } = asked.wanted;
+    answer(tasks, asked.terminal, move |tasks, reader| tasks.add_milestone(reader, project.as_deref(), &wanted)).await
+}
+
+async fn edit_milestone(
+    State(tasks): State<Arc<Tasks>>,
+    Json(asked): Json<Asked<WantedMilestone>>,
+) -> Answer<MilestoneBrief> {
+    let WantedMilestone { named, wanted } = asked.wanted;
+    answer(tasks, asked.terminal, move |tasks, reader| tasks.edit_milestone(reader, &named, &wanted)).await
+}
+
+async fn remove_milestone(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Named>>) -> Answer<MilestoneBrief> {
+    answer(tasks, asked.terminal, move |tasks, reader| tasks.remove_milestone(reader, &asked.wanted)).await
 }
 
 async fn note(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Note>>) -> Answer<Full> {

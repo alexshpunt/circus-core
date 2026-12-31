@@ -1331,16 +1331,17 @@ Options:
 ## hc tasks edit
 
 ```text
-Change a task. A text replaces the old one, and this needs the version from `hc tasks show`
+Change a task, or give several tasks at once the same milestone, parent, priority, labels, links, status or project. A text replaces the old one, and this needs the version from `hc tasks show`
 
-Usage: hc tasks edit [OPTIONS] <number>
+Usage: hc tasks edit [OPTIONS] <numbers...>
 
 Options:
   --title <TEXT>         A new title
   --status <STATUS>      next or backlog. This also opens a finished task again
   --priority <PRIORITY>  urgent, high, medium or low
   --reason <TEXT>        Why it has this priority
-  --milestone <NAME>     The larger goal that it belongs to
+  --milestone <NAME>     The larger goal that it belongs to, by its name in `hc tasks milestone ls`, or none. Without one, the milestone of its parent counts
+  --parent <NUMBER>      The larger task that it is a part of, or none
   --label <LABEL>        Its kind or area
   --project <NAME>       Its project, or none (default: the project of your chat)
   --blocks <NUMBER>      A task that waits for this one
@@ -1362,7 +1363,7 @@ Options:
 ## hc tasks import
 
 ```text
-Bring all tasks of a Linear project into a project of Circus. Those that are here already stay as they are
+Bring all tasks and milestones of a Linear project into a project of Circus. Those that are here already stay as they are, and get their parent if they have none
 
 Usage: hc tasks import [OPTIONS] <project>
 
@@ -1394,12 +1395,90 @@ Usage: hc tasks ls [OPTIONS]
 Options:
   --status <STATUS>   One of: backlog, next, working, done, canceled
   --label <LABEL>     Only tasks with this label
-  --milestone <NAME>  Only tasks of this milestone
+  --milestone <NAME>  Only tasks of this milestone, or none for those without one
+  --parent <NUMBER>   Only the parts of this task, or none for those that are no part
   --project <NAME>    Another project, or none (default: the outermost project around your chat, with all projects in it)
   --all               The tasks of all projects
   --limit <N>         How many to print (default: 50)
   --json              JSON output even in a terminal
   --help              Print help
+```
+
+## hc tasks milestone edit
+
+```text
+Change a milestone. A new description replaces the old one, and this needs the version from `hc tasks milestone show`
+
+Usage: hc tasks milestone edit [OPTIONS] <name>
+
+Options:
+  --rename <NAME>       A new name. Its tasks stay in it
+  --status <STATUS>     finished or open
+  --description <TEXT>  What is there when it is finished, and why
+  --date <DATE>         The day when it must be finished, such as 2027-02-28, or none
+  --after <NAME>        Put it behind this milestone
+  --first               Put it before all others
+  --project <NAME>      Its project (default: the outermost project around your chat)
+  --version <VERSION>   The version that you read
+  --json                JSON output even in a terminal
+  --help                Print help
+```
+
+## hc tasks milestone ls
+
+```text
+List the open milestones of your project in their order, each with its number of finished tasks
+
+Usage: hc tasks milestone ls [OPTIONS]
+
+Options:
+  --project <NAME>  Its project (default: the outermost project around your chat)
+  --all             Also the finished ones
+  --json            JSON output even in a terminal
+  --help            Print help
+```
+
+## hc tasks milestone new
+
+```text
+Make a milestone, at the end of the others
+
+Usage: hc tasks milestone new [OPTIONS] <name>
+
+Options:
+  --description <TEXT>  What is there when it is finished, and why
+  --date <DATE>         The day when it must be finished, such as 2027-02-28, or none
+  --after <NAME>        Put it behind this milestone
+  --first               Put it before all others
+  --project <NAME>      Its project (default: the outermost project around your chat)
+  --json                JSON output even in a terminal
+  --help                Print help
+```
+
+## hc tasks milestone rm
+
+```text
+Remove a milestone that has no tasks
+
+Usage: hc tasks milestone rm [OPTIONS] <name>
+
+Options:
+  --project <NAME>  Its project (default: the outermost project around your chat)
+  --json            JSON output even in a terminal
+  --help            Print help
+```
+
+## hc tasks milestone show
+
+```text
+Show a milestone with its description and all its tasks
+
+Usage: hc tasks milestone show [OPTIONS] <name>
+
+Options:
+  --project <NAME>  Its project (default: the outermost project around your chat)
+  --json            JSON output even in a terminal
+  --help            Print help
 ```
 
 ## hc tasks new
@@ -1412,7 +1491,8 @@ Usage: hc tasks new [OPTIONS] <title>
 Options:
   --priority <PRIORITY>  urgent, high, medium or low
   --reason <TEXT>        Why it has this priority
-  --milestone <NAME>     The larger goal that it belongs to
+  --milestone <NAME>     The larger goal that it belongs to, by its name in `hc tasks milestone ls`, or none. Without one, the milestone of its parent counts
+  --parent <NUMBER>      The larger task that it is a part of, or none
   --label <LABEL>        Its kind or area
   --project <NAME>       Its project, or none (default: the project of your chat)
   --blocks <NUMBER>      A task that waits for this one
@@ -1459,7 +1539,8 @@ Usage: hc tasks search [OPTIONS] <words...>
 Options:
   --status <STATUS>   One of: backlog, next, working, done, canceled
   --label <LABEL>     Only tasks with this label
-  --milestone <NAME>  Only tasks of this milestone
+  --milestone <NAME>  Only tasks of this milestone, or none for those without one
+  --parent <NUMBER>   Only the parts of this task, or none for those that are no part
   --project <NAME>    Another project, or none (default: the outermost project around your chat, with all projects in it)
   --all               The tasks of all projects
   --limit <N>         How many to print (default: 50)

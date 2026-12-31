@@ -5,6 +5,7 @@ mod client;
 mod copy;
 mod import;
 mod issue;
+mod milestones;
 mod rounds;
 
 use std::{

@@ -3,7 +3,10 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::Nodes;
+use super::{
+    Nodes,
+    milestones::{Place, Placed, There},
+};
 use crate::tasks::{Priority, Status};
 
 /// The connections of an issue have so many entries in a list. An issue with more is read again alone.
@@ -18,7 +21,7 @@ pub const FIELDS: &str = "
         team { id }
         project { id }
         parent { id }
-        projectMilestone { name }
+        projectMilestone { id name description targetDate sortOrder }
         labels(first: 30) { nodes { name } }
         comments(first: $connected) {
             nodes { createdAt body user { name } botActor { name } }
@@ -60,8 +63,8 @@ pub struct Issue {
     pub state: State,
     pub team: Known,
     pub project: Option<Known>,
-    pub parent: Option<Known>,
-    project_milestone: Option<Named>,
+    parent: Option<Known>,
+    pub project_milestone: Option<There>,
     labels: Nodes<Named>,
     pub comments: Page<Comment>,
     relations: Page<Relation>,
@@ -96,6 +99,9 @@ pub struct InStep {
     pub linear: Content,
     pub status: Status,
     pub priority: Priority,
+    /// Nothing if a host from before the milestones wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placed: Option<Placed>,
 }
 
 #[derive(Deserialize)]
@@ -178,11 +184,14 @@ impl Issue {
             priority: self.priority,
             state: StateId { id: self.state.id.clone() },
         };
-        InStep { linear, status: self.status(), priority: self.priority() }
+        InStep { linear, status: self.status(), priority: self.priority(), placed: None }
     }
 
-    pub fn milestone(&self) -> &str {
-        self.project_milestone.as_ref().map_or("", |milestone| &milestone.name)
+    pub fn place(&self) -> Place {
+        Place {
+            parent: self.parent.as_ref().map(|parent| parent.id.clone()),
+            milestone: self.project_milestone.as_ref().map(|milestone| milestone.id.clone()),
+        }
     }
 
     pub fn labels(&self) -> Vec<&str> {
@@ -200,11 +209,10 @@ impl Issue {
         relations.map(|relation| relation.issue.id.as_str())
     }
 
-    /// Also the parent, the parts and the duplicates: Circus has only one kind of link for them.
+    /// Also the duplicates: Circus has only one kind of link for them.
     pub fn related(&self) -> impl Iterator<Item = &str> {
         let ahead = self.relations.nodes.iter().map(|relation| (&relation.kind, &relation.related_issue));
         let back = self.inverse_relations.nodes.iter().map(|relation| (&relation.kind, &relation.issue));
-        let related = ahead.chain(back).filter(|(kind, _)| *kind != "blocks").map(|(_, issue)| issue);
-        related.chain(&self.parent).map(|issue| issue.id.as_str())
+        ahead.chain(back).filter(|(kind, _)| *kind != "blocks").map(|(_, issue)| issue.id.as_str())
     }
 }

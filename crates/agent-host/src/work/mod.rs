@@ -134,6 +134,11 @@ impl Change<'_> {
         self.changed.push(id.to_owned());
         Ok(next_version(from))
     }
+
+    /// Lets the windows read these records again, though nobody changed them: something that they show did.
+    pub fn tell_again(&mut self, ids: impl IntoIterator<Item = String>) {
+        self.changed.extend(ids);
+    }
 }
 
 /// The time, so that a version that got lost with a damaged file does not come again for another content.

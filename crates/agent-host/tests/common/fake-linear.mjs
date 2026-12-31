@@ -9,14 +9,15 @@ appendFileSync(join(import.meta.dirname, "linear.log"), JSON.stringify({ query, 
 
 const isChange = query.startsWith("mutation");
 const failure = isChange && linear.failure;
-if (failure === "lost") change();
+if (failure === "lost") query.includes("issue") ? change() : changeMilestone();
 const answer = failure
   ? { ok: false, errors: failure === "lost" ? [] : [{ message: failure }], error: "LINEAR_GRAPHQL_FAILED" }
   : { ok: true, workspace: "shop", data: data() };
 console.log(JSON.stringify({ graphql: answer }));
 
 function data() {
-  if (isChange) return { changed: { issue: change() } };
+  if (query.includes("projectMilestones(")) return { project: { projectMilestones: { nodes: linear.milestones ?? [] } } };
+  if (isChange) return { changed: query.includes("projectMilestone") && !query.includes("issue") ? { projectMilestone: changeMilestone() } : { issue: change() } };
   if (query.includes("team(id")) {
     const states = ["backlog", "unstarted", "started", "completed", "canceled"];
     return { team: { states: { nodes: states.map((type, position) => ({ id: type, name: type, type, position })) } } };
@@ -39,10 +40,22 @@ function data() {
 }
 
 function change() {
-  const { id = variables.id, stateId, ...fields } = variables.fields;
+  const { id = variables.id, stateId, parentId, projectMilestoneId, ...fields } = variables.fields;
   if (!variables.id) linear.issues.push({ id, url: `https://linear.app/shop/issue/${id}` });
   const issue = linear.issues.find((one) => one.id === id);
   Object.assign(issue, fields, stateId && { state: { id: stateId, name: stateId, type: stateId } });
+  if (parentId !== undefined) issue.parent = parentId && { id: parentId };
+  if (projectMilestoneId !== undefined) issue.projectMilestone = projectMilestoneId && { id: projectMilestoneId };
   writeFileSync(file, JSON.stringify(linear));
   return issue;
+}
+
+function changeMilestone() {
+  const { id = variables.id, projectId, ...fields } = variables.fields;
+  linear.milestones ??= [];
+  if (!variables.id) linear.milestones.push({ id, sortOrder: linear.milestones.length });
+  const milestone = linear.milestones.find((one) => one.id === id);
+  Object.assign(milestone, fields);
+  writeFileSync(file, JSON.stringify(linear));
+  return milestone;
 }
