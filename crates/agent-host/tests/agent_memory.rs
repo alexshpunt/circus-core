@@ -903,18 +903,25 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
     core.recall_here(None);
     assert_eq!(core.shows(4).await.len(), 4, "a stop shows nothing: {:?}", core.recalls());
 
-    // A stop also ends the search of a message that waits.
-    core.work().await;
-    core.queue("The slow shop waits").await;
-    core.searched("The slow shop waits").await;
-    core.send("session/cancel", None, json!({})).await;
-    core.searched("stopped: The slow shop waits").await;
-
     core.say("The slow shop").await;
     core.searched("The slow shop").await;
     core.stop().await;
     let failed = json!({ "failed": "the agent ended before it could get the records" });
     assert_eq!(core.shows(5).await[4], failed);
+}
+
+#[tokio::test]
+async fn a_stop_ends_the_search_of_a_message_that_waits() {
+    let core = Core::start("memory-recall-stop").await;
+    core.add("Opening", json!({ "summary": "The shop opens at nine" })).await;
+    core.choose(Some("good")).await;
+    core.work().await;
+    core.queue("The slow shop waits").await;
+    core.searched("The slow shop waits").await;
+    core.send("session/cancel", None, json!({})).await;
+    core.searched("stopped: The slow shop waits").await;
+    assert_eq!(core.recalls(), Vec::<Value>::new());
+    core.stop().await;
 }
 
 #[tokio::test]

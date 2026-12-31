@@ -85,14 +85,24 @@ impl Hooks {
         }
     }
 
-    /// Codex gives it to a shell. It takes the trust for exactly this text.
+    /// Codex gives it to the shell of the chat. It takes the trust for exactly this text.
     pub fn codex_command(&self) -> String {
-        self.command.iter().map(|part| quoted(part)).chain(["codex".to_owned()]).collect::<Vec<_>>().join(" ")
+        for_shell(&self.command.iter().map(String::as_str).chain(["codex"]).collect::<Vec<_>>())
     }
 }
 
-fn quoted(part: &str) -> String {
-    if cfg!(windows) { format!("\"{part}\"") } else { format!("'{}'", part.replace('\'', r"'\''")) }
+#[cfg(unix)]
+fn for_shell(command: &[&str]) -> String {
+    let quoted = command.iter().map(|part| format!("'{}'", part.replace('\'', r"'\''")));
+    quoted.collect::<Vec<_>>().join(" ")
+}
+
+/// The shell is PowerShell or cmd. PowerShell starts no program whose name is in quotes, but it hands them on to cmd. The
+/// other parts have no space.
+#[cfg(windows)]
+fn for_shell(command: &[&str]) -> String {
+    let (program, arguments) = command.split_first().expect("the command has a program");
+    format!("cmd /d /c \"{program}\" {}", arguments.join(" "))
 }
 
 fn text(path: &Path) -> Result<&str> {
@@ -179,5 +189,43 @@ mod tests {
             assert_eq!(answer(&socket, "claude", r#"{ "session_id": "s1" }"#).await, None);
             assert!(start.elapsed() < LONGEST, "{:?}", start.elapsed());
         }
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use std::{env, fs, process::Command};
+
+    use super::for_shell;
+
+    #[cfg(unix)]
+    const SHELLS: [&[&str]; 1] = [&["sh", "-c"]];
+    #[cfg(windows)]
+    const SHELLS: [&[&str]; 2] = [&["powershell", "-NoProfile", "-Command"], &["cmd", "/C"]];
+
+    #[test]
+    fn each_shell_starts_a_program_in_a_folder_with_a_space() {
+        let folder = env::temp_dir().join(format!("circus later {}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let program = folder.join(if cfg!(windows) { "it's.exe" } else { "it's" });
+        fs::copy(env::current_exe().unwrap(), &program).unwrap();
+        let text = for_shell(&[program.to_str().unwrap(), "--list", "for_shell_finds_this"]);
+        for shell in SHELLS {
+            let mut command = Command::new(shell[0]);
+            command.args(&shell[1..]);
+            #[cfg(windows)]
+            if shell[0] == "cmd" {
+                // As Codex does.
+                std::os::windows::process::CommandExt::raw_arg(&mut command, format!("\"{text}\""));
+            } else {
+                command.arg(&text);
+            }
+            #[cfg(unix)]
+            command.arg(&text);
+            let output = command.output().unwrap();
+            let told = String::from_utf8_lossy(&output.stdout);
+            assert!(told.contains("0 tests"), "{shell:?} {text}: {told} {}", String::from_utf8_lossy(&output.stderr));
+        }
+        fs::remove_dir_all(folder).unwrap();
     }
 }
