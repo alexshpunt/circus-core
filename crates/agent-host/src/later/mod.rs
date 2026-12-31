@@ -208,7 +208,12 @@ mod shell_tests {
         let folder = env::temp_dir().join(format!("circus later {}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         let program = folder.join(if cfg!(windows) { "it's.exe" } else { "it's" });
-        fs::copy(env::current_exe().unwrap(), &program).unwrap();
+        let own = env::current_exe().unwrap();
+        // Unix starts no file that is still open for writing, also in a process that another test forks.
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(own, &program).unwrap();
+        #[cfg(windows)]
+        fs::copy(own, &program).unwrap();
         let text = for_shell(&[program.to_str().unwrap(), "--list", "for_shell_finds_this"]);
         for shell in SHELLS {
             let mut command = Command::new(shell[0]);
