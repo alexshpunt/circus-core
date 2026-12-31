@@ -176,6 +176,9 @@ const scenarios = {
     await talk.turn(MESSAGE);
     const functions = lastResult(requestsOfHelper);
     includes(functions, "bash");
+    // Codex describes its functions in the text of `exec`. It has no switch for view_image there.
+    const text = JSON.stringify(requestsOfHelper[0]);
+    equal(REPLACED.filter((name) => name !== "view_image" && text.includes(`### \`${name}\``)).join(), "");
     equal(REPLACED.filter((name) => functions.includes(`"${name}\\"`)).join(), "");
   },
 
