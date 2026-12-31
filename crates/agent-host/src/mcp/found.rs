@@ -51,9 +51,9 @@ impl Homes {
         let folder = |name: &str| env::var_os(name).filter(|path| !path.is_empty()).map(PathBuf::from);
         let homes = Self::in_home(&home);
         Some(Self {
+            claude: folder("CLAUDE_CONFIG_DIR").map_or(homes.claude, |config| config.join(".claude.json")),
             codex: folder("CODEX_HOME").unwrap_or(homes.codex),
             opencode: folder("XDG_CONFIG_HOME").map_or(homes.opencode, |config| config.join("opencode")),
-            ..homes
         })
     }
 

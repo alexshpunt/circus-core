@@ -36,6 +36,8 @@ use crate::{
 const FOLDER: &str = "mcp";
 /// How long the user can take a removal back. The login stays as long.
 const UNDO_LIMIT: Duration = Duration::from_secs(5 * 60);
+/// Scripts have functions of codemode at these names.
+const RESERVED_NAMES: [&str; 7] = ["bash", "edit", "lsp", "powershell", "read", "tmux", "write"];
 
 /// The names and the values of the variables or the headers.
 pub type Secrets = BTreeMap<String, String>;
@@ -278,6 +280,9 @@ impl Servers {
         let name = draft.name.trim();
         if !is_name(name) {
             return refused("The name needs letters, digits, - or _, and begins with a letter.");
+        }
+        if is_reserved(name) {
+            return refused(format!("Scripts already have a function with the name {name}. Choose another name."));
         }
         let mut memory = self.memory();
         let mut file = self.read()?;
@@ -740,8 +745,7 @@ fn secrets_of(text: &str) -> Result<Secrets> {
         let is_word = |name: &str| name.chars().all(|letter| letter.is_ascii_alphanumeric() || "-_".contains(letter));
         let pair = line.split_once('=').map(|(name, value)| (name.trim(), value.trim()));
         // The line can be a secret, so the message does not repeat it.
-        let Some((name, value)) = pair.filter(|(name, value)| !name.is_empty() && is_word(name) && !value.is_empty())
-        else {
+        let Some((name, value)) = pair.filter(|(name, _)| !name.is_empty() && is_word(name)) else {
             return refused("Write each secret as NAME=value.");
         };
         secrets.insert(name.to_owned(), value.to_owned());
@@ -752,6 +756,10 @@ fn secrets_of(text: &str) -> Result<Secrets> {
 fn is_name(name: &str) -> bool {
     name.starts_with(|first: char| first.is_ascii_alphabetic())
         && name.chars().all(|letter| letter.is_ascii_alphanumeric() || "-_".contains(letter))
+}
+
+fn is_reserved(name: &str) -> bool {
+    RESERVED_NAMES.iter().any(|reserved| reserved.eq_ignore_ascii_case(name))
 }
 
 /// A script writes `_` for `-`, so two names that differ only there are one.
@@ -765,12 +773,16 @@ fn free_name(servers: &[Server], name: String) -> String {
     names.find(|name| !is_taken(servers, name)).expect("the numbers do not end")
 }
 
-/// An agent can allow more letters in a name.
+/// An agent can allow more letters in a name, and names that scripts cannot use.
 fn name_from(name: &str) -> String {
     let word = |letter: char| if letter.is_ascii_alphanumeric() || letter == '_' { letter } else { '-' };
     let name: String = name.chars().map(word).collect();
     let name = name.trim_matches('-');
-    if is_name(name) { name.to_owned() } else { format!("server-{name}").trim_end_matches('-').to_owned() }
+    if is_name(name) && !is_reserved(name) {
+        name.to_owned()
+    } else {
+        format!("server-{name}").trim_end_matches('-').to_owned()
+    }
 }
 
 #[cfg(test)]
@@ -797,6 +809,8 @@ mod tests {
     #[test]
     fn a_secret_can_have_an_equals_sign_and_a_wrong_line_is_not_repeated() {
         assert_eq!(secrets_of("A=b=c\n\n X-Key = d ").unwrap(), [("A", "b=c"), ("X-Key", "d")].map(own).into());
+        // The settings of an agent can have an empty variable.
+        assert_eq!(secrets_of("EMPTY=").unwrap(), [own(("EMPTY", ""))].into());
         let error = secrets_of("hunter2hunter2").unwrap_err();
         assert!(!error.to_string().contains("hunter2"));
     }
@@ -826,6 +840,7 @@ mod tests {
         assert_eq!(name_from("My Docs (new)"), "My-Docs--new");
         assert_eq!(name_from("7zip"), "server-7zip");
         assert_eq!(name_from("…"), "server");
+        assert_eq!(name_from("Bash"), "server-Bash");
         let servers = [Server::new("a-b", "", command("x", ""), None)];
         assert_eq!(free_name(&servers, "a_b".to_owned()), "a_b-2");
     }

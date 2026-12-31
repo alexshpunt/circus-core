@@ -113,9 +113,13 @@ async fn only_the_user_can_read_the_list() {
 async fn a_wrong_new_server_changes_nothing() {
     let circus = Circus::start("mcp-wrong");
     circus.add("my-db", "npx db", "").unwrap();
-    for (name, address, secrets) in
-        [("my_db", "npx other", ""), ("2db", "npx other", ""), ("db", "", ""), ("db", "npx other", "hunter2")]
-    {
+    for (name, address, secrets) in [
+        ("my_db", "npx other", ""),
+        ("2db", "npx other", ""),
+        ("Bash", "npx other", ""),
+        ("db", "", ""),
+        ("db", "npx other", "hunter2"),
+    ] {
         circus.add(name, address, secrets).unwrap_err();
     }
     assert_eq!(circus.servers.all().unwrap().len(), 1);
