@@ -5,10 +5,11 @@ mod common;
 use std::{fs, path::PathBuf, sync::Arc};
 
 use agent_host::{
-    clowns::Clowns,
+    clowns::{CLOWNS, Clowns},
     history::Store,
     journal::Journal,
     list::List,
+    routines::ROUTINES,
     tasks::{CopyChange, CopyState, Edit, Filter, Full, Linear, TASKS, Tasks},
     work::Work,
 };
@@ -36,7 +37,7 @@ impl Circus {
         let journal = Arc::new(Journal::create(&file("journal")).unwrap());
         let store = Arc::new(Store::open(&file("history.sqlite")).unwrap());
         let list = Arc::new(List::new(file("list.sqlite")));
-        let work = Arc::new(Work::new(file("work.sqlite"), &[TASKS], journal));
+        let work = Arc::new(Work::new(file("work.sqlite"), &[TASKS, CLOWNS, ROUTINES], journal));
         let clowns = Arc::new(Clowns::new(work.clone(), file("clowns")));
         let tasks = Arc::new(Tasks::new(work, list.clone(), store, None, clowns, Linear::new(file("linear.mjs"))));
         let circus = Self { folder, list, tasks };
