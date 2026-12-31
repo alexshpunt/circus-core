@@ -14,6 +14,7 @@ pub mod history;
 mod installs;
 pub mod list;
 pub mod memory;
+pub mod recall;
 pub mod recordings;
 pub mod routines;
 pub mod runs;

@@ -1,6 +1,7 @@
 //! One running agent as the interface sees it: the ACP v2 handshake and the messages in both directions.
 
 mod prompts;
+mod recall;
 
 use std::{
     collections::HashMap,
@@ -21,6 +22,7 @@ use uuid::Uuid;
 use crate::{
     acp::{self, AcpAgent},
     agents::{AgentSpec, Protocol},
+    asides,
     convert::{
         DELIVERY, LETTER, WITHDRAW,
         meta::{FROM_CORE, add_meta},
@@ -38,6 +40,8 @@ use crate::{
     waiting::waiting,
 };
 use prompts::Prompts;
+use recall::Searches;
+pub use recall::{Asked, Recall};
 
 const PROTOCOL_VERSION: u64 = 2;
 /// Starts the IDs of the requests that the host makes for itself.
@@ -68,6 +72,7 @@ pub struct Connection {
     /// The sessions that open right now, by the ID of the request.
     resumes: Mutex<HashMap<String, String>>,
     prompts: Prompts,
+    searches: Searches,
 }
 
 /// What stands on the other side of the connection and speaks ACP v2.
@@ -158,6 +163,7 @@ impl Connection {
             own_requests: Mutex::default(),
             resumes: Mutex::default(),
             prompts: Prompts::default(),
+            searches: Searches::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
         // A thread of its own, because the history waits for the disk after each message.
@@ -212,7 +218,8 @@ impl Connection {
         Ok(())
     }
 
-    fn give(&self, mut message: Value, cause: Option<usize>) {
+    /// Gives the agent a message that waits for nothing any more.
+    fn pass(&self, mut message: Value, cause: Option<usize>) {
         if let Some(routines) = &self.agent.routines {
             routines.add_results(&self.agent.id, &mut message);
         }
@@ -299,6 +306,7 @@ impl Connection {
 
     /// Returns when the processes of the agent are gone.
     pub async fn stop(&self) {
+        self.end_searches();
         self.save_all().await;
         match &self.peer {
             Peer::Acp(agent) => agent.stop().await,
@@ -308,6 +316,7 @@ impl Connection {
 
     /// Ends the connection. What has a keeper works on, everything else stops.
     pub async fn leave(&self) {
+        self.end_searches();
         self.save_all().await;
         match &self.peer {
             Peer::Acp(agent) => agent.leave().await,
@@ -369,8 +378,9 @@ impl Connection {
             match told {
                 Told::Message(Converted { mut message, cause, is_past }) => {
                     self.offer_outbox(&mut message);
+                    asides::hide(&mut message);
                     if let Some(routines) = &self.agent.routines
-                        && let Err(error) = routines.hear(&self.agent.id, &mut message)
+                        && let Err(error) = routines.hear(&self.agent.id, &message)
                     {
                         self.log.note(format!("A clown gets the results of its routines again: {error:#}"));
                     }

@@ -33,7 +33,7 @@ use crate::{
     programs::{self, Programs, System},
     routines::{ROUTINES, Routines},
     schema::Schema,
-    server::{self, Host, runs::Runner},
+    server::{self, Host, recall::Recaller, runs::Runner},
     summaries::SettingsFile,
     tasks::{Linear, TASKS, Tasks},
     waiting::waiting,
@@ -95,6 +95,17 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let homes = env::home_dir().context("find the home of the user")?.join(CLOWN_HOMES);
     let clowns = Arc::new(Clowns::new(work.clone(), homes));
     let routines = Arc::new(Routines::new(work.clone(), Arc::new(ZonedDateTime::now)));
+
+    let settings = Arc::new(SettingsFile::open(&folder.join("settings.json"))?);
+    tokio::spawn(packages::keep(Switches::new(extensions.clone(), settings.clone())));
+    if !settings.get().extensions_off.iter().any(|name| name == programs::NAME) {
+        let known = extensions.clone();
+        tokio::spawn(programs.clone().keep_installed(move || known.read_again()));
+    }
+    let reach = Reach { core: core.to_owned(), host: socket.to_owned() };
+    let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
+    let memory = Memory::new(work.clone());
+    let recaller = Arc::new(Recaller::new(commands.clone(), memory.clone()));
     // An agent runs in the folder of its project.
     let whole_folder = path::absolute(folder)?;
     let extend = |agent: AgentSpec| {
@@ -105,16 +116,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
             .adapted_by(programs.clone())
             .with_clowns(clowns.clone())
             .with_routines(routines.clone())
+            .with_recall(recaller.clone())
     };
-
-    let settings = Arc::new(SettingsFile::open(&folder.join("settings.json"))?);
-    tokio::spawn(packages::keep(Switches::new(extensions.clone(), settings.clone())));
-    if !settings.get().extensions_off.iter().any(|name| name == programs::NAME) {
-        let known = extensions.clone();
-        tokio::spawn(programs.clone().keep_installed(move || known.read_again()));
-    }
-    let reach = Reach { core: core.to_owned(), host: socket.to_owned() };
-    let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
 
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
     let list = Arc::new(List::new(folder.join("list.sqlite")));
@@ -139,6 +142,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let watches = host.clone();
     tokio::spawn(async move { watches.follow_shells().await });
 
+    tokio::spawn(recaller.clone().keep_meanings());
+
     let runner = Runner::new(host.clone(), clowns.clone(), routines.clone(), keepers.clone());
     tokio::spawn(runner.clone().keep_time());
 
@@ -150,7 +155,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         .merge(server::commands::router(commands))
         .merge(server::list::router(list.clone(), journal.clone(), store.clone()))
         .merge(server::history::router(host.clone(), list.clone()))
-        .merge(server::memory::router(host.clone(), list, Memory::new(work)))
+        .merge(server::memory::router(host.clone(), list, memory, recaller.clone()))
         .merge(server::tasks::router(tasks))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {

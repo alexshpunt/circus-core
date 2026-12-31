@@ -16,13 +16,16 @@ use serde_json::{Value, json};
 use super::{
     Failure, Host, MAX_MESSAGE_BYTES,
     history::{self, Reader, page_of},
+    recall::Recaller,
 };
 use crate::{
     history::Conversation,
     list::{Caller, Chat, Home, LEFT_OUT, List},
     memory::{
-        Catalog, Correction, Draft, Links, Memory, PERSONAL_CLOSED, Place, Record, Refused, Rights, Step, Target,
+        Catalog, Correction, Draft, Links, Meaning, Memory, PERSONAL_CLOSED, Place, Record, Refused, Rights, Step,
+        Target,
     },
+    summaries::SettingsFile,
     waiting::waiting,
     work::Stale,
 };
@@ -37,12 +40,15 @@ const PERSONAL: &str = "personal";
 const NO_OWN_CATALOG: &str = "You have no catalog of your own yet. `hc memory add` makes one from the name in --catalog and \
      the description in --about.";
 
-struct Shared {
+pub(super) struct Shared {
     chats: history::Shared,
     memory: Memory,
+    recaller: Arc<Recaller>,
 }
 
-pub fn router(host: Arc<Host>, list: Arc<List>, memory: Memory) -> Router {
+pub fn router(host: Arc<Host>, list: Arc<List>, memory: Memory, recaller: Arc<Recaller>) -> Router {
+    let shared = Arc::new(Shared { chats: history::Shared { host, list }, memory, recaller });
+    shared.recaller.serve(&shared);
     Router::new()
         .route("/memory", get(tell_all))
         .route("/memory/steps", get(tell_steps))
@@ -54,8 +60,11 @@ pub fn router(host: Arc<Host>, list: Arc<List>, memory: Memory) -> Router {
         .route("/memory/delete", post(delete))
         .route("/memory/undo", post(undo))
         .route("/memory/catalog", post(change_catalog))
+        .route("/memory/models", get(tell_models))
+        .route("/memory/model", post(choose_model))
+        .route("/memory/key", post(set_key))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
-        .with_state(Arc::new(Shared { chats: history::Shared { host, list }, memory }))
+        .with_state(shared)
 }
 
 /// Who asks.
@@ -253,6 +262,44 @@ async fn change_catalog(
     .await
 }
 
+/// The decision models that can choose the records for a message, for the settings and for `hc memory model`.
+async fn tell_models(State(shared): State<Arc<Shared>>) -> Result<Json<Value>, Failure> {
+    shared.recaller.tell().await.map(Json).map_err(refused)
+}
+
+#[derive(Deserialize)]
+struct WantedModel {
+    model: Option<String>,
+}
+
+async fn choose_model(
+    State(shared): State<Arc<Shared>>,
+    Json(WantedModel { model }): Json<WantedModel>,
+) -> Result<StatusCode, Failure> {
+    shared.recaller.choose(model).await.map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct NewKey {
+    service: String,
+    /// Without one, the service has no key any more.
+    key: Option<String>,
+}
+
+async fn set_key(
+    State(shared): State<Arc<Shared>>,
+    Json(NewKey { service, key }): Json<NewKey>,
+) -> Result<StatusCode, Failure> {
+    shared.recaller.set_key(&service, key.as_deref()).await.map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The extension tells the reason in words for the user.
+fn refused(error: anyhow::Error) -> Failure {
+    Failure::refused(format!("{error:#}"))
+}
+
 /// What a caller can use now, see [Rights].
 struct Owned<'a> {
     reads: Box<dyn Fn(&Place) -> bool + 'a>,
@@ -266,6 +313,26 @@ impl Owned<'_> {
 }
 
 impl Shared {
+    pub(super) fn host(&self) -> &Host {
+        &self.chats.host
+    }
+
+    pub(super) fn settings(&self) -> &SettingsFile {
+        &self.chats.host.settings
+    }
+
+    /// The records that can help this chat with a message, see [Memory::candidates].
+    pub(super) fn candidates(
+        &self,
+        chat: &Chat,
+        message: &str,
+        meaning: Option<&Meaning>,
+        limit: usize,
+    ) -> Result<Vec<Record>> {
+        let reader = Reader { caller: Caller::Agent(chat.clone()), ..self.chats.reader(None)? };
+        self.memory.candidates(message, meaning, self.rights(&reader).reads, limit)
+    }
+
     fn reader(&self, by: &By) -> Result<Reader> {
         let mut reader = self.chats.reader(by.terminal.as_deref())?;
         if by.user {
@@ -342,6 +409,7 @@ impl Shared {
             }
         };
         let record = change(self, &reader, chat)?;
+        self.recaller.look();
         if let Some(chat) = chat {
             self.note(chat, &record);
         }

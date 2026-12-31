@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::{
     clowns::Clowns,
     codemode::{Codemode, Places, Toolset},
+    connection::Recall,
     context,
     extensions::Extensions,
     keeper::Keepers,
@@ -94,6 +95,9 @@ pub struct AgentSpec {
     /// Bring the results of the routines to the clowns.
     #[serde(skip)]
     pub routines: Option<Arc<Routines>>,
+    /// Finds what the memory has for each message.
+    #[serde(skip)]
+    pub recall: Option<Arc<dyn Recall>>,
     /// The interface learns only whether the agent can work with it.
     #[serde(serialize_with = "is_there")]
     pub codemode: Option<Codemode>,
@@ -119,6 +123,7 @@ impl AgentSpec {
             programs: None,
             clowns: None,
             routines: None,
+            recall: None,
             codemode: None,
         }
     }
@@ -178,6 +183,10 @@ impl AgentSpec {
 
     pub fn with_routines(self, routines: Arc<Routines>) -> Self {
         Self { routines: Some(routines), ..self }
+    }
+
+    pub fn with_recall(self, recall: Arc<dyn Recall>) -> Self {
+        Self { recall: Some(recall), ..self }
     }
 
     /// What the agent has to know if this session is one of a clown, see [`Clowns::instructions`].

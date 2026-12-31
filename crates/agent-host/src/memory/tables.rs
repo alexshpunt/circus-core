@@ -58,6 +58,8 @@ pub const MEMORY: Topic = Topic {
         CREATE TABLE memory_links (source TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (source, target)) STRICT;
         CREATE INDEX memory_links_to ON memory_links (target);
         CREATE VIRTUAL TABLE memory_words USING fts5 (name, summary, text);
+    ", "
+        CREATE TABLE memory_meanings (number INTEGER PRIMARY KEY, version INTEGER NOT NULL, meaning BLOB NOT NULL) STRICT;
     "],
 };
 

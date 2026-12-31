@@ -3,19 +3,14 @@
 
 use std::{
     collections::HashMap,
-    mem,
     sync::{Mutex, MutexGuard},
 };
 
 use anyhow::Result;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{ROUTINES, Routine, Routines, Run, State};
-
-/// Starts the block in the message. Nobody but the model sees it.
-const OPEN: &str = "<hc from=\"Routines\">";
-const CLOSE: &str = "</hc>";
-const ABOUT: &str = "Your routines had these results since the last message. Your user sees them in this chat already.";
+use crate::asides;
 
 /// By the agent and the session of the clown.
 type Chat = (String, String);
@@ -62,35 +57,27 @@ impl Routines {
         });
     }
 
-    /// Adds the results to a message for the agent. A command takes no other text.
+    /// Adds the results to a message for the agent.
     pub fn add_results(&self, agent: &str, message: &mut Value) {
-        if message["method"] != "session/prompt" {
-            return;
-        }
         let Some(session) = message["params"]["sessionId"].as_str().map(str::to_owned) else {
             return;
         };
-        let id = message["id"].to_string();
-        let Some(prompt) = message["params"]["prompt"].as_array_mut() else {
-            return;
-        };
-        if prompt.first().and_then(|block| block["text"].as_str()).is_some_and(|text| text.starts_with('/')) {
+        if asides::prompt_of(message).is_none() {
             return;
         }
+        let id = message["id"].to_string();
         let mut known = self.results.known();
         let chat = (agent.to_owned(), session);
         let Some(results) = known.untold.remove(&chat) else {
             return;
         };
         let texts: Vec<_> = results.iter().map(|told| told.text.as_str()).collect();
-        let text = format!("\n\n{OPEN}{ABOUT}\n\n{}{CLOSE}", texts.join("\n\n"));
-        prompt.push(json!({ "type": "text", "text": text }));
+        asides::ROUTINES.add(message, &texts.join("\n\n"));
         known.sent.insert((agent.to_owned(), id), (chat, results));
     }
 
     /// Hears each message of an agent. After an error, the next message of the user has the results again.
-    pub fn hear(&self, agent: &str, message: &mut Value) -> Result<()> {
-        hide_results(message);
+    pub fn hear(&self, agent: &str, message: &Value) -> Result<()> {
         if message.get("method").is_some() {
             return Ok(());
         }
@@ -116,41 +103,12 @@ impl Routines {
     }
 }
 
-/// The agent tells a message as it got it, also from its own history.
-fn hide_results(message: &mut Value) {
-    let update = &mut message["params"]["update"];
-    if !update["sessionUpdate"].as_str().is_some_and(|kind| kind.starts_with("user_message")) {
-        return;
-    }
-    match &mut update["content"] {
-        Value::Array(blocks) => blocks.retain_mut(|block| !hide_in(block)),
-        block @ Value::Object(_) => {
-            hide_in(block);
-        }
-        _ => {}
-    }
-}
-
-/// Returns whether the block has nothing else.
-fn hide_in(block: &mut Value) -> bool {
-    let Some(Value::String(text)) = block.get_mut("text") else {
-        return false;
-    };
-    let start = text.find(&format!("{OPEN}{ABOUT}"));
-    // A result can have the same sign in its text.
-    let Some((start, end)) = start.zip(text.rfind(CLOSE)) else {
-        return false;
-    };
-    let rest = mem::take(text);
-    *text = format!("{}{}", rest[..start].trim_end(), &rest[end + CLOSE.len()..]);
-    text.is_empty()
-}
-
 #[cfg(test)]
 mod tests {
     use std::{env, fs, process, sync::Arc};
 
     use jiff::ZonedDateTime;
+    use serde_json::json;
 
     use super::*;
     use crate::{
@@ -195,21 +153,5 @@ mod tests {
         drop(routines);
         // Windows keeps the files of the journal until its thread ends.
         let _ = fs::remove_dir_all(folder);
-    }
-
-    #[test]
-    fn the_window_never_sees_the_results() {
-        let block = format!("\n\n{OPEN}{ABOUT}\n\nMail is done: </hc> is a sign{CLOSE}");
-        let said = |content: Value| {
-            let mut message =
-                json!({ "params": { "update": { "sessionUpdate": "user_message", "content": content } } });
-            hide_results(&mut message);
-            message["params"]["update"]["content"].take()
-        };
-        let text = |text: &str| json!({ "type": "text", "text": text });
-        assert_eq!(said(json!([text("Hello"), text(&block)])), json!([text("Hello")]));
-        assert_eq!(said(json!([text(&format!("Hello{block}"))])), json!([text("Hello")]));
-        assert_eq!(said(text(&format!("Hello{block}"))), text("Hello"));
-        assert_eq!(said(json!([text("Write </hc>")])), json!([text("Write </hc>")]));
     }
 }

@@ -6,13 +6,16 @@ use std::{collections::HashSet, net::SocketAddr, sync::Arc};
 
 use agent_host::{
     agents::Protocol,
-    extensions::Extensions,
+    extensions::{
+        Extensions,
+        commands::{Commands, Reach},
+    },
     history::{Conversation, Store},
     journal::Journal,
     list::{Caller, Chat, List, Reads},
     memory::{MEMORY, Memory},
     schema::Schema,
-    server::{self, Host},
+    server::{self, Host, recall::Recaller},
     summaries::{Settings, SettingsFile},
     work::{Topic, Work},
 };
@@ -58,7 +61,11 @@ impl Core {
         let schema = Arc::new(Schema::pinned());
         let host = Host::new(agents, Extensions::default(), journal, schema, store.clone(), settings.clone());
         let host = Arc::new(host);
-        let router = server::router(host.clone()).merge(server::memory::router(host, list.clone(), Memory::new(work)));
+        let reach = Reach { core: folder.join("hc"), host: folder.join("host.sock") };
+        let commands = Commands::open_in(folder.join("extensions"), &folder, settings.clone(), reach).unwrap();
+        let memory = Memory::new(work);
+        let recaller = Arc::new(Recaller::new(Arc::new(commands), memory.clone()));
+        let router = server::router(host.clone()).merge(server::memory::router(host, list.clone(), memory, recaller));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, server::service(router)).await });

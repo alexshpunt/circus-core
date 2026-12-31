@@ -1,0 +1,272 @@
+//! Gives an agent the records that help with a message. A search on this machine takes the likely ones by words and by
+//! meaning, and the decision model that the user chose picks from them. Both models run in the extension of the memory.
+
+use std::{
+    fmt::{self, Debug, Formatter},
+    sync::{
+        Arc, OnceLock, Weak,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    time::Duration,
+};
+
+use anyhow::{Context, Result, bail, ensure};
+use futures_util::{FutureExt, future::BoxFuture};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::{
+    sync::Notify,
+    time::{sleep, timeout},
+};
+
+use super::memory::Shared;
+use crate::{
+    connection::{Asked, Recall},
+    extensions::commands::Commands,
+    history::Conversation,
+    list::Chat,
+    memory::{Meaning, Memory, Record},
+    waiting::waiting,
+};
+
+/// The type of the entry in a chat that its agent got records, or why it got none.
+const ENTRY: &str = "memory_recall";
+/// The user waits for the answer meanwhile.
+const LIMIT: Duration = Duration::from_secs(5);
+/// The words are found without the meaning, so it gets only a part of the time.
+const MEANING_LIMIT: Duration = Duration::from_secs(2);
+const CANDIDATES: usize = 100;
+/// The beginning of a long message tells what it is about, and the end of a long answer is the nearest to the message.
+const MAX_MESSAGE_CHARS: usize = 8000;
+const MAX_REPLY_CHARS: usize = 4000;
+/// A message must not wait for a long list of records.
+const AT_ONCE: usize = 16;
+const TRY_AGAIN: Duration = Duration::from_secs(10 * 60);
+
+pub struct Recaller {
+    commands: Arc<Commands>,
+    memory: Memory,
+    /// The host starts the agents, and each agent has this.
+    shared: OnceLock<Weak<Shared>>,
+    /// Whether the local model is there and each record had its vector once.
+    knows_meanings: AtomicBool,
+    changed: Notify,
+}
+
+#[derive(Deserialize)]
+struct Judged {
+    /// The numbers of the records, the best first.
+    records: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+struct Meanings {
+    vectors: Vec<Vec<f32>>,
+}
+
+impl Debug for Recaller {
+    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+        formatter.write_str("Recaller")
+    }
+}
+
+impl Recall for Recaller {
+    fn is_on(&self) -> bool {
+        self.model().is_some()
+    }
+
+    fn recall(&self, asked: Asked) -> BoxFuture<'_, Option<String>> {
+        async move {
+            let chat = asked.chat.clone();
+            let found = timeout(LIMIT, self.find(asked)).await;
+            let found = found.unwrap_or_else(|_| bail_late());
+            let (text, entry) = match found {
+                Ok(records) if records.is_empty() => return None,
+                Ok(records) => {
+                    let named =
+                        records.iter().map(|record| json!({ "number": record.number, "name": record.content.name }));
+                    (Some(tell(&records)), json!({ "records": named.collect::<Vec<_>>() }))
+                }
+                Err(error) => (None, json!({ "failed": format!("{error:#}") })),
+            };
+            self.note(chat, entry).await;
+            text
+        }
+        .boxed()
+    }
+}
+
+fn bail_late() -> Result<Vec<Record>> {
+    bail!("the search took longer than {} s", LIMIT.as_secs())
+}
+
+/// The records as `hc memory search` prints them.
+fn tell(records: &[Record]) -> String {
+    let line = |record: &Record| {
+        let content = &record.content;
+        format!("m{} {} ({}): {}\n", record.number, content.name, content.date, content.summary)
+    };
+    records.iter().map(line).collect()
+}
+
+fn start_of(text: &str, limit: usize) -> &str {
+    text.char_indices().nth(limit).map_or(text, |(end, _)| &text[..end])
+}
+
+fn end_of(text: &str, limit: usize) -> &str {
+    text.char_indices().rev().nth(limit - 1).map_or(text, |(start, _)| &text[start..])
+}
+
+impl Recaller {
+    pub fn new(commands: Arc<Commands>, memory: Memory) -> Self {
+        Self {
+            commands,
+            memory,
+            shared: OnceLock::new(),
+            knows_meanings: AtomicBool::new(false),
+            changed: Notify::new(),
+        }
+    }
+
+    pub(super) fn serve(&self, shared: &Arc<Shared>) {
+        // The router is made once.
+        let _ = self.shared.set(Arc::downgrade(shared));
+        self.changed.notify_one();
+    }
+
+    /// A record or the settings changed.
+    pub(super) fn look(&self) {
+        self.changed.notify_one();
+    }
+
+    fn shared(&self) -> Option<Arc<Shared>> {
+        self.shared.get()?.upgrade()
+    }
+
+    fn model(&self) -> Option<String> {
+        self.shared()?.settings().get().memory_model
+    }
+
+    async fn find(&self, Asked { chat, message, reply }: Asked) -> Result<Vec<Record>> {
+        let shared = self.shared().context("the host ends")?;
+        let model = self.model().context("no decision model is chosen")?;
+        let message = start_of(&message, MAX_MESSAGE_CHARS).to_owned();
+        let meaning = self.meaning_of(&message).await;
+        let words = message.clone();
+        let candidates = waiting(move || shared.candidates(&chat, &words, meaning.as_ref(), CANDIDATES)).await?;
+        if candidates.is_empty() {
+            return Ok(candidates);
+        }
+
+        let records: Vec<_> = candidates
+            .iter()
+            .map(|Record { number, content, .. }| json!({ "id": number, "summary": content.summary }))
+            .collect();
+        let question = json!({
+            "model": model, "message": message, "reply": end_of(&reply, MAX_REPLY_CHARS), "records": records,
+        });
+        let Judged { records } = serde_json::from_value(self.commands.ask("memory/judge", &question).await?)?;
+        let find = |number| candidates.iter().find(|record| record.number == number).cloned();
+        Ok(records.into_iter().filter_map(find).collect())
+    }
+
+    /// Without it, the words alone find the candidates.
+    async fn meaning_of(&self, message: &str) -> Option<Meaning> {
+        if !self.knows_meanings.load(Relaxed) {
+            return None;
+        }
+        let asked = json!({ "texts": [message], "isMessage": true });
+        match timeout(MEANING_LIMIT, self.meanings(&asked)).await {
+            Ok(Ok(mut meanings)) => meanings.pop(),
+            Ok(Err(error)) => {
+                println!("The memory searches only by words: {error:#}");
+                None
+            }
+            Err(_) => {
+                println!("The memory searches only by words: the local model is slow");
+                None
+            }
+        }
+    }
+
+    async fn meanings(&self, asked: &Value) -> Result<Vec<Meaning>> {
+        let Meanings { vectors } = serde_json::from_value(self.commands.ask("memory/meanings", asked).await?)?;
+        Ok(vectors.iter().map(|vector| Meaning::new(vector)).collect())
+    }
+
+    async fn note(&self, chat: Chat, data: Value) {
+        let Some(shared) = self.shared() else { return };
+        let kept = waiting(move || {
+            shared.host().keep_entry(Conversation { agent: &chat.agent, session: &chat.session }, ENTRY, &data)
+        });
+        if let Err(error) = kept.await {
+            println!("A chat does not show the records that its agent got: {error:#}");
+        }
+    }
+
+    /// Gives each record its vector, while the user has a decision model. The first time, this brings the local model to
+    /// the machine.
+    pub async fn keep_meanings(self: Arc<Self>) {
+        loop {
+            match self.add_meanings().await {
+                Ok(()) => self.changed.notified().await,
+                Err(error) => {
+                    println!("The memory does not know the meaning of new records: {error:#}");
+                    tokio::select! {
+                        () = self.changed.notified() => {}
+                        () = sleep(TRY_AGAIN) => {}
+                    }
+                }
+            }
+        }
+    }
+
+    async fn add_meanings(&self) -> Result<()> {
+        if self.model().is_none() {
+            return Ok(());
+        }
+        let memory = self.memory.clone();
+        if !waiting(move || memory.has_records()).await? {
+            return Ok(());
+        }
+        self.commands.ask("memory/prepare", &json!({})).await?;
+        loop {
+            let memory = self.memory.clone();
+            let records = waiting(move || memory.without_meaning(AT_ONCE)).await?;
+            if records.is_empty() {
+                self.knows_meanings.store(true, Relaxed);
+                return Ok(());
+            }
+            let text = |Record { content, .. }: &Record| format!("{}. {}", content.name, content.summary);
+            let texts: Vec<_> = records.iter().map(text).collect();
+            let meanings = self.meanings(&json!({ "texts": texts, "isMessage": false })).await?;
+            ensure!(meanings.len() == records.len(), "the local model gave {} vectors", meanings.len());
+            let (memory, known) = (self.memory.clone(), records.into_iter().zip(meanings).collect::<Vec<_>>());
+            waiting(move || memory.keep_meanings(&known)).await?;
+        }
+    }
+
+    /// The decision models of this machine, the chosen one, and how far the local model is.
+    pub(super) async fn tell(&self) -> Result<Value> {
+        let mut told = self.commands.ask("memory/models", &json!({})).await?;
+        told["chosen"] = json!(self.model());
+        Ok(told)
+    }
+
+    /// Only a model that answers can be chosen. Without a model, no agent gets records by itself.
+    pub(super) async fn choose(&self, model: Option<String>) -> Result<()> {
+        if let Some(model) = &model {
+            self.commands.ask("memory/try", &json!({ "model": model })).await?;
+        }
+        let shared = self.shared().context("the host ends")?;
+        let settings = shared.settings();
+        settings.set(crate::summaries::Settings { memory_model: model, ..settings.get() })?;
+        self.look();
+        Ok(())
+    }
+
+    pub(super) async fn set_key(&self, service: &str, key: Option<&str>) -> Result<()> {
+        self.commands.ask("memory/key", &json!({ "service": service, "key": key })).await?;
+        Ok(())
+    }
+}
