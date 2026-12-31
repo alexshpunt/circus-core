@@ -101,7 +101,7 @@ async function localModel(host) {
 }
 
 /** Puts the chat into this project of the list, as a window does. */
-async function inProject({ host, agent, sessionId }, project) {
+export async function inProject({ host, agent, sessionId }, project) {
   const { rows } = await host.json("GET", "/list");
   const isKnown = (id) => rows.some((row) => row.id === id);
   const chat = `chat-${sessionId}`;

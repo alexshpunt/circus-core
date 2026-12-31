@@ -372,6 +372,12 @@ impl Recorder {
         Ok(page)
     }
 
+    /// The end of the conversation, for the host itself: no interface has it because of this.
+    pub fn newest(&self, session: &str) -> Result<Vec<Value>> {
+        self.save();
+        Ok(self.store.page(self.of(session), None)?.updates)
+    }
+
     /// The next process of the session tells its last work again from the beginning, also if this host heard a
     /// part of it.
     pub fn session_ended(&self, id: &str) {

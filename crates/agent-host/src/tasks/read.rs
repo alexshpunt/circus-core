@@ -162,6 +162,10 @@ impl Tasks {
     pub fn show_own(&self, reader: &Reader) -> Result<Own> {
         // A chat that just opened can have its task again.
         self.settle()?;
+        self.own(reader)
+    }
+
+    pub(super) fn own(&self, reader: &Reader) -> Result<Own> {
         self.work.read(|database| {
             let mut own = Own { task: None, is_helper: reader.owner.is_some(), todo: Vec::new(), former: None };
             let Some(chat) = reader.chat() else { return Ok(own) };

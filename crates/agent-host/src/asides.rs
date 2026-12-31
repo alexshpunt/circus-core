@@ -1,11 +1,14 @@
-//! Text of Circus for the model in a message of the user. It stands at the end of the message, and no window shows it.
+//! Text of Circus for the model in a message of the user. It stands at the end of the message, and no window shows it as
+//! a part of that message.
 
 use std::mem;
 
 use serde_json::{Value, json};
 
+use crate::convert::meta::{TASK_AGAIN, add_meta};
+
 const CLOSE: &str = "</hc>";
-const ALL: [Aside; 2] = [MEMORY, ROUTINES];
+const ALL: [Aside; 3] = [MEMORY, ROUTINES, TASK];
 
 pub const MEMORY: Aside = Aside {
     from: "Memory",
@@ -14,6 +17,11 @@ pub const MEMORY: Aside = Aside {
 pub const ROUTINES: Aside = Aside {
     from: "Routines",
     about: "Your routines had these results since the last message. Your user sees them in this chat already.",
+};
+/// The window gets its text in [TASK_AGAIN]. It comes after all others, so that its end is the end of the message.
+pub const TASK: Aside = Aside {
+    from: "Task",
+    about: "Your context was compacted, so Circus gives you your task again. This is no new request.",
 };
 
 pub struct Aside {
@@ -25,6 +33,11 @@ pub struct Aside {
 impl Aside {
     fn start(&self) -> String {
         format!("<hc from=\"{}\">{}", self.from, self.about)
+    }
+
+    /// The same text as a message of its own. The new line tells it from an aside, because a window shows it.
+    pub fn letter(&self, text: &str) -> String {
+        format!("<hc from=\"{}\">\n{}\n\n{text}{CLOSE}", self.from, self.about)
     }
 
     /// The message must be one for [prompt_of].
@@ -49,17 +62,21 @@ pub fn hide(message: &mut Value) {
     if !update["sessionUpdate"].as_str().is_some_and(|kind| kind.starts_with("user_message")) {
         return;
     }
+    let mut task = None;
     match &mut update["content"] {
-        Value::Array(blocks) => blocks.retain_mut(|block| !hide_in(block)),
+        Value::Array(blocks) => blocks.retain_mut(|block| !hide_in(block, &mut task)),
         block @ Value::Object(_) => {
-            hide_in(block);
+            hide_in(block, &mut task);
         }
         _ => {}
+    }
+    if let Some(task) = task {
+        add_meta(update, TASK_AGAIN, &task.into());
     }
 }
 
 /// Returns whether the block has nothing else.
-fn hide_in(block: &mut Value) -> bool {
+fn hide_in(block: &mut Value, task: &mut Option<String>) -> bool {
     let Some(Value::String(text)) = block.get_mut("text") else {
         return false;
     };
@@ -68,6 +85,10 @@ fn hide_in(block: &mut Value) -> bool {
     let Some((start, end)) = start.zip(text.rfind(CLOSE)) else {
         return false;
     };
+    let of_task = TASK.start();
+    if let Some(at) = text[..end].find(&of_task) {
+        *task = Some(text[at + of_task.len()..end].trim().to_owned());
+    }
     let rest = mem::take(text);
     *text = format!("{}{}", rest[..start].trim_end(), &rest[end + CLOSE.len()..]);
     text.is_empty()
@@ -81,8 +102,8 @@ mod tests {
         json!({ "type": "text", "text": text })
     }
 
-    /// How the agent tells the message with both asides, in one block or in several.
-    fn sent(asides: [&Aside; 2]) -> Vec<Value> {
+    /// The message as the agent gets it.
+    fn sent(asides: &[&Aside]) -> Vec<Value> {
         let mut message = json!({ "method": "session/prompt", "params": { "prompt": [text("Hello")] } });
         for aside in asides {
             aside.add(&mut message, "A text with </hc> in it");
@@ -90,26 +111,37 @@ mod tests {
         prompt_of(&message).unwrap().clone()
     }
 
-    fn shown(content: Value) -> Value {
+    fn told(content: Value) -> Value {
         let mut message = json!({ "params": { "update": { "sessionUpdate": "user_message", "content": content } } });
         hide(&mut message);
-        message["params"]["update"]["content"].take()
+        message["params"]["update"].take()
+    }
+
+    fn shown(content: Value) -> Value {
+        told(content)["content"].take()
     }
 
     #[test]
     fn the_window_never_sees_an_aside() {
-        for asides in [[&MEMORY, &ROUTINES], [&ROUTINES, &MEMORY]] {
-            let blocks = sent(asides);
-            let joined: String = blocks.iter().filter_map(|block| block["text"].as_str()).collect();
-            assert_eq!(shown(json!(blocks)), json!([text("Hello")]));
-            assert_eq!(shown(json!([text(&joined)])), json!([text("Hello")]));
-            assert_eq!(shown(text(&joined)), text("Hello"));
+        let blocks = sent(&[&MEMORY, &ROUTINES, &TASK]);
+        let joined: String = blocks.iter().filter_map(|block| block["text"].as_str()).collect();
+        assert_eq!(shown(json!(blocks)), json!([text("Hello")]));
+        assert_eq!(shown(json!([text(&joined)])), json!([text("Hello")]));
+        assert_eq!(shown(text(&joined)), text("Hello"));
+        for content in [json!(blocks), text(&joined)] {
+            assert_eq!(told(content)["_meta"][TASK_AGAIN], "A text with </hc> in it");
         }
     }
 
     #[test]
+    fn a_window_sees_the_task_that_came_as_a_message() {
+        let letter = json!([text(&TASK.letter("DEV-1"))]);
+        assert_eq!(told(letter.clone()), json!({ "sessionUpdate": "user_message", "content": letter }));
+    }
+
+    #[test]
     fn a_text_of_the_user_that_looks_like_an_aside_stays() {
-        for own in ["Write </hc>", "<hc from=\"Memory\">My own words</hc>"] {
+        for own in ["Write </hc>", "<hc from=\"Memory\">My own words</hc>", "<hc from=\"Task\">My own words</hc>"] {
             assert_eq!(shown(json!([text(own)])), json!([text(own)]));
         }
     }

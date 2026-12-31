@@ -1,5 +1,6 @@
 //! One running agent as the interface sees it: the ACP v2 handshake and the messages in both directions.
 
+mod compactions;
 mod prompts;
 mod recall;
 
@@ -39,6 +40,7 @@ use crate::{
     summaries::{self, SettingsFile},
     waiting::waiting,
 };
+use compactions::Compactions;
 use prompts::Prompts;
 use recall::Searches;
 pub use recall::{Asked, Recall};
@@ -73,6 +75,7 @@ pub struct Connection {
     resumes: Mutex<HashMap<String, String>>,
     prompts: Prompts,
     searches: Searches,
+    compactions: Compactions,
 }
 
 /// What stands on the other side of the connection and speaks ACP v2.
@@ -164,6 +167,7 @@ impl Connection {
             resumes: Mutex::default(),
             prompts: Prompts::default(),
             searches: Searches::default(),
+            compactions: Compactions::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
         // A thread of its own, because the history waits for the disk after each message.
@@ -210,6 +214,8 @@ impl Connection {
             && let Some(session) = message["params"]["sessionId"].as_str()
         {
             self.resumes().insert(message["id"].to_string(), session.to_owned());
+            // The next message can come before the answer to this one.
+            self.look_for_compaction(session);
         }
 
         let mut outbox = self.outbox();
@@ -223,6 +229,7 @@ impl Connection {
         if let Some(routines) = &self.agent.routines {
             routines.add_results(&self.agent.id, &mut message);
         }
+        self.add_task(&mut message);
         match &self.peer {
             Peer::Acp(agent) => agent.receive(message, cause),
             Peer::Pi(pi) => pi.receive(message, cause),
@@ -403,6 +410,7 @@ impl Connection {
                 }
                 Told::SessionEnded(session) => {
                     self.recorder.session_ended(&session);
+                    self.compactions.forget(&session);
                     let mut outbox = self.outbox();
                     let steps = outbox.ended(&session);
                     self.perform(outbox.in_turn(steps));
@@ -468,7 +476,8 @@ impl Connection {
         self.learn_models(&message["result"]["configOptions"]);
         let Some(messages) = self.recorder.take(&message) else {
             self.look_at_prompt(&message);
-            return self.deliver(message, cause);
+            self.deliver(message.clone(), cause);
+            return self.hear_compactions(&message);
         };
         if messages.is_empty() {
             // The interface gets this update later, as a part of its item.
@@ -545,11 +554,11 @@ impl Connection {
 
         let message = entry.message.expect("the entry was made with a message");
         let answers = message.get("method").is_none();
-        if answers
-            && let Some(session) = self.resumes().remove(&message["id"].to_string())
-            && let Some(keepers) = &self.agent.keepers
-        {
-            keepers.opened(session, message.get("result").is_some());
+        if answers && let Some(session) = self.resumes().remove(&message["id"].to_string()) {
+            let is_open = message.get("result").is_some();
+            if let Some(keepers) = &self.agent.keepers {
+                keepers.opened(session, is_open);
+            }
         }
         let asked = message["id"].as_str().filter(|_| answers).and_then(|id| self.own_requests().remove(id));
         if let Some(asked) = asked {

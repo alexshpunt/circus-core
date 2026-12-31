@@ -20,6 +20,7 @@ use crate::{
     process::{Environment, agent_environment},
     programs::Programs,
     routines::Routines,
+    tasks::Tasks,
 };
 
 /// The protocol that the process of the agent speaks.
@@ -98,6 +99,9 @@ pub struct AgentSpec {
     /// Finds what the memory has for each message.
     #[serde(skip)]
     pub recall: Option<Arc<dyn Recall>>,
+    /// An agent gets its task again after a compaction.
+    #[serde(skip)]
+    pub tasks: Option<Arc<Tasks>>,
     /// The interface learns only whether the agent can work with it.
     #[serde(serialize_with = "is_there")]
     pub codemode: Option<Codemode>,
@@ -124,6 +128,7 @@ impl AgentSpec {
             clowns: None,
             routines: None,
             recall: None,
+            tasks: None,
             codemode: None,
         }
     }
@@ -187,6 +192,10 @@ impl AgentSpec {
 
     pub fn with_recall(self, recall: Arc<dyn Recall>) -> Self {
         Self { recall: Some(recall), ..self }
+    }
+
+    pub fn with_tasks(self, tasks: Arc<Tasks>) -> Self {
+        Self { tasks: Some(tasks), ..self }
     }
 
     /// What the agent has to know if this session is one of a clown, see [`Clowns::instructions`].

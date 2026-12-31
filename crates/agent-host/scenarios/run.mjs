@@ -1,4 +1,4 @@
-// Runs the scenarios with one agent: node crates/agent-host/scenarios/run.mjs codex [helpers|memory|codemode] ["short answer" …]
+// Runs the scenarios with one agent: node crates/agent-host/scenarios/run.mjs codex [helpers|memory|tasks|codemode] ["short answer" …]
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,14 +11,15 @@ import { Host } from "./host.mjs";
 import { memoryScenarios } from "./memory.mjs";
 import { scenarios as chatScenarios } from "./scenarios.mjs";
 import { Talk } from "./talk.mjs";
+import { taskScenarios } from "./tasks.mjs";
 import { terminalScenarios } from "./terminal.mjs";
 
 const [name, ...wanted] = process.argv.slice(2);
 const agent = agents[name];
 if (!agent) throw new Error(`Choose an agent: ${Object.keys(agents).join(", ")}`);
-const special = { helpers: helperScenarios, memory: memoryScenarios, codemode: codemodeScenarios };
+const special = { helpers: helperScenarios, memory: memoryScenarios, tasks: taskScenarios, codemode: codemodeScenarios };
 const set = special[wanted[0]] && wanted.shift();
-const withCore = set === "helpers" || set === "memory";
+const withCore = ["helpers", "memory", "tasks"].includes(set);
 const withCodemode = set === "codemode";
 const scenarios = special[set] ?? { ...chatScenarios, ...terminalScenarios };
 const names = wanted.length ? wanted : Object.keys(scenarios);
