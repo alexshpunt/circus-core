@@ -160,6 +160,7 @@ try {
   await host.close();
   model.closeAllConnections();
   model.close();
-  await rm(state, { recursive: true, force: true });
+  // Claude Code still writes its log while it ends.
+  await rm(state, { recursive: true, force: true, maxRetries: 10 });
 }
 process.exit(failed && 1);
