@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::{collections::HashSet, fs, net::SocketAddr, process::Command, sync::Arc, time::Duration};
+use std::{collections::HashSet, fs, io::Write, net::SocketAddr, process::Command, sync::Arc, time::Duration};
 
 use agent_host::{
     agents::Protocol,
@@ -33,11 +33,14 @@ use common::{ask, exchange, hosts::Hosts, records, update};
 const TOPICS: &[Topic] = &[MEMORY, CLOWNS, ROUTINES];
 /// Stands for the models: an animal has another meaning than the rest, and all records about the shop help with a message.
 const MODELS: &str = "
-    import { appendFileSync } from 'node:fs';
+    import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+    import { setTimeout as sleep } from 'node:timers/promises';
     export default (core: any) => {
       // What reaches a model.
       const log = (text: string) => appendFileSync(new URL('../../asked.log', import.meta.url), text + '\\n');
       core.answer('wake', ({ isLocal }) => log(`wake ${isLocal}`));
+      const answered = new URL('../../answered.log', import.meta.url);
+      const mayAnswer = (message: string) => existsSync(answered) && readFileSync(answered, 'utf8').includes(message);
       const until = (signal: AbortSignal) =>
         new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
       core.answer('try', ({ model }) => { if (model !== 'good') throw new Error('no such model'); });
@@ -48,8 +51,9 @@ const MODELS: &str = "
         if (texts[0].includes('heavy')) return until(signal);
         return { vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) };
       });
-      core.answer('judge', ({ message, reply, records }, signal) => {
+      core.answer('judge', async ({ message, reply, records }, signal) => {
         log(message);
+        while (!mayAnswer(message)) await sleep(10, undefined, { signal });
         if (message.includes('slow')) return until(signal).finally(() => log(`stopped: ${message}`));
         if (message.includes('broken')) throw Object.assign(new Error('the service is down'), { kind: 'service_failed' });
         const wanted = message.includes('animal') ? /cat/ : message.includes('reply') ? new RegExp(reply) : /shop/;
@@ -209,24 +213,40 @@ impl Core {
         ask(self.address, "POST", "/agents/fake/messages", &message.to_string()).await;
     }
 
+    /// The agent has the message then, and the model did not answer before that.
     async fn say(&self, text: &str) {
         self.send("session/prompt", Some(text), json!({ "prompt": [{ "type": "text", "text": text }] })).await;
+        let given = async {
+            while !self.given().iter().any(|given| given.contains(text)) {
+                sleep(Duration::from_millis(20)).await;
+            }
+        };
+        timeout(PATIENCE, given).await.unwrap_or_else(|_| panic!("the agent does not get {text}: {:?}", self.given()));
+        self.let_answer(text);
+    }
+
+    /// The model waits with its answer about a message until this. So a test decides whether the records go with it.
+    fn let_answer(&self, text: &str) {
+        let path = self._hosts.folder().join("host/answered.log");
+        let mut file = fs::OpenOptions::new().create(true).append(true).open(path).unwrap();
+        writeln!(file, "{text}").unwrap();
+    }
+
+    fn given(&self) -> Vec<String> {
+        let native = records(&self.journal).into_iter().map(|mut record| record["native"].take());
+        let prompts = native.filter(|native| native["type"] == "prompt" || native["type"] == "steer");
+        prompts.filter_map(|native| native["message"].as_str().map(str::to_owned)).collect()
     }
 
     /// What the agent got, once it has this many messages.
     async fn prompts(&self, count: usize) -> Vec<String> {
-        let read = || {
-            let native = records(&self.journal).into_iter().map(|mut record| record["native"].take());
-            let prompts = native.filter(|native| native["type"] == "prompt" || native["type"] == "steer");
-            prompts.filter_map(|native| native["message"].as_str().map(str::to_owned)).collect::<Vec<_>>()
-        };
         let all = async {
-            while read().len() < count {
+            while self.given().len() < count {
                 sleep(Duration::from_millis(50)).await;
             }
         };
-        timeout(PATIENCE, all).await.unwrap_or_else(|_| panic!("the agent got only {:?}", read()));
-        read()
+        timeout(PATIENCE, all).await.unwrap_or_else(|_| panic!("the agent got only {:?}", self.given()));
+        self.given()
     }
 
     /// What reached the models.
@@ -282,7 +302,9 @@ impl Core {
                 }
             }
         };
-        timeout(PATIENCE, learn).await.unwrap_or_else(|_| panic!("no records come for {words}: {:?}", self.recalls()))
+        timeout(PATIENCE, learn).await.unwrap_or_else(|_| {
+            panic!("no records come for {words}: {:?}, the models got {}", self.recalls(), self.asked())
+        })
     }
 
     /// Waits until this reached the models.
@@ -325,6 +347,7 @@ impl Core {
     }
 
     async fn queue(&self, text: &str) {
+        self.let_answer(text);
         let prompt = json!([{ "type": "text", "text": text }]);
         self.send(
             "session/prompt",
@@ -838,24 +861,31 @@ async fn a_message_that_waits_takes_its_records_along_and_the_window_does_not_se
     assert!(got.starts_with("just when the shop opens\n") && got.contains("The shop opens at nine"), "{got}");
     let shown = core.shows(1).await;
     assert_eq!((names(&shown[0]["records"]), &shown[0]["isLate"]), (vec!["Opening".to_owned()], &Value::Null));
-    let shown: Vec<_> = records(&core.journal)
-        .into_iter()
-        .filter(|record| update(record)["sessionUpdate"] == "user_message")
-        .map(|record| record["message"].to_string())
-        .collect();
-    assert!(shown.iter().any(|message| message.contains("just when the shop opens")));
+    let messages = || -> Vec<_> {
+        let all = records(&core.journal).into_iter();
+        let of_the_user = all.filter(|record| update(record)["sessionUpdate"] == "user_message");
+        of_the_user.map(|record| record["message"].to_string()).collect()
+    };
+    let shows_it = async {
+        while !messages().iter().any(|message| message.contains("just when the shop opens")) {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(PATIENCE, shows_it).await.expect("the window does not get the message");
+    let shown = messages();
     assert!(!shown.iter().any(|message| message.contains("The shop opens at nine")), "{shown:?}");
 
     // The user changes the message while it waits.
     core.work().await;
     core.prompts(3).await;
     core.queue("just the shop").await;
-    core.searched("just the shop").await;
     let request = json!({ "requestId": "just the shop" });
     core.send("_app.circus/outbox/hold", Some("hold"), request.clone()).await;
+    core.searched("just the shop").await;
     let prompt = json!([{ "type": "text", "text": "Which animals live in the shop?" }]);
     core.send("_app.circus/outbox/release", Some("release"), with(&request, json!({ "prompt": prompt }))).await;
     assert_eq!(core.prompts(4).await[3], "Which animals live in the shop?", "the records of the former words are gone");
+    core.let_answer("Which animals live in the shop?");
     let got = core.learn("“Which animals live in the shop?”").await;
     assert!(got.contains("Ada has a cat") && !got.contains("The shop opens at nine"), "{got}");
     assert_eq!(core.shows(2).await.len(), 2);
@@ -868,8 +898,12 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
     core.add("Opening", json!({ "summary": "The shop opens at nine" })).await;
     core.choose(Some("good")).await;
 
-    // The agent rests at once, so the search is late.
-    core.say("just the late shop").await;
+    // The agent rests before the search ends.
+    let late = "just the late shop";
+    core.send("session/prompt", Some(late), json!({ "prompt": [{ "type": "text", "text": late }] })).await;
+    core.prompts(1).await;
+    sleep(MOMENT).await;
+    core.let_answer(late);
     let shown = core.shows(1).await;
     assert_eq!((names(&shown[0]["records"]), &shown[0]["isLate"]), (vec!["Opening".to_owned()], &json!(true)));
     core.recall_here(Some("off"));
