@@ -292,8 +292,7 @@ impl Shared {
 
     pub(super) fn reader(&self, terminal: Option<&str>) -> Result<Reader> {
         let keepers = self.host.keepers();
-        let caller =
-            keepers.map_or(Ok(Caller::Unknown), |keepers| Caller::in_terminal(keepers, &self.clowns, terminal))?;
+        let caller = keepers.map_or(Caller::Unknown, |keepers| Caller::in_terminal(keepers, terminal));
         let helpers = keepers.map(|keepers| keepers.helpers()).transpose()?.unwrap_or_default();
         let closed = self.host.store.closed_chats()?;
         let titles = closed.iter().map(|ClosedChat { agent, session, about, .. }| {
@@ -478,7 +477,6 @@ impl Reader {
 
     fn notes(&self) -> Vec<&'static str> {
         let limit = match self.reads {
-            _ if matches!(self.caller, Caller::Clown { .. }) => None,
             Reads::Own => Some("Your user lets agents read only their own chat."),
             Reads::Project => Some("Your user lets agents read only the chats of their own project."),
             Reads::All => None,

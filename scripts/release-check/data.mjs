@@ -64,7 +64,7 @@ const stop = async () => {
   window.close();
   const pid = stand.corePid();
   stand.hc("server", "stop");
-  await until("end of the core", () => !stand.processes().some((process) => process.pid === pid));
+  await stand.endOf(pid);
 };
 
 async function check() {
@@ -150,7 +150,7 @@ async function check() {
 
   await step("the way back to the last release", async () => {
     await stop();
-    copyFileSync(former, stand.hcPath);
+    stand.replaceCore(former);
     await open();
     await everythingIsThere();
     assert.match(JSON.stringify(await window.get("/memory")), /The wagon is red/);
@@ -163,7 +163,7 @@ async function check() {
   });
   await step("the new core once more", async () => {
     await stop();
-    copyFileSync(candidate, stand.hcPath);
+    stand.replaceCore(candidate);
     await open();
     await everythingIsThere();
     assert.match(JSON.stringify(await window.get("/tasks")), /Sweep the ring/);

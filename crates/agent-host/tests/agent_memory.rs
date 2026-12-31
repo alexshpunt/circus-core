@@ -14,7 +14,7 @@ use agent_host::{
     history::{Conversation, Item, Store},
     journal::Journal,
     later::Hooks,
-    list::{List, Reads},
+    list::{Chat, List, Reads},
     memory::{MEMORY, Memory},
     routines::ROUTINES,
     schema::Schema,
@@ -70,8 +70,6 @@ const MOMENT: Duration = Duration::from_millis(400);
 ///   web
 /// garden
 /// diary (private)
-/// home (uses the personal memory)
-///   kitchen
 /// ```
 struct Core {
     /// Its folder goes away with it.
@@ -118,7 +116,7 @@ impl Core {
         tokio::spawn(recaller.clone().keep_meanings(settings.follow()));
         let router = server::router(host.clone())
             .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
-            .merge(server::memory::router(host, list.clone(), clowns.clone(), memory, recaller));
+            .merge(server::memory::router(host, list.clone(), clowns.clone(), memory, recaller, &folder));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, server::service(router)).await });
@@ -133,8 +131,6 @@ impl Core {
             ("web", Some("shop"), json!({})),
             ("garden", None, json!({})),
             ("diary", None, json!({ "private": true })),
-            ("home", None, json!({ "personal_memory": true })),
-            ("kitchen", Some("home"), json!({})),
         ] {
             let mut fields = fields;
             fields["name"] = json!(project);
@@ -159,6 +155,11 @@ impl Core {
 
     fn new_clown(&self, name: &str) -> Clown {
         self.clowns.create(serde_json::from_value(json!({ "name": name, "agent": "fake" })).unwrap()).unwrap()
+    }
+
+    fn new_clown_in(&self, name: &str, project: &str) -> Clown {
+        let wanted = json!({ "name": name, "agent": "fake", "project": project, "works_in": "/work" });
+        self.clowns.create(serde_json::from_value(wanted).unwrap()).unwrap()
     }
 
     /// Changes the clown as a window does.
@@ -203,6 +204,16 @@ impl Core {
 
     async fn find(&self, words: &[&str]) -> Vec<String> {
         names(&self.post("search", json!({ "words": words })).await.unwrap()["records"])
+    }
+
+    /// The names of all records with their projects, in order.
+    async fn places(&self) -> Vec<(String, String)> {
+        let all = self.get("/memory").await["records"].clone();
+        let text = |record: &Value, field: &str| record[field].as_str().unwrap().to_owned();
+        let mut places: Vec<_> =
+            all.as_array().unwrap().iter().map(|record| (text(record, "name"), text(record, "project"))).collect();
+        places.sort();
+        places
     }
 
     async fn choose(&self, model: Option<&str>) -> String {
@@ -388,6 +399,10 @@ fn names(records: &Value) -> Vec<String> {
     records.as_array().unwrap().iter().map(|record| record["name"].as_str().unwrap().to_owned()).collect()
 }
 
+fn owned((name, project): (&str, &str)) -> (String, String) {
+    (name.to_owned(), project.to_owned())
+}
+
 #[tokio::test]
 async fn a_record_keeps_all_that_its_agent_told_and_the_chat_shows_the_change() {
     let core = Core::start("memory-record").await;
@@ -467,15 +482,19 @@ async fn an_import_keeps_dates_and_sources_and_a_second_one_brings_only_changes(
 #[tokio::test]
 async fn an_import_and_an_export_need_the_rights_of_the_agent() {
     let core = Core::start("memory-import-rights").await;
-    let file = json!({ "part": "personal", "records": [
-        { "catalog": "me", "about": "The user", "name": "Tea", "summary": "Green", "kind": "fact" },
-    ] });
+    let file = |part: Value| {
+        json!({ "part": part, "records": [
+            { "catalog": "tools", "about": "The tools", "name": "Tea", "summary": "Green", "kind": "fact" },
+        ] })
+    };
     for path in ["import", "export"] {
-        assert!(core.post(path, file.clone()).await.is_err(), "{path}");
+        assert!(core.post(path, file(json!({ "project": "garden" }))).await.is_err(), "{path}");
     }
-    core.go(Some("home"));
-    core.post("import", file.clone()).await.unwrap();
-    let all = core.post("export", json!({ "part": "personal" })).await.unwrap();
+    core.go(None);
+    let refusal = core.post("import", file(Value::Null)).await.unwrap_err();
+    assert!(refusal.contains("--global"), "{refusal}");
+    core.post("import", file(json!("global"))).await.unwrap();
+    let all = core.post("export", json!({ "part": "global" })).await.unwrap();
     assert_eq!(names(&all["records"]), ["Tea"]);
     core.stop().await;
 }
@@ -494,7 +513,6 @@ async fn a_catalog_needs_a_description_and_has_no_catalogs_in_it() {
         answer["notes"].as_array().unwrap().iter().any(|note| note.as_str().unwrap().contains(words))
     };
     assert!(has_note(&empty, "--about"), "it tells how to make the first one");
-    assert!(!has_note(&empty, "personal"), "agents took it for a ban on the whole memory");
 
     core.post("add", draft("Prices", Some("What we charge"))).await.unwrap();
     core.post("add", json!({ "catalog": "prices", "name": "C", "summary": "D", "kind": "fact" })).await.unwrap();
@@ -502,8 +520,6 @@ async fn a_catalog_needs_a_description_and_has_no_catalogs_in_it() {
     core.post("catalog", json!({ "catalog": "prices", "name": "Plans", "about": "All plans" })).await.unwrap();
     let listed = core.post("list", json!({})).await.unwrap();
     assert!(!has_note(&listed, "--about"));
-    let personal = core.post("list", json!({ "part": "personal" })).await.unwrap();
-    assert!(has_note(&personal, "personal"), "it tells why it is empty");
     let plans = json!({ "project": "shop", "is_own": true, "name": "Plans", "description": "All plans", "records": 2 });
     assert_eq!(listed["catalogs"], json!([plans]));
     let records = core.post("list", json!({ "catalog": "plans" })).await.unwrap()["records"].clone();
@@ -514,7 +530,6 @@ async fn a_catalog_needs_a_description_and_has_no_catalogs_in_it() {
 #[tokio::test]
 async fn undo_takes_back_each_kind_of_change() {
     let core = Core::start("memory-undo").await;
-    core.go(Some("home"));
     let added = core.add("Tiles", json!({ "text": "Nine square meters" })).await;
     let number = added["number"].clone();
     let state = async || {
@@ -529,7 +544,7 @@ async fn undo_takes_back_each_kind_of_change() {
 
     for (path, more, what) in [
         ("correct", json!({ "text": "Ten", "summary": "More tiles" }), "corrected"),
-        ("correct", json!({ "part": "personal", "catalog": "sizes", "about": "All sizes" }), "moved"),
+        ("correct", json!({ "part": "global", "catalog": "sizes", "about": "All sizes" }), "moved"),
         ("delete", json!({}), "deleted"),
     ] {
         let from = target(&core.show(&number).await);
@@ -548,12 +563,12 @@ async fn undo_takes_back_each_kind_of_change() {
     let back = target(&core.post("undo", undone).await.unwrap());
     assert_eq!(core.find(&["paint"]).await, ["Paint"]);
 
-    let place = json!({ "part": "personal", "catalog": "colors", "about": "All colors" });
+    let place = json!({ "part": "global", "catalog": "colors", "about": "All colors" });
     core.post("correct", with(&back, place)).await.unwrap();
     let old = core.post("show", back).await.unwrap();
     assert_eq!(
         (&old["project"], &old["catalog"]),
-        (&json!("home"), &json!("notes")),
+        (&json!("shop"), &json!("notes")),
         "an old version has its old place"
     );
 
@@ -592,69 +607,118 @@ async fn a_change_from_an_old_version_is_refused() {
 }
 
 #[tokio::test]
-async fn an_agent_reads_and_writes_only_what_its_project_opens() {
+async fn each_agent_reads_the_global_memory_and_the_one_of_its_projects() {
     let core = Core::start("memory-rights").await;
-    let mut all = Vec::new();
-    for project in ["shop", "web", "garden", "diary", "home", "kitchen"] {
-        core.go(Some(project));
-        all.push((project, core.add(project, json!({})).await));
+    for (project, parent, is_private) in [("safe", "shop", true), ("box", "safe", false)] {
+        let fields = json!({ "name": project, "private": is_private });
+        core.change(&json!({ "op": "add", "id": project, "kind": "project", "parent": parent, "fields": fields }));
     }
-    all.push(("personal", core.add("personal", json!({ "part": "personal" })).await));
+    let same = json!({ "summary": "The shop opens at nine" });
+    let mut all = Vec::new();
+    for project in ["shop", "web", "safe", "box", "garden", "diary"] {
+        core.go(Some(project));
+        all.push((project, core.add(project, same.clone()).await));
+    }
+    all.push(("global", core.add("global", with(&same, json!({ "part": "global" }))).await));
+    core.go(None);
+    let mut clown = core.new_clown("Ada");
+    core.be(&mut clown);
+    all.push(("Clowns", core.add("Clowns", same).await));
+    let mut player = core.new_clown_in("Bob", "web");
+    core.choose(Some("good")).await;
 
-    type Case<'a> = (Option<&'a str>, Reads, &'a [&'a str], &'a [&'a str]);
-    let cases: [Case; 9] = [
-        (Some("shop"), Reads::All, &["garden", "home", "kitchen", "shop", "web"], &["shop"]),
-        (Some("web"), Reads::All, &["garden", "home", "kitchen", "shop", "web"], &["web"]),
-        (Some("diary"), Reads::All, &["diary", "garden", "home", "kitchen", "shop", "web"], &["diary"]),
-        (Some("home"), Reads::All, &["garden", "home", "kitchen", "personal", "shop", "web"], &["home", "personal"]),
-        (
-            Some("kitchen"),
-            Reads::All,
-            &["garden", "home", "kitchen", "personal", "shop", "web"],
-            &["kitchen", "personal"],
-        ),
-        (None, Reads::All, &["garden", "home", "kitchen", "personal", "shop", "web"], &["personal"]),
-        (Some("shop"), Reads::Project, &["shop", "web"], &["shop"]),
-        (Some("web"), Reads::Own, &["web"], &["web"]),
-        (None, Reads::Own, &["personal"], &["personal"]),
+    enum Who {
+        Agent(Option<&'static str>),
+        Clown(Option<&'static str>),
+    }
+    use Who::{Agent, Clown};
+    /// What the agent reads, and its own place.
+    type Case = (&'static str, Who, Reads, &'static [&'static str], Option<&'static str>);
+    let shop: &'static [&'static str] = &["global", "shop", "web"];
+    let cases: [Case; 13] = [
+        ("a project", Agent(Some("shop")), Reads::All, shop, Some("shop")),
+        ("an inner project", Agent(Some("web")), Reads::All, shop, Some("web")),
+        ("an unrelated project", Agent(Some("garden")), Reads::All, &["garden", "global"], Some("garden")),
+        ("a private project", Agent(Some("diary")), Reads::All, &["diary", "global"], Some("diary")),
+        ("a private inner project", Agent(Some("safe")), Reads::All, &["box", "global", "safe"], Some("safe")),
+        ("a project in a private one", Agent(Some("box")), Reads::All, &["box", "global", "safe"], Some("box")),
+        ("no project", Agent(None), Reads::All, &["global"], None),
+        ("a clown", Clown(None), Reads::All, &["Clowns", "global"], Some("Clowns")),
+        ("a clown in a project", Clown(Some("web")), Reads::All, shop, Some("web")),
+        ("a clown in a private project", Clown(Some("diary")), Reads::All, &["diary", "global"], Some("diary")),
+        ("a project with a narrow setting", Agent(Some("shop")), Reads::Project, shop, Some("shop")),
+        ("an inner project with one", Agent(Some("web")), Reads::Own, &["global", "web"], Some("web")),
+        ("a clown with one", Clown(None), Reads::Own, &["Clowns", "global"], Some("Clowns")),
     ];
-    for (project, agents_read, reads, writes) in cases {
-        core.go(project);
+    for (count, (who, agent, agents_read, reads, own)) in (1..).zip(cases) {
+        core.set(&mut clown, json!({ "session": null }));
+        core.set(&mut player, json!({ "session": null }));
+        match agent {
+            Agent(project) => core.go(project),
+            Clown(None) => {
+                core.go(None);
+                core.set(&mut clown, json!({ "session": core.own }));
+            }
+            Clown(Some(project)) => {
+                core.go(Some(project));
+                core.set(&mut player, json!({ "session": core.own, "project": project }));
+            }
+        }
         core.settings.set(Settings { agents_read, ..core.settings.get() }).unwrap();
-        let about = format!("{project:?} {agents_read:?}");
+
+        let mut found = core.find(&["shop"]).await;
+        found.sort();
+        assert_eq!(found, reads, "{who} finds");
+        let listed = core.post("list", json!({})).await.unwrap()["catalogs"].clone();
+        let mut listed: Vec<_> =
+            listed.as_array().unwrap().iter().map(|catalog| catalog["project"].as_str().unwrap()).collect();
+        listed.sort_unstable();
+        assert_eq!(listed, reads, "{who} lists");
+        core.say(&format!("The shop from {who}")).await;
+        core.prompts(count).await;
+        core.learn("“The shop from").await;
+        let mut recalled = names(&core.shows(count).await[count - 1]["records"]);
+        recalled.sort();
+        assert_eq!(recalled, reads, "{who} gets with a message");
+
         for (name, record) in &mut all {
-            let part = if *name == "personal" { json!("personal") } else { json!({ "project": name }) };
-            let found = core.post("search", json!({ "words": ["about"], "part": part })).await.unwrap();
-            assert_eq!(
-                names(&found["records"]).contains(&(*name).to_owned()),
-                reads.contains(name),
-                "{about} finds {name}"
-            );
+            let (can_read, can_write) = (reads.contains(name), own == Some(*name) || *name == "global");
+            let part = if *name == "global" { json!("global") } else { json!({ "project": name }) };
+            let found = core.post("search", json!({ "words": ["shop"], "part": part })).await.unwrap();
+            assert_eq!(names(&found["records"]) == [*name], can_read, "{who} finds only {name}");
             let shown = core.post("show", json!({ "number": record["number"] })).await;
-            assert_eq!(shown.is_ok(), reads.contains(name), "{about} reads {name}");
-            let text = json!({ "text": format!("{about} was here") });
-            let changed = core.post("correct", with(record, text)).await;
-            assert_eq!(changed.is_ok(), writes.contains(name), "{about} writes {name}");
+            assert_eq!(shown.is_ok(), can_read, "{who} reads {name}");
+            let exported = core.post("export", json!({ "part": part })).await;
+            assert_eq!(exported.is_ok(), *name == "global", "{who} exports {name}");
+
+            let undone = core.post("undo", record.clone()).await;
+            assert_eq!(undone.is_ok(), can_write, "{who} takes back {name}");
+            if let Ok(undone) = undone {
+                *record = target(&core.post("undo", target(&undone)).await.unwrap());
+            }
+            let changed = core.post("correct", with(record, json!({ "text": who }))).await;
+            assert_eq!(changed.is_ok(), can_write, "{who} writes {name}");
             if let Ok(changed) = changed {
                 *record = target(&changed);
             }
         }
+        let exported = core.post("export", json!({})).await.ok().map(|all| names(&all["records"]));
+        assert_eq!(exported, own.map(|own| vec![own.to_owned()]), "{who} exports");
+        let draft = json!({ "catalog": "notes", "name": "New", "summary": "S", "kind": "fact" });
+        let added = core.post("add", draft).await;
+        assert_eq!(added.as_ref().ok().map(|added| added["project"].as_str().unwrap()), own, "{who} adds");
+        if let Ok(added) = added {
+            core.post("delete", target(&added)).await.unwrap();
+        }
     }
-
-    core.settings
-        .set(Settings { agents_read: Reads::All, personal_memory_without_project: false, ..core.settings.get() })
-        .unwrap();
-    assert!(!core.find(&["about"]).await.contains(&"personal".to_owned()));
     core.stop().await;
 }
 
-/// A record in the private project `diary` and one in the personal memory, and a chat in `diary`. The agent is in no
-/// project at the end.
+/// A record and a chat in the private project `diary`. The agent is in no project at the end.
 async fn fill_private(core: &Core) {
     core.go(Some("diary"));
     core.add("Doctor", json!({})).await;
     core.go(None);
-    core.add("Birthday", json!({})).await;
     let identity = json!(["", "fake", "secrets"]).to_string();
     core.change(&json!({ "op": "add", "id": "secrets", "kind": "chat", "parent": "diary", "identity": identity }));
     let text = json!([{ "type": "text", "text": "About the doctor" }]);
@@ -665,42 +729,28 @@ async fn fill_private(core: &Core) {
 
 /// The records, and then the chats with the word `doctor`.
 async fn sees(core: &Core) -> (Vec<String>, usize) {
-    let mut records = core.find(&["about"]).await;
-    records.sort();
+    let records = core.find(&["about"]).await;
     let wanted = json!({ "words": ["doctor"], "terminal": core.terminal }).to_string();
     let found: Value = serde_json::from_str(&ask(core.address, "POST", "/history/search", &wanted).await).unwrap();
     (records, found["hits"].as_array().unwrap().len())
 }
 
 #[tokio::test]
-async fn the_user_closes_a_private_project_and_the_personal_memory_for_one_clown() {
-    let core = Core::start("memory-clown").await;
+async fn the_clowns_and_the_runs_of_their_routines_have_one_memory() {
+    let core = Core::start("memory-clowns").await;
     fill_private(&core).await;
-    let all = (vec!["Birthday".to_owned(), "Doctor".to_owned()], 1);
     let (mut ada, mut bimbo) = (core.new_clown("Ada"), core.new_clown("Bimbo"));
     core.be(&mut ada);
-    assert_eq!(sees(&core).await, all, "a new clown sees everything");
-    core.settings.set(Settings { agents_read: Reads::Own, ..core.settings.get() }).unwrap();
-    assert_eq!(sees(&core).await, all, "the setting for the agents does not limit it");
-
-    core.set(&mut ada, json!({ "closed_projects": ["diary", "shop"] }));
-    assert_eq!(sees(&core).await, (vec!["Birthday".to_owned()], 0));
+    let trick = core.add("Trick", json!({})).await;
     core.be(&mut bimbo);
-    assert_eq!(sees(&core).await, all, "the choice is for one clown");
-    core.be(&mut ada);
-    core.set(&mut ada, json!({ "closed_projects": [], "personal_memory": false }));
-    assert_eq!(sees(&core).await, (vec!["Doctor".to_owned()], 1));
-    core.stop().await;
-}
+    assert_eq!(sees(&core).await, (vec!["Trick".to_owned()], 0), "a private project is closed to a clown");
+    core.post("correct", with(&trick, json!({ "text": "With three balls" }))).await.unwrap();
 
-#[tokio::test]
-async fn a_run_of_a_routine_sees_what_its_clown_sees_now() {
-    let core = Core::start("memory-routine").await;
-    fill_private(&core).await;
-    let mut clown = core.new_clown("Ada");
+    core.set(&mut bimbo, json!({ "session": null }));
+    assert_eq!(sees(&core).await, (Vec::new(), 0), "a usual agent");
     core.work
         .change(&ROUTINES, |change| {
-            change.execute("INSERT INTO routines (id, version, clown, about) VALUES ('r', 1, ?, '{}')", [&clown.id])?;
+            change.execute("INSERT INTO routines (id, version, clown, about) VALUES ('r', 1, ?, '{}')", [&ada.id])?;
             change.execute(
                 "INSERT INTO runs (id, version, routine, agent, session, started, state)
                     VALUES ('run', 1, 'r', 'fake', ?, 0, 'running')",
@@ -709,96 +759,68 @@ async fn a_run_of_a_routine_sees_what_its_clown_sees_now() {
             Ok(())
         })
         .unwrap();
-    assert_eq!(sees(&core).await.0, ["Birthday", "Doctor"]);
-    core.set(&mut clown, json!({ "closed_projects": ["diary"], "personal_memory": false }));
-    assert_eq!(sees(&core).await, (Vec::new(), 0));
-    core.add("Own", json!({})).await;
-    let clown_of_record = core.get("/memory").await["records"].as_array().unwrap().last().unwrap()["clown"].clone();
-    assert_eq!(clown_of_record["id"], clown.id.as_str());
+    assert_eq!(sees(&core).await, (vec!["Trick".to_owned()], 0), "a run");
+    core.add("Run", json!({})).await;
+    assert_eq!(core.places().await, [("Doctor", "diary"), ("Run", "clowns"), ("Trick", "clowns")].map(owned));
+
+    core.work.change(&ROUTINES, |change| Ok(change.execute("DELETE FROM runs", [])?)).unwrap();
+    let mut doctor = core.new_clown_in("Doctor", "diary");
+    core.be(&mut doctor);
+    core.go(Some("diary"));
+    assert_eq!(sees(&core).await, (vec!["Doctor".to_owned()], 1), "a clown in a private project");
     core.stop().await;
 }
 
 #[tokio::test]
-async fn a_clown_without_the_personal_memory_has_a_part_that_only_it_and_the_user_read() {
-    let core = Core::start("memory-own").await;
-    fill_private(&core).await;
-    let (mut ada, mut bimbo) = (core.new_clown("Ada"), core.new_clown("Bimbo"));
-    core.be(&mut ada);
-    core.set(&mut ada, json!({ "personal_memory": false }));
-    core.post("add", json!({ "part": "personal", "catalog": "notes", "name": "A", "summary": "B", "kind": "fact" }))
-        .await
-        .unwrap_err();
-    let secret = core.add("Secret", json!({})).await;
-    let link = json!({ "text": format!("[[m{}]]", secret["number"]) });
-    let linked = core.add("Linked", link.clone()).await;
-    assert_eq!(core.find(&["secret"]).await, ["Secret"]);
-    assert_eq!(core.show(&secret["number"]).await["project"], "own");
-    let own = json!({ "project": "own", "is_own": true, "name": "notes", "description": "All notes", "records": 2 });
-    for part in [json!("own"), json!({ "project": "own" })] {
-        assert_eq!(core.post("list", json!({ "part": part })).await.unwrap()["catalogs"], json!([own]));
-    }
-    let to_personal = json!({ "part": "personal", "catalog": "notes" });
-    core.post("correct", with(&secret, to_personal.clone())).await.unwrap_err();
-
-    let is_closed = async |who: &str| {
-        assert_eq!(core.find(&["secret"]).await, [""; 0], "{who}");
-        core.post("show", json!({ "number": secret["number"] })).await.unwrap_err();
-        core.post("correct", with(&secret, json!({ "summary": "Mine" }))).await.unwrap_err();
-        core.post("delete", secret.clone()).await.unwrap_err();
-        let listed = core.post("list", json!({})).await.unwrap()["catalogs"].clone();
-        assert!(listed.as_array().unwrap().iter().all(|catalog| catalog["project"] != "own"), "{who}: {listed}");
-        let mut draft = with(&link, json!({ "catalog": "notes", "name": who, "summary": "S", "kind": "fact" }));
-        draft["about"] = json!("All notes");
-        core.post("add", draft).await.unwrap_err();
+async fn the_former_personal_records_go_to_the_projects_of_their_chats_or_into_a_file() {
+    let core = Core::start("memory-former").await;
+    let kept = core.add("Kept", json!({ "text": "First" })).await;
+    let kept = target(&core.post("correct", with(&kept, json!({ "text": "Second" }))).await.unwrap());
+    let walked = core.add("Walked", json!({})).await;
+    let place = json!({ "part": "global", "catalog": "all", "about": "All" });
+    core.post("correct", with(&walked, place)).await.unwrap();
+    core.add("Lost", json!({ "text": "Of nobody" })).await;
+    core.add("Idea", json!({ "catalog": "one" })).await;
+    core.add("Plan", json!({ "catalog": "two" })).await;
+    let make_former = |more: &str| {
+        let make = format!("UPDATE memory_catalogs SET project = NULL WHERE name = 'notes'; {more}");
+        core.work.change(&MEMORY, |change| Ok(change.execute_batch(&make)?)).unwrap();
     };
-    core.be(&mut bimbo);
-    is_closed("another clown").await;
-    core.set(&mut bimbo, json!({ "personal_memory": false }));
-    is_closed("another clown with a part of its own").await;
-    core.set(&mut bimbo, json!({ "session": null }));
-    is_closed("a usual agent").await;
-
-    // The user opens the personal memory again.
-    core.be(&mut ada);
-    core.set(&mut ada, json!({ "personal_memory": true }));
-    core.add("Shared", json!({})).await;
-    assert_eq!(core.find(&["secret", "shared"]).await, ["Secret", "Shared"]);
-    let moved = target(&core.post("correct", with(&linked, to_personal)).await.unwrap());
-    core.set(&mut ada, json!({ "session": null }));
-    let shown = core.show(&moved["number"]).await;
-    assert_eq!((&shown["project"], &shown["links"]), (&json!("personal"), &json!([])), "the link is still closed");
-    let steps = shown["history"].as_array().unwrap();
-    assert_eq!(steps.len(), 1, "the version in the part of the clown is still closed");
-
-    let place_of = |all: &Value, name: &str| {
-        let records = all["records"].as_array().unwrap();
-        let record = records.iter().find(|record| record["name"] == name).unwrap();
-        json!({ "project": record["project"], "clown": record["clown"] })
-    };
-    let named = |is_deleted: bool| json!({ "id": ada.id, "name": "Ada", "is_deleted": is_deleted });
-    let all = core.get("/memory").await;
-    assert_eq!(place_of(&all, "Shared"), json!({ "project": null, "clown": null }));
-    assert_eq!(place_of(&all, "Doctor"), json!({ "project": "diary", "clown": null }));
-    assert_eq!(place_of(&all, "Secret"), json!({ "project": null, "clown": named(false) }));
-    let clowns: Vec<_> = all["catalogs"].as_array().unwrap().iter().map(|catalog| &catalog["clown"]).collect();
-    assert_eq!(clowns.iter().filter(|clown| ***clown == named(false)).count(), 1);
-
-    core.clowns.remove(&ada.id, ada.version).unwrap();
-    assert_eq!(place_of(&core.get("/memory").await, "Secret")["clown"], named(true));
-    let steps = core.get(&format!("/memory/steps?number={}", moved["number"])).await;
-    let place = |step: &Value| step["place"].clone();
-    assert_eq!(place(&steps[0]), json!({ "project": null, "clown": null, "catalog": "notes" }));
-    assert_eq!(place(&steps[1]), json!({ "project": null, "clown": named(true), "catalog": "notes" }));
-    let deleted = with(&secret, json!({ "user": true })).to_string();
-    ask(core.address, "POST", "/memory/delete", &deleted).await;
-    assert_eq!(core.get("/memory/steps?limit=1").await[0]["what"], "deleted");
-
-    let mut heir = core.new_clown("Ada");
-    core.be(&mut heir);
-    assert!(
-        !core.find(&["about"]).await.contains(&"Secret".to_owned()),
-        "the next clown with this name is another one"
+    make_former(
+        "UPDATE memory_catalogs SET clown = name, project = name, name = 'ideas' WHERE name IN ('one', 'two');
+        UPDATE memory_records SET session = 'gone' WHERE name = 'Lost';",
     );
+    let folder = core._hosts.folder().join("host");
+    let leave = |file: &str| {
+        let project_of = |chat: &Chat| (chat.session == core.own).then(|| "shop".to_owned());
+        Memory::new(core.work.clone()).leave_former_parts(project_of, &folder.join(file)).unwrap();
+        fs::read_to_string(folder.join(file)).ok()
+    };
+    let file = leave("former.md").unwrap();
+    assert!(file.contains("Lost") && file.contains("Of nobody"), "{file}");
+    assert!(!file.contains("Kept") && !file.contains("Idea"), "{file}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(fs::metadata(folder.join("former.md")).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let places = [("Idea", "clowns"), ("Kept", "shop"), ("Plan", "clowns"), ("Walked", "global")];
+    assert_eq!(core.places().await, places.map(owned));
+    let catalogs = core.get("/memory").await["catalogs"].clone();
+    assert_eq!(names(&catalogs).iter().filter(|name| *name == "ideas").count(), 1);
+    let mut found = core.find(&["about"]).await;
+    found.sort();
+    assert_eq!(found, ["Kept", "Walked"]);
+    assert_eq!(core.show(&walked["number"]).await["history"].as_array().unwrap().len(), 2);
+    core.post("undo", kept.clone()).await.unwrap();
+    let shown = core.show(&kept["number"]).await;
+    assert_eq!((&shown["text"], &shown["project"]), (&json!("First"), &json!("shop")));
+
+    assert_eq!(leave("again.md"), None);
+    // An older host can write into the former parts again.
+    make_former("");
+    assert_eq!(leave("again.md"), None);
+    assert_eq!(core.places().await, places.map(owned));
     core.stop().await;
 }
 
@@ -817,8 +839,10 @@ async fn a_closed_record_answers_like_a_missing_one() {
     core.post("add", link(&json!(999))).await.unwrap_err();
     core.post("undo", public).await.unwrap_err();
 
-    // The user takes the switch away, so everybody can read it.
+    // Now the projects belong together.
     core.change(&json!({ "op": "set", "id": "diary", "fields": { "private": null } }));
+    core.post("add", link(&secret["number"])).await.unwrap_err();
+    core.change(&json!({ "op": "move", "id": "diary", "parent": "shop" }));
     core.post("add", link(&secret["number"])).await.unwrap();
     core.stop().await;
 }
@@ -1062,51 +1086,6 @@ async fn a_stop_ends_the_search_of_a_message_that_waits() {
 }
 
 #[tokio::test]
-async fn a_message_and_a_search_bring_only_records_of_projects_that_belong_together() {
-    let core = Core::start("memory-recall-scope").await;
-    for (project, parent, is_private) in [("app", "shop", false), ("safe", "shop", true), ("box", "safe", false)] {
-        let fields = json!({ "name": project, "private": is_private });
-        core.change(&json!({ "op": "add", "id": project, "kind": "project", "parent": parent, "fields": fields }));
-    }
-    for project in ["shop", "web", "app", "safe", "box", "garden", "diary", "home", "kitchen"] {
-        core.go(Some(project));
-        core.add(project, json!({ "summary": "The shop opens at nine" })).await;
-    }
-    core.add("personal", json!({ "summary": "The shop opens at nine", "part": "personal" })).await;
-    core.choose(Some("good")).await;
-
-    let shop: &[&str] = &["app", "shop", "web"];
-    let cases: [(Option<&str>, &[&str]); 9] = [
-        (Some("shop"), shop),
-        (Some("web"), shop),
-        (Some("app"), shop),
-        (Some("safe"), &["box", "safe"]),
-        (Some("box"), &["box", "safe"]),
-        (Some("garden"), &["garden"]),
-        (Some("diary"), &["diary"]),
-        (Some("kitchen"), &["home", "kitchen", "personal"]),
-        (None, &["personal"]),
-    ];
-    for (number, (project, expected)) in (1..).zip(cases) {
-        core.go(project);
-        core.say(&format!("The shop from {project:?}")).await;
-        core.prompts(number).await;
-        core.learn("“The shop from").await;
-        let recalled = names(&core.shows(number).await[number - 1]["records"]);
-        for mut found in [recalled, core.find(&["shop"]).await] {
-            found.sort();
-            assert_eq!(found, expected, "from {project:?}");
-        }
-    }
-    core.settings.set(Settings { personal_memory_without_project: false, ..core.settings.get() }).unwrap();
-    assert_eq!(core.find(&["shop"]).await, [] as [String; 0]);
-    core.say("The shop without records").await;
-    assert_eq!(core.prompts(cases.len() + 1).await.pop().unwrap(), "The shop without records");
-    core.nothing_comes().await;
-    core.stop().await;
-}
-
-#[tokio::test]
 async fn the_search_by_meaning_knows_the_records_after_the_user_turns_the_memory_on_again() {
     let core = Core::start("memory-recall-off").await;
     core.choose(Some("good")).await;
@@ -1170,25 +1149,6 @@ async fn the_user_turns_the_records_off_for_all_chats_and_on_for_one() {
     core.recall_here(None);
     core.say("The third shop").await;
     assert!(core.learn("“The third shop”").await.contains("Ada has a cat"));
-    core.stop().await;
-}
-
-#[tokio::test]
-async fn a_clown_gets_records_of_a_private_project_until_the_user_closes_it() {
-    let core = Core::start("memory-recall-clown").await;
-    core.go(Some("diary"));
-    core.add("Secret", json!({ "summary": "The shop has a secret" })).await;
-    core.go(Some("shop"));
-    core.choose(Some("good")).await;
-    let mut clown = core.new_clown("Ada");
-    core.be(&mut clown);
-
-    core.say("What about the shop?").await;
-    assert!(core.learn("“What about the shop?”").await.contains("has a secret"));
-    core.set(&mut clown, json!({ "closed_projects": ["diary"] }));
-    core.say("And the shop now?").await;
-    assert_eq!(core.prompts(2).await[1], "And the shop now?");
-    core.nothing_comes().await;
     core.stop().await;
 }
 

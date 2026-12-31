@@ -61,7 +61,7 @@ async function check() {
 
   await step("a crash of the core stops no terminal and no agent", async () => {
     const before = programs();
-    kill(stand.corePid());
+    await stand.crashCore();
     await reopen(chats);
     assert.deepEqual(programs(), before);
     await answers(terminal, "after the crash");

@@ -84,16 +84,15 @@ export default function memory(core: Core) {
   const ask = async <Result>(path: string, body: object, context: Context) =>
     core.host<Result>("POST", `/memory/${path}`, { ...body, terminal: await core.ownAgent(context) });
 
-  core.addCommand<{ words: string[]; project?: string; personal?: boolean; limit?: string }>(
+  core.addCommand<{ words: string[]; project?: string; global?: boolean; limit?: string }>(
     "memory search <words...>",
     {
       description:
-        "Find what agents and your user stored about a subject, in the outermost project around your chat with all " +
-        "projects in it, and in the personal memory if it is open to you. A record needs only one of the words, and the " +
-        "best ones come first",
+        "Find what agents and your user stored about a subject, in the global memory and in the outermost project around " +
+        "your chat with all projects in it. A record needs only one of the words, and the best ones come first",
       options: {
-        project: { value: "NAME", description: "Only this project. It can be any project of `hc memory ls`" },
-        personal: { description: "Only the personal memory of your user" },
+        project: { value: "NAME", description: "Only this project of `hc memory ls`" },
+        global: { description: "Only the global memory" },
         limit: { value: "N", description: "How many records to print (default: 10, at most 100)" },
       },
       async run({ words, limit, ...where }, context) {
@@ -101,17 +100,17 @@ export default function memory(core: Core) {
         const found = await ask<Found>("search", body, context);
         const next = found.records.length
           ? "Read one with `hc memory show ID`."
-          : "Nothing here has one of these words. Try others, or `--project NAME` with another project of `hc memory ls`.";
+          : "Nothing here has one of these words. Try others.";
         return { text: join([list(found.records), next, ...found.notes]), json: { ...found, next } };
       },
     },
   );
 
-  core.addCommand<{ catalog?: string; project?: string; personal?: boolean }>("memory ls [catalog]", {
+  core.addCommand<{ catalog?: string; project?: string; global?: boolean }>("memory ls [catalog]", {
     description: "List the catalogs of the memory with what belongs into them, or the records of one catalog",
     options: {
       project: { value: "NAME", description: "Only this project" },
-      personal: { description: "Only the personal memory of your user" },
+      global: { description: "Only the global memory" },
     },
     async run({ catalog, ...where }, context) {
       const listed = await ask<Listed>("list", { catalog, part: toPart(where) }, context);
@@ -139,15 +138,22 @@ export default function memory(core: Core) {
     },
   });
 
-  core.addCommand<Content & { name: string; personal?: boolean }>("memory add <name>", {
+  core.addCommand<Content & { name: string; global?: boolean }>("memory add <name>", {
     description:
       "Store what other chats of your project need later, such as a decision or a lesson. Search first: a record that " +
       "exists needs a correction. Your user sees it in the chat and can undo it",
-    options: { ...CONTENT, personal: { description: "Store it in the personal memory of your user" } },
-    async run({ personal, name, ...content }, context) {
+    options: {
+      ...CONTENT,
+      global: {
+        description:
+          "Store it in the global memory, which the agents of all projects read. Only for what is useful in every " +
+          "project. From a private project, only when your user asks for it",
+      },
+    },
+    async run({ global, name, ...content }, context) {
       const { catalog, summary } = content;
       if (!catalog || !summary) throw refusal(`--${catalog ? "summary" : "catalog"} is missing`, "memory add");
-      const body = { kind: "fact", ...(await toContent(content, context)), name, part: toPart({ personal }) };
+      const body = { kind: "fact", ...(await toContent(content, context)), name, part: toPart({ global }) };
       return told("Stored", await ask<Stored>("add", body, context));
     },
   });
@@ -161,15 +167,15 @@ export default function memory(core: Core) {
       to: {
         value: "PLACE",
         description:
-          "Move it to the personal memory or to your own project: personal or project. " +
-          "A clown has a part of its own in place of the project",
+          "Move it to your own project or to the global memory: project or global. For global, the same holds as for " +
+          "`hc memory add --global`",
       },
     },
     async run({ id, version, name, to, ...content }, context) {
-      if (to !== undefined && to !== "personal" && to !== "project") {
-        throw refusal(`--to needs personal or project, not ${to}`, "memory edit");
+      if (to !== undefined && to !== "global" && to !== "project") {
+        throw refusal(`--to needs project or global, not ${to}`, "memory edit");
       }
-      const part = to && (to === "personal" ? "personal" : "own");
+      const part = to && (to === "global" ? "global" : "own");
       const body = { ...toTarget(id, version, "edit"), ...(await toContent(content, context)), name, part };
       return told("Changed", await ask<Stored>("correct", body, context));
     },
@@ -191,38 +197,38 @@ export default function memory(core: Core) {
     },
   });
 
-  core.addCommand<{ catalog: string; name?: string; about?: string; personal?: boolean }>("memory catalog <catalog>", {
+  core.addCommand<{ catalog: string; name?: string; about?: string; global?: boolean }>("memory catalog <catalog>", {
     description: "Give a catalog of your project another name or description",
     options: {
       name: { value: "TEXT", description: "Another name" },
       about: { value: "TEXT", description: "What belongs into it, in one line" },
-      personal: { description: "A catalog of the personal memory of your user" },
+      global: { description: "A catalog of the global memory" },
     },
-    async run({ catalog, name, about, personal }, context) {
+    async run({ catalog, name, about, global }, context) {
       if (name === undefined && about === undefined) throw refusal("Give it --name or --about", "memory catalog");
-      const body = { catalog, name, about, part: toPart({ personal }) };
+      const body = { catalog, name, about, part: toPart({ global }) };
       const changed = await ask<{ name: string; description: string }>("catalog", body, context);
       return { text: `${changed.name}: ${changed.description}`, json: changed };
     },
   });
 
-  core.addCommand<{ personal?: boolean }>("memory export", {
+  core.addCommand<{ global?: boolean }>("memory export", {
     description:
       "Print all records of your project with their texts as JSON, for a program. To read, use `hc memory search`: " +
       "it needs much less of your context",
-    options: { personal: { description: "The personal memory of your user" } },
-    async run({ personal }, context) {
-      const all = await ask<object>("export", { part: toPart({ personal }) }, context);
+    options: { global: { description: "The global memory" } },
+    async run({ global }, context) {
+      const all = await ask<object>("export", { part: toPart({ global }) }, context);
       return { text: JSON.stringify(all), json: all };
     },
   });
 
-  core.addCommand<{ file: string; personal?: boolean }>("memory import <file>", {
+  core.addCommand<{ file: string; global?: boolean }>("memory import <file>", {
     description:
       "Store many records of another program at once, all or none. The file has the JSON of `hc memory export`; `id` and " +
       "`version` are not needed. A record with the catalog and the name of an old one corrects it, so you can run it again",
-    options: { personal: { description: "Store them in the personal memory of your user" } },
-    async run({ file, personal }, context) {
+    options: { global: { description: "Store them in the global memory. The same holds as for `hc memory add --global`" } },
+    async run({ file, global }, context) {
       const content = await contentOf(resolve(context.folder, file), "memory import");
       let all: object;
       try {
@@ -230,7 +236,7 @@ export default function memory(core: Core) {
       } catch {
         throw refusal(`${file} is no JSON`, "memory import");
       }
-      const body = { ...all, part: toPart({ personal }) };
+      const body = { ...all, part: toPart({ global }) };
       const counts = await ask<Record<"added" | "corrected" | "unchanged", number>>("import", body, context);
       const { added, corrected, unchanged } = counts;
       return { text: `Added ${added}, corrected ${corrected}, unchanged ${unchanged}.`, json: counts };
@@ -266,9 +272,9 @@ function describeModels({ chosen, models, local }: Models): string {
   ]);
 }
 
-function toPart({ project, personal }: { project?: string; personal?: boolean }) {
-  if (project !== undefined && personal) throw refusal("--project and --personal exclude each other", "memory");
-  return project === undefined ? personal && "personal" : { project };
+function toPart({ project, global }: { project?: string; global?: boolean }) {
+  if (project !== undefined && global) throw refusal("--project and --global exclude each other", "memory");
+  return project === undefined ? global && "global" : { project };
 }
 
 function toNumber(id: string): number {
@@ -331,7 +337,7 @@ function listCatalogs(catalogs: Catalog[]): string {
   if (!catalogs.length) return "There are no records that you can read.";
   const projects = [...Map.groupBy(catalogs, ({ project }) => project)].map(([project, catalogs]) =>
     [
-      `${project}${catalogs[0].is_own && project !== "own" ? " (your own)" : ""}`,
+      `${project}${catalogs[0].is_own ? " (your own)" : ""}`,
       ...catalogs.map(({ name, description, records }) => `- ${name} (${records}): ${description}`),
     ].join("\n"),
   );

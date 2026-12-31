@@ -92,12 +92,17 @@ fn content(row: &Row) -> rusqlite::Result<Content> {
     })
 }
 
-/// The catalog of a clown has the ID of the clown as its project too. An older host knows only projects, so it takes the
-/// catalog for one of an unknown project and shows it to no agent.
+/// How the file names the global part. An older host takes it for a project that it does not know, and shows it to no agent.
+const GLOBAL: &str = "global";
+/// A part without a project was the personal one, which only the user reads. See [super::former].
+const NOBODY: &str = "";
+
 pub fn place(row: &Row) -> rusqlite::Result<Place> {
-    let clown: Option<String> = row.get("clown")?;
     let project: Option<String> = row.get("project")?;
-    Ok(clown.map(Place::Clown).or(project.map(Place::Project)).unwrap_or(Place::Personal))
+    Ok(match project {
+        Some(project) if project == GLOBAL => Place::Global,
+        project => Place::Project(project.unwrap_or_else(|| NOBODY.to_owned())),
+    })
 }
 
 fn to_catalog(row: &Row) -> rusqlite::Result<Catalog> {
@@ -107,8 +112,7 @@ fn to_catalog(row: &Row) -> rusqlite::Result<Catalog> {
 /// `rest` selects the records and orders them.
 pub fn records(database: &Connection, rest: &str, values: impl Params) -> Result<Vec<Record>> {
     let find = format!(
-        "SELECT *, (SELECT project FROM memory_catalogs WHERE memory_catalogs.id = catalog) AS project,
-                (SELECT clown FROM memory_catalogs WHERE memory_catalogs.id = catalog) AS clown
+        "SELECT *, (SELECT project FROM memory_catalogs WHERE memory_catalogs.id = catalog) AS project
             FROM memory_records WHERE {rest}"
     );
     let mut find = database.prepare_cached(&find)?;
@@ -259,15 +263,14 @@ pub fn catalog_names(database: &Connection, place: &Place) -> Result<Vec<String>
 
 pub fn add_catalog(change: &mut Change, place: &Place, name: String, description: String) -> Result<Catalog> {
     let New { id, version } = change.add();
-    let (project, clown) = match place {
-        Place::Personal => (None, None),
-        Place::Project(id) => (Some(id), None),
-        Place::Clown(id) => (Some(id), Some(id)),
+    let project = match place {
+        Place::Global => GLOBAL,
+        Place::Project(id) => id,
     };
     let catalog = Catalog { id, place: place.clone(), name, description };
     change.execute(
-        "INSERT INTO memory_catalogs (id, version, project, clown, name, description) VALUES (?, ?, ?, ?, ?, ?)",
-        params![catalog.id, version, project, clown, catalog.name, catalog.description],
+        "INSERT INTO memory_catalogs (id, version, project, name, description) VALUES (?, ?, ?, ?, ?)",
+        params![catalog.id, version, project, catalog.name, catalog.description],
     )?;
     Ok(catalog)
 }
