@@ -3,11 +3,13 @@
 
 mod common;
 
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::{fs, os::unix::fs::PermissionsExt, sync::Arc};
 
 use agent_host::{
     agents::{AgentSpec, Protocol},
     codemode::Places,
+    journal::Journal,
+    mcp::{Homes, Servers},
     summaries::Settings,
 };
 use serde_json::{Value, json};
@@ -26,11 +28,14 @@ fn agent(hosts: &Hosts, folder: &Folder, program: &str) -> AgentSpec {
     let path = folder.0.join("codemode");
     fs::write(&path, program).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
+    let servers = Servers::new(&folder.0, path.clone(), Homes::in_home(&folder.0), journal);
     let places = Places {
         program: path,
         calls: "/calls.sock".into(),
         opencode_plugin: "/plugin".into(),
         codex_models: "/models.json".into(),
+        servers: Arc::new(servers),
     };
     AgentSpec { id: "claude".to_owned(), ..hosts.agent() }.with_codemode(&places)
 }
@@ -93,6 +98,25 @@ async fn a_running_agent_gets_the_same_tools_with_each_opening_also_from_the_nex
     assert_eq!(openings.len(), 3);
     assert!(openings.iter().all(has_codemode), "{openings:#?}");
     second.agent.stop().await;
+}
+
+/// The list of servers and the settings of the agent have the same server under two names.
+#[tokio::test]
+async fn an_agent_does_not_get_its_own_copy_of_a_server_that_scripts_have() {
+    let (hosts, folder) = (Hosts::new("cm-copy", Protocol::AcpV2, "fake-codex.mjs"), Folder::new("cm-copy"));
+    let own = json!({ "mcpServers": { "My Docs": { "command": "docs" }, "other": { "command": "other" } } });
+    fs::write(folder.0.join(".claude.json"), own.to_string()).unwrap();
+    let list = json!({ "version": 1, "servers": [{ "id": "1", "name": "docs", "on": true, "command": "docs" }] });
+    fs::create_dir_all(folder.0.join("mcp")).unwrap();
+    fs::write(folder.0.join("mcp/servers.json"), list.to_string()).unwrap();
+    let run = Run::start_agent("cm-copy", agent(&hosts, &folder, WORKS)).await;
+    turn_on(&run);
+    open(&run, 1, &folder).await;
+    let hidden = &openings(&folder)[0]["params"]["_meta"]["claudeCode"]["options"]["disallowedTools"];
+    let hidden: Vec<_> = hidden.as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(hidden.contains(&"mcp__My_Docs"), "{hidden:?}");
+    assert!(!hidden.contains(&"mcp__other"));
+    run.agent.stop().await;
 }
 
 #[tokio::test]

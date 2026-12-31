@@ -8,11 +8,16 @@ use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
 use super::{CALLS_SOCKET, SERVER};
-use crate::{platform, process::Environment};
+use crate::{
+    mcp::{self, Own, Reach},
+    platform,
+    process::Environment,
+};
 
 /// Without its shell, Codex offers other tools only inside its own code mode, except the ones of these servers.
-pub fn settings(models: &str) -> Value {
-    json!({
+/// Codex does not start the `copies`.
+pub fn settings(models: &str, copies: &[Own]) -> Value {
+    let mut settings = json!({
         "model_catalog_json": models,
         "features": {
             "shell_tool": false,
@@ -22,10 +27,18 @@ pub fn settings(models: &str) -> Value {
             SERVER: {
                 "default_tools_approval_mode": "approve",
                 // Codex gives a server only the variables that it names.
-                "env_vars": ["HC_TERMINAL_ID", "HC_SOCKET", "HC_SESSION", CALLS_SOCKET],
+                "env_vars": ["HC_TERMINAL_ID", "HC_SOCKET", "HC_SESSION", CALLS_SOCKET, mcp::SERVERS_FILE],
             },
         },
-    })
+    });
+    for own in copies {
+        // Codex refuses an entry that has only the switch, and it does not read each file of a project.
+        settings["mcp_servers"][&own.name] = match &own.reach {
+            Reach::Web { url, .. } => json!({ "enabled": false, "url": url }),
+            Reach::Command { command, .. } => json!({ "enabled": false, "command": command }),
+        };
+    }
+    settings
 }
 
 /// Asks the Codex that will run, because another version can have other fields in its catalog.

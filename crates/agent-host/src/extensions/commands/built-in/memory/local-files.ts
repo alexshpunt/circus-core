@@ -37,7 +37,7 @@ const MODEL: File = {
 export const FILES: Files = { model: MODEL, engine: ENGINES[`${process.platform}-${process.arch}`] };
 const FOLDER = join(homedir(), ".circus/memory-model");
 /** The tar of Windows reads zip files too, and one of Git that comes first in PATH does not. */
-const TAR = process.platform === "win32" ? join(process.env.SystemRoot!, "System32/tar.exe") : "tar";
+export const TAR = process.platform === "win32" ? join(process.env.SystemRoot!, "System32/tar.exe") : "tar";
 /** A connection that gives nothing for this time is dead. */
 const SILENCE_MS = 60_000;
 

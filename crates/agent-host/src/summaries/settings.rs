@@ -38,8 +38,8 @@ pub struct Settings {
     pub agents_read: Reads,
     /// Whether an agent of a chat without a project uses the personal memory. For the others, the project has the switch.
     pub personal_memory_without_project: bool,
-    /// Whether an agent gets records of the memory with each message, while there is a model for it. A chat can have its own
-    /// choice in the list.
+    /// Whether an agent gets records of the memory with each message of the user, while there is a model for it. A chat
+    /// can have its own choice in the list.
     pub memory_recall: bool,
     /// Judges which records of the memory an agent gets with a message, see `decisions.mjs`. Without one it gets none,
     /// because the messages and the records go to the service of the model.
