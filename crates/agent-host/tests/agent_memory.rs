@@ -406,6 +406,76 @@ async fn a_record_keeps_all_that_its_agent_told_and_the_chat_shows_the_change() 
 }
 
 #[tokio::test]
+async fn an_import_keeps_dates_and_sources_and_a_second_one_brings_only_changes() {
+    let core = Core::start("memory-import").await;
+    // An export tells only the chats that the reader can see.
+    core.change(&json!({
+        "op": "add", "id": "before", "kind": "chat", "parent": "shop", "fields": { "name": "Before" },
+        "identity": json!(["", "pi", "before"]).to_string(),
+    }));
+    let old = core.add("Old", json!({ "text": "See [[notes/New]]" })).await;
+    let record = |name: &str, text: &str| {
+        json!({
+            "catalog": "food", "name": name, "summary": format!("About {name}"), "kind": "interpretation",
+            "date": "2025-02-03", "text": text, "from": { "agent": "pi", "session": "before" },
+        })
+    };
+    let mut file = json!({
+        "catalogs": [{ "name": "food", "description": "What we eat" }],
+        "records": [record("Bread", "With [[food/Soup]], not [[food/Nothing]]"), record("Soup", "From [[notes/Old]]")],
+    });
+    let counts = |added: i32, corrected: i32, unchanged: i32| {
+        Ok(json!({ "added": added, "corrected": corrected, "unchanged": unchanged }))
+    };
+    assert_eq!(core.post("import", file.clone()).await, counts(2, 0, 0));
+    assert_eq!(core.post("import", file.clone()).await, counts(0, 0, 2));
+
+    let all = core.post("export", json!({})).await.unwrap();
+    assert_eq!(all["catalogs"], json!([file["catalogs"][0], { "name": "notes", "description": "All notes" }]));
+    let mut told = all["records"].as_array().unwrap().clone();
+    assert_eq!(told.remove(0)["text"], "See [[notes/New]]", "no record has this name");
+    let mut ids = Vec::new();
+    for record in &mut told {
+        let record = record.as_object_mut().unwrap();
+        ids.push(record.remove("id").unwrap());
+        record.remove("version");
+    }
+    assert_eq!(json!(told), file["records"]);
+    let bread = core.show(&json!(ids[0].as_str().unwrap()[1..].parse::<i64>().unwrap())).await;
+    assert_eq!(bread["text"], format!("With [[{}]], not [[food/Nothing]]", ids[1].as_str().unwrap()));
+    assert_eq!(names(&bread["links"]), ["Soup"]);
+    assert_eq!(names(&core.show(&old["number"]).await["linked_from"]), ["Soup"]);
+
+    file["records"][1]["text"] = json!("Hot");
+    assert_eq!(core.post("import", file.clone()).await, counts(0, 1, 1));
+    // One wrong record stops all.
+    file["records"][0]["text"] = json!("Fresh");
+    file["records"][1]["summary"] = json!("");
+    assert!(core.post("import", file.clone()).await.is_err());
+    file["records"][1] = record("bread", "Again");
+    assert!(core.post("import", file).await.is_err());
+    let all = core.post("export", json!({})).await.unwrap();
+    assert_eq!(all["records"][1]["text"], "With [[food/Soup]], not [[food/Nothing]]");
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn an_import_and_an_export_need_the_rights_of_the_agent() {
+    let core = Core::start("memory-import-rights").await;
+    let file = json!({ "part": "personal", "records": [
+        { "catalog": "me", "about": "The user", "name": "Tea", "summary": "Green", "kind": "fact" },
+    ] });
+    for path in ["import", "export"] {
+        assert!(core.post(path, file.clone()).await.is_err(), "{path}");
+    }
+    core.go(Some("home"));
+    core.post("import", file.clone()).await.unwrap();
+    let all = core.post("export", json!({ "part": "personal" })).await.unwrap();
+    assert_eq!(names(&all["records"]), ["Tea"]);
+    core.stop().await;
+}
+
+#[tokio::test]
 async fn a_catalog_needs_a_description_and_has_no_catalogs_in_it() {
     let core = Core::start("memory-catalogs").await;
     let draft = |catalog: &str, about: Option<&str>| json!({ "catalog": catalog, "about": about, "name": "A", "summary": "B", "kind": "fact" });

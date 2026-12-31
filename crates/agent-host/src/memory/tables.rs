@@ -148,8 +148,8 @@ pub fn insert(change: &Change, record: &Record) -> Result<()> {
     Ok(())
 }
 
-/// Stores the new version as the current one and in the history.
-pub fn save(change: &Change, record: &Record, what: What, by: Option<&Chat>) -> Result<()> {
+/// Without the history, see [save].
+pub fn save_content(change: &Change, record: &Record) -> Result<()> {
     let Content { catalog, name, summary, kind, date, text, is_deleted } = &record.content;
     let (kind, date) = (word(kind)?, date.to_string());
     change.execute(
@@ -157,6 +157,14 @@ pub fn save(change: &Change, record: &Record, what: What, by: Option<&Chat>) -> 
             is_deleted = ? WHERE id = ?",
         params![record.version, catalog, name, summary, kind, date, text, is_deleted, record.id],
     )?;
+    Ok(())
+}
+
+/// Stores the new version as the current one and in the history.
+pub fn save(change: &Change, record: &Record, what: What, by: Option<&Chat>) -> Result<()> {
+    save_content(change, record)?;
+    let Content { catalog, name, summary, kind, date, text, is_deleted } = &record.content;
+    let (kind, date) = (word(kind)?, date.to_string());
     let (agent, session) = names(by);
     change.execute(
         "INSERT INTO memory_versions (record, version, time, what, agent, session,

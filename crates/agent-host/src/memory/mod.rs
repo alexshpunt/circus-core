@@ -4,6 +4,7 @@
 //!
 //! Who can read and write what is decided by the caller, see [Rights].
 
+mod bulk;
 mod links;
 mod meaning;
 mod tables;
@@ -22,7 +23,11 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use self::{meaning::Meaning, tables::MEMORY};
+pub use self::{
+    bulk::{Counts, Import},
+    meaning::Meaning,
+    tables::MEMORY,
+};
 use crate::{
     list::Chat,
     work::{Change, New, Work},
@@ -69,6 +74,8 @@ pub enum Kind {
     Fact,
     /// What a book or an article says.
     Reading,
+    /// How somebody understands the facts. It can be wrong while they are right.
+    Interpretation,
     /// What happened on a day.
     Episode,
     Decision,
@@ -261,7 +268,7 @@ impl Memory {
                 return Err(Refused::closed(place).into());
             }
             let catalog = open_catalog(change, place, &draft.catalog, draft.about.as_deref())?;
-            let content = Content {
+            let mut content = Content {
                 catalog: catalog.id,
                 name: draft.name,
                 summary: draft.summary,
@@ -271,6 +278,7 @@ impl Memory {
                 is_deleted: false,
             }
             .checked()?;
+            content.text = links::Names::of(change, place)?.to_numbers(&content.text);
             refuse_twin(change, None, &content)?;
             let targets = links::targets(change, None, &content.text, rights)?;
             let New { id, version } = change.add();
@@ -314,7 +322,7 @@ impl Memory {
                 Some(name) => name,
                 None => tables::catalog(change, &old.catalog)?.name,
             };
-            let content = Content {
+            let mut content = Content {
                 catalog: open_catalog(change, &place, &name, new.about.as_deref())?.id,
                 name: new.name.unwrap_or_else(|| old.name.clone()),
                 summary: new.summary.unwrap_or_else(|| old.summary.clone()),
@@ -324,6 +332,7 @@ impl Memory {
                 is_deleted: false,
             }
             .checked()?;
+            content.text = links::Names::of(change, &place)?.to_numbers(&content.text);
             if content == old {
                 return Err(Refused(format!("m{} has all this already", target.number)).into());
             }
