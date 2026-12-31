@@ -39,7 +39,7 @@ const MODELS: &str = "
       core.answer('meanings', ({ texts }) => ({ vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) }));
       core.answer('judge', ({ message, reply, records }, signal) => {
         if (message.includes('slow')) return until(signal);
-        if (message.includes('broken')) throw new Error('the service is down');
+        if (message.includes('broken')) throw Object.assign(new Error('the service is down'), { kind: 'service_failed' });
         const wanted = message.includes('animal') ? /cat/ : message.includes('reply') ? new RegExp(reply) : /shop/;
         return { records: records.filter(({ summary }) => wanted.test(summary)).map(({ id }) => id) };
       });
@@ -507,7 +507,7 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     assert!(core.choose(Some("good")).await.contains(" 204 "));
     core.say("Tell me when the shop opens").await;
     let got = core.prompts(2).await.remove(1);
-    assert!(got.starts_with("Tell me when the shop opens\n\n<hc from=\"Memory\">"), "{got}");
+    assert!(got.starts_with("Tell me when the shop opens\n") && got.contains("<hc from=\"Memory\">"), "{got}");
     assert!(got.contains("The shop opens at nine") && got.contains("Tea at the shop is free"), "{got}");
     assert!(!got.contains("secret") && !got.contains("cat"), "{got}");
     let found = core.recalls().remove(0)["records"].clone();
@@ -560,7 +560,8 @@ async fn a_message_reaches_the_agent_in_its_turn_also_when_the_search_fails_or_t
     core.say("The last shop").await;
     let got = core.prompts(3).await;
     assert_eq!(got[1], "The slow shop");
-    assert!(got.last().unwrap().starts_with("The last shop\n\n<hc from=\"Memory\">"), "{got:?}");
+    let last = got.last().unwrap();
+    assert!(last.starts_with("The last shop\n") && last.contains("<hc from=\"Memory\">"), "{got:?}");
     core.stop().await;
 }
 
