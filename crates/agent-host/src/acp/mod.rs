@@ -242,8 +242,14 @@ impl Shared {
     /// Adds the instructions of the extensions to a request that opens a session. A process that already works keeps
     /// the ones from its start, because Codex refuses others during a turn.
     async fn instruct(&self, member: &Member, session: Option<&str>, message: &Value) -> Value {
-        let clown = self.agent.clown_instructions(session, &message["params"]).await;
+        let outfit = self.agent.outfit_of_clown(session, &message["params"]).await;
+        let (clown, far_home) = outfit.map(|outfit| (outfit.instructions, outfit.far_home)).unzip();
         let mut message = message.clone();
+        if let Some(home) = far_home.flatten()
+            && member.takes_folders()
+        {
+            message["params"]["additionalDirectories"] = json!([home]);
+        }
         // It is for the host.
         if let Some(meta) = message["params"]["_meta"].as_object_mut() {
             meta.remove(CLOWN);

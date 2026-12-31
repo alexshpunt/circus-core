@@ -422,7 +422,7 @@ impl Shared {
         let started =
             open_pi(self.agent.keepers.as_ref(), &self.agent.program(arguments, &folder), &id, self.log.clone())
                 .await?;
-        let clown = self.agent.clown_instructions(Some(&id), params).await;
+        let clown = self.agent.outfit_of_clown(Some(&id), params).await.map(|outfit| outfit.instructions);
         if let Some((clowns, text)) = self.agent.clowns.clone().zip(clown.as_deref()) {
             // Pi takes new instructions each time.
             let (opening, agent, session) = (Opening::new(params, Some(text)), self.agent.id.clone(), id.clone());

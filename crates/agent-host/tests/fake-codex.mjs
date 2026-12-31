@@ -116,7 +116,7 @@ function replay() {
 }
 
 const requests = {
-  initialize: () => ({ protocolVersion: 2, capabilities: { session: { systemPrompt: {} } }, info: { name: "fake", version: "1" } }),
+  initialize: () => ({ protocolVersion: 2, capabilities: { session: { systemPrompt: {}, additionalDirectories: {} } }, info: { name: "fake", version: "1" } }),
   "session/list": () => ({ sessions: [] }),
   "session/new": ({ cwd }) => {
     folder = cwd;
