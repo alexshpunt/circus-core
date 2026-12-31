@@ -184,6 +184,12 @@ impl Core {
     async fn resume(&self, agent: &Agent) {
         let params = json!({ "sessionId": agent.session, "cwd": self.folder.0, "mcpServers": [] });
         self.message(json!({ "jsonrpc": "2.0", "id": "resume", "method": "session/resume", "params": params })).await;
+        let is_answer = |record: &Value| {
+            record["direction"] == "from_agent"
+                && record["message"]["id"] == "resume"
+                && record["message"]["result"].is_object()
+        };
+        until("the open session", || records(&self.now().journal).iter().any(is_answer)).await;
     }
 
     async fn prompt(&self, agent: &Agent, text: &str) {
