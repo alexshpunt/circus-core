@@ -16,14 +16,17 @@ use serde_json::{Value, json};
 use super::{
     Failure, Host, MAX_MESSAGE_BYTES,
     history::{self, Reader, page_of},
+    recall::Recaller,
 };
 use crate::{
     clowns::{Clowns, Named},
     history::Conversation,
     list::{Access, Caller, Chat, Home, LEFT_OUT, List},
     memory::{
-        Catalog, Correction, Draft, Links, Memory, PERSONAL_CLOSED, Place, Record, Refused, Rights, Step, Target,
+        Catalog, Correction, Draft, Links, Meaning, Memory, PERSONAL_CLOSED, Place, Record, Refused, Rights, Step,
+        Target,
     },
+    summaries::SettingsFile,
     waiting::waiting,
     work::Stale,
 };
@@ -40,12 +43,21 @@ const OWN: &str = "own";
 const NO_OWN_CATALOG: &str = "You have no catalog of your own yet. `hc memory add` makes one from the name in --catalog and \
      the description in --about.";
 
-struct Shared {
+pub(super) struct Shared {
     chats: history::Shared,
     memory: Memory,
+    recaller: Arc<Recaller>,
 }
 
-pub fn router(host: Arc<Host>, list: Arc<List>, clowns: Arc<Clowns>, memory: Memory) -> Router {
+pub fn router(
+    host: Arc<Host>,
+    list: Arc<List>,
+    clowns: Arc<Clowns>,
+    memory: Memory,
+    recaller: Arc<Recaller>,
+) -> Router {
+    let shared = Arc::new(Shared { chats: history::Shared { host, list, clowns }, memory, recaller });
+    shared.recaller.serve(&shared);
     Router::new()
         .route("/memory", get(tell_all))
         .route("/memory/steps", get(tell_steps))
@@ -57,8 +69,12 @@ pub fn router(host: Arc<Host>, list: Arc<List>, clowns: Arc<Clowns>, memory: Mem
         .route("/memory/delete", post(delete))
         .route("/memory/undo", post(undo))
         .route("/memory/catalog", post(change_catalog))
+        .route("/memory/models", get(tell_models))
+        .route("/memory/model", post(choose_model))
+        .route("/memory/key", post(set_key))
+        .route("/memory/wake", post(wake))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
-        .with_state(Arc::new(Shared { chats: history::Shared { host, list, clowns }, memory }))
+        .with_state(shared)
 }
 
 /// Who asks.
@@ -300,6 +316,64 @@ async fn change_catalog(
     .await
 }
 
+/// The decision models that can choose the records for a message, for the settings and for `hc memory model`.
+async fn tell_models(State(shared): State<Arc<Shared>>) -> Result<Json<Value>, Failure> {
+    shared.recaller.tell().await.map(Json).map_err(refused)
+}
+
+#[derive(Deserialize)]
+struct WantedModel {
+    model: Option<String>,
+}
+
+async fn choose_model(
+    State(shared): State<Arc<Shared>>,
+    Json(WantedModel { model }): Json<WantedModel>,
+) -> Result<StatusCode, Failure> {
+    shared.recaller.choose(model).await.map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct NewKey {
+    service: String,
+    /// Without one, the service has no key any more.
+    key: Option<String>,
+}
+
+async fn set_key(
+    State(shared): State<Arc<Shared>>,
+    Json(NewKey { service, key }): Json<NewKey>,
+) -> Result<StatusCode, Failure> {
+    shared.recaller.set_key(&service, key.as_deref()).await.map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The user begins to write in this chat. A new chat has no session yet.
+#[derive(Deserialize)]
+struct Writing {
+    chat: Option<Chat>,
+}
+
+/// Answers at once.
+async fn wake(State(shared): State<Arc<Shared>>, Json(Writing { chat }): Json<Writing>) -> StatusCode {
+    tokio::spawn(shared.recaller.clone().wake(chat));
+    StatusCode::NO_CONTENT
+}
+
+/// The extension tells the reason in words for the user.
+fn refused(error: anyhow::Error) -> Failure {
+    Failure::refused(format!("{error:#}"))
+}
+
+/// Whether a search without a chosen part looks there. The rights tell the rest.
+fn is_near(reader: &Reader, place: &Place) -> bool {
+    match place {
+        Place::Project(id) => reader.view.searches_memory(&reader.caller, id),
+        Place::Personal | Place::Clown(_) => true,
+    }
+}
+
 /// What a caller can use now, see [Rights].
 struct Owned<'a> {
     reads: Box<dyn Fn(&Place) -> bool + 'a>,
@@ -313,6 +387,41 @@ impl Owned<'_> {
 }
 
 impl Shared {
+    pub(super) fn host(&self) -> &Host {
+        &self.chats.host
+    }
+
+    pub(super) fn settings(&self) -> &SettingsFile {
+        &self.chats.host.settings
+    }
+
+    /// Whether the user wants records with the messages of this chat.
+    pub(super) fn recalls(&self, chat: Option<&Chat>) -> Result<bool> {
+        let own = match chat {
+            Some(chat) => self.chats.reader(None)?.view.recalls(chat),
+            None => None,
+        };
+        Ok(own.unwrap_or(self.settings().get().memory_recall))
+    }
+
+    pub(super) fn recalls_anywhere(&self) -> Result<bool> {
+        Ok(self.settings().get().memory_recall || self.chats.reader(None)?.view.has_recall())
+    }
+
+    /// The records that can help this chat with a message, see [Memory::candidates].
+    pub(super) fn candidates(
+        &self,
+        chat: &Chat,
+        message: &str,
+        meaning: Option<&Meaning>,
+        limit: usize,
+    ) -> Result<Vec<Record>> {
+        let mut reader = self.chats.reader(None)?;
+        reader.caller = Caller::in_chat(&self.chats.clowns, chat.clone())?;
+        let rights = self.rights(&reader);
+        self.memory.candidates(message, meaning, |place| (rights.reads)(place) && is_near(&reader, place), limit)
+    }
+
     fn reader(&self, by: &By) -> Result<Reader> {
         let mut reader = self.chats.reader(by.terminal.as_deref())?;
         if by.user {
@@ -389,6 +498,7 @@ impl Shared {
             return Err(Failure::refused("You are not in a chat of Circus, so nothing is stored"));
         }
         let record = change(self, &reader, chat)?;
+        self.recaller.look();
         if let Some(chat) = chat {
             self.note(chat, &record);
         }
@@ -482,7 +592,10 @@ impl Shared {
         let reader = self.reader(&wanted.by)?;
         let rights = self.rights(&reader);
         let part = wanted.part.as_ref();
-        let is_open = |place: &Place| (rights.reads)(place) && self.is_wanted(&reader, part, place);
+        let is_open = |place: &Place| {
+            let is_wanted = if part.is_some() { self.is_wanted(&reader, part, place) } else { is_near(&reader, place) };
+            (rights.reads)(place) && is_wanted
+        };
         let limit = wanted.limit.unwrap_or(HITS).clamp(1, MAX_HITS);
         let found = self.memory.search(&wanted.words.join(" "), is_open, limit)?;
         let records = found.iter().map(|record| self.tell(&reader, record)).collect::<Result<Vec<_>>>()?;

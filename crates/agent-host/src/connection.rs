@@ -2,6 +2,7 @@
 
 mod compactions;
 mod prompts;
+mod recall;
 
 use std::{
     collections::HashMap,
@@ -41,6 +42,8 @@ use crate::{
 };
 use compactions::Compactions;
 use prompts::Prompts;
+use recall::Searches;
+pub use recall::{Asked, Recall};
 
 const PROTOCOL_VERSION: u64 = 2;
 /// Starts the IDs of the requests that the host makes for itself.
@@ -71,6 +74,7 @@ pub struct Connection {
     /// The sessions that open right now, by the ID of the request.
     resumes: Mutex<HashMap<String, String>>,
     prompts: Prompts,
+    searches: Searches,
     compactions: Compactions,
 }
 
@@ -162,6 +166,7 @@ impl Connection {
             own_requests: Mutex::default(),
             resumes: Mutex::default(),
             prompts: Prompts::default(),
+            searches: Searches::default(),
             compactions: Compactions::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
@@ -219,7 +224,8 @@ impl Connection {
         Ok(())
     }
 
-    fn give(&self, mut message: Value, cause: Option<usize>) {
+    /// Gives the agent a message that waits for nothing any more.
+    fn pass(&self, mut message: Value, cause: Option<usize>) {
         if let Some(routines) = &self.agent.routines {
             routines.add_results(&self.agent.id, &mut message);
         }
@@ -307,6 +313,7 @@ impl Connection {
 
     /// Returns when the processes of the agent are gone.
     pub async fn stop(&self) {
+        self.end_searches();
         self.save_all().await;
         match &self.peer {
             Peer::Acp(agent) => agent.stop().await,
@@ -316,6 +323,7 @@ impl Connection {
 
     /// Ends the connection. What has a keeper works on, everything else stops.
     pub async fn leave(&self) {
+        self.end_searches();
         self.save_all().await;
         match &self.peer {
             Peer::Acp(agent) => agent.leave().await,

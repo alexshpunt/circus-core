@@ -15,6 +15,7 @@ mod installs;
 pub mod list;
 pub mod mcp;
 pub mod memory;
+pub mod recall;
 pub mod recordings;
 pub mod routines;
 pub mod runs;
@@ -48,7 +49,7 @@ use axum::{
 };
 use futures_util::{future, stream};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::{net::TcpListener, sync::Mutex, task::spawn_blocking};
 use uuid::Uuid;
 
@@ -409,8 +410,17 @@ async fn tell_settings(State(host): State<Arc<Host>>) -> Json<Value> {
     Json(json!({ "settings": host.settings.get(), "defaultPrompt": DEFAULT_PROMPT }))
 }
 
-async fn change_settings(State(host): State<Arc<Host>>, Json(settings): Json<Settings>) -> Result<StatusCode, Failure> {
-    host.settings.set(settings)?;
+async fn change_settings(
+    State(host): State<Arc<Host>>,
+    Json(mut wanted): Json<Map<String, Value>>,
+) -> Result<StatusCode, Failure> {
+    let now = host.settings.get();
+    // A window from before this switch does not send it, and must not turn it on again.
+    wanted.entry("memory_recall").or_insert(json!(now.memory_recall));
+    let settings: Settings =
+        serde_json::from_value(Value::Object(wanted)).map_err(|error| Failure::refused(error.to_string()))?;
+    // A window sends all settings as it read them, and the user can have chosen another model since then.
+    host.settings.set(Settings { memory_model: now.memory_model, ..settings })?;
     Ok(StatusCode::NO_CONTENT)
 }
 

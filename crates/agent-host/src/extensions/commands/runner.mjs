@@ -8,8 +8,10 @@ import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { decisions } from "./decisions.mjs";
 import { refusal } from "./json-files.mjs";
 import { keysOf } from "./keys.mjs";
+import { createLineProcess } from "./line-process.mjs";
 
 const exit = process.exit.bind(process);
 const print = process.stdout.write.bind(process.stdout);
@@ -24,6 +26,10 @@ process.exit = () => {
 /** The name of the extension whose code runs. */
 const running = new AsyncLocalStorage();
 const commands = [];
+/** What the host can ask, by the name of the extension and of the question. No command of hc shows it. */
+const answers = new Map();
+/** What the host can stop, by the ID of its question. */
+const stops = new Map();
 let extensions = [];
 
 const textOf = (error) => (error instanceof Error ? error.message || error.name : String(error));
@@ -229,7 +235,10 @@ async function load({ name, main }, reach) {
         host: (method, path, body) => ask(host, method, path, body),
         ownAgent: ({ terminal }) => ownAgent(program, terminal),
         ownChat: ({ terminal }) => ownChat(reach, terminal),
+        answer: (question, run) => answers.set(`${name}/${question}`, run),
         keys: keysOf(name),
+        decisions,
+        createLineProcess,
       });
     });
   } catch (error) {
@@ -255,22 +264,39 @@ async function start({ extensions: wanted, ...reach }) {
 }
 
 /** A line with a command runs it. One without only asks whether this process still works. */
-async function answer({ id, command: words, argv, context }) {
+async function answer({ id, command: words, argv, context, question, params, stop }) {
+  if (stop) return stops.get(id)?.abort();
+  if (question) return answerHost(id, question, params);
   if (!words) return tell({ answer: { id, done: { text: "", json: null } } });
   const command = commands.find((known) => known.words.join(" ") === words.join(" "));
+  await tellOutcome(id, command.extension, async () =>
+    command.isProgram
+      ? { program: readProgram(await command.run(context)) }
+      : { done: readResult(await command.run(readArguments(command, argv), context)) },
+  );
+}
+
+async function answerHost(id, question, params) {
+  const [extension] = question.split("/");
+  const stop = new AbortController();
+  stops.set(id, stop);
+  await tellOutcome(id, extension, async () => {
+    const run = answers.get(question);
+    if (!run) throw refusal("unavailable", `the extension ${extension} is off`);
+    return { done: { text: "", json: (await run(params, stop.signal)) ?? null } };
+  });
+  stops.delete(id);
+}
+
+async function tellOutcome(id, extension, run) {
   try {
-    const outcome = await running.run(command.extension, async () =>
-      command.isProgram
-        ? { program: readProgram(await command.run(context)) }
-        : { done: readResult(await command.run(readArguments(command, argv), context)) },
-    );
-    tell({ answer: { id, ...outcome } });
+    tell({ answer: { id, ...(await running.run(extension, run)) } });
   } catch (error) {
     if (typeof error?.kind === "string") {
       return tell({ answer: { id, failed: { kind: error.kind, message: textOf(error), hint: error.hint ?? "" } } });
     }
     console.error(error);
-    const message = `the extension ${command.extension} failed: ${textOf(error)}`;
+    const message = `the extension ${extension} failed: ${textOf(error)}`;
     tell({ answer: { id, failed: { kind: "extension_failed", message, hint: "" } } });
   }
 }

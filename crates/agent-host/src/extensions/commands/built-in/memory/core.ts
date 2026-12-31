@@ -3,6 +3,8 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { type Needs, addRecall } from "./recall.ts";
+
 type Context = { folder: string; terminal: string | null };
 type Option = { value?: string; description: string };
 type Command<Args> = {
@@ -10,7 +12,7 @@ type Command<Args> = {
   options: Record<string, Option>;
   run(args: Args, context: Context): Promise<{ text: string; json: object }>;
 };
-type Core = {
+type Core = Needs & {
   addCommand<Args>(usage: string, command: Command<Args>): void;
   host<Result>(method: string, path: string, body?: object): Promise<Result>;
   ownAgent(context: Context): Promise<string | null>;
@@ -41,6 +43,11 @@ type Shown = Stored & {
   links: Link[];
   linked_from: Link[];
   history?: Step[];
+};
+type Models = {
+  chosen: string | null;
+  models: { id: string; name: string; by: string; isReady: boolean }[];
+  local: { state: string; received: number; total: number; reason?: string };
 };
 type Content = {
   catalog?: string;
@@ -73,6 +80,7 @@ const CONTENT: Record<string, Option> = {
 };
 
 export default function memory(core: Core) {
+  addRecall(core);
   const ask = async <Result>(path: string, body: object, context: Context) =>
     core.host<Result>("POST", `/memory/${path}`, { ...body, terminal: await core.ownAgent(context) });
 
@@ -80,10 +88,11 @@ export default function memory(core: Core) {
     "memory search <words...>",
     {
       description:
-        "Find what agents and your user stored about a subject, in all projects that you can read. " +
-        "A record needs only one of the words, and the best ones come first",
+        "Find what agents and your user stored about a subject, in the outermost project around your chat with all " +
+        "projects in it, and in the personal memory if it is open to you. A record needs only one of the words, and the " +
+        "best ones come first",
       options: {
-        project: { value: "NAME", description: "Only this project" },
+        project: { value: "NAME", description: "Only this project. It can be any project of `hc memory ls`" },
         personal: { description: "Only the personal memory of your user" },
         limit: { value: "N", description: "How many records to print (default: 10, at most 100)" },
       },
@@ -92,7 +101,7 @@ export default function memory(core: Core) {
         const found = await ask<Found>("search", body, context);
         const next = found.records.length
           ? "Read one with `hc memory show ID`."
-          : "Nothing has one of these words. Try others, or look into `hc memory ls`.";
+          : "Nothing here has one of these words. Try others, or `--project NAME` with another project of `hc memory ls`.";
         return { text: join([list(found.records), next, ...found.notes]), json: { ...found, next } };
       },
     },
@@ -196,6 +205,34 @@ export default function memory(core: Core) {
       return { text: `${changed.name}: ${changed.description}`, json: changed };
     },
   });
+
+  core.addCommand<{ id?: string }>("memory model [id]", {
+    description:
+      "Show the decision models that can pick the records for each message, or choose one: with it, an agent gets the " +
+      "matching records without a search. Each message, the answer before it and up to 100 summaries go to the service " +
+      "of this model, so choose one only when your user asks for it. `none` turns it off",
+    options: {},
+    async run({ id }) {
+      if (id !== undefined) await core.host("POST", "/memory/model", { model: id === "none" ? null : id });
+      const told = await core.host<Models>("GET", "/memory/models");
+      return { text: describeModels(told), json: told };
+    },
+  });
+}
+
+function describeModels({ chosen, models, local }: Models): string {
+  const ready = models.filter(({ isReady }) => isReady);
+  const line = ({ id, name, by }: Models["models"][number]) => `- ${id}: ${name}, ${by}${id === chosen ? " (chosen)" : ""}`;
+  const megabytes = (bytes: number) => Math.round(bytes / 1e6);
+  const meaning: Record<string, string> = {
+    loading: `The local model for the search by meaning loads: ${megabytes(local.received)} of ${megabytes(local.total)} MB.`,
+    failed: `The memory searches only by words, because the local model did not load: ${local.reason}`,
+  };
+  return join([
+    ready.length ? ["Decision models:", ...ready.map(line)].join("\n") : "There is no decision model with a key or a login.",
+    !chosen && "None is chosen, so an agent finds records only with `hc memory search`.",
+    chosen && meaning[local.state],
+  ]);
 }
 
 function toPart({ project, personal }: { project?: string; personal?: boolean }) {
