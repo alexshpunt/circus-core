@@ -763,6 +763,7 @@ async fn the_clowns_and_the_runs_of_their_routines_have_one_memory() {
     core.add("Run", json!({})).await;
     assert_eq!(core.places().await, [("Doctor", "diary"), ("Run", "clowns"), ("Trick", "clowns")].map(owned));
 
+    core.work.change(&ROUTINES, |change| Ok(change.execute("DELETE FROM runs", [])?)).unwrap();
     let mut doctor = core.new_clown_in("Doctor", "diary");
     core.be(&mut doctor);
     core.go(Some("diary"));
