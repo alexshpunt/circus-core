@@ -67,7 +67,7 @@ fn a_compaction_ends_what_the_agent_takes_from_its_past() {
         ],
     );
 
-    let chats = [older.clone(), former.clone()];
+    let chats = [older, former];
     let text = store.carried(&chats, 10_000).unwrap().unwrap();
     assert!(text.contains("We talked about lamps.") && text.contains("kept as it was") && text.contains("after"));
     assert!(!text.contains("forgotten") && !text.contains("from codex"), "{text}");

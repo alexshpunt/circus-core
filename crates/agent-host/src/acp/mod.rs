@@ -267,7 +267,7 @@ impl Shared {
         {
             // A fork keeps the instructions of its source.
             let is_new = message["method"] == "session/new" && takes_instructions;
-            let opening = Opening::new(&params, Some(clown).filter(|_| is_new));
+            let opening = Opening::new(&params, is_new.then_some(clown));
             clowns.opens(&self.agent.id, &message["id"], opening);
         }
         if takes_instructions && let Some(text) = self.switches.telling(clowns::NAME, clown).instructions() {
