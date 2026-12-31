@@ -115,9 +115,12 @@ export class Stand {
     await this.endOf(pid);
   }
 
-  /** A window that connects to a core at its end gets no answer. */
+  /**
+   * A window that connects to a core at its end gets no answer. A program loses its environment first, so `processes()`
+   * misses it while its last threads still hold the socket.
+   */
   endOf(pid) {
-    return until("end of the core", () => !this.processes().some((process) => process.pid === pid));
+    return until("end of the core", () => !existsSync(`/proc/${pid}`));
   }
 
   /** Puts another core in the place of the installed one. A program can still run from the old file, so that file is not written. */

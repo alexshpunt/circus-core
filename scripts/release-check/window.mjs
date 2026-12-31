@@ -73,8 +73,9 @@ export class Window {
   async #listen() {
     const stream = this.#send("GET", "/journal");
     stream.setTimeout(0);
-    const { promise, resolve } = Promise.withResolvers();
+    const { promise, resolve, reject } = Promise.withResolvers();
     stream.on("response", resolve);
+    this.#process.once("exit", () => reject(new Error("hc agents connect ended before the journal opened")));
     const lines = createInterface({ input: stream });
     // The journal ends with the window or with the host. The lines pass its error on.
     lines.on("error", () => {});
