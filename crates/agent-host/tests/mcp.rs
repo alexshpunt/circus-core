@@ -131,7 +131,7 @@ async fn a_failure_shows_its_reason_without_the_secret() {
 
     let journal = fs::read_dir(circus.file("journal")).unwrap();
     let texts: String = journal.map(|file| fs::read_to_string(file.unwrap().path()).unwrap()).collect();
-    assert!(texts.contains("_circus/mcp_changed"));
+    assert!(texts.contains(r#""topic":"mcp""#));
     assert!(!texts.contains("hunter2") && !texts.contains("example.com"));
 }
 

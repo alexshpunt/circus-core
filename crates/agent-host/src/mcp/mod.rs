@@ -29,9 +29,9 @@ pub use program::{SERVERS_FILE, Tool};
 use crate::{
     journal::{Direction, Entry, Journal},
     platform,
+    work::WORK_CHANGED,
 };
 
-const CHANGED: &str = "_circus/mcp_changed";
 /// The file and the logins next to it are in this folder of the host.
 const FOLDER: &str = "mcp";
 /// How long the user can take a removal back. The login stays as long.
@@ -605,7 +605,8 @@ impl Servers {
 
     /// The windows ask for the list then. The note says nothing about it, because it goes into the journal.
     fn tell(&self) {
-        let message = json!({ "jsonrpc": "2.0", "method": CHANGED, "params": {} });
+        let params = json!({ "topic": "mcp", "ids": [] });
+        let message = json!({ "jsonrpc": "2.0", "method": WORK_CHANGED, "params": params });
         if let Err(error) = self.journal.append(&Entry { message: Some(message), ..Entry::new("", Direction::Host) }) {
             println!("The windows do not hear of a change of the MCP servers: {error:#}");
         }

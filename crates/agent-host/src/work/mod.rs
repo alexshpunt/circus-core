@@ -23,8 +23,9 @@ use crate::{
     waiting::waiting,
 };
 
-/// The note in the journal that the windows have to read a topic again. It has no text of the user.
-const WORK_CHANGED: &str = "_circus/work_changed";
+/// The note in the journal that the windows have to read a topic again. It has no text of the user. The list of MCP servers
+/// is such a topic too, in a file of its own.
+pub const WORK_CHANGED: &str = "_circus/work_changed";
 const LOOK_FOR_A_NEW_DAY: Duration = Duration::from_secs(60 * 60);
 const TABLES: &str = "
     CREATE TABLE about (file TEXT NOT NULL) STRICT;
