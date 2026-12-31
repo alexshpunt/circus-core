@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 const COMMANDS = new URL("../src/extensions/commands/", import.meta.url);
 const { judge, measured } = await import(new URL("built-in/memory/judge.ts", COMMANDS));
 const { createLocalFiles } = await import(new URL("built-in/memory/local-files.ts", COMMANDS));
+const { decisions } = await import(new URL("decisions.mjs", COMMANDS));
 const { createLineProcess } = await import(new URL("line-process.mjs", COMMANDS));
 const OF_PI = fileURLToPath(new URL("decisions-of-pi.mjs", COMMANDS));
 
@@ -169,6 +170,28 @@ test("the decision models of the installed Pi answer with its login", async (t) 
   stop.abort(new Error("the user stopped it"));
   await assert.rejects(slow, /the user stopped it/);
   assert.deepEqual(await pi.ask(task), { tea: 0.8 }, "it goes on after a stop");
+});
+
+test("a key that does not work does not replace the one that is there", async (t) => {
+  const folder = makeFolder(t);
+  mkdirSync(join(folder, ".circus"));
+  writeFileSync(join(folder, ".circus/decisions-keys.json"), '{ "typesafe": { "plain": "good" } }');
+  const { HOME, USERPROFILE } = process.env;
+  Object.assign(process.env, { HOME: folder, USERPROFILE: folder });
+  t.after(() => {
+    for (const [name, value] of Object.entries({ HOME, USERPROFILE })) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+  t.mock.method(globalThis, "fetch", async (_, { headers, body }) => {
+    if (headers.authorization !== "Bearer good") return new Response("", { status: 401 });
+    const names = Object.keys(JSON.parse(body).questions);
+    return Response.json({ answers: Object.fromEntries(names.map((name) => [name, { noul: 0.7 }])) });
+  });
+
+  await assert.rejects(decisions.setKey("typesafe", "wrong"), ({ kind }) => kind === "service_failed");
+  assert.deepEqual(await decisions.decide("typesafe", { state: {}, questions: { tea: QUESTION } }), { tea: 0.7 });
 });
 
 test("a process rests after a time without a question and starts again with the next one", async (t) => {

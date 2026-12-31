@@ -801,6 +801,18 @@ Options:
   --help            Print help
 ```
 
+## hc memory model
+
+```text
+Show the decision models that can pick the records for each message, or choose one: with it, an agent gets the matching records without a search. Each message, the answer before it and up to 100 summaries go to the service of this model, so choose one only when your user asks for it. `none` turns it off
+
+Usage: hc memory model [OPTIONS] [id]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
 ## hc memory search
 
 ```text

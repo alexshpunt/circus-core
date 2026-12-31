@@ -64,6 +64,8 @@ The name of the folder is the name of the extension. It has only small letters, 
 
 `core.keys` keeps the keys of services, so that they are not in your settings. `await core.keys.set("weather", key)` saves one, `await core.keys.get("weather")` gives it back or `undefined`, and `await core.keys.set("weather", undefined)` forgets it. They are in `~/.circus/<extension>-keys.json`. In WSL they are encrypted for the Windows account of the user, and elsewhere only the user can read the file.
 
+`core.decisions` asks a decision model, which does not chat: it answers each question with the probability of a yes. `await core.decisions.list()` gives the models, `[{ id, name, by, isReady, … }]`, and `await core.decisions.decide(id, { state: { text }, questions: { late: { instructions: "Is the order late?", criteria: { true: "It is late", false: "It is in time" } } } })` gives `{ late: 0.93 }`. All extensions share the keys of these services, and the models of the installed Pi use its login. The state goes to the service of the model, so let your user choose it.
+
 ## Data in a chat
 
 An extension can store data in the history of a chat, such as a vote on a message. It works for all agents, and all windows of Circus get it at once:

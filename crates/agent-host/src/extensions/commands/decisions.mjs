@@ -28,6 +28,12 @@ const OF_PI = "pi:";
 const MOST_ERROR_LETTERS = 200;
 const PI = fileURLToPath(new URL("./decisions-of-pi.mjs", import.meta.url));
 
+/** Shows whether a key works. */
+const SAMPLE = {
+  state: { text: "The shop opens at nine" },
+  questions: { opens: { instructions: "Does the text tell when the shop opens?", criteria: { true: "It does", false: "It does not" } } },
+};
+
 /**
  * @typedef {{ instructions: string, criteria: { true: string, false: string } }} Question
  * @typedef {{ state: object, questions: Record<string, Question> }} Task
@@ -61,12 +67,13 @@ export const decisions = {
   },
 
   /**
-   * Without a key it forgets the one that is there.
+   * Saves a key only if it works, so a wrong one does not replace the one that is there. Without a key it forgets that one.
    * @param {string} service
    * @param {string | undefined} key
    */
   async setKey(service, key) {
     if (!SERVICES.some(({ id }) => id === service)) throw refusal("not_found", `${service} takes no key`);
+    if (key) await askService(service, SAMPLE, key);
     await saved.set(service, key);
   },
 
@@ -80,7 +87,7 @@ export const decisions = {
   async decide(id, task, signal) {
     const answers = id.startsWith(OF_PI)
       ? await pi.ask({ model: id.slice(OF_PI.length), ...task }, signal)
-      : await askService(id, task, signal);
+      : await askService(id, task, await findKey(id), signal);
     for (const [name, probability] of Object.entries(answers)) {
       if (!(probability >= 0 && probability <= 1)) {
         throw refusal("service_failed", `the decision model gave no probability for ${name}`);
@@ -90,10 +97,9 @@ export const decisions = {
   },
 };
 
-async function askService(id, { state, questions }, signal) {
+async function askService(id, { state, questions }, key, signal) {
   const service = SERVICES.find((service) => service.id === id);
   if (!service) throw refusal("not_found", `there is no decision model ${id}`);
-  const key = await findKey(id);
   if (!key) throw refusal("no_key", `there is no key for ${service.by}`);
   const asked = Object.entries(questions).map(([name, question]) => [name, { type: "noul", ...question }]);
   let answer;
