@@ -117,6 +117,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         let known = extensions.clone();
         tokio::spawn(programs.clone().keep_installed(move || known.read_again()));
     }
+    // An agent keeps its own copy of a server that does not work here, so the states must be known before the settings open.
+    servers.check_all().unwrap_or_else(|error| eprintln!("Cannot check the MCP servers: {error:#}"));
     let former = servers.clone();
     tokio::spawn(async move { former.clean().await });
     let reach = Reach { core: core.to_owned(), host: socket.to_owned() };

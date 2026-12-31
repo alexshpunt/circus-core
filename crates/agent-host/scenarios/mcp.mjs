@@ -46,8 +46,7 @@ try {
 
   const before = web.logins;
   await host.restart();
-  // The page of the settings asks for this when it opens.
-  await host.json("POST", "/mcp/check", {});
+  // The new host asks for the states itself, because no page of the settings is open.
   equal((await list.become(remote, "ready")).login, true);
   await list.become(local, "ready");
   equal(web.logins, before);

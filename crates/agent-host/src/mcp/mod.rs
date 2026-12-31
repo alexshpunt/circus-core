@@ -261,7 +261,12 @@ impl Servers {
     /// Asks again for the servers that are on. Until the answer, each one keeps its state.
     pub fn check_all(self: &Arc<Self>) -> Result<()> {
         let mut memory = self.memory();
-        for server in self.read()?.servers.iter().filter(|server| server.on) {
+        let mut servers = self.read()?.servers;
+        servers.retain(|server| server.on);
+        if servers.is_empty() {
+            return Ok(());
+        }
+        for server in &servers {
             let live = memory.live.get(&server.id);
             let is_busy = live.is_some_and(|live| live.work.is_some());
             let is_known = live.is_some_and(|live| live.state != State::Off);

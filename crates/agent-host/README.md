@@ -170,7 +170,7 @@ The user has one list of MCP servers, and the scripts of [codemode](#codemode) c
 | `logins/` | codemode | The logins, with the ID of the server as the name |
 
 - The variable `CODEMODE_MCP_SERVERS` has the path of the list, for an agent, for `hc codemode` and for the commands of the host. The program reads the list for each script, so a change needs no restart of an agent.
-- **The state of a server** comes from `codemode mcp-servers check <id>`, a login from `login <id>`, and `logout <id>` deletes it ([program.rs](./src/mcp/program.rs)). The host stops the program with SIGTERM when the user cancels or changes something. The states are only in its memory.
+- **The state of a server** comes from `codemode mcp-servers check <id>`, a login from `login <id>`, and `logout <id>` deletes it ([program.rs](./src/mcp/program.rs)). The host stops the program with SIGTERM when the user cancels or changes something. The states are only in its memory, so each host asks for them when it starts.
 - **A removed server** can come back for 5 minutes. Then its login goes too, or at the next start of the host.
 - **The settings of Claude Code, Codex and OpenCode** can give servers to the list ([found.rs](./src/mcp/found.rs)). The host only reads them and does not look for logins.
 - **An agent with codemode loses its own copy** of a server in the list, so that the model does not have the same tools twice. A copy has the same address, or the same command with no other value for a variable. If the server does not work or needs a login, the agent keeps its copy. This counts from the next start of the agent.
