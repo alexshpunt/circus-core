@@ -67,9 +67,10 @@ export const memoryScenarios = {
       ["Delivery van", "The delivery van of the shop is parked in the yard of the Kowalski bakery"],
       ["Tulips", "Tulips come from a grower in Lisse"],
     ];
+    const terminal = await terminalOf(talk);
     for (const [name, summary] of records) {
       const draft = { catalog: "shop", about: "How the shop works", name, summary, kind: "fact" };
-      await host.json("POST", "/memory/add", { user: true, part: { project: "florist" }, ...draft });
+      await host.json("POST", "/memory/add", { terminal, ...draft });
     }
     const { models } = await host.hc("memory", "model");
     const model = process.env.MEMORY_MODEL ?? models.find(({ isReady }) => isReady)?.id;
