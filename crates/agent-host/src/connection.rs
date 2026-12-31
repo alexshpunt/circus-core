@@ -1,7 +1,6 @@
 //! One running agent as the interface sees it: the ACP v2 handshake and the messages in both directions.
 
 mod compactions;
-mod hook_trust;
 mod prompts;
 mod recall;
 
@@ -42,7 +41,6 @@ use crate::{
     waiting::waiting,
 };
 use compactions::Compactions;
-use hook_trust::HookTrust;
 use prompts::Prompts;
 use recall::Searches;
 pub use recall::{Asked, Recall, Recalled};
@@ -77,7 +75,6 @@ pub struct Connection {
     resumes: Mutex<HashMap<String, String>>,
     prompts: Prompts,
     searches: Searches,
-    hook_trust: HookTrust,
     compactions: Compactions,
 }
 
@@ -170,7 +167,6 @@ impl Connection {
             resumes: Mutex::default(),
             prompts: Prompts::default(),
             searches: Searches::default(),
-            hook_trust: HookTrust::default(),
             compactions: Compactions::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());

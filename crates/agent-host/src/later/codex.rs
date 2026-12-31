@@ -1,18 +1,31 @@
 //! Codex runs a hook only after somebody trusts its exact command. The entry for ours stands in the config of the user, so
-//! it comes only when the user wants the records, and it goes away with them.
+//! it comes only when the user wants the records, and it goes away with them. Codex itself makes the entry. Its adapter
+//! offers this only in the first version of ACP, so a second process of it asks, once for each command.
 
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, process::Stdio, time::Duration};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    process::{Child, ChildStdin, ChildStdout},
+    sync::Mutex,
+    time::timeout,
+};
 
-use crate::stored;
+use crate::{agents::Program, platform, stored};
+
+/// The user waits for the chat meanwhile, but only once.
+const LIMIT: Duration = Duration::from_secs(10);
 
 /// The entry that this host made.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Entry {
-    pub key: String,
-    pub hash: String,
+struct Entry {
+    /// The entry counts only for this text.
+    command: String,
+    key: String,
+    hash: String,
 }
 
 /// Remembers the entry, also for the next host.
@@ -21,21 +34,49 @@ pub struct Trust {
     file: PathBuf,
     /// The config of Codex.
     config: PathBuf,
+    /// Two chats can start together.
+    gives: Mutex<()>,
 }
 
 impl Trust {
     pub fn new(file: PathBuf, config: PathBuf) -> Self {
-        Self { file, config }
+        Self { file, config, gives: Mutex::default() }
     }
 
-    pub fn entry(&self) -> Option<Entry> {
+    fn entry(&self) -> Option<Entry> {
         serde_json::from_str(&fs::read_to_string(&self.file).ok()?).ok()
     }
 
-    pub fn keep(&self, entry: &Entry) -> Result<()> {
-        if self.entry().as_ref() == Some(entry) {
+    /// Nothing happens if this host or a former one did it already, also when the user took the trust away after that.
+    pub async fn give(&self, program: &Program, command: &str) -> Result<()> {
+        let _one = self.gives.lock().await;
+        if self.entry().is_some_and(|entry| entry.command == command) {
             return Ok(());
         }
+        timeout(LIMIT, self.ask_codex(program, command)).await.context("it did not answer in time")?
+    }
+
+    async fn ask_codex(&self, program: &Program, command: &str) -> Result<()> {
+        let mut codex = Codex::start(program)?;
+        codex.ask("initialize", json!({ "protocolVersion": 1, "clientCapabilities": {} })).await?;
+        let session = json!({ "sessionId": "", "cwd": program.folder });
+        let listed = codex.ask("_codex/hooks/list", session.clone()).await?;
+        let own = listed["hooks"].as_array().and_then(|all| all.iter().find(|hook| hook["command"] == command));
+        let own = own.context("it does not list the hook")?;
+        let text =
+            |name: &str| own[name].as_str().map(str::to_owned).with_context(|| format!("the hook has no {name}"));
+        let entry = Entry { command: command.to_owned(), key: text("key")?, hash: text("currentHash")? };
+        // First, so that a host that ends here still knows what to remove.
+        self.keep(&entry)?;
+        if own["trustStatus"] != "trusted" {
+            let mut trusted = session;
+            trusted["hooks"] = json!([{ "key": entry.key, "currentHash": entry.hash }]);
+            codex.ask("_codex/hooks/trust", trusted).await?;
+        }
+        Ok(())
+    }
+
+    fn keep(&self, entry: &Entry) -> Result<()> {
         fs::write(&self.file, serde_json::to_string(entry)?).with_context(|| format!("write {}", self.file.display()))
     }
 
@@ -54,8 +95,49 @@ impl Trust {
     }
 }
 
+/// The process of the adapter that only gives the trust. It ends when this goes away.
+struct Codex {
+    _process: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    asked: u32,
+}
+
+impl Codex {
+    fn start(program: &Program) -> Result<Self> {
+        let (name, arguments) = program.command.split_first().context("the command of Codex is empty")?;
+        let mut process = platform::command(name.as_ref());
+        process.args(arguments).current_dir(&program.folder).env_clear().envs(program.environment());
+        process.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+        let mut process = process.spawn().context("start Codex")?;
+        let input = process.stdin.take().context("Codex has no input")?;
+        let output = BufReader::new(process.stdout.take().context("Codex has no output")?);
+        Ok(Self { _process: process, input, output, asked: 0 })
+    }
+
+    async fn ask(&mut self, method: &str, params: Value) -> Result<Value> {
+        self.asked += 1;
+        let request = json!({ "jsonrpc": "2.0", "id": self.asked, "method": method, "params": params });
+        self.input.write_all(format!("{request}\n").as_bytes()).await?;
+        loop {
+            let mut line = String::new();
+            if self.output.read_line(&mut line).await? == 0 {
+                bail!("it ended before it answered {method}");
+            }
+            let Ok(mut answer) = serde_json::from_str::<Value>(&line) else { continue };
+            if answer["id"] != self.asked || answer["method"].is_string() {
+                continue;
+            }
+            if let Some(error) = answer.get("error") {
+                bail!("it refused {method}: {error}");
+            }
+            return Ok(answer["result"].take());
+        }
+    }
+}
+
 /// Nothing if the entry is not there, or if somebody changed it.
-fn without(text: &str, Entry { key, hash }: &Entry) -> Option<String> {
+fn without(text: &str, Entry { key, hash, .. }: &Entry) -> Option<String> {
     let start = text.find(&format!("[hooks.state.\"{key}\"]"))?;
     if start > 0 && !text[..start].ends_with('\n') {
         return None;
@@ -75,7 +157,8 @@ mod tests {
 
     #[test]
     fn only_our_own_entry_goes_away() {
-        let entry = Entry { key: "/a:post_tool_use:0:0".to_owned(), hash: "sha256:1".to_owned() };
+        let entry =
+            Entry { command: String::new(), key: "/a:post_tool_use:0:0".to_owned(), hash: "sha256:1".to_owned() };
         let own = "# mine\nmodel = \"x\"\n\n[hooks.state.\"/b:stop:0:0\"]\ntrusted_hash = \"sha256:1\"\n\n";
         let after = "[tui]\nstatus = [\n  \"model\",\n]\n";
         assert_eq!(without(&format!("{own}{TABLE}\n{after}"), &entry).unwrap(), format!("{own}{after}"));

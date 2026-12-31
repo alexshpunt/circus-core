@@ -259,10 +259,7 @@ impl Connection {
             self.runtime.spawn(async move {
                 let session = chat.session.clone();
                 let reply = connection.last_reply(&session).await;
-                let (found, ()) = tokio::join!(
-                    recall.recall(Asked { chat, message: asked, reply }),
-                    connection.trust_hook(&session),
-                );
+                let found = recall.recall(Asked { chat, message: asked, reply }).await;
                 connection.found(&session, &request, found);
             })
         };
