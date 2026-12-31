@@ -573,6 +573,7 @@ async fn a_project_from_before_the_milestones_gets_its_parents_once_and_linear_n
         UPDATE task_linear SET known = json_remove(known, '$.placed');",
     )
     .unwrap();
+    circus.edit("SHO-2", json!({ "title": "Paint the door" }));
     circus.edit("SHO-4", json!({ "parent": "SHO-2" }));
     circus.tasks.clone().copy_changes(false).await.unwrap();
     circus.sent();
@@ -592,7 +593,7 @@ async fn a_project_from_before_the_milestones_gets_its_parents_once_and_linear_n
         |tasks: &Value| tasks.as_array().unwrap().iter().map(|task| task["number"].clone()).collect::<Vec<_>>();
     assert_eq!(
         (numbers(&epic["children"]), numbers(&epic["related"])),
-        (vec![json!("SHO-2"), json!("SHO-3")], vec![json!("SHO-3")])
+        (vec![json!("SHO-2"), json!("SHO-3")], vec![json!("SHO-3"), json!("SHO-4")])
     );
     assert_eq!(
         (&circus.show("SHO-4")["parent"]["number"], &circus.show("SHO-2")["changed"]),

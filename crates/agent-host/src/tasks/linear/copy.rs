@@ -294,6 +294,8 @@ impl Tasks {
             priority: brief.priority,
             placed: None,
         });
+        // The import still has to bring this parent.
+        let waits_for_import = in_step.placed.is_none() && place.parent.is_some() && task.place.parent.is_none();
         let mut placed =
             in_step.placed.take().unwrap_or_else(|| Placed { here: Place::default(), there: place.clone() });
         let is_first = task.in_step.is_none();
@@ -378,7 +380,7 @@ impl Tasks {
         if !newer.contains(&"milestone") {
             (placed.here.milestone, placed.there.milestone) = (task.place.milestone.clone(), place.milestone);
         }
-        in_step.placed = Some(placed);
+        in_step.placed = Some(placed).filter(|_| !waits_for_import);
         Ok(Sent { url, in_step, newer, keeps_text: is_other_text && mentions_person })
     }
 

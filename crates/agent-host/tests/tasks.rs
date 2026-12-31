@@ -837,7 +837,8 @@ async fn a_private_project_tells_nothing_through_parents_and_milestones() {
     core.add(&pay, json!({ "title": "Payments", "milestone": "Beta" })).await;
     core.add(&safe, json!({ "title": "The lock", "milestone": "Vault", "parent": "SHO-1" })).await;
 
-    let (_, message) = core.edit(&safe, "SHO-1", json!({ "parent": "SAF-1" })).await.unwrap_err();
+    core.add(&safe, json!({ "title": "The key" })).await;
+    let (_, message) = core.edit(&safe, "SHO-1", json!({ "parent": "SAF-2" })).await.unwrap_err();
     assert!(message.contains("private"), "{message}");
     core.edit(&safe, "SAF-1", json!({ "milestone": "Beta" })).await.unwrap_err();
     let seen = core.ask(&pay, "/tasks/read", json!({ "number": "SHO-1" })).await.unwrap();
