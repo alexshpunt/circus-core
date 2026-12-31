@@ -79,6 +79,7 @@ impl Runner {
 
     /// Takes over what the former host left: runs that work on, and results that no model got.
     pub async fn go_on(self: &Arc<Self>) -> Result<()> {
+        self.end_lost().await?;
         let (routines, clowns) = (self.routines.clone(), self.clowns.clone());
         let open = waiting(move || {
             for run in routines.untold()? {
@@ -163,6 +164,24 @@ impl Runner {
         });
         for (runs, routine) in removed.await? {
             self.end(runs, &routine).await;
+        }
+        Ok(())
+    }
+
+    /// The former host can end after it deleted a clown and before it deleted the routines.
+    async fn end_lost(&self) -> Result<()> {
+        let (routines, clowns) = (self.routines.clone(), self.clowns.clone());
+        let lost = waiting(move || {
+            let mut lost = HashSet::new();
+            for Listed { routine, .. } in routines.list(None)? {
+                if clowns.find(&routine.clown)?.is_none() {
+                    lost.insert(routine.clown);
+                }
+            }
+            anyhow::Ok(lost)
+        });
+        for clown in lost.await? {
+            self.end_clown(&clown).await?;
         }
         Ok(())
     }

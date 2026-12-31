@@ -358,6 +358,12 @@ async fn a_run_goes_on_in_the_next_host() {
     circus.restart().await;
     circus.pass(24).await;
     circus.until(&id, 2, "waiting").await;
+
+    // The host ended before it deleted the routines of a deleted clown.
+    let clown = &circus.running.ask("GET", "/clowns", Value::Null).await[0];
+    circus.running.clowns.remove(clown["id"].as_str().unwrap(), clown["version"].as_i64().unwrap()).unwrap();
+    circus.restart().await;
+    assert_eq!(circus.routine(&id).await, Value::Null);
     circus.stop().await;
 }
 
