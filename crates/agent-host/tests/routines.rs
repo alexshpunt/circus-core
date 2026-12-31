@@ -358,6 +358,12 @@ async fn a_run_goes_on_in_the_next_host() {
     circus.restart().await;
     circus.pass(24).await;
     circus.until(&id, 2, "waiting").await;
+
+    // The host ended before it deleted the routines of a deleted clown.
+    let clown = &circus.running.ask("GET", "/clowns", Value::Null).await[0];
+    circus.running.clowns.remove(clown["id"].as_str().unwrap(), clown["version"].as_i64().unwrap()).unwrap();
+    circus.restart().await;
+    assert_eq!(circus.routine(&id).await, Value::Null);
     circus.stop().await;
 }
 
@@ -375,6 +381,19 @@ async fn the_user_takes_a_change_back_and_deletes_a_routine_with_its_run() {
     assert_eq!(circus.status("PATCH", &path, change).await, "409", "it is an old version");
     let undone = circus.ask("POST", &format!("{path}/undo?version={}", changed["version"]), Value::Null).await;
     assert_eq!((&undone["task"], &undone["edit"]), (&json!(QUESTION), &Value::Null));
+
+    let rename = json!({ "version": undone["version"], "changes": { "name": "Drink" }, "terminal": circus.terminal });
+    let renamed = circus.ask("PATCH", &path, rename).await;
+    let second = circus.add("Tea", "Coffee", json!({})).await;
+    let undo = format!("{path}/undo?version={}", renamed["version"]);
+    assert_eq!(circus.status("POST", &undo, Value::Null).await, "400", "another routine has the old name");
+
+    // The user deletes it before its chat is open.
+    circus.run(&second).await;
+    let version = circus.routine(&second).await["version"].clone();
+    let delete = format!("/routines/{second}?version={version}");
+    assert_eq!(circus.status("DELETE", &delete, Value::Null).await, "204");
+    circus.until_closed(&json!(format!("{}-fork", circus.clown["session"].as_str().unwrap()))).await;
 
     let other = circus.add("Other", "Coffee", json!({})).await;
     let version = circus.routine(&other).await["version"].clone();
