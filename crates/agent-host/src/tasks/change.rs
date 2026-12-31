@@ -10,8 +10,8 @@ use super::{
 };
 use crate::work::Change;
 
-const BLOCKS: &str = "blocks";
-const RELATED: &str = "related";
+pub(super) const BLOCKS: &str = "blocks";
+pub(super) const RELATED: &str = "related";
 
 /// Everything that is there changes. An empty text removes a reason or a milestone.
 #[derive(Debug, Default, Deserialize)]
@@ -47,6 +47,8 @@ pub struct Edit {
 #[serde(tag = "as", rename_all = "snake_case")]
 pub enum End {
     Done {
+        /// The task that the agent thinks it has. It can only be its own.
+        number: Option<String>,
         /// Replaces the one of the task.
         verification: Option<String>,
     },
@@ -118,7 +120,10 @@ impl Tasks {
         self.work.change(&TASKS, |change| {
             let (id, number) = own_task(change, reader)?;
             let (status, what) = match end {
-                End::Done { verification } => {
+                End::Done { number: named, verification } => {
+                    if let Some(named) = named.as_ref().filter(|named| !named.trim().eq_ignore_ascii_case(&number)) {
+                        return Err(Refused::wrong(format!("You work on {number} and not on {named}")));
+                    }
                     if let Some(text) = verification {
                         change.execute("UPDATE tasks SET verification = ? WHERE id = ?", [text.trim(), &id])?;
                         renew_texts(change, &id)?;

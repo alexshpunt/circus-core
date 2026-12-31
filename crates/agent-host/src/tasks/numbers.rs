@@ -24,6 +24,13 @@ pub fn next(database: &Connection, project: &str, name: &str) -> Result<String> 
     Ok(format!("{prefix}-{number}"))
 }
 
+/// Linear has tasks with this prefix, so a project of Circus that has it gets another one for its next task.
+pub fn give_up_prefix(database: &Connection, number: &str) -> Result<()> {
+    let prefix = number.rsplit_once('-').map_or(number, |(prefix, _)| prefix);
+    database.execute("DELETE FROM task_prefixes WHERE prefix = ?", [prefix])?;
+    Ok(())
+}
+
 fn free_prefix(database: &Connection, name: &str) -> Result<String> {
     let find = "SELECT EXISTS (SELECT 1 FROM task_prefixes WHERE prefix = ?1)
         OR EXISTS (SELECT 1 FROM tasks WHERE number GLOB ?1 || '-*')";

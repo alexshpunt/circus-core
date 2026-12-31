@@ -25,6 +25,7 @@ type Brief = {
   labels?: string[];
   project: string | null;
   chat: { name: string } | null;
+  linear?: { url: string | null; copied: string | null; fault: string | null };
   steps: [number, number];
   waits_for?: string[];
   quote?: string;
@@ -42,6 +43,13 @@ type Full = Brief &
   };
 type Own = { task: Full | null; is_helper: boolean; todo: Step[]; former: Brief | null };
 type Found = { tasks: Brief[]; count: number; notes: string[] };
+type Imported = { project: string; linear: string; added: number; known: number; renumbered: [string, string][] };
+type CopyState = {
+  project: string;
+  linear: string | null;
+  copies: boolean;
+  sends?: { new: string[]; changed: string[] };
+};
 type Fields = Partial<Record<Text | "title" | "status" | "priority" | "reason" | "milestone" | "project", string>> &
   Partial<Record<"label" | "unlabel" | "blocks" | "blocked-by" | "related" | "unlink", string[]>> & {
     version?: string;
@@ -78,7 +86,7 @@ const FILTERS: Record<string, Option> = {
   status: { value: "STATUS", multiple: true, description: `One of: ${STATUSES.join(", ")}` },
   label: { value: "LABEL", multiple: true, description: "Only tasks with this label" },
   milestone: { value: "NAME", description: "Only tasks of this milestone" },
-  project: { value: "NAME", description: "Another project, or none (default: the project of your chat)" },
+  project: { value: "NAME", description: "Another project, or none (default: the outermost project around your chat, with all projects in it)" },
   all: { description: "The tasks of all projects" },
   limit: { value: "N", description: "How many to print (default: 50)" },
 };
@@ -180,17 +188,54 @@ export default function tasks(core: Core) {
     options: {},
     run: async (_, context) => changed(await ask<Full>(context, "/tasks/leave"), "You left"),
   });
-  core.addCommand<{ verification?: string }>("tasks done", {
+  core.addCommand<{ number?: string; verification?: string }>("tasks done [number]", {
     description: "Finish your task. It needs a Verification",
     options: { verification: { value: "TEXT", description: "How you checked the result. It replaces the old one" } },
-    run: async ({ verification }, context) =>
-      changed(await ask<Full>(context, "/tasks/end", { as: "done", verification }), "Finished"),
+    run: async ({ number, verification }, context) =>
+      changed(await ask<Full>(context, "/tasks/end", { as: "done", number, verification }), "Finished"),
   });
   core.addCommand<{ reason: string }>("tasks cancel <reason>", {
     description: "End your task without a result",
     options: {},
     run: async ({ reason }, context) =>
       changed(await ask<Full>(context, "/tasks/end", { as: "canceled", reason }), "Canceled"),
+  });
+  core.addCommand<{ project: string; into?: string }>("tasks import <project>", {
+    description: "Bring all tasks of a Linear project into a project of Circus. Those that are here already stay as they are",
+    options: { into: { value: "NAME", description: "The project of Circus (default: the project of your chat)" } },
+    async run({ project, into }, context) {
+      const result = await ask<Imported>(context, "/tasks/import", { linear: project, project: into });
+      const { added, known, renumbered } = result;
+      const lines = [
+        `Brought ${added} tasks from ${result.linear} into ${result.project}. ${known} were here already.`,
+        "Linear did not change. The agents work with the tasks here from now on, and new tasks of the GitHub receiver come by themselves.",
+        ...renumbered.map(([before, now]) => `${before} of Circus is ${now} now, because Linear has a task ${before}.`),
+      ];
+      return { text: lines.join("\n"), json: result };
+    },
+  });
+  core.addCommand<{ state?: string; project?: string; to?: string; confirm?: string }>("tasks copy [state]", {
+    description: "Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it. `on` first shows what would go to Linear",
+    options: {
+      project: { value: "NAME", description: "The project of Circus (default: the project of your chat)" },
+      to: { value: "PROJECT", description: "The Linear project, for a project without an import" },
+      confirm: { value: "COUNT", description: "Start the copy, after the user saw what it sends and agreed" },
+    },
+    async run({ state, project, to, confirm }, context) {
+      check("state", state, ["on", "off"]);
+      if (to !== undefined && state !== "on") throw refusal("--to needs `hc tasks copy on`");
+      if (confirm !== undefined && (state !== "on" || !/^\d+$/.test(confirm)))
+        throw refusal("--confirm needs `hc tasks copy on` and the number that it told");
+      const copies = state && state === "on";
+      const result = await ask<CopyState>(context, "/tasks/copy", {
+        wanted: { copies, project, to, confirm: confirm === undefined ? undefined : Number(confirm) },
+      });
+      if (result.sends) return { text: describeSends(result), json: result };
+      const text = result.copies
+        ? `Linear gets a copy of the tasks of ${result.project} in its project ${result.linear}, about a minute after a change.`
+        : `Linear gets no copy of the tasks of ${result.project}.${result.linear ? " What is there already stays." : ""}`;
+      return { text, json: result };
+    },
   });
 
   const todo = async (context: Context, wanted?: object) => {
@@ -288,7 +333,7 @@ function describe(task: Full, allLog: boolean): string {
   const facts = { Reason: reason, Milestone: milestone, Labels: labels?.join(", "), Project: project };
   const { log } = withLog(task, allLog);
   const parts = [
-    [line(task), ...Object.entries(facts).flatMap(([name, value]) => (value ? [`${name}: ${value}`] : []))].join("\n"),
+    [line(task), ...linearLines(task), ...Object.entries(facts).flatMap(([name, value]) => (value ? [`${name}: ${value}`] : []))].join("\n"),
     ...TEXTS.flatMap((name) => (task[name] ? [`## ${name[0].toUpperCase()}${name.slice(1)}\n${task[name]}`] : [])),
     task.todo.length > 0 && `## Steps\n${describeSteps(task.todo)}`,
     ...links.flatMap(([name, tasks]) =>
@@ -298,6 +343,11 @@ function describe(task: Full, allLog: boolean): string {
     `Version of the texts: ${task.version}`,
   ];
   return parts.filter(Boolean).join("\n\n");
+}
+
+function linearLines({ linear }: Full): string[] {
+  if (!linear) return [];
+  return [linear.url && `Linear: ${linear.url}`, linear.fault && `Linear did not take the last change: ${linear.fault}`].filter(Boolean) as string[];
 }
 
 function noteOf({ task, is_helper, former }: Own): string {
@@ -318,4 +368,17 @@ function describeOwn(own: Own, allLog: boolean): string {
 
 function refusal(message: string): Error {
   return Object.assign(new Error(message), { kind: "invalid_params", hint: "see `hc tasks --help` and `hc todo --help`" });
+}
+
+function describeSends({ project, linear, sends }: CopyState) {
+  const { new: added, changed } = sends!;
+  return [
+    `Nothing went to Linear yet. The copy of ${project} would send this to its project ${linear}:`,
+    `${added.length} new issues`,
+    ...added.map((task) => `- ${task}`),
+    `${changed.length} changed issues`,
+    ...changed.map((task) => `- ${task}`),
+    "Later it sends each change of a task about a minute after it.",
+    `Show this to the user. Only after a yes, run the same command with --confirm ${added.length + changed.length}.`,
+  ].join("\n");
 }

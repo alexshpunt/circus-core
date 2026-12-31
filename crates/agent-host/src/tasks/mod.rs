@@ -3,6 +3,7 @@
 
 mod change;
 mod holder;
+mod linear;
 mod numbers;
 mod read;
 mod steps;
@@ -23,6 +24,7 @@ use uuid::Uuid;
 
 pub use self::{
     change::{Edit, End},
+    linear::{CopyChange, CopyState, Imported, Linear},
     read::{Filter, Found, Full, Own},
     steps::StepsChange,
     words::extension,
@@ -93,7 +95,7 @@ pub const TASKS: Topic = Topic {
             UNIQUE (agent, session)
         ) STRICT;
         CREATE TABLE task_prefixes (prefix TEXT PRIMARY KEY, project TEXT NOT NULL UNIQUE, next INTEGER NOT NULL) STRICT;
-    "],
+    ", linear::TABLES],
 };
 
 /// The project of a task that is in none.
@@ -163,6 +165,7 @@ pub struct Tasks {
     store: Arc<Store>,
     /// Without them, no agent can have a task.
     keepers: Option<Keepers>,
+    linear: Linear,
 }
 
 /// Who asks, and what this one can see.
@@ -209,11 +212,20 @@ impl Reader {
         self.chat().map_or_else(|| Ok("The user".to_owned()), |chat| self.name_in(database, task, chat))
     }
 
+    /// The outermost project that shares its tasks with this one.
+    fn whole_of<'a>(&'a self, project: &'a str) -> &'a str {
+        self.view.shared_projects(project).last().copied().unwrap_or(project)
+    }
+
+    fn is_part_of(&self, project: &str, whole: &str) -> bool {
+        project == whole || self.view.shared_projects(project).contains(&whole)
+    }
+
     /// The row of the project with this name, or of the one around the caller.
     fn project(&self, name: Option<&str>) -> Result<String> {
         let Some(name) = name else {
-            let around = self.chat().and_then(|chat| self.view.project_of(chat));
-            return Ok(around.map_or(NO_PROJECT, |(id, _)| id).to_owned());
+            let own = self.chat().and_then(|chat| self.view.project_of(chat));
+            return Ok(own.map_or(NO_PROJECT, |(id, _)| id).to_owned());
         };
         if name == "none" {
             return Ok(NO_PROJECT.to_owned());
@@ -237,8 +249,8 @@ impl Reader {
 }
 
 impl Tasks {
-    pub fn new(work: Arc<Work>, list: Arc<List>, store: Arc<Store>, keepers: Option<Keepers>) -> Self {
-        Self { work, list, store, keepers }
+    pub fn new(work: Arc<Work>, list: Arc<List>, store: Arc<Store>, keepers: Option<Keepers>, linear: Linear) -> Self {
+        Self { work, list, store, keepers, linear }
     }
 
     /// The agent in this terminal, or someone who is no agent.
