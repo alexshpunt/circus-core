@@ -11,6 +11,7 @@ mod steps;
 mod words;
 
 use std::{
+    collections::HashMap,
     error::Error,
     fmt::{self, Display, Formatter},
     sync::Arc,

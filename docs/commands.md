@@ -1290,7 +1290,7 @@ Options:
 ## hc tasks copy
 
 ```text
-Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it. `on` first shows what would go to Linear
+Show the copy of the tasks that Linear gets and its last round, or turn it on or off. Do it only when the user asks for it. `on` first shows what would go to Linear, and `now` does not wait for the next round
 
 Usage: hc tasks copy [OPTIONS] [state]
 
@@ -1298,6 +1298,7 @@ Options:
   --project <NAME>   The project of Circus (default: the project of your chat)
   --to <PROJECT>     The Linear project, for a project without an import
   --confirm <COUNT>  Start the copy, after the user saw what it sends and agreed
+  --every <MINUTES>  The pause between two rounds, for all projects (default: 30)
   --json             JSON output even in a terminal
   --help             Print help
 ```
