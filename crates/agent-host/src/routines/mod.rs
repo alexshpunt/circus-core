@@ -384,35 +384,34 @@ impl Routines {
     /// routine meanwhile.
     pub fn finish(&self, run: &str, result: Result<String, String>) -> Result<Option<(Routine, Run)>> {
         let ended = self.now().timestamp();
-        let run = self.update_run(run, |run| {
-            let result = run.text.take().map_or(result, Err);
-            run.ended = Some(ended);
-            run.state = if result.is_ok() { State::Done } else { State::Failed };
-            run.text = Some(result.unwrap_or_else(|reason| reason));
-        })?;
-        let Some(run) = run else {
-            return Ok(None);
-        };
-        let has_failed = run.state == State::Failed;
-        let from = self.find(&run.routine)?;
-        if run.is_told(from.about.tell) {
-            self.work.change(&ROUTINES, |change| {
-                change.execute("UPDATE runs SET untold = 1 WHERE id = ?", [&run.id])?;
-                Ok(())
+        // In one piece: nobody sees a failed run whose routine does not count it yet, and an end of the host loses nothing.
+        self.work.change(&ROUTINES, |change| {
+            let run = update_run(change, run, |run| {
+                let result = run.text.take().map_or(result, Err);
+                run.ended = Some(ended);
+                run.state = if result.is_ok() { State::Done } else { State::Failed };
+                run.text = Some(result.unwrap_or_else(|reason| reason));
             })?;
-        }
-        if !has_failed && from.failures == 0 {
-            return Ok(Some((from, run)));
-        }
-        let routine = self.update(&from.id, from.version, |_, routine| {
+            let Some(run) = run else {
+                return Ok(None);
+            };
+            let has_failed = run.state == State::Failed;
+            let mut routine = routine(change, &run.routine)?;
+            if run.is_told(routine.about.tell) {
+                change.execute("UPDATE runs SET untold = 1 WHERE id = ?", [&run.id])?;
+            }
+            if !has_failed && routine.failures == 0 {
+                return Ok(Some((routine, run)));
+            }
             routine.failures = if has_failed { routine.failures + 1 } else { 0 };
             if routine.failures >= MAX_FAILURES && routine.paused.is_none() {
                 routine.next = None;
                 routine.paused = Some(Pause::Failures);
             }
-            Ok(())
-        })?;
-        Ok(Some((routine, run)))
+            routine.version = change.replace("routines", &routine.id, routine.version)?;
+            routine.save(change)?;
+            Ok(Some((routine, run)))
+        })
     }
 
     /// The runs whose results the models of their clowns do not have yet, the oldest first.
@@ -462,18 +461,8 @@ impl Routines {
         })
     }
 
-    /// Nothing changes if the run is gone or over.
     fn update_run(&self, id: &str, work: impl FnOnce(&mut Run)) -> Result<Option<Run>> {
-        self.work.change(&ROUTINES, |change: &mut Change| {
-            let find = "SELECT * FROM runs WHERE id = ? AND ended IS NULL";
-            let Some(mut run) = change.query_row(find, [id], Run::read).optional()? else {
-                return Ok(None);
-            };
-            run.version = change.replace("runs", id, run.version)?;
-            work(&mut run);
-            run.save(change)?;
-            Ok(Some(run))
-        })
+        self.work.change(&ROUTINES, |change| update_run(change, id, work))
     }
 }
 
@@ -632,6 +621,18 @@ fn time(milliseconds: i64) -> Timestamp {
 fn routine(database: &Connection, id: &str) -> Result<Routine> {
     let found = database.query_row("SELECT * FROM routines WHERE id = ?", [id], Routine::read).optional()?;
     found.context("The routine does not exist any more")
+}
+
+/// Nothing changes if the run is gone or over.
+fn update_run(change: &mut Change, id: &str, work: impl FnOnce(&mut Run)) -> Result<Option<Run>> {
+    let find = "SELECT * FROM runs WHERE id = ? AND ended IS NULL";
+    let Some(mut run) = change.query_row(find, [id], Run::read).optional()? else {
+        return Ok(None);
+    };
+    run.version = change.replace("runs", id, run.version)?;
+    work(&mut run);
+    run.save(change)?;
+    Ok(Some(run))
 }
 
 /// The clown names its routines in commands.
