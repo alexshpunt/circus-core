@@ -56,7 +56,8 @@ const usage = { input: 5, output: 3, cacheRead: 2, cacheWrite: 0, reasoning: 1, 
 const thinks = { role: "assistant", content: [{ type: "thinking", thinking: "Hm" }, call], timestamp: 200, provider: "fake", model: "small", usage, stopReason: "toolUse" };
 const result = { role: "toolResult", toolCallId: "t1", toolName: "read", content: [{ type: "text", text: "A" }], isError: false, timestamp: 300 };
 let says = "Done";
-const sessionFile = existsSync("keeps-sessions") && `${process.argv.includes("--session") ? flag("--session") : sessionId}.entries`;
+const openSession = process.argv.includes("--session") ? flag("--session") : sessionId;
+const sessionFile = existsSync("keeps-sessions") && `${openSession}.entries`;
 let entries = sessionFile && existsSync(sessionFile) ? JSON.parse(readFileSync(sessionFile, "utf8")) : [];
 let stored = entries.length;
 let leaf = entries.at(-1)?.id ?? null;
@@ -77,16 +78,16 @@ const keep = (entry) => {
 };
 const linesOf = (entries) => entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
 const archive = () => {
-  const session = `${process.cwd()}/${sessionId}`;
+  const session = `${process.cwd()}/${openSession}`;
   appendFileSync(`${session}.archive.jsonl`, linesOf(entries));
   entries = [];
-  writeFileSync(`${session}.jsonl`, linesOf([{ type: "session", id: sessionId, cwd: process.cwd() }]));
+  writeFileSync(`${session}.jsonl`, linesOf([{ type: "session", id: openSession, cwd: process.cwd() }]));
 };
 const statistics = () => {
   const spent = entries.flatMap(({ message }) => message?.usage ?? []);
   const sum = (count) => spent.reduce((total, usage) => total + count(usage), 0);
   const tokens = { input: sum((usage) => usage.input), output: sum((usage) => usage.output), cacheRead: sum((usage) => usage.cacheRead), cacheWrite: 0, total: sum((usage) => usage.totalTokens) };
-  return { sessionFile: `${process.cwd()}/${sessionId}.jsonl`, tokens, cost: sum((usage) => usage.cost.total), contextUsage: { tokens: 10, contextWindow: 100 } };
+  return { sessionFile: `${process.cwd()}/${openSession}.jsonl`, tokens, cost: sum((usage) => usage.cost.total), contextUsage: { tokens: 10, contextWindow: 100 } };
 };
 const show = (message) => {
   print({ type: "message_start", message });
