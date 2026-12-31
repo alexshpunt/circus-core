@@ -147,6 +147,10 @@ impl Host {
         }
     }
 
+    fn later_records(&self, agent: &str, session: &str) -> Option<String> {
+        self.slot(agent).ok()?.connection_now()?.later_records(session)
+    }
+
     fn slot(&self, id: &str) -> Result<&Slot, Failure> {
         self.agents.iter().find(|slot| slot.spec.id == id).ok_or_else(|| Failure::unknown_agent(id))
     }

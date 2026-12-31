@@ -334,6 +334,11 @@ impl Shared {
         if let Err(error) = self.instruct_by_file(&mut toolset) {
             self.log.note(format!("{} gets no instructions of the extensions: {error:#}", self.agent.name));
         }
+        if let Some(hooks) = &self.agent.hooks
+            && let Err(error) = hooks.add_to(&self.agent.id, &mut toolset)
+        {
+            self.log.note(format!("{} gets no records after its tools: {error:#}", self.agent.name));
+        }
         let program = Program { toolset, ..self.agent.program(&[], folder) };
         let member = self.add(Some(name), agent_process::start(keepers, name, &program, &self.log).await?);
         if let Some(failure) = failure {

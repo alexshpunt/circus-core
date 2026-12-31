@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createContext, textOf } from './circus-context.js';
 import { createLimits } from './circus-limits.js';
+import { laterRecords } from './circus-records.js';
 
 const SWITCHES = Symbol.for('circus:switches');
 const INSTRUCTIONS = Symbol.for('circus:instructions');
@@ -139,6 +140,11 @@ export default function (pi, limitsOf = createLimits({ folder: join(dirname(file
       if (on && instructions.get(name)) options.sections[section] = instructions.get(name);
       else delete options.sections[section];
     }
+  });
+  // Records of the memory that came later than their message. The host does not show them.
+  pi.on('tool_result', async ({ content }, ctx) => {
+    const text = await laterRecords('pi', ctx.sessionManager.getSessionId());
+    if (text) return { content: [...content, { type: 'text', text }] };
   });
   // An extension can write in the name of the user. Pi tells this only when the text comes in, and the message can wait
   // in a queue after that. The session keeps the entry, so a replay knows it too.

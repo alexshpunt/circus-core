@@ -39,6 +39,7 @@ const BRIDGE: &str = include_str!("bridge.js");
 /// The part of the bridge that tells what fills the context.
 const CONTEXT: &str = include_str!("circus-context.js");
 /// The part of the bridge that asks the providers for their limits.
+const RECORDS: &str = include_str!("circus-records.js");
 const LIMITS: &str = include_str!("circus-limits.js");
 
 /// Without it, agents look for the work of others in the session files of their own kind, and find nothing.
@@ -259,6 +260,7 @@ pub fn write_bridge(folder: &Path) -> Result<PathBuf> {
     // The bridge loads these parts by their names.
     fs::write(folder.join("circus-context.js"), CONTEXT).with_context(context)?;
     fs::write(folder.join("circus-limits.js"), LIMITS).with_context(context)?;
+    fs::write(folder.join("circus-records.js"), RECORDS).with_context(context)?;
     fs::write(&path, BRIDGE).with_context(context)?;
     // Pi runs in the folder of its project.
     path::absolute(&path).with_context(context)

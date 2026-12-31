@@ -1,6 +1,7 @@
 //! One running agent as the interface sees it: the ACP v2 handshake and the messages in both directions.
 
 mod compactions;
+mod hook_trust;
 mod prompts;
 mod recall;
 
@@ -41,9 +42,10 @@ use crate::{
     waiting::waiting,
 };
 use compactions::Compactions;
+use hook_trust::HookTrust;
 use prompts::Prompts;
 use recall::Searches;
-pub use recall::{Asked, Recall};
+pub use recall::{Asked, Recall, Recalled};
 
 const PROTOCOL_VERSION: u64 = 2;
 /// Starts the IDs of the requests that the host makes for itself.
@@ -75,6 +77,7 @@ pub struct Connection {
     resumes: Mutex<HashMap<String, String>>,
     prompts: Prompts,
     searches: Searches,
+    hook_trust: HookTrust,
     compactions: Compactions,
 }
 
@@ -167,6 +170,7 @@ impl Connection {
             resumes: Mutex::default(),
             prompts: Prompts::default(),
             searches: Searches::default(),
+            hook_trust: HookTrust::default(),
             compactions: Compactions::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
@@ -218,6 +222,7 @@ impl Connection {
             self.look_for_compaction(session);
         }
 
+        self.prepare_records(&message);
         let mut outbox = self.outbox();
         let steps = outbox.send(&message, seq).unwrap_or_else(|| vec![Step::Give { message, cause: seq }]);
         self.perform(outbox.in_turn(steps));
@@ -313,7 +318,7 @@ impl Connection {
 
     /// Returns when the processes of the agent are gone.
     pub async fn stop(&self) {
-        self.end_searches();
+        self.end_searches().await;
         self.save_all().await;
         match &self.peer {
             Peer::Acp(agent) => agent.stop().await,
@@ -323,7 +328,7 @@ impl Connection {
 
     /// Ends the connection. What has a keeper works on, everything else stops.
     pub async fn leave(&self) {
-        self.end_searches();
+        self.end_searches().await;
         self.save_all().await;
         match &self.peer {
             Peer::Acp(agent) => agent.leave().await,
@@ -394,6 +399,10 @@ impl Connection {
                     if let Peer::Acp(agent) = &self.peer {
                         agent.offer_logins(&mut message);
                     }
+                    if !is_past {
+                        // Before the outbox gives the next message.
+                        self.hear_turn(&message);
+                    }
                     // The outbox hears the message first: the interface can answer it at once.
                     let is_kept = self.outbox().hear(&message);
                     if is_past {
@@ -411,6 +420,7 @@ impl Connection {
                 Told::SessionEnded(session) => {
                     self.recorder.session_ended(&session);
                     self.compactions.forget(&session);
+                    self.searches.forget(&session);
                     let mut outbox = self.outbox();
                     let steps = outbox.ended(&session);
                     self.perform(outbox.in_turn(steps));
