@@ -444,7 +444,9 @@ async fn a_clown_without_the_personal_memory_has_a_part_that_only_it_and_the_use
     assert_eq!(core.find(&["secret"]).await, ["Secret"]);
     assert_eq!(core.show(&secret["number"]).await["project"], "own");
     let own = json!({ "project": "own", "is_own": true, "name": "notes", "description": "All notes", "records": 2 });
-    assert_eq!(core.post("list", json!({ "part": "own" })).await.unwrap()["catalogs"], json!([own]));
+    for part in [json!("own"), json!({ "project": "own" })] {
+        assert_eq!(core.post("list", json!({ "part": part })).await.unwrap()["catalogs"], json!([own]));
+    }
     let to_personal = json!({ "part": "personal", "catalog": "notes" });
     core.post("correct", with(&secret, to_personal.clone())).await.unwrap_err();
 

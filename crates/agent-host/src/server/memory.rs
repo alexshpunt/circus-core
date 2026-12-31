@@ -373,6 +373,7 @@ impl Shared {
             (Some(Part::Project(wanted)), Place::Project(id)) => {
                 reader.view.name_of_project(id).is_some_and(|name| name.to_lowercase() == wanted.to_lowercase())
             }
+            (Some(Part::Project(wanted)), Place::Clown(_)) => wanted == OWN,
             _ => false,
         }
     }

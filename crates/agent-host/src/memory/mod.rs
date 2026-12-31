@@ -1,5 +1,6 @@
 //! What the agents know, for all their chats. A record is in a catalog, and a catalog belongs to a project, to the
-//! personal part of the user or to a clown. Every change keeps the version before it, so the user can undo what an agent did.
+//! personal part of the user or to a clown. Every change keeps the version before it, so the user can undo what an agent
+//! did.
 //!
 //! Who can read and write what is decided by the caller, see [Rights].
 
