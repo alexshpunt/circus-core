@@ -6,13 +6,14 @@ import { refusal } from "./json-files.mjs";
 import { keysOf } from "./keys.mjs";
 import { createLineProcess } from "./line-process.mjs";
 
+// A new version of a model gives other numbers for the same question, so a version stands here and not the latest one.
 const SERVICES = [
   {
     id: "typesafe",
     name: "Jev",
     by: "TypeSafe",
     url: "https://api.typesafe.ai/v1/systemone",
-    model: "jev-latest",
+    model: "jev-1.14.0",
     keyPage: "https://console.typesafe.ai",
   },
   {
@@ -20,7 +21,7 @@ const SERVICES = [
     name: "Jev",
     by: "OpenRouter",
     url: "https://openrouter.ai/api/v1/systemone",
-    model: "typesafe/jev-1.13",
+    model: "typesafe/jev-1.14",
     keyPage: "https://openrouter.ai/keys",
   },
 ];

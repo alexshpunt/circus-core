@@ -64,7 +64,7 @@ export const memoryScenarios = {
     const { host, agent, sessionId: session } = talk;
     await inProject(talk, "florist");
     const records = [
-      ["Delivery van", "The delivery van of the shop is parked in the yard of the Kowalski bakery"],
+      ["Delivery van", "The delivery van of the shop is parked in bay 4711 behind the bakery"],
       ["Tulips", "Tulips come from a grower in Lisse"],
     ];
     const terminal = await terminalOf(talk);
@@ -79,13 +79,13 @@ export const memoryScenarios = {
     await localModel(host);
 
     const before = host.last;
-    await talk.turn("Where is our delivery van parked? Answer in one sentence, and run no command.");
-    includes(talk.lastAnswer(before), "Kowalski");
+    await talk.turn("Where is our delivery van parked?");
     const notes = await host.json("GET", `/entries?${new URLSearchParams({ agent, session, type: "memory_recall" })}`);
     equal(JSON.stringify(notes.map(({ data }) => data.records?.map(({ name }) => name) ?? data)), '[["Delivery van"]]');
+    includes(talk.lastAnswer(before), "4711");
     const shown = host.lines.filter((line) => line.seq > before && updateOf(line)?.sessionUpdate?.startsWith("user_message"));
     includes(JSON.stringify(shown), "parked?");
-    equal(JSON.stringify(shown).includes("Kowalski"), false);
+    equal(JSON.stringify(shown).includes("4711"), false);
     await host.hc("memory", "model", "none");
   },
 };

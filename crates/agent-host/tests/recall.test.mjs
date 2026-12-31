@@ -70,7 +70,8 @@ test("a request that fails ends the others", async () => {
 });
 
 test("only a model with a measured limit has one", () => {
-  assert.ok(measured("jev-latest") && measured("typesafe/jev-1.13"));
+  assert.ok(measured("jev-latest") && measured("jev-1.14.0") && measured("typesafe/jev-1.14"));
+  assert.equal(measured("jev-1.16"), undefined);
   assert.equal(measured("somebody/new-model"), undefined);
 });
 
