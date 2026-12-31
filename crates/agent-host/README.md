@@ -247,6 +247,19 @@ The [memory](./src/memory) has what agents and the user want to keep for all cha
 - A text about the command goes to all agents, as the extension `memory`. `memory` in `extensions_off` turns off the command and the text.
 - The search compares the first five letters of each word, so it finds other forms of a word too. A word of three or four letters also finds longer ones, and one of four or five letters also finds the word without its last letter. A hit in the summary counts more than one in the name, and that more than one in the text.
 
+#### Records with each message
+
+An agent does not know what is in the memory, so it does not search for it. If the user chose a decision model, the agent gets the records that match each message. A decision model does not chat: it answers a question with the probability of a yes. Without one, an agent finds records only with `hc memory search`.
+
+1. [The queue of the session](./src/connection/recall.rs) holds a message of the user or of another agent while the host searches, for 5 seconds at most. Later messages wait behind it. A stop of the user ends the search, and the message goes on without records. A command, such as `/compact`, does not wait.
+2. [The host](./src/server/recall.rs) takes the 100 best records that this chat can read, by their words and by [their meaning](./src/memory/meaning.rs). So the size of the request does not grow with the memory.
+3. [The decision model](./src/extensions/commands/built-in/memory/judge.ts) compares these with the message and the last answer of the agent. Each model has a limit of its own for a match, because the same number means something else in another model. A model whose limit nobody measured is not in the list.
+4. The names and summaries go to the agent at the end of the message, as `<hc from="Memory">`. [No window shows this block](./src/asides.rs). The chat gets an entry of the type `memory_recall` with `{records: [{number, name}]}`, or with `{failed}` and the reason.
+
+- **The message, the last answer and up to 100 summaries go to the service of the decision model**, also those of private projects that the chat can read. If the service fails, the host does not try another one, because the user did not choose it for this text.
+- The meaning comes from a [local model](./src/extensions/commands/built-in/memory/local-model.mjs), harrier-oss-v1-270m of Microsoft in the program llama-server. The host [downloads both](./src/extensions/commands/built-in/memory/local-files.ts) to `~/.circus/memory-model` when the user has a decision model and at least one record: 278 MB, checked by hash. A download that stops goes on where it stopped. Until it is there, the search uses only words. The model ends after 5 minutes without a question and then takes no memory.
+- The decision models are those of [the services with a key](./src/extensions/commands/decisions.mjs) and [those of the installed Pi](./src/extensions/commands/decisions-of-pi.mjs) with its login. `memory_model` in the settings has the ID of the chosen one.
+
 ### List of projects and chats
 
 All windows and apps on a computer show one list, so the host has it. It asks no other machine for a list: a chat there is a row of this one.
@@ -444,6 +457,9 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /agents/{id}/prompts/changes?session=…&since=…` | `[{kind, name, before, after}]`: the texts that changed in the version from this time. `before` or `after` is `null` for a part that is new or gone |
 | `GET /memory` | The whole [memory](#memory) for the window of the user: `{catalogs: [{id, project, name, description}], records: [{id, number, version, project, catalog, name, summary, kind, date, text, from, added}]}`. `project` is the row in the list, or `null` for the personal memory |
 | `GET /memory/steps?number=…&limit=…` | The changes of one record or of all, the newest first: `[{number, version, time, what, by, now, before}]`. `what` is `added`, `corrected`, `moved`, `deleted` or `undone`, and `by` is `null` for the user |
+| `GET /memory/models` | The decision models that can pick the [records with each message](#records-with-each-message), the chosen one and the state of the local model: `{chosen, models: [{id, name, by, isReady, keyPage}], local: {state, received, total, reason}}`. `state` is `missing`, `loading`, `ready` or `failed` |
+| `POST /memory/model` | Chooses `{model}`, or nobody with `null`. The host tries the model first, and refuses one that does not answer with status 400 |
+| `POST /memory/key` | Saves the `{key}` of a `{service}` for all extensions. Without a key it forgets the saved one |
 | `POST /memory/list`, `/memory/search`, `/memory/show`, `/memory/add`, `/memory/correct`, `/memory/delete`, `/memory/undo`, `/memory/catalog` | What `hc memory` asks for the agent in the `terminal`. With `user: true` a window asks for the user, who can read, correct, delete and undo everything. New records and catalogs of a project come only from its agents |
 | `POST /history/search`, `/history/show`, `/history/prompt` | What `hc history` asks for an agent, see [Search of the agents](#search-of-the-agents) |
 | `GET /branch?path=~/dev/shop` | `{branch}`: the Git branch that is checked out in the folder, or the start of the commit without a branch. `null` outside of a repository |
