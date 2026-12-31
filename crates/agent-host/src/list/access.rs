@@ -22,17 +22,17 @@ pub const LEFT_OUT: &str = "Private projects were left out.";
 /// The later one of two rows with the same chat counts: the one in the list, or else the one that was removed last.
 const PLACES: &str = "
     SELECT id, parent, identity, private, 0 AS is_there, rev, 0 AS is_project, NULL AS name,
-        0 AS personal_memory
+        0 AS personal_memory, NULL AS recall
     FROM removed
     UNION ALL
     SELECT id, parent, identity, kind = 'project' AND COALESCE(fields ->> 'private' = 1, 0), 1, rev, kind = 'project',
-        fields ->> 'name', COALESCE(fields ->> 'personal_memory' = 1, 0)
+        fields ->> 'name', COALESCE(fields ->> 'personal_memory' = 1, 0), fields ->> 'recall' = 'on'
     FROM rows
     ORDER BY is_there, rev
 ";
 
 /// A chat of this computer.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Chat {
     pub agent: String,
     pub session: String,
@@ -96,6 +96,8 @@ struct Place {
     name: Option<String>,
     /// Whether its agents, and those in the projects inside of it, use the personal memory.
     personal_memory: bool,
+    /// Whether the agent of this chat gets records with each message. Without a choice, the settings decide.
+    recall: Option<bool>,
 }
 
 /// Where the agent of a chat works.
@@ -191,6 +193,7 @@ impl View {
             is_project: row.get(6)?,
             name: row.get(7)?,
             personal_memory: row.get(8)?,
+            recall: row.get(9)?,
         };
         self.places.insert(id, place);
         Ok(())
@@ -239,6 +242,15 @@ impl View {
         shared
     }
 
+    /// The outermost project that shares with this one.
+    pub fn whole_of<'a>(&'a self, id: &'a str) -> &'a str {
+        self.shared_projects(id).last().copied().unwrap_or(id)
+    }
+
+    pub fn is_part_of(&self, id: &str, whole: &str) -> bool {
+        id == whole || self.shared_projects(id).contains(&whole)
+    }
+
     pub fn home_of(&self, chat: &Chat) -> Home<'_> {
         match self.way_to(chat) {
             None => Home::Unknown,
@@ -262,6 +274,18 @@ impl View {
             (_, Caller::Unknown) => false,
         };
         is_within && self.project(caller, id) == Access::Open
+    }
+
+    /// Whether a search of the caller looks into the memory of this project by itself. What it can read is more, but most
+    /// projects have nothing to do with each other. A clown is in no project more than in another.
+    pub fn searches_memory(&self, caller: &Caller, id: &str) -> bool {
+        match caller {
+            Caller::User | Caller::Clown { .. } => true,
+            Caller::Agent(chat) => {
+                self.project_of(chat).is_some_and(|(own, _)| self.is_part_of(id, self.whole_of(own)))
+            }
+            Caller::Unknown => false,
+        }
     }
 
     /// Whether the caller uses the personal memory. `without_project` is the switch for the chats in no project.
@@ -297,6 +321,16 @@ impl View {
     /// The name of the chat, if it is in the list.
     pub fn name_of(&self, chat: &Chat) -> Option<&str> {
         self.places[self.chats.get(&chat.identity())?].name.as_deref()
+    }
+
+    /// What the user chose for this chat alone, see [Place::recall].
+    pub fn recalls(&self, chat: &Chat) -> Option<bool> {
+        self.places[self.chats.get(&chat.identity())?].recall
+    }
+
+    /// Whether the user turned the records on for a chat, also when the settings have them off.
+    pub fn has_recall(&self) -> bool {
+        self.places.values().any(|place| place.is_there && place.recall == Some(true))
     }
 
     /// Whether the list has or had a row for the chat.

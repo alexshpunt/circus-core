@@ -225,15 +225,6 @@ impl Reader {
         self.chat().map_or_else(|| Ok("The user".to_owned()), |chat| self.name_in(database, task, chat))
     }
 
-    /// The outermost project that shares its tasks with this one.
-    fn whole_of<'a>(&'a self, project: &'a str) -> &'a str {
-        self.view.shared_projects(project).last().copied().unwrap_or(project)
-    }
-
-    fn is_part_of(&self, project: &str, whole: &str) -> bool {
-        project == whole || self.view.shared_projects(project).contains(&whole)
-    }
-
     /// The row of the project with this name or this Linear project, or of the one around the caller.
     fn project(&self, name: Option<&str>) -> Result<String> {
         let Some(name) = name else {

@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::{
     clowns::Clowns,
     codemode::{Codemode, Places, Toolset},
+    connection::Recall,
     context,
     extensions::Extensions,
     keeper::Keepers,
@@ -95,6 +96,9 @@ pub struct AgentSpec {
     /// Bring the results of the routines to the clowns.
     #[serde(skip)]
     pub routines: Option<Arc<Routines>>,
+    /// Finds what the memory has for each message.
+    #[serde(skip)]
+    pub recall: Option<Arc<dyn Recall>>,
     /// An agent gets its task again after a compaction.
     #[serde(skip)]
     pub tasks: Option<Arc<Tasks>>,
@@ -123,6 +127,7 @@ impl AgentSpec {
             programs: None,
             clowns: None,
             routines: None,
+            recall: None,
             tasks: None,
             codemode: None,
         }
@@ -183,6 +188,10 @@ impl AgentSpec {
 
     pub fn with_routines(self, routines: Arc<Routines>) -> Self {
         Self { routines: Some(routines), ..self }
+    }
+
+    pub fn with_recall(self, recall: Arc<dyn Recall>) -> Self {
+        Self { recall: Some(recall), ..self }
     }
 
     pub fn with_tasks(self, tasks: Arc<Tasks>) -> Self {

@@ -200,6 +200,34 @@ async fn compaction_takes_back_the_places_that_pi_does_not_have_any_more() {
 }
 
 #[tokio::test]
+async fn usage_keeps_what_a_compaction_moved_to_the_archive() {
+    let run = Run::start("pi-archived-usage", Protocol::PiRpc, "fake-pi.mjs").await;
+    let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
+    let session = opened["sessionId"].as_str().unwrap();
+    // Each turn has two answers of the model, with 10 tokens and $0.25 each.
+    run.work(session).await;
+    let has_tokens = |count: u64| move |record: &Value| update(record)["cumulativeUsage"]["totalTokens"] == count;
+    run.wait_for(has_tokens(20)).await;
+
+    let prompt = json!([{ "type": "text", "text": "compact and archive" }]);
+    run.request(3, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
+    let asked = |record: &&Value| record["message"]["method"] == "elicitation/create";
+    run.wait_for(|_| run.records().iter().filter(asked).count() == 2).await;
+    run.accept(run.records().iter().rfind(asked).unwrap());
+
+    let all = run.wait_for(has_tokens(40)).await;
+    let usage = json!({
+        "totalTokens": 40, "inputTokens": 28, "outputTokens": 12, "cachedReadTokens": 8, "cachedWriteTokens": 0,
+    });
+    assert_eq!(update(&all)["cumulativeUsage"], usage);
+    assert_eq!(update(&all)["cost"]["amount"], 1.0);
+    let records = run.records();
+    let costs: Vec<_> = records.iter().filter_map(|record| update(record)["cost"]["amount"].as_f64()).collect();
+    assert!(costs.is_sorted(), "{costs:?}");
+    run.agent.stop().await;
+}
+
+#[tokio::test]
 async fn compaction_tells_its_reason_its_size_and_the_first_message_that_stays() {
     let (run, session, _) = until_question("pi-compaction-facts").await;
     // The second message with the same time has a number in its ID.

@@ -1,6 +1,6 @@
 // What the chats of a project know from each other through `hc memory`.
 import { randomUUID } from "node:crypto";
-import { equal, includes } from "./checks.mjs";
+import { equal, includes, pause } from "./checks.mjs";
 import { allowed } from "./helpers.mjs";
 import { Talk, updateOf } from "./talk.mjs";
 import { terminalOf } from "./terminal.mjs";
@@ -58,7 +58,47 @@ export const memoryScenarios = {
     if (!/^added,(corrected,)*moved,deleted,undone$/.test(told)) throw new Error(`The steps are ${told}`);
     includes((await talk.host.hcAs(await terminalOf(talk), "memory", "search", "rose")).records[0].name.toLowerCase(), "rose");
   },
+
+  // MEMORY_MODEL names another decision model of `hc memory model`. Each message goes to its service.
+  "memory: records come with a message": async (talk) => {
+    const { host, agent, sessionId: session } = talk;
+    await inProject(talk, "florist");
+    const records = [
+      ["Delivery van", "The delivery van of the shop is parked in bay 4711 behind the bakery"],
+      ["Tulips", "Tulips come from a grower in Lisse"],
+    ];
+    const terminal = await terminalOf(talk);
+    for (const [name, summary] of records) {
+      const draft = { catalog: "shop", about: "How the shop works", name, summary, kind: "fact" };
+      await host.json("POST", "/memory/add", { terminal, ...draft });
+    }
+    const { models } = await host.hc("memory", "model");
+    const model = process.env.MEMORY_MODEL ?? models.find(({ isReady }) => isReady)?.id;
+    if (!model) throw new Error("There is no decision model with a key or a login");
+    await host.hc("memory", "model", model);
+    await localModel(host);
+
+    const before = host.last;
+    await talk.turn("Where is our delivery van parked?");
+    const notes = await host.json("GET", `/entries?${new URLSearchParams({ agent, session, type: "memory_recall" })}`);
+    equal(JSON.stringify(notes.map(({ data }) => data.records?.map(({ name }) => name) ?? data)), '[["Delivery van"]]');
+    includes(talk.lastAnswer(before), "4711");
+    const shown = host.lines.filter((line) => line.seq > before && updateOf(line)?.sessionUpdate?.startsWith("user_message"));
+    includes(JSON.stringify(shown), "parked?");
+    equal(JSON.stringify(shown).includes("4711"), false);
+    await host.hc("memory", "model", "none");
+  },
 };
+
+/** The first run downloads it. */
+async function localModel(host) {
+  for (;;) {
+    const { local } = await host.hc("memory", "model");
+    if (local.state === "ready") return;
+    if (local.state === "failed") throw new Error(local.reason);
+    await pause(1);
+  }
+}
 
 /** Puts the chat into this project of the list, as a window does. */
 export async function inProject({ host, agent, sessionId }, project) {

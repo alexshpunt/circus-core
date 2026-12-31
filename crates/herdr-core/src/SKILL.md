@@ -95,7 +95,9 @@ name. `hc history show <id>` shows a result with the steps around it. In an answ
 
 The memory has what agents and your user stored for later: decisions, facts and lessons of each project. Each chat of the
 project can read it. When you begin a task, look for its subject: `hc memory search payment retry`. It names each record in
-one line, and `hc memory show m12` gives the whole text.
+one line, and `hc memory show m12` gives the whole text. The search takes the outermost project around your chat with all
+projects in it, and the personal memory if it is open to you. When your user asks about another project, name it with
+`--project`.
 
 Store what another chat needs and cannot see in the code, such as why something was decided, or what failed. Do not store
 the state of your work, or what the code or the history of Git tells already.
@@ -123,6 +125,8 @@ Circus keeps the tasks of each project and the steps of your work. They outlive 
 hc tasks ls                                  # the open tasks of your project
 hc tasks new "Fix the login" --priority high --description "..." --take
 hc tasks show                                # your task: its texts, steps and log. After a compaction Circus sends it to you
+hc tasks edit CIR-2 CIR-3 --milestone Beta --parent CIR-1   # several tasks at once
+hc tasks milestone new Beta --description "..." --date 2027-02-28
 hc todo add "Find the cause" "Fix it" "Test"
 hc todo start 1
 hc todo done 1
@@ -137,6 +141,8 @@ hc tasks done --verification "All tests pass"
   keeps their texts.
 - `hc tasks edit` replaces a text only with the version that you read, so nobody loses what another one wrote. With
   `--append` it adds to the text and needs no version.
+- A milestone is a goal of the project with a number of finished tasks: `hc tasks milestone ls`. A large task has parts,
+  each with `--parent`. A part without a milestone counts for the one of its parent. `none` takes a task out of both.
 - State holds only facts, such as the branch, what runs and what to clean up. It takes no line with `[ ]` or `[x]`: the
   steps are in `hc todo`.
 - `hc tasks import <project>` brings the tasks of a Linear project once, when the user asks for it. Work with them only
@@ -329,8 +335,10 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc memory search <words>`, `hc memory ls [catalog]`, `hc memory show <id>` | Finds and reads what agents and your user stored for later |
 | `hc memory add <name>`, `hc memory edit <id>` | Stores a decision, a fact or a lesson for all chats of your project, corrects or moves one |
 | `hc memory delete <id>`, `hc memory undo <id>`, `hc memory catalog <name>` | Deletes a record, takes the last change back, renames or describes a catalog |
+| `hc memory model [id]` | Shows the decision models that can pick the records for each message, or chooses one. Only when your user asks for it, because the messages go to its service |
 | `hc tasks ls`, `hc tasks search <words>`, `hc tasks show [number]` | Finds and reads tasks |
-| `hc tasks new <title>`, `hc tasks edit <number>`, `hc tasks note <number> <text>` | Makes and changes tasks |
+| `hc tasks new <title>`, `hc tasks edit <numbers...>`, `hc tasks note <number> <text>` | Makes and changes tasks |
+| `hc tasks milestone ls`, `hc tasks milestone show\|new\|edit\|rm <name>` | Finds, makes and changes the milestones of a project |
 | `hc tasks take <number>`, `hc tasks leave`, `hc tasks done`, `hc tasks cancel <reason>` | Begins and ends the work on a task |
 | `hc tasks import <project>`, `hc tasks restore <file>`, `hc tasks copy [on\|off\|now]` | Brings the tasks of a Linear project, or their texts from an earlier tool, or gives Linear a copy of yours |
 | `hc todo`, `hc todo add <texts>`, `hc todo start <step>`, `hc todo done <steps>`, `hc todo edit <step> <text>`, `hc todo rm <steps>`, `hc todo clear` | Shows and changes the steps of your work |

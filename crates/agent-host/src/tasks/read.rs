@@ -217,7 +217,7 @@ impl Tasks {
         let whole = match (&filter.project, filter.all) {
             (_, true) => None,
             (Some(name), _) => Some(reader.project(Some(name))?),
-            (None, _) => Some(reader.whole_of(&reader.project(None)?).to_owned()),
+            (None, _) => Some(reader.view.whole_of(&reader.project(None)?).to_owned()),
         };
         let words: Vec<_> =
             filter.words.iter().flat_map(|words| words.split_whitespace()).map(str::to_lowercase).collect();
@@ -246,7 +246,7 @@ impl Tasks {
             let mut hits = Vec::new();
             for stored in found {
                 let sees = access.entry(stored.place.project.clone()).or_insert_with_key(|project| {
-                    whole.as_ref().is_none_or(|whole| reader.is_part_of(project, whole)) && reader.can_see(project)
+                    whole.as_ref().is_none_or(|whole| reader.view.is_part_of(project, whole)) && reader.can_see(project)
                 });
                 if !*sees {
                     continue;
@@ -365,7 +365,7 @@ impl Stored {
             parts: tree.parts(&self.id).map(|parts| (parts.done, parts.all)),
             labels: serde_json::from_str(&self.labels)?,
             project: name,
-            shared_in: Some(reader.whole_of(project)).filter(|id| *id != NO_PROJECT).map(ToOwned::to_owned),
+            shared_in: Some(reader.view.whole_of(project)).filter(|id| *id != NO_PROJECT).map(ToOwned::to_owned),
             project_id: Some(project).filter(|id| *id != NO_PROJECT).map(ToOwned::to_owned),
             chat: self.chat.map(|chat| Holder {
                 name: reader.name_of(&chat),

@@ -54,7 +54,7 @@ const MEMORY: &str =
     "Circus keeps a memory that all chats of your user share: decisions with their reasons, facts and lessons. What you \
 store there stays when your chat ends.
 
-- `hc memory search payment retry` finds records about a subject. Search when you begin a task, before you store \
+- `hc memory search payment retry` finds records of your project about a subject. Search when you begin a task, before you store \
 something, and when you need a decision or a fact: a record is shorter and more certain than the history of a chat. \
 `hc memory show m12` shows a record whole.
 - `hc memory add` stores what another chat of your project needs and cannot see in the code, with its source. Correct a \

@@ -106,7 +106,7 @@ impl MilestoneBrief {
             finished: milestone.finished.clone(),
             project: project.and_then(|id| reader.view.name_of_project(id)).map(ToOwned::to_owned),
             project_id: project.map(ToOwned::to_owned),
-            shared_in: project.map(|project| reader.whole_of(project).to_owned()),
+            shared_in: project.map(|project| reader.view.whole_of(project).to_owned()),
             tasks: (tasks.done, tasks.all),
             working: tasks.working,
         }
@@ -132,8 +132,8 @@ impl Tree {
         if let Some(found) = find_milestone(&self.milestones, reader, &project, name) {
             return Ok(found);
         }
-        let whole = reader.whole_of(&project);
-        let inside = self.milestones.iter().filter(|milestone| reader.is_part_of(&milestone.project, whole));
+        let whole = reader.view.whole_of(&project);
+        let inside = self.milestones.iter().filter(|milestone| reader.view.is_part_of(&milestone.project, whole));
         let inside: Vec<_> = inside.collect();
         let mut found = inside.iter().filter(|milestone| milestone.id == name || is_same_name(&milestone.name, name));
         match (found.next(), found.next()) {
@@ -159,14 +159,14 @@ impl Tasks {
     pub fn milestones(&self, reader: &Reader, project: Option<&str>) -> Result<Vec<MilestoneBrief>> {
         self.settle()?;
         let own = reader.project(project)?;
-        let whole = if project.is_some() { own.as_str() } else { reader.whole_of(&own) };
+        let whole = if project.is_some() { own.as_str() } else { reader.view.whole_of(&own) };
         self.work.read(|database| {
             let mut tree = Tree::seen_by(reader, database)?.briefs(reader);
             // Tasks of an inner project can have those around it too.
             let around = reader.way_out(whole);
             tree.retain(|milestone| {
                 let project = milestone.project_id.as_deref().unwrap_or(NO_PROJECT);
-                around.contains(&project) || reader.is_part_of(project, whole)
+                around.contains(&project) || reader.view.is_part_of(project, whole)
             });
             Ok(tree)
         })
@@ -192,7 +192,7 @@ impl Tasks {
     ) -> Result<MilestoneBrief> {
         self.settle()?;
         let own = reader.project(project)?;
-        let project = if project.is_some() { own.as_str() } else { reader.whole_of(&own) };
+        let project = if project.is_some() { own.as_str() } else { reader.view.whole_of(&own) };
         let name = edit.name.as_deref().unwrap_or_default();
         self.work.change(&TASKS, |change| {
             let id = add(change, project, name)?;
@@ -241,7 +241,7 @@ impl Tasks {
             for (project, name) in missing(change, &reader)? {
                 // An earlier one of them can be for this name too.
                 if find_milestone(&milestones(change)?, &reader, &project, &name).is_none() {
-                    add(change, reader.whole_of(&project), &name)?;
+                    add(change, reader.view.whole_of(&project), &name)?;
                 }
             }
             Ok(())

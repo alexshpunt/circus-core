@@ -38,6 +38,12 @@ pub struct Settings {
     pub agents_read: Reads,
     /// Whether an agent of a chat without a project uses the personal memory. For the others, the project has the switch.
     pub personal_memory_without_project: bool,
+    /// Whether an agent gets records of the memory with each message, while there is a model for it. A chat can have its own
+    /// choice in the list.
+    pub memory_recall: bool,
+    /// Judges which records of the memory an agent gets with a message, see `decisions.mjs`. Without one it gets none,
+    /// because the messages and the records go to the service of the model.
+    pub memory_model: Option<String>,
     /// The options of a new session by the ID of the agent and of the option. One that is not here keeps the value of the
     /// agent. The model and the effort are not here, because the user chooses them for each chat.
     pub agent_options: BTreeMap<String, BTreeMap<String, Value>>,
@@ -53,6 +59,8 @@ impl Default for Settings {
             codemode_agents: Vec::new(),
             agents_read: Reads::All,
             personal_memory_without_project: true,
+            memory_recall: true,
+            memory_model: None,
             agent_options: BTreeMap::new(),
         }
     }

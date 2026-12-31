@@ -11,7 +11,7 @@ use std::{
     sync::Arc,
 };
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::{sync::Mutex, task::spawn_blocking};
@@ -24,10 +24,13 @@ use super::brought;
 use crate::{name::Name, summaries::SettingsFile};
 
 /// The script that runs the extensions, and what it shares with the built-in ones.
-const RUNNER: [(&str, &str); 3] = [
+const RUNNER: [(&str, &str); 6] = [
     ("extensions.mjs", include_str!("runner.mjs")),
     ("json-files.mjs", include_str!("json-files.mjs")),
     ("keys.mjs", include_str!("keys.mjs")),
+    ("decisions.mjs", include_str!("decisions.mjs")),
+    ("decisions-of-pi.mjs", include_str!("decisions-of-pi.mjs")),
+    ("line-process.mjs", include_str!("line-process.mjs")),
 ];
 /// In the home of the user, with a folder for each extension.
 const FOLDER: &str = ".circus/extensions";
@@ -42,6 +45,13 @@ const BUILT_IN: [(&str, &str); 9] = [
     ("routines", include_str!("built-in/routines/core.ts")),
     ("tasks", include_str!("built-in/tasks/core.ts")),
     ("websearch", include_str!("built-in/websearch/core.ts")),
+];
+/// More files of a built-in extension.
+const BESIDE: [(&str, &str, &str); 4] = [
+    ("memory", "judge.ts", include_str!("built-in/memory/judge.ts")),
+    ("memory", "local-files.ts", include_str!("built-in/memory/local-files.ts")),
+    ("memory", "local-model.mjs", include_str!("built-in/memory/local-model.mjs")),
+    ("memory", "recall.ts", include_str!("built-in/memory/recall.ts")),
 ];
 const NEEDS_NO_COMMAND: [&str; 2] = ["--help", "-h"];
 
@@ -176,6 +186,9 @@ impl Commands {
             fs::create_dir_all(&folder).with_context(context)?;
             fs::write(folder.join(MAIN), text).with_context(context)?;
         }
+        for (name, file, text) in BESIDE {
+            fs::write(built_in.join(name).join(file), text).with_context(context)?;
+        }
         let brought = folder.join(brought::FOLDER);
         Ok(Self { extensions, brought, built_in, settings, runner, reach, state: Mutex::default() })
     }
@@ -212,6 +225,17 @@ impl Commands {
             }
             Ok(outcome) => outcome,
             Err(end) => broken(command, suspect, end),
+        }
+    }
+
+    /// Asks a built-in extension for something that no command shows, such as `memory/judge`. Whoever drops this stops
+    /// the work on it.
+    pub async fn ask(&self, question: &str, params: &Value) -> Result<Value> {
+        let (Running { node, .. }, _) = self.ready().await.map_err(|end| anyhow!(end.message))?;
+        match node.question(question, params).await.map_err(|end| anyhow!(end.message))? {
+            Outcome::Done { json, .. } => Ok(json),
+            Outcome::Failed { message, .. } => bail!(message),
+            other => bail!("{question} has the answer {other:?}"),
         }
     }
 
