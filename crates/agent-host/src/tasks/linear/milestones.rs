@@ -205,10 +205,16 @@ pub(super) fn place(change: &mut Change, reader: &Reader, issue: &Issue, task: &
             touch_in_step(change, &parent)?;
         }
     }
-    let here = of_task(change, reader, &links(change)?, task)?;
+    let own = of_task(change, reader, &links(change)?, task)?;
     // The place here counts as sent only where Linear has the same one.
     let same = |here: Option<String>, there: &Option<String>| here.filter(|here| Some(here) == there.as_ref());
-    let here = Place { parent: same(here.parent, &there.parent), milestone: same(here.milestone, &there.milestone) };
+    let here = Place {
+        parent: same(own.parent.clone(), &there.parent),
+        milestone: same(own.milestone.clone(), &there.milestone),
+    };
+    if here != own {
+        change.execute("UPDATE task_linear SET sent = 0 WHERE id = ?", [task])?;
+    }
     known.placed = Some(Placed { here, there });
     change.execute("UPDATE task_linear SET known = ? WHERE id = ?", [&serde_json::to_string(&known)?, task])?;
     Ok(is_new)

@@ -570,6 +570,7 @@ async fn a_project_from_before_the_milestones_gets_its_parents_once_and_linear_n
     work.execute_batch(
         "INSERT OR IGNORE INTO task_links SELECT id, 'related', parent FROM tasks WHERE parent IS NOT NULL;
         UPDATE tasks SET parent = NULL; DELETE FROM task_milestones;
+        UPDATE tasks SET milestone = 'Opening' WHERE number = 'SHO-3';
         UPDATE task_linear SET known = json_remove(known, '$.placed');",
     )
     .unwrap();
@@ -600,7 +601,9 @@ async fn a_project_from_before_the_milestones_gets_its_parents_once_and_linear_n
         (&json!("SHO-2"), &before)
     );
     circus.tasks.clone().copy_changes(false).await.unwrap();
-    assert!(circus.sent().is_empty(), "Linear knows all of this");
+    let sent: Vec<_> = circus.sent().iter().map(|request| request["variables"].clone()).collect();
+    let milestone = json!({ "id": "issue-3", "fields": { "projectMilestoneId": "opening" } });
+    assert_eq!(sent, [milestone], "Linear knows all the rest");
 }
 
 #[tokio::test]
