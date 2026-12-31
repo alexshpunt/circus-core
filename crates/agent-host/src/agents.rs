@@ -19,6 +19,7 @@ use crate::{
     process::{Environment, agent_environment},
     programs::Programs,
     routines::Routines,
+    tasks::Tasks,
 };
 
 /// The protocol that the process of the agent speaks.
@@ -94,6 +95,9 @@ pub struct AgentSpec {
     /// Bring the results of the routines to the clowns.
     #[serde(skip)]
     pub routines: Option<Arc<Routines>>,
+    /// An agent gets its task again after a compaction.
+    #[serde(skip)]
+    pub tasks: Option<Arc<Tasks>>,
     /// The interface learns only whether the agent can work with it.
     #[serde(serialize_with = "is_there")]
     pub codemode: Option<Codemode>,
@@ -119,6 +123,7 @@ impl AgentSpec {
             programs: None,
             clowns: None,
             routines: None,
+            tasks: None,
             codemode: None,
         }
     }
@@ -178,6 +183,10 @@ impl AgentSpec {
 
     pub fn with_routines(self, routines: Arc<Routines>) -> Self {
         Self { routines: Some(routines), ..self }
+    }
+
+    pub fn with_tasks(self, tasks: Arc<Tasks>) -> Self {
+        Self { tasks: Some(tasks), ..self }
     }
 
     /// What the agent has to know if this session is one of a clown, see [`Clowns::instructions`].

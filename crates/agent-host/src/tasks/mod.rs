@@ -1,6 +1,7 @@
 //! The tasks that the agents keep, each with its steps and its memory. `hc tasks` and `hc todo` ask here. An agent
 //! works on one task at most, and a task has one agent at most. When its agent is gone, the task becomes free by itself.
 
+mod again;
 mod change;
 mod holder;
 mod linear;
@@ -13,7 +14,7 @@ mod words;
 use std::{
     collections::HashMap,
     error::Error,
-    fmt::{self, Display, Formatter},
+    fmt::{self, Debug, Display, Formatter},
     sync::Arc,
 };
 
@@ -29,7 +30,7 @@ pub use self::{
     linear::{CopyChange, CopyState, Imported, Linear},
     read::{Filter, Found, Full, Own},
     restore::{Earlier, Restored},
-    steps::StepsChange,
+    steps::{StepState, StepsChange},
     words::extension,
 };
 use crate::{
@@ -171,6 +172,12 @@ pub struct Tasks {
     keepers: Option<Keepers>,
     clowns: Arc<Clowns>,
     linear: Linear,
+}
+
+impl Debug for Tasks {
+    fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
+        formatter.debug_struct("Tasks").finish_non_exhaustive()
+    }
 }
 
 /// Who asks, and what this one can see.

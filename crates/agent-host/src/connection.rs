@@ -1,5 +1,6 @@
 //! One running agent as the interface sees it: the ACP v2 handshake and the messages in both directions.
 
+mod compactions;
 mod prompts;
 
 use std::{
@@ -21,6 +22,7 @@ use uuid::Uuid;
 use crate::{
     acp::{self, AcpAgent},
     agents::{AgentSpec, Protocol},
+    asides,
     convert::{
         DELIVERY, LETTER, WITHDRAW,
         meta::{FROM_CORE, add_meta},
@@ -37,6 +39,7 @@ use crate::{
     summaries::{self, SettingsFile},
     waiting::waiting,
 };
+use compactions::Compactions;
 use prompts::Prompts;
 
 const PROTOCOL_VERSION: u64 = 2;
@@ -68,6 +71,7 @@ pub struct Connection {
     /// The sessions that open right now, by the ID of the request.
     resumes: Mutex<HashMap<String, String>>,
     prompts: Prompts,
+    compactions: Compactions,
 }
 
 /// What stands on the other side of the connection and speaks ACP v2.
@@ -158,6 +162,7 @@ impl Connection {
             own_requests: Mutex::default(),
             resumes: Mutex::default(),
             prompts: Prompts::default(),
+            compactions: Compactions::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
         // A thread of its own, because the history waits for the disk after each message.
@@ -216,6 +221,7 @@ impl Connection {
         if let Some(routines) = &self.agent.routines {
             routines.add_results(&self.agent.id, &mut message);
         }
+        self.add_task(&mut message);
         match &self.peer {
             Peer::Acp(agent) => agent.receive(message, cause),
             Peer::Pi(pi) => pi.receive(message, cause),
@@ -369,8 +375,9 @@ impl Connection {
             match told {
                 Told::Message(Converted { mut message, cause, is_past }) => {
                     self.offer_outbox(&mut message);
+                    asides::hide(&mut message);
                     if let Some(routines) = &self.agent.routines
-                        && let Err(error) = routines.hear(&self.agent.id, &mut message)
+                        && let Err(error) = routines.hear(&self.agent.id, &message)
                     {
                         self.log.note(format!("A clown gets the results of its routines again: {error:#}"));
                     }
@@ -393,6 +400,7 @@ impl Connection {
                 }
                 Told::SessionEnded(session) => {
                     self.recorder.session_ended(&session);
+                    self.compactions.forget(&session);
                     let mut outbox = self.outbox();
                     let steps = outbox.ended(&session);
                     self.perform(outbox.in_turn(steps));
@@ -458,7 +466,8 @@ impl Connection {
         self.learn_models(&message["result"]["configOptions"]);
         let Some(messages) = self.recorder.take(&message) else {
             self.look_at_prompt(&message);
-            return self.deliver(message, cause);
+            self.deliver(message.clone(), cause);
+            return self.hear_compactions(&message);
         };
         if messages.is_empty() {
             // The interface gets this update later, as a part of its item.
@@ -535,11 +544,14 @@ impl Connection {
 
         let message = entry.message.expect("the entry was made with a message");
         let answers = message.get("method").is_none();
-        if answers
-            && let Some(session) = self.resumes().remove(&message["id"].to_string())
-            && let Some(keepers) = &self.agent.keepers
-        {
-            keepers.opened(session, message.get("result").is_some());
+        if answers && let Some(session) = self.resumes().remove(&message["id"].to_string()) {
+            let is_open = message.get("result").is_some();
+            if is_open {
+                self.look_for_compaction(&session);
+            }
+            if let Some(keepers) = &self.agent.keepers {
+                keepers.opened(session, is_open);
+            }
         }
         let asked = message["id"].as_str().filter(|_| answers).and_then(|id| self.own_requests().remove(id));
         if let Some(asked) = asked {

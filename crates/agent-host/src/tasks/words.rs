@@ -8,7 +8,7 @@ const NAME: &str = "tasks";
 const LINES: [&str; 5] = [
     "Circus keeps the tasks of the project and the steps of your work. They stay when your context is compacted, your chat starts again or another agent goes on.",
     "",
-    "- After a compaction or a new start of your chat, run `hc tasks show` before you go on. It shows the task that you work on, its State and its open steps.",
+    "- After a compaction, Circus gives you your task again by itself: its description, its State and its open steps. After a new start of your chat, run `hc tasks show` before you go on.",
     "- For work with several steps, keep them with `hc todo`: the user sees them in the chat. Use it in place of a plan tool of your own. `hc todo --help` has the commands.",
     "- `hc tasks` finds, makes, takes and finishes tasks. While you work on one, keep its State up to date, so that you or the next agent can go on from there. If the project keeps its tasks in another place, such as Linear, follow the rules of the project. Before the first use, run `hc tasks --help`.",
 ];

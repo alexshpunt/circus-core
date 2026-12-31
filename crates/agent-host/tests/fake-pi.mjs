@@ -12,6 +12,7 @@
 // A compaction by itself keeps what follows from the last message on.
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
+// It fails to compact with the instructions "fail", and it only queues its task from Circus.
 // With the file "crashes-in-fork" in its folder, a Pi that makes a fork ends with an error.
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -87,12 +88,13 @@ const compact = (archives) => {
   print({ type: "compaction_end", reason: "threshold", result: facts, aborted: false, willRetry: false });
 };
 
-async function compactSlowly() {
+async function compactSlowly(fails) {
   compacts = true;
   print({ type: "compaction_start", reason: "manual" });
   await wait(100);
   compacts = false;
-  print({ type: "compaction_end", reason: "manual", result: { summary: "Went" }, aborted: false, willRetry: false });
+  const end = fails ? { errorMessage: "No model" } : { result: { summary: "Went" } };
+  print({ type: "compaction_end", reason: "manual", ...end, aborted: false, willRetry: false });
 }
 
 async function settleSlowly() {
@@ -217,7 +219,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   // It offers this option and does not take it.
   if (type === "set_follow_up_mode") return print({ type: "response", id, command: type, success: false, error: "Not now" });
   if (type === "prompt" && compacts) return print({ type: "response", id, command: type, success: false, error: "Pi compacts" });
-  if (type === "compact") return compactSlowly().then(() => respond({ summary: "Went" }));
+  if (type === "compact") return compactSlowly(rest.customInstructions === "fail").then(() => respond({ summary: "Went" }));
+  if (type === "prompt" && rest.message.startsWith('<hc from="Task">')) return respond({ disposition: "queued" });
   if (type === "prompt" && rest.message === "without login") {
     const error = "No API key found for the selected model.\n\nUse /login to log into a provider via OAuth or API key.";
     return print({ type: "response", id, command: type, success: false, error });

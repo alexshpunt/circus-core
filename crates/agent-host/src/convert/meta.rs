@@ -44,6 +44,9 @@ pub const TOKENS_BEFORE: &str = "app.circus/tokensBefore";
 /// The ID of the first message or call that a compaction kept. It can come after the end of the compaction.
 pub const FIRST_KEPT: &str = "app.circus/firstKept";
 
+/// The task that a message of the user brought to the model after a compaction, as text.
+pub const TASK_AGAIN: &str = "app.circus/taskAgain";
+
 /// Adds one of our own fields to an update.
 pub fn add_meta(update: &mut Value, key: &str, value: &Value) {
     if value.is_null() {

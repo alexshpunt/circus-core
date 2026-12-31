@@ -124,7 +124,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     tokio::spawn(tasks.clone().follow());
     tokio::spawn(tasks.clone().follow_linear());
     let host = Arc::new(Host::new(
-        known_agents(Some(keepers.clone())).into_iter().map(extend).collect(),
+        known_agents(Some(keepers.clone())).into_iter().map(|agent| extend(agent).with_tasks(tasks.clone())).collect(),
         extensions,
         journal.clone(),
         Arc::new(Schema::pinned()),
