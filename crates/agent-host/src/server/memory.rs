@@ -438,7 +438,13 @@ impl Shared {
     fn leave_former_parts(&self, folder: &Path) -> Result<()> {
         let view = self.chats.reader(None)?.view;
         let file = folder.join(format!("former-personal-memory-{}.md", Timestamp::now().as_second()));
-        self.memory.leave_former_parts(|chat| view.project_of(chat).map(|(id, _)| id.to_owned()), &file)
+        let project_of = |chat: &Chat| {
+            let (id, _) = view.project_of(chat)?;
+            // The user can have removed a private project between the chat and this one.
+            let is_as_open = view.chat(&Caller::Unknown, chat) == view.project(&Caller::Unknown, id);
+            is_as_open.then(|| id.to_owned())
+        };
+        self.memory.leave_former_parts(project_of, &file)
     }
 
     /// Whether the user wants records with the messages of this chat.
