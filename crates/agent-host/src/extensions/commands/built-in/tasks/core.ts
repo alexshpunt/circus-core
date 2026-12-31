@@ -290,7 +290,7 @@ export default function tasks(core: Core) {
     run: (_, context) => todo(context),
   });
   core.addCommand<{ texts: string[]; after?: string }>("todo add <texts...>", {
-    description: "Add steps, one for each text",
+    description: "Add steps, one for each text. If all steps are done, the new ones replace them",
     options: { after: { value: "STEP", description: "Put them behind this step, or behind 0 (default: at the end)" } },
     run: ({ texts, after }, context) =>
       todo(context, { do: "add", texts, after: after === undefined ? undefined : toCount(after) }),
@@ -317,6 +317,11 @@ export default function tasks(core: Core) {
     description: "Remove steps. The numbers of the later ones change",
     options: {},
     run: ({ steps }, context) => todo(context, { do: "remove", steps: steps.map(toCount) }),
+  });
+  core.addCommand("todo clear", {
+    description: "Remove all finished steps. The log of your task keeps their texts",
+    options: {},
+    run: (_, context) => todo(context, { do: "clear" }),
   });
 }
 
