@@ -148,7 +148,7 @@ With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent 
 | Agent | How it gets the tool | How it loses its own tools |
 | --- | --- | --- |
 | Claude Code | `mcpServers` of the request that opens the session | `disallowedTools` in the same request |
-| Codex | `mcpServers` of the same request | `features` and a [list of models](./src/codemode/codex.rs) without `apply_patch`, both in the variable `CODEX_CONFIG` |
+| Codex | codemode runs the scripts of its own script tool, `exec` | codemode starts Codex with settings for this |
 | OpenCode | the variable `OPENCODE_CONFIG_CONTENT` | a [plugin](./src/codemode/opencode.js) in the same variable |
 
 - [codemode](./src/codemode/mod.rs) makes these additions. Settings of the user in the same variables stay.
@@ -157,6 +157,8 @@ With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent 
 - The program tells the chat about each edit and command with [`POST /calls`](#requests). The variable `CODEMODE_CALLS_SOCKET` has the socket.
 - **The MCP servers** in the settings of an agent stay, except those that [scripts have](#mcp-servers-for-the-scripts).
 - **The own tools of OpenCode** that have no counterpart in codemode, such as `webfetch` and `generate_image`, are functions of a script: `tools.opencode.webfetch(...)`. The plugin offers them as an [MCP server](./src/codemode/opencode-tools.js) inside the process of OpenCode and gives its address to the codemode program in the variable `CODEMODE_AGENT_SERVER`. The model does not have them. If the server does not start, `webfetch` and `websearch` stay with the model.
+- **Codex has a script tool of its own**, and codemode runs its scripts, so the model does not have two script tools. The variable `CODEX_PATH` names a [launcher](./src/codemode/codex.rs) that starts `codemode codex` in place of Codex. This program starts the real Codex, whose command is in `CODEMODE_CODEX`. A script then has the functions of codemode and also the tools of Codex, such as `tools.web__run(...)`.
+- **This way of Codex is under development**, so `codemode check-codex` tries it before each start with a stand-in for the model. It takes some seconds, but only once for each version of Codex. If it fails, the log of the agent has the reason, and Codex gets the tool as Claude Code does, with `mcpServers`. It then loses its own tools by `features` and a list of models without `apply_patch`, both in the variable `CODEX_CONFIG`. The [scenarios](./scenarios/codex-tools.mjs) cover both ways.
 - **After the end of a script**, a new error in a file and the end of a background command wake the agent with [`POST /notices`](#requests). If the host does not take the notice, the result of the next script has it.
 - After an update of an agent, run [its scenarios](./scenarios/codemode.mjs) with codemode, `run.mjs claude codemode`: new names of tools or settings could give the agent its own tools back, or leave it without any.
 - The program is only for Linux. On Windows without WSL, `codemode` of `GET /agents` is `false` for all agents.
@@ -629,6 +631,7 @@ The [MCP servers for the scripts](#mcp-servers-for-the-scripts) have scenarios o
 node crates/agent-host/scenarios/mcp.mjs          # the list, a login and a restart, without an agent
 node crates/agent-host/scenarios/mcp-copies.mjs   # the tools that each agent gives to its model, without a real model
 node crates/agent-host/scenarios/opencode-tools.mjs   # the own tools of OpenCode in a script, without a real model
+node crates/agent-host/scenarios/codex-tools.mjs      # the scripts of Codex on the engine of codemode, without a real model
 node crates/agent-host/scenarios/mcp-agents.mjs   # two real agents with one login, costs a few short turns
 ```
 
