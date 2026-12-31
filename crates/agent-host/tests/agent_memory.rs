@@ -38,7 +38,10 @@ const MODELS: &str = "
       core.answer('try', ({ model }) => { if (model !== 'good') throw new Error('no such model'); });
       core.answer('models', () => ({ models: [] }));
       core.answer('prepare', () => {});
-      core.answer('meanings', ({ texts }) => ({ vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) }));
+      core.answer('meanings', ({ texts }, signal) => {
+        if (texts[0].includes('heavy')) return until(signal);
+        return { vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) };
+      });
       core.answer('judge', ({ message, reply, records }, signal) => {
         if (message.includes('slow')) return until(signal);
         if (message.includes('broken')) throw Object.assign(new Error('the service is down'), { kind: 'service_failed' });
@@ -777,9 +780,9 @@ async fn a_message_reaches_the_agent_in_its_turn_also_when_the_search_fails_or_t
     let failed = core.recalls().into_iter().filter(|recall| !recall["failed"].is_null()).count();
     assert_eq!(failed, 1, "the message waited for the time limit of the search and not for the stop");
 
-    core.say("The slow shop without a stop").await;
-    let count = got.len() + 1;
-    assert_eq!(core.prompts(count).await.pop().unwrap(), "The slow shop without a stop");
+    // The words alone would find the record.
+    core.say("The heavy shop").await;
+    assert_eq!(core.prompts(got.len() + 1).await.pop().unwrap(), "The heavy shop");
     assert!(core.recalls().contains(&json!({ "failed": "the search took longer than 5 s" })));
     core.stop().await;
 }

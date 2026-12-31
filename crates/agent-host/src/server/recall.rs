@@ -35,8 +35,6 @@ const EXTENSION: &str = "memory";
 const ENTRY: &str = "memory_recall";
 /// The user waits for the answer meanwhile.
 const LIMIT: Duration = Duration::from_secs(5);
-/// The words are found without the meaning, so it gets only a part of the time.
-const MEANING_LIMIT: Duration = Duration::from_secs(2);
 const CANDIDATES: usize = 100;
 /// The beginning of a long message tells what it is about, and the end of a long answer is the nearest to the message.
 const MAX_MESSAGE_CHARS: usize = 8000;
@@ -155,7 +153,7 @@ impl Recaller {
         let shared = self.shared().context("the host ends")?;
         let model = self.model().context("no decision model is chosen")?;
         let message = start_of(&message, MAX_MESSAGE_CHARS).to_owned();
-        let meaning = self.meaning_of(&message).await;
+        let meaning = self.meaning_of(&message).await?;
         let words = message.clone();
         let candidates = waiting(move || shared.candidates(&chat, &words, meaning.as_ref(), CANDIDATES)).await?;
         if candidates.is_empty() {
@@ -174,23 +172,14 @@ impl Recaller {
         Ok(records.into_iter().filter_map(find).collect())
     }
 
-    /// Without it, the words alone find the candidates.
-    async fn meaning_of(&self, message: &str) -> Option<Meaning> {
+    /// Until the local model is there, the words alone find the candidates. After that its failure fails the search, because
+    /// the user must see that the agent got less.
+    async fn meaning_of(&self, message: &str) -> Result<Option<Meaning>> {
         if !self.knows_meanings.load(Relaxed) {
-            return None;
+            return Ok(None);
         }
-        let asked = json!({ "texts": [message], "isMessage": true });
-        match timeout(MEANING_LIMIT, self.meanings(&asked)).await {
-            Ok(Ok(mut meanings)) => meanings.pop(),
-            Ok(Err(error)) => {
-                println!("The memory searches only by words: {error:#}");
-                None
-            }
-            Err(_) => {
-                println!("The memory searches only by words: the local model is slow");
-                None
-            }
-        }
+        let mut meanings = self.meanings(&json!({ "texts": [message], "isMessage": true })).await?;
+        Ok(meanings.pop())
     }
 
     async fn meanings(&self, asked: &Value) -> Result<Vec<Meaning>> {
