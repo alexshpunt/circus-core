@@ -261,6 +261,22 @@ Options:
   --help  Print help
 ```
 
+## hc clowns new
+
+```text
+Make a clown in your project: a permanent agent with a chat, a name and a home of its own. It works in the folder of the project and begins with its task at once. Make one only if your user asks for it
+
+Usage: hc clowns new [OPTIONS] <name> <task>
+
+Options:
+  --project <NAME>  Another project than yours
+  --agent <AGENT>   Which agent plays it, such as claude (default: yours)
+  --model <MODEL>   Another model than the usual one
+  --level <LEVEL>   Another reasoning level than the usual one
+  --json            JSON output even in a terminal
+  --help            Print help
+```
+
 ## hc codemode
 
 ```text
