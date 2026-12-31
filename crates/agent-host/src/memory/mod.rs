@@ -1,5 +1,5 @@
-//! What the agents know, for all their chats. A record is in a catalog, and a catalog belongs to a project or to the
-//! personal part of the user. Every change keeps the version before it, so the user can undo what an agent did.
+//! What the agents know, for all their chats. A record is in a catalog, and a catalog belongs to a project, to the
+//! personal part of the user or to a clown. Every change keeps the version before it, so the user can undo what an agent did.
 //!
 //! Who can read and write what is decided by the caller, see [Rights].
 
@@ -34,8 +34,16 @@ pub struct Memory {
     work: Arc<Work>,
 }
 
-/// The row of a project in the list, or nothing for the personal part.
-pub type Place = Option<String>;
+/// The part of the memory that a catalog belongs to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Personal,
+    /// By its row in the list.
+    Project(String),
+    /// What this clown stores for itself. Only this clown and the user read it, because the clown can have seen private
+    /// projects.
+    Clown(String),
+}
 
 /// Which places the caller can use.
 pub struct Rights<'a> {
@@ -73,7 +81,8 @@ pub enum What {
 #[derive(Clone, Debug, Serialize)]
 pub struct Catalog {
     pub id: String,
-    pub project: Place,
+    #[serde(skip)]
+    pub place: Place,
     pub name: String,
     pub description: String,
 }
@@ -98,7 +107,8 @@ pub struct Record {
     /// The agents name the record by it, such as `m12`.
     pub number: i64,
     pub version: i64,
-    pub project: Place,
+    #[serde(skip)]
+    pub place: Place,
     #[serde(flatten)]
     pub content: Content,
     /// The chat that stored it first. Nothing if it was the user.
@@ -222,7 +232,7 @@ impl Memory {
                 number: tables::next_number(change)?,
                 id,
                 version,
-                project: place.clone(),
+                place: place.clone(),
                 content,
                 from: by.cloned(),
                 added: Timestamp::now(),
@@ -248,7 +258,7 @@ impl Memory {
                 return Err(Refused(format!("m{} is deleted. Undo that first", target.number)).into());
             }
             record.version = change.replace("memory_records", &record.id, target.version)?;
-            let place = to.unwrap_or(&record.project).clone();
+            let place = to.unwrap_or(&record.place).clone();
             if !(rights.writes)(&place) {
                 return Err(Refused::closed(&place).into());
             }
@@ -274,7 +284,7 @@ impl Memory {
             refuse_twin(change, Some(&record), &content)?;
             let targets = links::targets(change, Some(&record), &content.text, rights)?;
             let is_only_moved = Content { catalog: old.catalog.clone(), ..content.clone() } == old;
-            (record.project, record.content) = (place, content);
+            (record.place, record.content) = (place, content);
             keep(change, &record, if is_only_moved { What::Moved } else { What::Corrected }, by, &targets)?;
             Ok(record)
         })
@@ -301,13 +311,13 @@ impl Memory {
             record.version = change.replace("memory_records", &record.id, target.version)?;
             match tables::version_before(change, &record.id, target.version)? {
                 Some(content) => {
-                    record.project = tables::catalog(change, &content.catalog)?.project;
+                    record.place = tables::catalog(change, &content.catalog)?.place;
                     record.content = content;
                 }
                 None => record.content.is_deleted = true,
             }
-            if !(rights.writes)(&record.project) {
-                return Err(Refused::closed(&record.project).into());
+            if !(rights.writes)(&record.place) {
+                return Err(Refused::closed(&record.place).into());
             }
             // It had these links before, so they need no check.
             let targets = links::known(change, &record.content.text)?;
@@ -350,8 +360,8 @@ impl Memory {
 impl Refused {
     fn closed(place: &Place) -> Self {
         Self(match place {
-            Some(_) => "You can write only to the memory of your own project".to_owned(),
-            None => PERSONAL_CLOSED.to_owned(),
+            Place::Project(_) | Place::Clown(_) => "You can write only to the memory of your own project".to_owned(),
+            Place::Personal => PERSONAL_CLOSED.to_owned(),
         })
     }
 
@@ -431,9 +441,9 @@ fn open_catalog(change: &mut Change, place: &Place, name: &str, about: Option<&s
 }
 
 fn writable(database: &Connection, rights: &Rights, number: i64) -> Result<Record> {
-    let record = tables::record(database, number)?.filter(|record| (rights.reads)(&record.project));
+    let record = tables::record(database, number)?.filter(|record| (rights.reads)(&record.place));
     let record = record.ok_or_else(|| Refused::missing(number))?;
-    if (rights.writes)(&record.project) { Ok(record) } else { Err(Refused::closed(&record.project).into()) }
+    if (rights.writes)(&record.place) { Ok(record) } else { Err(Refused::closed(&record.place).into()) }
 }
 
 /// Two chats often learn the same. An undo can make a twin, and that one can still change all but its name and place.

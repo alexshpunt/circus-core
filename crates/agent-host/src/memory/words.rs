@@ -58,7 +58,7 @@ pub fn search(
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         let record = tables::record(database, row.get(0)?)?;
-        found.extend(record.filter(|record| reads(&record.project)));
+        found.extend(record.filter(|record| reads(&record.place)));
         if found.len() == limit {
             break;
         }

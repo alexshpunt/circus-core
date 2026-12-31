@@ -14,7 +14,8 @@ use crate::{
 
 pub const MEMORY: Topic = Topic {
     name: "memory",
-    steps: &["
+    steps: &[
+        "
         CREATE TABLE memory_catalogs (
             id TEXT PRIMARY KEY,
             version INTEGER NOT NULL,
@@ -58,7 +59,9 @@ pub const MEMORY: Topic = Topic {
         CREATE TABLE memory_links (source TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (source, target)) STRICT;
         CREATE INDEX memory_links_to ON memory_links (target);
         CREATE VIRTUAL TABLE memory_words USING fts5 (name, summary, text);
-    "],
+    ",
+        "ALTER TABLE memory_catalogs ADD COLUMN clown TEXT;",
+    ],
 };
 
 const CONTENT: &str = "catalog, name, summary, kind, date, text, is_deleted";
@@ -88,19 +91,23 @@ fn content(row: &Row) -> rusqlite::Result<Content> {
     })
 }
 
+/// The catalog of a clown has the ID of the clown as its project too. An older host knows only projects, so it takes the
+/// catalog for one of an unknown project and shows it to no agent.
+fn place(row: &Row) -> rusqlite::Result<Place> {
+    let clown: Option<String> = row.get("clown")?;
+    let project: Option<String> = row.get("project")?;
+    Ok(clown.map(Place::Clown).or(project.map(Place::Project)).unwrap_or(Place::Personal))
+}
+
 fn to_catalog(row: &Row) -> rusqlite::Result<Catalog> {
-    Ok(Catalog {
-        id: row.get("id")?,
-        project: row.get("project")?,
-        name: row.get("name")?,
-        description: row.get("description")?,
-    })
+    Ok(Catalog { id: row.get("id")?, place: place(row)?, name: row.get("name")?, description: row.get("description")? })
 }
 
 /// `rest` selects the records and orders them.
 pub fn records(database: &Connection, rest: &str, values: impl Params) -> Result<Vec<Record>> {
     let find = format!(
-        "SELECT *, (SELECT project FROM memory_catalogs WHERE memory_catalogs.id = catalog) AS project
+        "SELECT *, (SELECT project FROM memory_catalogs WHERE memory_catalogs.id = catalog) AS project,
+                (SELECT clown FROM memory_catalogs WHERE memory_catalogs.id = catalog) AS clown
             FROM memory_records WHERE {rest}"
     );
     let mut find = database.prepare_cached(&find)?;
@@ -109,7 +116,7 @@ pub fn records(database: &Connection, rest: &str, values: impl Params) -> Result
             id: row.get("id")?,
             number: row.get("number")?,
             version: row.get("version")?,
-            project: row.get("project")?,
+            place: place(row)?,
             content: content(row)?,
             from: chat(row)?,
             added: parsed(row, "added")?,
@@ -218,7 +225,7 @@ fn catalogs(database: &Connection) -> Result<Vec<Catalog>> {
 pub fn catalog_with(database: &Connection, place: &Place, name: &str) -> Result<Option<Catalog>> {
     let name = name.trim().to_lowercase();
     let mut all = catalogs(database)?.into_iter();
-    Ok(all.find(|catalog| catalog.project == *place && catalog.name.to_lowercase() == name))
+    Ok(all.find(|catalog| catalog.place == *place && catalog.name.to_lowercase() == name))
 }
 
 pub fn filled_catalogs(database: &Connection) -> Result<Vec<(Catalog, i64)>> {
@@ -238,15 +245,20 @@ pub fn has_records(database: &Connection, catalog: &str) -> Result<bool> {
 
 pub fn catalog_names(database: &Connection, place: &Place) -> Result<Vec<String>> {
     let all = filled_catalogs(database)?.into_iter();
-    Ok(all.filter(|(catalog, _)| catalog.project == *place).map(|(catalog, _)| catalog.name).collect())
+    Ok(all.filter(|(catalog, _)| catalog.place == *place).map(|(catalog, _)| catalog.name).collect())
 }
 
 pub fn add_catalog(change: &mut Change, place: &Place, name: String, description: String) -> Result<Catalog> {
     let New { id, version } = change.add();
-    let catalog = Catalog { id, project: place.clone(), name, description };
+    let (project, clown) = match place {
+        Place::Personal => (None, None),
+        Place::Project(id) => (Some(id), None),
+        Place::Clown(id) => (Some(id), Some(id)),
+    };
+    let catalog = Catalog { id, place: place.clone(), name, description };
     change.execute(
-        "INSERT INTO memory_catalogs (id, version, project, name, description) VALUES (?, ?, ?, ?, ?)",
-        params![catalog.id, version, catalog.project, catalog.name, catalog.description],
+        "INSERT INTO memory_catalogs (id, version, project, clown, name, description) VALUES (?, ?, ?, ?, ?, ?)",
+        params![catalog.id, version, project, clown, catalog.name, catalog.description],
     )?;
     Ok(catalog)
 }

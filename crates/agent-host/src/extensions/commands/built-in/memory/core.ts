@@ -149,7 +149,12 @@ export default function memory(core: Core) {
       version: { value: "N", description: "Required: the version that you read" },
       name: { value: "TEXT", description: "Another name" },
       ...CONTENT,
-      to: { value: "PLACE", description: "Move it to the personal memory or to your own project: personal or project" },
+      to: {
+        value: "PLACE",
+        description:
+          "Move it to the personal memory or to your own project: personal or project. " +
+          "A clown has a part of its own in place of the project",
+      },
     },
     async run({ id, version, name, to, ...content }, context) {
       if (to !== undefined && to !== "personal" && to !== "project") {
@@ -254,7 +259,7 @@ function listCatalogs(catalogs: Catalog[]): string {
   if (!catalogs.length) return "There are no records that you can read.";
   const projects = [...Map.groupBy(catalogs, ({ project }) => project)].map(([project, catalogs]) =>
     [
-      `${project}${catalogs[0].is_own ? " (your own)" : ""}`,
+      `${project}${catalogs[0].is_own && project !== "own" ? " (your own)" : ""}`,
       ...catalogs.map(({ name, description, records }) => `- ${name} (${records}): ${description}`),
     ].join("\n"),
   );

@@ -24,7 +24,7 @@ pub fn targets(database: &Connection, own: Option<&Record>, text: &str, rights: 
     let old = own.map(|own| numbers(&own.content.text)).unwrap_or_default();
     for number in numbers(text).difference(&old) {
         let target = tables::record(database, *number)?;
-        if !target.is_some_and(|target| !target.content.is_deleted && (rights.reads)(&target.project)) {
+        if !target.is_some_and(|target| !target.content.is_deleted && (rights.reads)(&target.place)) {
             return Err(Refused(format!("The text links to m{number}. {}", Refused::missing(*number))).into());
         }
     }
