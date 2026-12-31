@@ -15,7 +15,7 @@ use futures_util::{FutureExt, future::BoxFuture};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{
-    sync::Notify,
+    sync::{Notify, watch},
     time::{sleep, timeout},
 };
 
@@ -136,7 +136,7 @@ impl Recaller {
         self.changed.notify_one();
     }
 
-    /// A record or the settings changed.
+    /// A record changed.
     pub(super) fn look(&self) {
         self.changed.notify_one();
     }
@@ -210,17 +210,17 @@ impl Recaller {
 
     /// Gives each record its vector, while the user has a decision model. The first time, this brings the local model to
     /// the machine.
-    pub async fn keep_meanings(self: Arc<Self>) {
+    pub async fn keep_meanings(self: Arc<Self>, mut settings: watch::Receiver<Settings>) {
         loop {
-            match self.add_meanings().await {
-                Ok(()) => self.changed.notified().await,
-                Err(error) => {
-                    println!("The memory does not know the meaning of new records: {error:#}");
-                    tokio::select! {
-                        () = self.changed.notified() => {}
-                        () = sleep(TRY_AGAIN) => {}
-                    }
-                }
+            let added = self.add_meanings().await;
+            if let Err(error) = &added {
+                println!("The memory does not know the meaning of new records: {error:#}");
+            }
+            tokio::select! {
+                () = self.changed.notified() => {}
+                // The user can choose a model or turn the memory on again.
+                Ok(()) = settings.changed() => {}
+                () = sleep(TRY_AGAIN), if added.is_err() => {}
             }
         }
     }
@@ -264,9 +264,7 @@ impl Recaller {
         }
         let shared = self.shared().context("the host ends")?;
         let settings = shared.settings();
-        settings.set(Settings { memory_model: model, ..settings.get() })?;
-        self.look();
-        Ok(())
+        settings.set(Settings { memory_model: model, ..settings.get() })
     }
 
     pub(super) async fn set_key(&self, service: &str, key: Option<&str>) -> Result<()> {

@@ -105,6 +105,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let reach = Reach { core: core.to_owned(), host: socket.to_owned() };
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
     let memory = Memory::new(work.clone());
+    let changes = settings.follow();
     let recaller = Arc::new(Recaller::new(commands.clone(), memory.clone()));
     // An agent runs in the folder of its project.
     let whole_folder = path::absolute(folder)?;
@@ -144,7 +145,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let watches = host.clone();
     tokio::spawn(async move { watches.follow_shells().await });
 
-    tokio::spawn(recaller.clone().keep_meanings());
+    tokio::spawn(recaller.clone().keep_meanings(changes));
 
     let runner = Runner::new(host.clone(), clowns.clone(), routines.clone(), keepers.clone());
     tokio::spawn(runner.clone().keep_time());

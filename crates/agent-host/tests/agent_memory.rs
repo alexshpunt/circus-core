@@ -93,7 +93,7 @@ impl Core {
         let host = Host::new(agents, Extensions::default(), journal.clone(), schema, store.clone(), settings.clone());
         let host = Arc::new(host);
         let clowns = Arc::new(Clowns::new(work.clone(), folder.join("clowns")));
-        tokio::spawn(recaller.clone().keep_meanings());
+        tokio::spawn(recaller.clone().keep_meanings(settings.follow()));
         let router = server::router(host.clone())
             .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
             .merge(server::memory::router(host, list.clone(), clowns.clone(), memory, recaller));
@@ -706,6 +706,35 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
         .collect();
     assert!(shown.iter().any(|message| message.contains("just when the shop opens")));
     assert!(!shown.iter().any(|message| message.contains("The shop opens at nine")), "{shown:?}");
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn the_search_by_meaning_knows_the_records_after_the_user_turns_the_memory_on_again() {
+    let core = Core::start("memory-recall-off").await;
+    core.choose(Some("good")).await;
+    let turn_off = |names: &[&str]| {
+        let mut settings = json!(core.settings.get());
+        settings["extensions_off"] = json!(names);
+        core.settings.set(serde_json::from_value(settings).unwrap()).unwrap();
+    };
+    turn_off(&["memory"]);
+    core.add("Pets", json!({ "summary": "Ada has a cat" })).await;
+    // The host sees that the memory is off before it is on again.
+    sleep(Duration::from_millis(500)).await;
+    turn_off(&[]);
+
+    let mut count = 0;
+    let has_meaning = async {
+        loop {
+            count += 1;
+            core.say(&format!("Which animals are here? {count}")).await;
+            if core.prompts(count).await.pop().unwrap().contains("Ada has a cat") {
+                break;
+            }
+        }
+    };
+    timeout(PATIENCE, has_meaning).await.expect("the search by meaning finds nothing");
     core.stop().await;
 }
 
