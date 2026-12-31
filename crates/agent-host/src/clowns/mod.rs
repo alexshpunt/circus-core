@@ -47,9 +47,14 @@ pub const CLOWNS: Topic = Topic {
         ALTER TABLE clowns ADD COLUMN personal_memory INTEGER NOT NULL DEFAULT 1;
         CREATE TABLE former_clowns (id TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;
     ",
+        "
+        ALTER TABLE clowns ADD COLUMN built_in TEXT;
+        CREATE UNIQUE INDEX built_in_clowns ON clowns (built_in);
+    ",
     ],
 };
-const COLUMNS: &str = "id, version, name, folder, agent, session, model, level, icon, color, chosen, archived,
+const COLUMNS: &str =
+    "id, version, name, folder, built_in, agent, session, model, level, icon, color, chosen, archived,
     closed_projects, personal_memory";
 /// Every window loads the icon with the list of chats.
 const MAX_ICON_BYTES: usize = 128 * 1024;
@@ -67,6 +72,8 @@ pub struct Clown {
     pub version: i64,
     /// Its home.
     pub folder: String,
+    /// The name that the interface has for a clown that comes with Circus. The user made the others.
+    pub built_in: Option<String>,
     #[serde(flatten)]
     pub about: About,
 }
@@ -155,6 +162,19 @@ impl Clowns {
     }
 
     pub fn create(&self, wanted: Wanted) -> Result<Clown> {
+        self.make(wanted, None)
+    }
+
+    /// The clown that comes with Circus under this name. The first call makes it, and each later one gives it as the user
+    /// left it, also from the archive. So it comes to the user once.
+    pub fn create_built_in(&self, built_in: &str, wanted: Wanted) -> Result<Clown> {
+        match self.work.read(|database| find(database, "built_in = ?", &[built_in]))? {
+            Some(clown) => Ok(clown),
+            None => self.make(wanted, Some(built_in)),
+        }
+    }
+
+    fn make(&self, wanted: Wanted, built_in: Option<&str>) -> Result<Clown> {
         let Wanted { name, task, agent, model, level, icon, color } = wanted;
         let name = name_of(&name)?;
         let folder = self.make_home(&name, task.trim())?;
@@ -173,15 +193,32 @@ impl Clowns {
             personal_memory: true,
         };
         let created = self.work.change(&CLOWNS, |change| {
+            // Another window can be faster.
+            if let Some(built_in) = built_in
+                && let Some(clown) = find(change, "built_in = ?", &[built_in])?
+            {
+                return Ok(clown);
+            }
             let New { id, version } = change.add();
             change.execute(
-                "INSERT INTO clowns (id, version, name, folder, agent, model, level, icon, color)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                params![id, version, about.name, path, about.agent, about.model, about.level, about.icon, about.color],
+                "INSERT INTO clowns (id, version, name, folder, built_in, agent, model, level, icon, color)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                params![
+                    id,
+                    version,
+                    about.name,
+                    path,
+                    built_in,
+                    about.agent,
+                    about.model,
+                    about.level,
+                    about.icon,
+                    about.color
+                ],
             )?;
-            Ok(Clown { id, version, folder: path, about })
+            Ok(Clown { id, version, folder: path.clone(), built_in: built_in.map(str::to_owned), about })
         });
-        if created.is_err() {
+        if !created.as_ref().is_ok_and(|clown| clown.folder == path) {
             // Nobody knows this home, and it has only what is from here.
             let _ = fs::remove_dir_all(&folder);
         }
@@ -204,13 +241,20 @@ impl Clowns {
     }
 
     /// The home stays: it belongs to the user, and the clown could have work there. Its part of the memory stays too, so
-    /// its name does.
-    pub fn remove(&self, id: &str, from: i64) -> Result<()> {
+    /// its name does. A clown that comes with Circus only loses its chat and goes into the archive, so that it does not come
+    /// again as a new one. Answers whether the clown is gone.
+    pub fn remove(&self, id: &str, from: i64) -> Result<bool> {
         self.work.change(&CLOWNS, |change| {
-            change.replace("clowns", id, from)?;
+            let version = change.replace("clowns", id, from)?;
+            let clown = find(change, "id = ?", &[id])?.context("the clown is gone")?;
+            if clown.built_in.is_some() {
+                let about = About { session: None, archived: true, ..clown.about };
+                save(change, &Clown { version, about, ..clown })?;
+                return Ok(false);
+            }
             change.execute("INSERT INTO former_clowns (id, name) SELECT id, name FROM clowns WHERE id = ?", [id])?;
             change.execute("DELETE FROM clowns WHERE id = ?", [id])?;
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -268,8 +312,12 @@ impl Clowns {
             let home = self.folder.join(name_of_folder);
             match fs::create_dir(&home) {
                 Ok(()) => {
-                    write_home(&home, name, task).with_context(context)?;
-                    return Ok(home);
+                    let written = write_home(&home, name, task).with_context(context);
+                    if written.is_err() {
+                        // Nobody knows this home yet.
+                        let _ = fs::remove_dir_all(&home);
+                    }
+                    return written.map(|()| home);
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error).with_context(context),
@@ -321,6 +369,7 @@ fn read(row: &Row) -> rusqlite::Result<Clown> {
         id: row.get("id")?,
         version: row.get("version")?,
         folder: row.get("folder")?,
+        built_in: row.get("built_in")?,
         about: About {
             name: row.get("name")?,
             agent: row.get("agent")?,

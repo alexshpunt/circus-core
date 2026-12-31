@@ -167,6 +167,30 @@ async fn a_deleted_clown_leaves_its_folder() {
 }
 
 #[tokio::test]
+async fn a_built_in_clown_comes_once_and_stays_as_the_user_left_it() {
+    let circus = Circus::without_agents("clown-built-in").await;
+    let ada = circus.create("Ada", "").await;
+    assert_eq!(ada["built_in"], Value::Null);
+    let wanted = |name: &str| json!({ "name": name, "task": "Explain Circus.", "agent": "fake" });
+    let built_in = |name| circus.ask("PUT", "/clowns/built-in/guide", wanted(name));
+
+    // Two windows start at the same time.
+    let (guide, same) = tokio::join!(built_in("Ringmaster"), built_in("Ringmaster"));
+    assert_eq!(guide, same);
+    assert_eq!(guide["built_in"], "guide");
+    assert_eq!(circus.list().await, json!([ada, guide]));
+    assert_eq!(fs::read_dir(circus.folder.0.join("clowns")).unwrap().count(), 2, "no home without a clown");
+
+    let changed = circus.change(&guide, json!({ "name": "Bob", "session": "s1", "archived": true })).await;
+    assert_eq!(built_in("Ringmaster").await, changed);
+    let delete = format!("{}?version={}", path(&changed), changed["version"]);
+    assert_eq!(circus.status("DELETE", &delete, Value::Null).await, "204");
+    let kept = built_in("Ringmaster").await;
+    assert_eq!((&kept["name"], &kept["archived"], &kept["session"]), (&json!("Bob"), &json!(true), &Value::Null));
+    assert_eq!(kept["folder"], guide["folder"]);
+}
+
+#[tokio::test]
 async fn an_acp_agent_learns_at_each_start_that_it_is_a_clown() {
     let circus = Circus::without_agents("clown-acp").await;
     let ada = circus.create("Ada", "Look after the shop.").await;
