@@ -579,6 +579,14 @@ node crates/agent-host/scenarios/report.mjs "permission: allowed"   # the messag
 node crates/agent-host/scenarios/report.mjs                         # how many messages of each kind came
 ```
 
+The [MCP servers for the scripts](#mcp-servers-for-the-scripts) have scenarios of their own, with a test server. `CODEMODE` can name a build of codemode that is not released.
+
+```sh
+node crates/agent-host/scenarios/mcp.mjs          # the list, a login and a restart, without an agent
+node crates/agent-host/scenarios/mcp-copies.mjs   # the tools that each agent gives to its model, without a real model
+node crates/agent-host/scenarios/mcp-agents.mjs   # two real agents with one login, costs a few short turns
+```
+
 The results are in `.local/scenarios/`. A new run replaces the results of its agent. Keep them out of Git, because they contain your settings. A new agent is ready when it passes all scenarios and [each difference](./protocol/README.md#differences-between-the-agents) is fixed or written down.
 
 ## Test

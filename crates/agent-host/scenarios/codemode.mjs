@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { equal, includes } from "./checks.mjs";
@@ -20,6 +20,14 @@ export async function installCodemode(folder) {
   const process = spawn("node", [installer, join(folder, "programs"), "codemode"], { stdio: ["pipe", "inherit", "inherit"] });
   const [code] = await once(process, "exit");
   equal(code, 0);
+}
+
+/** The program at the path in CODEMODE, or else the one that the installer brings. `folder` is that of the host. */
+export async function putCodemode(folder) {
+  if (!process.env.CODEMODE) return installCodemode(folder);
+  const bin = join(folder, "programs/bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "codemode"), `#!/bin/sh\nexec node "${resolve(process.env.CODEMODE)}" "$@"\n`, { mode: 0o755 });
 }
 
 /** A language server for the project in the folder. The first script of a chat reads the settings, so call it before the chat. */

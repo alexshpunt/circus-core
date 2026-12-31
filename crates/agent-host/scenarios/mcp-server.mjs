@@ -30,6 +30,11 @@ export class LoginServer {
   /** The logins of a user, and the refresh tokens that came a second time. */
   logins = 0;
   reused = 0;
+  /** How often a client renewed its login, and the words of each call of a tool. */
+  renewed = 0;
+  calls = [];
+  /** The life of an access token in seconds, as the client reads it. */
+  lifetime = 3600;
   #server = http.createServer((request, response) => this.#handle(request, response));
 
   async start() {
@@ -59,7 +64,9 @@ export class LoginServer {
         const metadata = `${address}/.well-known/oauth-protected-resource`;
         return send({}, 401, { "www-authenticate": `Bearer resource_metadata="${metadata}"` });
       }
-      const reply = answer(await json(request));
+      const message = await json(request);
+      if (message.method === "tools/call") this.calls.push(message.params.arguments?.words);
+      const reply = answer(message);
       return send(reply, reply ? 200 : 202);
     }
     if (url.pathname.startsWith("/.well-known/oauth-protected-resource"))
@@ -88,10 +95,11 @@ export class LoginServer {
       this.reused += 1;
       return send({ error: "invalid_grant" }, 400);
     }
+    if (old !== null) this.renewed += 1;
     const [access_token, refresh_token] = [`access-${randomUUID()}`, `refresh-${randomUUID()}`];
     this.#access.add(access_token);
     this.#refresh.add(refresh_token);
-    send({ access_token, refresh_token, token_type: "Bearer", expires_in: 3600 });
+    send({ access_token, refresh_token, token_type: "Bearer", expires_in: this.lifetime });
   }
 }
 
