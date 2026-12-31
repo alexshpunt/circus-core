@@ -8,7 +8,6 @@ use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use uuid::{NoContext, Uuid};
 
 use super::{
     Account, Link, connect,
@@ -19,7 +18,9 @@ use crate::{
     tasks::{
         NO_PROJECT, Reader, TASKS, Tasks,
         change::{BLOCKS, RELATED},
-        log, numbers, text_of, touch,
+        log, numbers,
+        restore::{id_from, touch_in_step},
+        text_of, touch,
     },
     waiting::waiting,
     work::Change,
@@ -201,7 +202,8 @@ fn store(change: &mut Change, reader: &Reader, mut issues: Vec<(&Issue, &str)>) 
             let is_turned: bool = change.query_row(find, [kind, from, to], |row| row.get(0))?;
             let link = "INSERT OR IGNORE INTO task_links (task, kind, other) VALUES (?, ?, ?)";
             if !is_turned && change.execute(link, [from, kind, to])? > 0 && !added.contains(&other) {
-                touch(change, "tasks", &other)?;
+                // Linear has this link too.
+                touch_in_step(change, &other)?;
             }
         }
     }
@@ -285,11 +287,4 @@ fn add(change: &mut Change, issue: &Issue, project: &str, number: &str) -> Resul
     let known = serde_json::to_string(&issue.in_step())?;
     change.execute(link, params![new.id, new.version, issue.id, issue.team.id, issue.url, known])?;
     Ok(new.id)
-}
-
-/// The log is in the order of its IDs, and a comment is older than the lines of today.
-fn id_from(time: Timestamp) -> String {
-    let seconds = u64::try_from(time.as_second()).unwrap_or_default();
-    let part = u32::try_from(time.subsec_nanosecond()).unwrap_or_default();
-    Uuid::new_v7(uuid::Timestamp::from_unix(NoContext, seconds, part)).to_string()
 }

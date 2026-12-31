@@ -5,22 +5,27 @@ mod client;
 mod copy;
 mod import;
 mod issue;
+mod rounds;
 
 use std::{
+    collections::HashMap,
+    num::NonZeroU32,
     path::{Path, PathBuf},
     sync::Arc,
-    time::Duration,
 };
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::time::sleep;
 use uuid::Uuid;
 
 use self::client::Account;
-pub use self::{client::Linear, import::Imported};
+pub use self::{
+    client::Linear,
+    import::Imported,
+    rounds::{Rounds, TABLE as ROUNDS_TABLE},
+};
 use super::{NO_PROJECT, Reader, Refused, TASKS, Tasks};
 use crate::{
     list::{Access, Caller},
@@ -55,11 +60,6 @@ pub const TABLES: &str = "
     ) STRICT;
     CREATE TABLE task_linear_looks (workspace TEXT PRIMARY KEY, seen TEXT NOT NULL) STRICT;
 ";
-
-/// Many changes of a task in this time go as one request.
-const COPY_PAUSE: Duration = Duration::from_secs(60);
-/// So many pauses are between two looks for new tasks. All agents share the limit of Linear.
-const LOOK_EVERY: u32 = 5;
 
 /// The Linear project of a project.
 struct Link {
@@ -96,17 +96,54 @@ pub struct CopyChange {
     to: Option<String>,
     /// How many tasks go to Linear at once, as the user saw it. The copy starts only with the right number.
     confirm: Option<usize>,
+    /// The pause between two rounds, for all projects.
+    minutes: Option<NonZeroU32>,
+    /// Makes a round before the answer.
+    now: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct CopyState {
     pub project: String,
+    pub project_id: String,
     /// The name of the Linear project. Nothing if the project has none.
     pub linear: Option<String>,
     pub copies: bool,
+    /// They are common to all projects.
+    pub rounds: Rounds,
+    /// How many tasks go with the next round.
+    pub waits: usize,
+    /// The tasks that Linear does not take as they are, each with the reason.
+    pub refused: Vec<String>,
     /// What the copy would send at once. It is there while the copy waits for the user.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sends: Option<Sends>,
+}
+
+impl CopyState {
+    /// Also gives the tasks that Linear does not have as they are now.
+    fn read(
+        database: &Connection,
+        reader: &Reader,
+        links: &[Link],
+        project: &str,
+        name: &str,
+    ) -> Result<(Self, Vec<copy::Unsent>)> {
+        let link = links.iter().find(|link| link.project == project);
+        let copies = link.is_some_and(|link| link.copies);
+        let changed = copy::unsent(database, reader, links, project)?;
+        let state = Self {
+            project: name.to_owned(),
+            project_id: project.to_owned(),
+            linear: link.map(|link| link.name.clone()),
+            copies,
+            rounds: Rounds::read(database)?,
+            waits: if copies { changed.len() } else { 0 },
+            refused: changed.iter().filter_map(copy::Unsent::refusal).collect(),
+            sends: None,
+        };
+        Ok((state, changed))
+    }
 }
 
 /// The number and the title of each task.
@@ -169,23 +206,33 @@ pub(super) fn copied(database: &Connection, task: &str) -> Result<Option<Copied>
 }
 
 impl Tasks {
-    /// Copies the changes and looks for new tasks until the host ends.
-    pub async fn follow_linear(self: Arc<Self>) {
-        for turn in 0_u32.. {
-            sleep(COPY_PAUSE).await;
-            if let Err(error) = self.clone().copy_changes().await {
-                println!("The copy of the tasks to Linear waits: {error:#}");
-            }
-            if turn % LOOK_EVERY == 0
-                && let Err(error) = self.clone().look_for_tasks().await
-            {
-                println!("Circus cannot look for new tasks in Linear: {error:#}");
-            }
-        }
+    /// The state of each project that is connected with Linear, for a window.
+    pub fn copies(&self) -> Result<Vec<CopyState>> {
+        let reader = self.agent(None)?;
+        self.work.read(|database| {
+            let links = links(database)?;
+            let known = reader.view.projects().filter(|(id, _)| links.iter().any(|link| link.project == **id));
+            known.map(|(id, name)| Ok(CopyState::read(database, &reader, &links, id, name)?.0)).collect()
+        })
     }
 
     /// Turns the copy of a project on or off, or only tells its state.
     pub async fn change_copy(self: Arc<Self>, terminal: Option<String>, change: CopyChange) -> Result<CopyState> {
+        let is_now = change.now;
+        let project = change.project.clone();
+        let state = self.clone().set_copy(terminal.clone(), change).await?;
+        if !is_now {
+            return Ok(state);
+        }
+        if state.linear.is_none() {
+            return Err(Refused::wrong(format!("{} has no project in Linear", state.project)));
+        }
+        // It goes on when the caller does not wait any more. The state has the reason of a failure.
+        let _ = tokio::spawn(self.clone().make_round(true)).await?;
+        self.set_copy(terminal, CopyChange { project, ..CopyChange::default() }).await
+    }
+
+    async fn set_copy(self: Arc<Self>, terminal: Option<String>, change: CopyChange) -> Result<CopyState> {
         let (tasks, wanted) = (self.clone(), change.project.clone());
         let place = waiting(move || tasks.place(terminal.as_deref(), wanted.as_deref())).await?;
         if place.is_private && change.copies == Some(true) {
@@ -203,33 +250,33 @@ impl Tasks {
                 if let Some((workspace, found)) = &to {
                     connect(database, &place, workspace, found)?;
                 }
+                if let Some(minutes) = change.minutes {
+                    rounds::set_minutes(database, minutes)?;
+                }
                 let links = links(database)?;
-                let link = links.iter().find(|link| link.project == place.project);
-                let was_on = link.is_some_and(|link| link.copies);
-                let linear = link.map(|link| link.name.clone());
-                let state = |copies, sends| CopyState { project: place.name.clone(), linear, copies, sends };
-                let Some(copies) = change.copies else { return Ok(state(was_on, None)) };
-                if copies && link.is_none() {
+                let (mut state, changed) = CopyState::read(database, &reader, &links, &place.project, &place.name)?;
+                let Some(copies) = change.copies else { return Ok(state) };
+                if copies && state.linear.is_none() {
                     let way = "Name one with --to, or import one with `hc tasks import`";
                     return Err(Refused::wrong(format!("{} has no project in Linear. {way}", place.name)));
                 }
-                if copies && !was_on {
-                    let tasks = copy::unsent(database, &reader, &links, &place.project)?;
-                    if change.confirm != Some(tasks.len()) {
-                        let (new, changed): (Vec<_>, Vec<_>) = tasks.into_iter().partition(|task| task.is_new);
-                        let names = |tasks: Vec<copy::Unsent>| {
-                            tasks.into_iter().map(|task| format!("{} {}", task.number, task.title)).collect()
-                        };
-                        preview = Some(state(false, Some(Sends { new: names(new), changed: names(changed) })));
-                        // It takes back the connection too, so nothing stays if the user says no.
-                        anyhow::bail!("the copy waits for the user");
-                    }
+                if copies && !state.copies && change.confirm != Some(changed.len()) {
+                    let names = |is_new| {
+                        let tasks = changed.iter().filter(|task| task.is_new == is_new);
+                        tasks.map(|task| format!("{} {}", task.number, task.title)).collect()
+                    };
+                    state.sends = Some(Sends { new: names(true), changed: names(false) });
+                    preview = Some(state);
+                    // It takes back the connection too, so nothing stays if the user says no.
+                    anyhow::bail!("the copy waits for the user");
                 }
                 database.execute(
                     "UPDATE task_linear_projects SET copies = ? WHERE project = ?",
                     params![copies, place.project],
                 )?;
-                Ok(state(copies, None))
+                state.copies = copies;
+                state.waits = if copies { changed.len() } else { 0 };
+                Ok(state)
             });
             preview.map_or(done, Ok)
         })
@@ -285,6 +332,16 @@ struct Place {
     name: String,
     is_private: bool,
     folder: PathBuf,
+}
+
+/// The projects by the ID of their Linear project.
+pub(super) fn projects(database: &Connection) -> Result<HashMap<String, String>> {
+    Ok(links(database)?.into_iter().map(|link| (link.linear, link.project)).collect())
+}
+
+/// Whether one of these projects has its tasks from Linear.
+pub(super) fn has_link(database: &Connection, projects: &[&str]) -> Result<bool> {
+    Ok(links(database)?.iter().any(|link| projects.contains(&link.project.as_str())))
 }
 
 fn is_private(reader: &Reader, project: &str) -> bool {

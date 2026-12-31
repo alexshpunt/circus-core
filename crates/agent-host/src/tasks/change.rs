@@ -286,7 +286,7 @@ fn change_texts(change: &Change, task: &Head, edit: &Edit) -> Result<()> {
     renew_texts(change, &task.id)
 }
 
-fn renew_texts(change: &Change, id: &str) -> Result<()> {
+pub(super) fn renew_texts(change: &Change, id: &str) -> Result<()> {
     let renew = "UPDATE tasks SET texts = max(texts + 1, CAST(unixepoch('subsec') * 1000000 AS INTEGER)) WHERE id = ?";
     change.execute(renew, [id])?;
     Ok(())
