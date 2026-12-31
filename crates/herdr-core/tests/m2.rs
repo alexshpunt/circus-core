@@ -678,10 +678,12 @@ fn the_detach_key_comes_from_the_config_file() {
     let config = s.root.join("config/herdr-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(&config, "detach_key = \"ctrl+]\"\n").unwrap();
-    let inner = run(&s, &["sh", "-c", BYTES]);
+    let inner = run(&s, &["sh", "-c", &format!("stty raw -echo; echo inner-ready; {BYTES}")]);
     let bin = s.bin.display().to_string();
     let outer = run(&s, &[&bin, "attach", &inner]);
     let mut v = Viewer::attach(&s, &outer, 80, 24, json!({}));
+    // Before raw mode, a terminal takes ctrl+\ as a signal and does not pass it on.
+    v.shows("inner-ready");
     v.typed(b"\x1c");
     v.shows("1c");
     v.typed(b"\x1d");
