@@ -314,7 +314,14 @@ impl Core {
 
     /// Works for about a second and ends by itself.
     async fn work(&self) {
-        self.say("flood 100").await;
+        // Nothing searches for a message of Circus.
+        let prompt = json!([{ "type": "text", "text": "flood 100" }]);
+        self.send(
+            "session/prompt",
+            Some("flood"),
+            json!({ "prompt": prompt, "_meta": { "app.circus/fromCore": true } }),
+        )
+        .await;
     }
 
     async fn queue(&self, text: &str) {
@@ -865,8 +872,10 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
     core.say("just the late shop").await;
     let shown = core.shows(1).await;
     assert_eq!((names(&shown[0]["records"]), &shown[0]["isLate"]), (vec!["Opening".to_owned()], &json!(true)));
+    core.recall_here(Some("off"));
     core.say("Nothing").await;
     core.nothing_comes().await;
+    core.recall_here(None);
 
     // The agent works on after a compaction.
     core.say("The compact shop").await;
@@ -888,8 +897,10 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
     core.say("The stopped shop").await;
     core.searched("The stopped shop").await;
     core.send("session/cancel", None, json!({})).await;
+    core.recall_here(Some("off"));
     core.say("Again nothing").await;
     core.nothing_comes().await;
+    core.recall_here(None);
     assert_eq!(core.shows(4).await.len(), 4, "a stop shows nothing: {:?}", core.recalls());
 
     core.say("The slow shop").await;
