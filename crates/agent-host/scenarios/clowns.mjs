@@ -51,7 +51,7 @@ export const clownScenarios = {
       await chat.turn("From now on you also count the roses. Add it to your task in the AGENTS.md of your home.");
       includes((await readFile(join(clown.folder, "AGENTS.md"), "utf8")).toLowerCase(), "rose");
       const asks = chat.host.lines.filter((line) => line.seq > before && line.message?.method === "session/request_permission");
-      equal(asks.length, 0);
+      if (!talk.profile.asksAlways) equal(asks.length, 0);
       // The list has no row for this chat, so only its clown tells the project.
       const { records } = await talk.host.hcAs(await terminalOf(chat), "memory", "search", "van");
       includes(records[0].summary, "4711");
