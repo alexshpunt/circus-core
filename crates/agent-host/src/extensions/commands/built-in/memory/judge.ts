@@ -11,7 +11,8 @@ export type Decide = (task: Task, signal: AbortSignal) => Promise<Record<string,
 export type Measured = { limit: number; orders: number };
 
 const MEASURED: [RegExp, Measured][] = [
-  [/(^|\/)jev-/, { limit: 0.75, orders: 1 }],
+  // One order found 60 to 62 of the 70 records with 4 to 9 wrong ones, and two orders found 62 with 2 to 5.
+  [/(^|\/)jev-/, { limit: 0.65, orders: 2 }],
   // The same record got 0.92 beside some records and 0 beside others.
   [/(^|\/)gpt-6-luna/, { limit: 0.55, orders: 3 }],
 ];

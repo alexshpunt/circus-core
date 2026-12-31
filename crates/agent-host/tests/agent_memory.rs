@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::{collections::HashSet, fs, net::SocketAddr, sync::Arc, time::Duration};
+use std::{collections::HashSet, fs, net::SocketAddr, process::Command, sync::Arc, time::Duration};
 
 use agent_host::{
     agents::Protocol,
@@ -79,12 +79,16 @@ impl Core {
         let journal = Arc::new(Journal::create(&folder.join("journal")).unwrap());
         let work = Arc::new(Work::new(folder.join("work.sqlite"), TOPICS, journal.clone()));
         let schema = Arc::new(Schema::pinned());
-        let host = Host::new(agents, Extensions::default(), journal, schema, store.clone(), settings.clone());
-        let host = Arc::new(host);
+        fs::create_dir_all(folder.join("extensions/memory")).unwrap();
+        fs::write(folder.join("extensions/memory/core.ts"), MODELS).unwrap();
         let reach = Reach { core: folder.join("hc"), host: folder.join("host.sock") };
         let commands = Commands::open_in(folder.join("extensions"), &folder, settings.clone(), reach).unwrap();
         let memory = Memory::new(work);
         let recaller = Arc::new(Recaller::new(Arc::new(commands), memory.clone()));
+        let agents = vec![hosts.agent().with_recall(recaller.clone())];
+        let host = Host::new(agents, Extensions::default(), journal.clone(), schema, store.clone(), settings.clone());
+        let host = Arc::new(host);
+        tokio::spawn(recaller.clone().keep_meanings());
         let router = server::router(host.clone()).merge(server::memory::router(host, list.clone(), memory, recaller));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -522,6 +526,12 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     };
     timeout(PATIENCE, has_meaning).await.expect("the search by meaning finds nothing");
 
+    core.add("Work", summary("The work is Done")).await;
+    core.say("Explain your reply about the work").await;
+    count += 1;
+    let got = core.prompts(count).await.pop().unwrap();
+    assert!(got.contains("The work is Done"), "the model knows the last answer of the agent: {got}");
+
     core.say("/help").await;
     assert_eq!(core.prompts(count + 1).await.pop().unwrap(), "/help");
     let shown: Vec<_> = records(&core.journal)
@@ -552,4 +562,11 @@ async fn a_message_reaches_the_agent_in_its_turn_also_when_the_search_fails_or_t
     assert_eq!(got[1], "The slow shop");
     assert!(got.last().unwrap().starts_with("The last shop\n\n<hc from=\"Memory\">"), "{got:?}");
     core.stop().await;
+}
+
+#[test]
+fn the_tests_of_the_models_pass() {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/recall.test.mjs");
+    let output = Command::new("node").args(["--test", script]).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
 }

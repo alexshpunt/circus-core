@@ -1,0 +1,195 @@
+// The parts of the memory that run in Node.js and find the records for a message. tests/agent_memory.rs runs this.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const COMMANDS = new URL("../src/extensions/commands/", import.meta.url);
+const { judge, measured } = await import(new URL("built-in/memory/judge.ts", COMMANDS));
+const { createLocalFiles } = await import(new URL("built-in/memory/local-files.ts", COMMANDS));
+const { createLineProcess } = await import(new URL("line-process.mjs", COMMANDS));
+const OF_PI = fileURLToPath(new URL("decisions-of-pi.mjs", COMMANDS));
+
+const never = new AbortController().signal;
+const QUESTION = { instructions: "Does it help?", criteria: { true: "It helps", false: "It does not" } };
+
+function makeFolder(t) {
+  const folder = mkdtempSync(join(tmpdir(), "circus-recall-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+}
+
+/** Twenty records. The number in the summary is the probability that the model gives. */
+const records = Array.from({ length: 20 }, (_, at) => ({ id: `m${at}`, summary: String(at / 20) }));
+const readScores = async ({ state, questions }) =>
+  Object.fromEntries(Object.keys(questions).map((name) => [name, Number(state.candidates[name])]));
+
+test("the records above the limit of the model come, the best first", async () => {
+  const asked = { message: "Hello", reply: "", records };
+  assert.deepEqual(await judge(readScores, { limit: 0.85, orders: 1 }, asked, never), ["m19", "m18", "m17"]);
+  assert.deepEqual(await judge(readScores, { limit: 0.85, orders: 3 }, asked, never), ["m19", "m18", "m17"]);
+  assert.deepEqual(await judge(readScores, { limit: 0.5, orders: 1 }, { ...asked, records: [] }, never), []);
+});
+
+test("a record that is judged several times has the mean of its scores", async () => {
+  let count = 0;
+  const decide = async ({ questions }) => {
+    const score = [1, 0.4][count++];
+    return Object.fromEntries(Object.keys(questions).map((name) => [name, score]));
+  };
+  const one = { message: "Hello", reply: "", records: records.slice(0, 1) };
+  assert.deepEqual(await judge(decide, { limit: 0.75, orders: 2 }, one, never), []);
+  count = 0;
+  assert.deepEqual(await judge(decide, { limit: 0.65, orders: 2 }, one, never), ["m0"]);
+});
+
+test("a record that the model refuses to judge does not come, and the others do", async () => {
+  const decide = async (task) => {
+    const scores = await readScores(task);
+    return Object.fromEntries(Object.entries(scores).filter(([, score]) => score !== 0.9));
+  };
+  const asked = { message: "Hello", reply: "", records };
+  assert.deepEqual(await judge(decide, { limit: 0.85, orders: 1 }, asked, never), ["m19", "m17"]);
+});
+
+test("a request that fails ends the others", async () => {
+  const signals = [];
+  const decide = (_, signal) => {
+    signals.push(signal);
+    if (signals.length === 1) return Promise.reject(new Error("down"));
+    return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  };
+  await assert.rejects(judge(decide, { limit: 0.5, orders: 1 }, { message: "Hello", reply: "", records }, never), /down/);
+  assert.ok(signals.length > 1 && signals.every(({ aborted }) => aborted));
+});
+
+test("only a model with a measured limit has one", () => {
+  assert.ok(measured("jev-latest") && measured("typesafe/jev-1.13"));
+  assert.equal(measured("somebody/new-model"), undefined);
+});
+
+/** A server with the model and the engine. It drops the connection in the middle of the model `drops` times. */
+async function serveFiles(t, { drops = 0, wrong = false } = {}) {
+  const folder = makeFolder(t);
+  const name = process.platform === "win32" ? "llama-server.exe" : "llama-server";
+  mkdirSync(join(folder, "build"));
+  writeFileSync(join(folder, "build", name), "engine");
+  execFileSync("tar", ["-cf", join(folder, "engine.tar"), "-C", folder, "build"]);
+  const contents = { "/engine.tar": readFileSync(join(folder, "engine.tar")), "/model": Buffer.alloc(200_000, "model") };
+  const starts = [];
+  const server = createServer(({ url, headers }, response) => {
+    const content = contents[url];
+    const start = Number(/^bytes=(\d+)-$/.exec(headers.range ?? "")?.[1] ?? 0);
+    if (url === "/model") starts.push(start);
+    const rest = wrong && url === "/model" ? Buffer.alloc(content.length, "other") : content.subarray(start);
+    response.writeHead(start ? 206 : 200, { "content-length": rest.length });
+    if (url !== "/model" || !drops) return response.end(rest);
+    drops -= 1;
+    response.write(rest.subarray(0, 100_000), () => setTimeout(() => response.destroy(), 200));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const describe = (path) => ({
+    url: `http://127.0.0.1:${server.address().port}${path}`,
+    sha256: createHash("sha256").update(contents[path]).digest("hex"),
+    bytes: contents[path].length,
+  });
+  return { files: { model: describe("/model"), engine: describe("/engine.tar") }, model: contents["/model"], starts };
+}
+
+test("a download that stops goes on where it stopped, and the files come only once", async (t) => {
+  const { files, model, starts } = await serveFiles(t, { drops: 1 });
+  const folder = makeFolder(t);
+  const local = createLocalFiles(files, folder);
+  assert.equal(local.progress().state, "missing");
+  await assert.rejects(local.install());
+  assert.equal(local.progress().state, "failed");
+
+  const [installed] = await Promise.all([local.install(), local.install()]);
+  assert.equal(local.progress().state, "ready");
+  assert.deepEqual(readFileSync(installed.model), model);
+  assert.equal(readFileSync(installed.engine, "utf8"), "engine");
+  assert.equal(starts.length, 2);
+  assert.ok(starts[1] > 0, "the second request asks only for the rest");
+
+  assert.deepEqual(await createLocalFiles(files, folder).install(), installed, "after a new start of the core");
+  assert.equal(starts.length, 2);
+});
+
+test("a file with another hash does not stay, and the next try loads it from the beginning", async (t) => {
+  const { files, starts } = await serveFiles(t, { wrong: true });
+  const local = createLocalFiles(files, makeFolder(t));
+  await assert.rejects(local.install());
+  assert.equal(local.progress().state, "failed");
+  await assert.rejects(local.install());
+  assert.deepEqual(starts, [0, 0]);
+});
+
+/** A Pi whose decision model refuses each question with the name `secret`, and never answers a slow one. */
+const FAKE_PI = `
+  export const ModelRuntime = {
+    create: async () => ({
+      getAvailableOfType: async (type) => [{ provider: "acme", id: "judge-1", name: "Judge", type }],
+      classify: async (_, { state, questions }, { signal }) => {
+        if (state.slow) await new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("stopped"))));
+        console.log("a library that prints");
+        if (questions.secret) return { stopReason: "error", errorMessage: "The model refused to answer secret" };
+        const answers = Object.keys(questions).map((name) => [name, { type: "bool", probability: 0.8 }]);
+        return { stopReason: "stop", answers: Object.fromEntries(answers) };
+      },
+    }),
+  };`;
+
+test("the decision models of the installed Pi answer with its login", async (t) => {
+  const folder = makeFolder(t);
+  mkdirSync(join(folder, "dist"));
+  writeFileSync(join(folder, "package.json"), '{ "type": "module" }');
+  writeFileSync(join(folder, "dist/index.js"), FAKE_PI);
+  writeFileSync(join(folder, "cli.js"), "");
+  writeFileSync(join(folder, "pi"), "");
+  writeFileSync(join(folder, "pi.cmd"), '"%~dp0\\cli.js" %*');
+  const path = process.env.PATH;
+  process.env.PATH = folder + delimiter + path;
+  t.after(() => (process.env.PATH = path));
+  const pi = createLineProcess(OF_PI);
+  t.after(() => pi.end());
+
+  assert.deepEqual(await pi.ask({ list: true }), [{ provider: "acme", id: "judge-1", name: "Judge" }]);
+  const task = { model: "acme/judge-1", state: {}, questions: { tea: QUESTION, secret: QUESTION } };
+  assert.deepEqual(await pi.ask(task), { tea: 0.8 });
+  await assert.rejects(pi.ask({ ...task, model: "acme/other" }), ({ kind }) => kind === "not_ready");
+
+  const stop = new AbortController();
+  const slow = pi.ask({ ...task, state: { slow: true } }, stop.signal);
+  stop.abort(new Error("the user stopped it"));
+  await assert.rejects(slow, /the user stopped it/);
+  assert.deepEqual(await pi.ask(task), { tea: 0.8 }, "it goes on after a stop");
+});
+
+test("a process rests after a time without a question and starts again with the next one", async (t) => {
+  const script = join(makeFolder(t), "pid.mjs");
+  const lines = new URL("line-process.mjs", COMMANDS).href;
+  writeFileSync(script, `import { answerLines } from "${lines}"; answerLines(async ({ dies }) => dies ? process.exit(3) : process.pid);`);
+  const child = createLineProcess(script, { restMs: 300 });
+  t.after(() => child.end());
+  const first = await child.ask({});
+  assert.equal(await child.ask({}), first);
+  const isGone = () => {
+    try {
+      return !process.kill(first, 0);
+    } catch {
+      return true;
+    }
+  };
+  const until = Date.now() + 10_000;
+  while (!isGone() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(isGone());
+  assert.notEqual(await child.ask({}), first);
+  await assert.rejects(child.ask({ dies: true }));
+  assert.ok(await child.ask({}));
+});
