@@ -17,9 +17,12 @@ const PARENT = "app.circus/parentToolCallId";
 const REPLACED = ["shell", "shell_command", "exec_command", "write_stdin", "apply_patch", "view_image"];
 
 const MESSAGE = "Run the script.";
+const TASK_OF_HELPER = "Tell which functions a script has.";
 
 /** Each request of a chat to the model. */
 const requests = [];
+/** Those of an agent that the agent of the chat started. */
+const requestsOfHelper = [];
 /** What the model answers, one item for each request. After them it says done. */
 let steps = [];
 const model = http.createServer(async (request, response) => {
@@ -28,9 +31,12 @@ const model = http.createServer(async (request, response) => {
   // The titles of a chat and of its work come from the same model.
   const isOfChat = body.input.some((item) => item.role === "user" && item.content.some((part) => part.text === MESSAGE));
   if (isOfChat) requests.push(body);
+  const isOfHelper = !isOfChat && JSON.stringify(body.input).includes(TASK_OF_HELPER);
+  if (isOfHelper) requestsOfHelper.push(body);
   const id = randomUUID();
   const done = { type: "message", id: `message_${id}`, role: "assistant", content: [{ type: "output_text", text: "done" }] };
-  const item = (isOfChat && steps.shift()?.(`call_${id}`)) || done;
+  const step = isOfChat ? steps.shift() : isOfHelper && requestsOfHelper.length === 1 && exec("return ALL_TOOLS.map((tool) => tool.name);");
+  const item = step ? step(`call_${id}`) : done;
   const usage = { input_tokens: 1, output_tokens: 1, total_tokens: 2 };
   response.writeHead(200, { "content-type": "text/event-stream" });
   for (const event of [
@@ -63,7 +69,7 @@ function toolsOf({ tools = [], input }) {
 }
 
 /** The result of the last call that the model made. */
-const lastResult = () => JSON.stringify(requests.at(-1).input.findLast((item) => item.type.endsWith("_output")).output);
+const lastResult = (from = requests) => JSON.stringify(from.at(-1).input.findLast((item) => item.type.endsWith("_output")).output);
 
 const state = await mkdtemp(join(tmpdir(), "agent-host-"));
 const home = join(state, "home");
@@ -74,6 +80,7 @@ await writeFile(join(home, ".profile"), `export PATH='${process.env.PATH}'\n`);
 await writeFile(
   join(home, ".codex/config.toml"),
   `model_provider = "test"
+model = "gpt-5.6-luna"
 [model_providers.test]
 name = "test"
 base_url = "http://127.0.0.1:${model.address().port}/v1"
@@ -107,26 +114,25 @@ const scenarios = {
     const talk = await open(
       host,
       exec(`const { output } = await bash("echo from the shell; pwd");
-      const time = await tools.clock__curr_time({});
-      await tools.list_mcp_resources({});
-      return [output, Object.keys(time), await api("clock__curr_time")].join(" | ");`),
+      const resources = await tools.list_mcp_resources({});
+      return [output, resources, await api("list_mcp_resources")].join(" | ");`),
     );
     const before = host.last;
     await talk.turn(MESSAGE);
     const result = lastResult();
     includes(result, "from the shell");
     includes(result, folder);
-    includes(result, "current_time");
+    includes(result, "resources");
     const tools = toolsOf(requests[0]);
     equal(tools.includes("exec"), true);
-    equal([...REPLACED, "codemode", "clock__curr_time"].filter((name) => tools.includes(name)).join(), "");
+    equal([...REPLACED, "codemode", "list_mcp_resources"].filter((name) => tools.includes(name)).join(), "");
     const check = (calls) => {
       const [script, ...more] = calls.filter((call) => !call._meta?.[PARENT]);
       equal(more.length, 0);
       equal(script.status, "completed");
       const inside = calls.filter((call) => call._meta?.[PARENT] === script.toolCallId);
-      equal(inside.length, 3);
-      includes(JSON.stringify(inside), "clock__curr_time");
+      equal(inside.length, 2);
+      includes(JSON.stringify(inside), "list_mcp_resources");
     };
     check(callsSince(host, before));
     const beforeReplay = host.last;
@@ -161,6 +167,16 @@ const scenarios = {
     await talk.prompt("Hurry up.");
     await talk.idle(before);
     includes(lastResult(), "the end");
+  },
+
+  "a helper of Codex has no own tools for files and commands either": async (host) => {
+    const start = `const { agent_id } = await tools.multi_agent_v1__spawn_agent({ message: "${TASK_OF_HELPER}" });
+      await tools.multi_agent_v1__wait_agent({ targets: [agent_id], timeout_ms: 60_000 });`;
+    const talk = await open(host, exec(start));
+    await talk.turn(MESSAGE);
+    const functions = lastResult(requestsOfHelper);
+    includes(functions, "bash");
+    equal(REPLACED.filter((name) => functions.includes(`"${name}\\"`)).join(), "");
   },
 
   "without the engine, Codex works as before": async (host) => {
