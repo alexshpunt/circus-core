@@ -38,7 +38,6 @@ const MODELS: &str = "
       core.answer('try', ({ model }) => { if (model !== 'good') throw new Error('no such model'); });
       core.answer('models', () => ({ models: [] }));
       core.answer('prepare', () => {});
-      core.answer('wake', () => {});
       core.answer('meanings', ({ texts }) => ({ vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) }));
       core.answer('judge', ({ message, reply, records }, signal) => {
         if (message.includes('slow')) return until(signal);

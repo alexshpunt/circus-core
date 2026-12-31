@@ -155,8 +155,6 @@ impl Recaller {
         let shared = self.shared().context("the host ends")?;
         let model = self.model().context("no decision model is chosen")?;
         let message = start_of(&message, MAX_MESSAGE_CHARS).to_owned();
-        // It starts while the local search runs.
-        self.commands.ask("memory/wake", &json!({ "model": model })).await?;
         let meaning = self.meaning_of(&message).await;
         let words = message.clone();
         let candidates = waiting(move || shared.candidates(&chat, &words, meaning.as_ref(), CANDIDATES)).await?;
