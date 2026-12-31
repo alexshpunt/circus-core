@@ -12,9 +12,8 @@ use std::{
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::Value;
-use tokio::task::spawn_blocking;
 
-use crate::json_line;
+use crate::{json_line, waiting::waiting};
 
 /// The archive of one session. It can have hundreds of megabytes and only grows, so each part is read once.
 #[derive(Default)]
@@ -53,11 +52,11 @@ impl Archive {
     /// look can be from the time before the cut.
     pub async fn follow(&mut self, session: PathBuf) -> Result<bool> {
         let mut archive = mem::take(self);
-        let look = spawn_blocking(move || {
+        let (archive, is_changed) = waiting(move || {
             let is_changed = archive.look(&session);
             (archive, is_changed)
-        });
-        let (archive, is_changed) = look.await.context("look at the archive of the session")?;
+        })
+        .await;
         *self = archive;
         is_changed
     }
@@ -192,7 +191,9 @@ mod tests {
 
     impl Files {
         fn new() -> Self {
-            Self { folder: TempDir::new().unwrap(), archive: Archive::default() }
+            let files = Self { folder: TempDir::new().unwrap(), archive: Archive::default() };
+            files.keep(&[]);
+            files
         }
 
         fn session(&self) -> PathBuf {

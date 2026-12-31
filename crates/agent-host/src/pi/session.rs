@@ -761,13 +761,15 @@ impl Session {
     }
 
     async fn try_refresh(&self, settled: bool) -> Result<(), Failure> {
-        self.tell_usage().await?;
-        if !settled {
-            return Ok(());
+        if settled {
+            self.tell_cursors().await?;
+            self.tell_config().await?;
         }
+        // The last, because the first look at a large archive takes seconds.
+        self.tell_usage().await
+    }
 
-        self.tell_cursors().await?;
-
+    async fn tell_config(&self) -> Result<(), Failure> {
         let before = self.state().config.options();
         let cause = self.load_config(None).await?;
         let options = self.state().config.options();
