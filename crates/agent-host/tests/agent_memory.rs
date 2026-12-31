@@ -231,8 +231,8 @@ impl Core {
     }
 
     /// The choice of the user for the chat of the agent alone.
-    fn recall_here(&self, is_on: Option<bool>) {
-        self.change(&json!({ "op": "set", "id": "own", "fields": { "recall": is_on } }));
+    fn recall_here(&self, choice: Option<&str>) {
+        self.change(&json!({ "op": "set", "id": "own", "fields": { "recall": choice } }));
     }
 
     async fn wake(&self) {
@@ -825,7 +825,7 @@ async fn the_user_turns_the_records_off_for_all_chats_and_on_for_one() {
     ask(core.address, "PUT", "/settings", &old_window.to_string()).await;
     assert!(!core.settings.get().memory_recall, "a window that does not know the switch");
 
-    core.recall_here(Some(true));
+    core.recall_here(Some("on"));
     let count = core.find_by_meaning(1).await;
     core.wake().await;
     let woken = async {
@@ -836,7 +836,7 @@ async fn the_user_turns_the_records_off_for_all_chats_and_on_for_one() {
     timeout(PATIENCE, woken).await.expect("the models start before the message");
 
     turn(json!(true)).await;
-    core.recall_here(Some(false));
+    core.recall_here(Some("off"));
     let (asked, shown) = (core.asked(), core.recalls().len());
     core.wake().await;
     core.say("The second shop").await;

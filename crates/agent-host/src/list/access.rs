@@ -26,7 +26,7 @@ const PLACES: &str = "
     FROM removed
     UNION ALL
     SELECT id, parent, identity, kind = 'project' AND COALESCE(fields ->> 'private' = 1, 0), 1, rev, kind = 'project',
-        fields ->> 'name', COALESCE(fields ->> 'personal_memory' = 1, 0), fields ->> 'recall' = 1
+        fields ->> 'name', COALESCE(fields ->> 'personal_memory' = 1, 0), fields ->> 'recall' = 'on'
     FROM rows
     ORDER BY is_there, rev
 ";
