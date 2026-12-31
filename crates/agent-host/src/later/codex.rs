@@ -152,8 +152,58 @@ fn without(text: &str, Entry { key, hash, .. }: &Entry) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{agents::Protocol, codemode::Toolset};
 
     const TABLE: &str = "[hooks.state.\"/a:post_tool_use:0:0\"]\ntrusted_hash = \"sha256:1\"\n";
+
+    /// Stands for the adapter: it lists the hook, and the trust adds the entry to the config in its first argument.
+    const CODEX: &str = r#"
+        const { appendFileSync } = require("node:fs");
+        const [config, command] = process.argv.slice(1);
+        const lines = require("node:readline").createInterface({ input: process.stdin });
+        lines.on("line", (line) => {
+          const { id, method, params } = JSON.parse(line);
+          appendFileSync(config + ".asked", method + "\n");
+          const hooks = [{ key: "other", command: "x" }, { key: "k:0", currentHash: "sha256:1", command, trustStatus: "untrusted" }];
+          if (method.endsWith("trust")) {
+            const [{ key, currentHash }] = params.hooks;
+            appendFileSync(config, `[hooks.state."${key}"]\ntrusted_hash = "${currentHash}"\n\n`);
+          }
+          console.log(JSON.stringify({ method: "news" }));
+          console.log(JSON.stringify({ id, result: method.endsWith("list") ? { hooks } : {} }));
+        });"#;
+
+    #[tokio::test]
+    async fn codex_gets_the_trust_once_and_loses_it_again() {
+        let folder = std::env::temp_dir().join(format!("circus-codex-trust-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let config = folder.join("config.toml");
+        let own = "model = \"x\"\n\n";
+        fs::write(&config, own).unwrap();
+        let trust = Trust::new(folder.join("codex-hook.json"), config.clone());
+        let command = ["node", "-e", CODEX, config.to_str().unwrap(), "hc later"].map(str::to_owned).into();
+        let program = Program {
+            agent: "codex".to_owned(),
+            protocol: Protocol::AcpV2,
+            command,
+            folder: folder.clone(),
+            toolset: Toolset::default(),
+        };
+        trust.give(&program, "hc later").await.unwrap();
+        trust.give(&program, "hc later").await.unwrap();
+        assert_eq!(
+            fs::read_to_string(&config).unwrap(),
+            format!("{own}[hooks.state.\"k:0\"]\ntrusted_hash = \"sha256:1\"\n\n")
+        );
+        let asked = fs::read_to_string(folder.join("config.toml.asked")).unwrap();
+        assert_eq!(asked, "initialize\n_codex/hooks/list\n_codex/hooks/trust\n");
+        trust.remove().unwrap();
+        trust.remove().unwrap();
+        assert_eq!(fs::read_to_string(&config).unwrap(), own);
+        assert!(trust.give(&program, "another command").await.is_err());
+        assert_eq!(fs::read_to_string(&config).unwrap(), own);
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn only_our_own_entry_goes_away() {
