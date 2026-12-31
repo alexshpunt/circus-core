@@ -562,6 +562,8 @@ async fn a_message_reaches_the_agent_in_its_turn_also_when_the_search_fails_or_t
     assert_eq!(got[1], "The slow shop");
     let last = got.last().unwrap();
     assert!(last.starts_with("The last shop\n") && last.contains("<hc from=\"Memory\">"), "{got:?}");
+    let failed = core.recalls().into_iter().filter(|recall| !recall["failed"].is_null()).count();
+    assert_eq!(failed, 1, "the message waited for the time limit of the search and not for the stop");
     core.stop().await;
 }
 
