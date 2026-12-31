@@ -27,6 +27,7 @@ use crate::{
     journal::Journal,
     keeper::{self, Door, Keepers},
     list::List,
+    mcp::{Homes, Servers},
     memory::{MEMORY, Memory},
     pi::Recordings,
     platform,
@@ -84,11 +85,16 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let extensions = Extensions::open(folder.join("extensions.json"), programs.clone());
     let bridge = write_bridge(folder)?;
     let recordings = folder.join("recordings");
+    // An agent runs in the folder of its project.
+    let whole_folder = path::absolute(folder)?;
+    let homes = Homes::here().context("find the home of the user")?;
+    let servers = Arc::new(Servers::new(&whole_folder, programs.codemode(), homes, journal.clone()));
     let places = Places {
         program: programs.codemode(),
         calls: socket.to_owned(),
         opencode_plugin: codemode::write_opencode_plugin(folder)?,
-        codex_models: path::absolute(folder.join("codex-models.json"))?,
+        codex_models: whole_folder.join("codex-models.json"),
+        servers: servers.clone(),
     };
     let work = Arc::new(Work::new(folder.join("work.sqlite"), TOPICS, journal.clone()));
     tokio::spawn(work.clone().keep_safe());
@@ -102,13 +108,15 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         let known = extensions.clone();
         tokio::spawn(programs.clone().keep_installed(move || known.read_again()));
     }
+    // An agent keeps its own copy of a server that does not work here, so the states must be known before the settings open.
+    servers.check_all().unwrap_or_else(|error| eprintln!("Cannot check the MCP servers: {error:#}"));
+    let former = servers.clone();
+    tokio::spawn(async move { former.clean().await });
     let reach = Reach { core: core.to_owned(), host: socket.to_owned() };
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
     let memory = Memory::new(work.clone());
     let changes = settings.follow();
     let recaller = Arc::new(Recaller::new(commands.clone(), memory.clone()));
-    // An agent runs in the folder of its project.
-    let whole_folder = path::absolute(folder)?;
     let extend = |agent: AgentSpec| {
         let agent = agent.extended_by(extensions.clone(), &bridge).instructed_in(&whole_folder);
         agent
@@ -159,6 +167,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         .merge(server::list::router(list.clone(), journal.clone(), store.clone()))
         .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
         .merge(server::memory::router(host.clone(), list, clowns, memory, recaller.clone()))
+        .merge(server::mcp::router(servers.clone()))
         .merge(server::tasks::router(tasks))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {
