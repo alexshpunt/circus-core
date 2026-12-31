@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const COMMANDS = new URL("../src/extensions/commands/", import.meta.url);
 const { judge, measured } = await import(new URL("built-in/memory/judge.ts", COMMANDS));
-const { createLocalFiles } = await import(new URL("built-in/memory/local-files.ts", COMMANDS));
+const { createLocalFiles, TAR } = await import(new URL("built-in/memory/local-files.ts", COMMANDS));
 const { decisions } = await import(new URL("decisions.mjs", COMMANDS));
 const { createLineProcess } = await import(new URL("line-process.mjs", COMMANDS));
 const OF_PI = fileURLToPath(new URL("decisions-of-pi.mjs", COMMANDS));
@@ -98,7 +98,7 @@ async function serveFiles(t, { drops = 0, wrong = false } = {}) {
   const name = process.platform === "win32" ? "llama-server.exe" : "llama-server";
   mkdirSync(join(folder, "build"));
   writeFileSync(join(folder, "build", name), "engine");
-  execFileSync("tar", ["-cf", join(folder, "engine.tar"), "-C", folder, "build"]);
+  execFileSync(TAR, ["-cf", join(folder, "engine.tar"), "-C", folder, "build"]);
   const contents = { "/engine.tar": readFileSync(join(folder, "engine.tar")), "/model": Buffer.alloc(200_000, "model") };
   const starts = [];
   const server = createServer(({ url, headers }, response) => {
