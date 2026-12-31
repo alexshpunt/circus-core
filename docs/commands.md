@@ -782,7 +782,7 @@ Options:
   --date <DAY>      The day that the record is about, as 2026-12-24 (default for a new record: today)
   --text <TEXT>     The details in Markdown, with the reason and the source. [[m12]] is a link to a record
   --file <FILE>     Take the text from this file
-  --to <PLACE>      Move it to the personal memory or to your own project: personal or project
+  --to <PLACE>      Move it to the personal memory or to your own project: personal or project. A clown has a part of its own in place of the project
   --json            JSON output even in a terminal
   --help            Print help
 ```

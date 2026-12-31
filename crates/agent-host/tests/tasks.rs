@@ -6,10 +6,12 @@ use std::{net::SocketAddr, sync::Arc};
 
 use agent_host::{
     agents::Protocol,
+    clowns::{CLOWNS, Clowns},
     extensions::Extensions,
     history::Store,
     journal::Journal,
     list::List,
+    routines::ROUTINES,
     schema::Schema,
     server::{self, Host},
     summaries::SettingsFile,
@@ -69,13 +71,14 @@ impl Core {
         let settings = Arc::new(SettingsFile::open(&file("settings.json")).unwrap());
         let store = Arc::new(Store::open(&file("history.sqlite")).unwrap());
         let list = Arc::new(List::new(file("list.sqlite")));
-        let work = Arc::new(Work::new(file("work.sqlite"), &[TASKS], journal.clone()));
+        let work = Arc::new(Work::new(file("work.sqlite"), &[TASKS, CLOWNS, ROUTINES], journal.clone()));
         let agent = self.hosts.agent();
         let tasks = Arc::new(Tasks::new(
-            work,
+            work.clone(),
             list.clone(),
             store.clone(),
             agent.keepers.clone(),
+            Arc::new(Clowns::new(work, file("clowns"))),
             Linear::new(file("no-linear")),
         ));
         tokio::spawn(tasks.clone().follow());

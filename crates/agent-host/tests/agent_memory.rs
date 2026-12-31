@@ -2,15 +2,17 @@
 
 mod common;
 
-use std::{collections::HashSet, net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc};
 
 use agent_host::{
     agents::Protocol,
+    clowns::{CLOWNS, Clown, Clowns},
     extensions::Extensions,
-    history::{Conversation, Store},
+    history::{Conversation, Item, Store},
     journal::Journal,
-    list::{Caller, Chat, List, Reads},
+    list::{List, Reads},
     memory::{MEMORY, Memory},
+    routines::ROUTINES,
     schema::Schema,
     server::{self, Host},
     summaries::{Settings, SettingsFile},
@@ -21,7 +23,7 @@ use tokio::net::TcpListener;
 
 use common::{ask, hosts::Hosts};
 
-const TOPICS: &[Topic] = &[MEMORY];
+const TOPICS: &[Topic] = &[MEMORY, CLOWNS, ROUTINES];
 
 /// A core with these projects, and an agent that can move between them:
 /// ```text
@@ -38,6 +40,8 @@ struct Core {
     settings: Arc<SettingsFile>,
     store: Arc<Store>,
     list: Arc<List>,
+    work: Arc<Work>,
+    clowns: Arc<Clowns>,
     address: SocketAddr,
     own: String,
     terminal: String,
@@ -58,7 +62,10 @@ impl Core {
         let schema = Arc::new(Schema::pinned());
         let host = Host::new(agents, Extensions::default(), journal, schema, store.clone(), settings.clone());
         let host = Arc::new(host);
-        let router = server::router(host.clone()).merge(server::memory::router(host, list.clone(), Memory::new(work)));
+        let clowns = Arc::new(Clowns::new(work.clone(), folder.join("clowns")));
+        let router = server::router(host.clone())
+            .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
+            .merge(server::memory::router(host, list.clone(), clowns.clone(), Memory::new(work.clone())));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, server::service(router)).await });
@@ -66,8 +73,8 @@ impl Core {
         let wanted = json!({ "folder": folder, "agent": "fake" }).to_string();
         let chat: Value = serde_json::from_str(&ask(address, "POST", "/helpers", &wanted).await).unwrap();
         let text = |name: &str| chat[name].as_str().unwrap().to_owned();
-        let core =
-            Self { _hosts: hosts, settings, store, list, address, own: text("session"), terminal: text("terminal") };
+        let (own, terminal) = (text("session"), text("terminal"));
+        let core = Self { _hosts: hosts, settings, store, list, work, clowns, address, own, terminal };
         for (project, parent, fields) in [
             ("shop", None, json!({})),
             ("web", Some("shop"), json!({})),
@@ -95,6 +102,27 @@ impl Core {
     /// The agent works in this project now.
     fn go(&self, project: Option<&str>) {
         self.change(&json!({ "op": "move", "id": "own", "parent": project }));
+    }
+
+    fn new_clown(&self, name: &str) -> Clown {
+        self.clowns.create(serde_json::from_value(json!({ "name": name, "agent": "fake" })).unwrap()).unwrap()
+    }
+
+    /// Changes the clown as a window does.
+    fn set(&self, clown: &mut Clown, changes: Value) {
+        let Value::Object(changes) = changes else { panic!("no changes") };
+        *clown = self.clowns.change(&clown.id, clown.version, changes).unwrap();
+    }
+
+    /// The agent is this clown from now on, and none of the others.
+    fn be(&self, clown: &mut Clown) {
+        for mut other in self.clowns.list().unwrap() {
+            self.set(&mut other, json!({ "session": null }));
+            if other.id == clown.id {
+                *clown = other;
+            }
+        }
+        self.set(clown, json!({ "session": self.own }));
     }
 
     async fn post(&self, path: &str, mut request: Value) -> Result<Value, String> {
@@ -330,26 +358,157 @@ async fn an_agent_reads_and_writes_only_what_its_project_opens() {
     core.stop().await;
 }
 
-/// No agent is a clown yet, so this asks the check itself.
+/// A record in the private project `diary` and one in the personal memory, and a chat in `diary`. The agent is in no
+/// project at the end.
+async fn fill_private(core: &Core) {
+    core.go(Some("diary"));
+    core.add("Doctor", json!({})).await;
+    core.go(None);
+    core.add("Birthday", json!({})).await;
+    let identity = json!(["", "fake", "secrets"]).to_string();
+    core.change(&json!({ "op": "add", "id": "secrets", "kind": "chat", "parent": "diary", "identity": identity }));
+    let text = json!([{ "type": "text", "text": "About the doctor" }]);
+    let message = json!({ "sessionUpdate": "user_message", "messageId": "s1", "content": text });
+    let item = Item::new("messageId/s1".to_owned(), &message, Some("2026-12-15T10:00:00.000Z"));
+    core.store.save(Conversation { agent: "fake", session: "secrets" }, &[item]).unwrap();
+}
+
+/// The records, and then the chats with the word `doctor`.
+async fn sees(core: &Core) -> (Vec<String>, usize) {
+    let mut records = core.find(&["about"]).await;
+    records.sort();
+    let wanted = json!({ "words": ["doctor"], "terminal": core.terminal }).to_string();
+    let found: Value = serde_json::from_str(&ask(core.address, "POST", "/history/search", &wanted).await).unwrap();
+    (records, found["hits"].as_array().unwrap().len())
+}
+
 #[tokio::test]
-async fn a_clown_reads_all_that_the_user_did_not_close_for_it() {
+async fn the_user_closes_a_private_project_and_the_personal_memory_for_one_clown() {
     let core = Core::start("memory-clown").await;
-    let view = core.list.view(Vec::new(), Vec::new()).unwrap();
-    let stranger = Caller::Agent(Chat { agent: "fake".to_owned(), session: "not in the list".to_owned() });
-    let clown =
-        |private: &[&str]| Caller::Clown { private: private.iter().map(|id| (*id).to_owned()).collect::<HashSet<_>>() };
-    for (caller, reads_diary, uses_personal) in [
-        (Caller::User, true, true),
-        (clown(&["diary"]), true, true),
-        (clown(&[]), false, true),
-        (stranger, false, false),
-        (Caller::Unknown, false, false),
-    ] {
-        assert!(view.lets_read_memory(&caller, "shop", Reads::All), "{caller:?}");
-        assert_eq!(view.lets_read_memory(&caller, "diary", Reads::All), reads_diary, "{caller:?}");
-        assert_eq!(view.uses_personal_memory(&caller, true), uses_personal, "{caller:?}");
+    fill_private(&core).await;
+    let all = (vec!["Birthday".to_owned(), "Doctor".to_owned()], 1);
+    let (mut ada, mut bimbo) = (core.new_clown("Ada"), core.new_clown("Bimbo"));
+    core.be(&mut ada);
+    assert_eq!(sees(&core).await, all, "a new clown sees everything");
+    core.settings.set(Settings { agents_read: Reads::Own, ..core.settings.get() }).unwrap();
+    assert_eq!(sees(&core).await, all, "the setting for the agents does not limit it");
+
+    core.set(&mut ada, json!({ "closed_projects": ["diary", "shop"] }));
+    assert_eq!(sees(&core).await, (vec!["Birthday".to_owned()], 0));
+    core.be(&mut bimbo);
+    assert_eq!(sees(&core).await, all, "the choice is for one clown");
+    core.be(&mut ada);
+    core.set(&mut ada, json!({ "closed_projects": [], "personal_memory": false }));
+    assert_eq!(sees(&core).await, (vec!["Doctor".to_owned()], 1));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_run_of_a_routine_sees_what_its_clown_sees_now() {
+    let core = Core::start("memory-routine").await;
+    fill_private(&core).await;
+    let mut clown = core.new_clown("Ada");
+    core.work
+        .change(&ROUTINES, |change| {
+            change.execute("INSERT INTO routines (id, version, clown, about) VALUES ('r', 1, ?, '{}')", [&clown.id])?;
+            change.execute(
+                "INSERT INTO runs (id, version, routine, agent, session, started, state)
+                    VALUES ('run', 1, 'r', 'fake', ?, 0, 'running')",
+                [&core.own],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(sees(&core).await.0, ["Birthday", "Doctor"]);
+    core.set(&mut clown, json!({ "closed_projects": ["diary"], "personal_memory": false }));
+    assert_eq!(sees(&core).await, (Vec::new(), 0));
+    core.add("Own", json!({})).await;
+    let clown_of_record = core.get("/memory").await["records"].as_array().unwrap().last().unwrap()["clown"].clone();
+    assert_eq!(clown_of_record["id"], clown.id.as_str());
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_clown_without_the_personal_memory_has_a_part_that_only_it_and_the_user_read() {
+    let core = Core::start("memory-own").await;
+    fill_private(&core).await;
+    let (mut ada, mut bimbo) = (core.new_clown("Ada"), core.new_clown("Bimbo"));
+    core.be(&mut ada);
+    core.set(&mut ada, json!({ "personal_memory": false }));
+    core.post("add", json!({ "part": "personal", "catalog": "notes", "name": "A", "summary": "B", "kind": "fact" }))
+        .await
+        .unwrap_err();
+    let secret = core.add("Secret", json!({})).await;
+    let link = json!({ "text": format!("[[m{}]]", secret["number"]) });
+    let linked = core.add("Linked", link.clone()).await;
+    assert_eq!(core.find(&["secret"]).await, ["Secret"]);
+    assert_eq!(core.show(&secret["number"]).await["project"], "own");
+    let own = json!({ "project": "own", "is_own": true, "name": "notes", "description": "All notes", "records": 2 });
+    for part in [json!("own"), json!({ "project": "own" })] {
+        assert_eq!(core.post("list", json!({ "part": part })).await.unwrap()["catalogs"], json!([own]));
     }
-    assert!(view.lets_read_memory(&clown(&[]), "shop", Reads::Own), "the setting for the agents does not limit it");
+    let to_personal = json!({ "part": "personal", "catalog": "notes" });
+    core.post("correct", with(&secret, to_personal.clone())).await.unwrap_err();
+
+    let is_closed = async |who: &str| {
+        assert_eq!(core.find(&["secret"]).await, [""; 0], "{who}");
+        core.post("show", json!({ "number": secret["number"] })).await.unwrap_err();
+        core.post("correct", with(&secret, json!({ "summary": "Mine" }))).await.unwrap_err();
+        core.post("delete", secret.clone()).await.unwrap_err();
+        let listed = core.post("list", json!({})).await.unwrap()["catalogs"].clone();
+        assert!(listed.as_array().unwrap().iter().all(|catalog| catalog["project"] != "own"), "{who}: {listed}");
+        let mut draft = with(&link, json!({ "catalog": "notes", "name": who, "summary": "S", "kind": "fact" }));
+        draft["about"] = json!("All notes");
+        core.post("add", draft).await.unwrap_err();
+    };
+    core.be(&mut bimbo);
+    is_closed("another clown").await;
+    core.set(&mut bimbo, json!({ "personal_memory": false }));
+    is_closed("another clown with a part of its own").await;
+    core.set(&mut bimbo, json!({ "session": null }));
+    is_closed("a usual agent").await;
+
+    // The user opens the personal memory again.
+    core.be(&mut ada);
+    core.set(&mut ada, json!({ "personal_memory": true }));
+    core.add("Shared", json!({})).await;
+    assert_eq!(core.find(&["secret", "shared"]).await, ["Secret", "Shared"]);
+    let moved = target(&core.post("correct", with(&linked, to_personal)).await.unwrap());
+    core.set(&mut ada, json!({ "session": null }));
+    let shown = core.show(&moved["number"]).await;
+    assert_eq!((&shown["project"], &shown["links"]), (&json!("personal"), &json!([])), "the link is still closed");
+    let steps = shown["history"].as_array().unwrap();
+    assert_eq!(steps.len(), 1, "the version in the part of the clown is still closed");
+
+    let place_of = |all: &Value, name: &str| {
+        let records = all["records"].as_array().unwrap();
+        let record = records.iter().find(|record| record["name"] == name).unwrap();
+        json!({ "project": record["project"], "clown": record["clown"] })
+    };
+    let named = |is_deleted: bool| json!({ "id": ada.id, "name": "Ada", "is_deleted": is_deleted });
+    let all = core.get("/memory").await;
+    assert_eq!(place_of(&all, "Shared"), json!({ "project": null, "clown": null }));
+    assert_eq!(place_of(&all, "Doctor"), json!({ "project": "diary", "clown": null }));
+    assert_eq!(place_of(&all, "Secret"), json!({ "project": null, "clown": named(false) }));
+    let clowns: Vec<_> = all["catalogs"].as_array().unwrap().iter().map(|catalog| &catalog["clown"]).collect();
+    assert_eq!(clowns.iter().filter(|clown| ***clown == named(false)).count(), 1);
+
+    core.clowns.remove(&ada.id, ada.version).unwrap();
+    assert_eq!(place_of(&core.get("/memory").await, "Secret")["clown"], named(true));
+    let steps = core.get(&format!("/memory/steps?number={}", moved["number"])).await;
+    let place = |step: &Value| step["place"].clone();
+    assert_eq!(place(&steps[0]), json!({ "project": null, "clown": null, "catalog": "notes" }));
+    assert_eq!(place(&steps[1]), json!({ "project": null, "clown": named(true), "catalog": "notes" }));
+    let deleted = with(&secret, json!({ "user": true })).to_string();
+    ask(core.address, "POST", "/memory/delete", &deleted).await;
+    assert_eq!(core.get("/memory/steps?limit=1").await[0]["what"], "deleted");
+
+    let mut heir = core.new_clown("Ada");
+    core.be(&mut heir);
+    assert!(
+        !core.find(&["about"]).await.contains(&"Secret".to_owned()),
+        "the next clown with this name is another one"
+    );
     core.stop().await;
 }
 
