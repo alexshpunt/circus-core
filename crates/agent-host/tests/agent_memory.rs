@@ -157,6 +157,11 @@ impl Core {
         self.clowns.create(serde_json::from_value(json!({ "name": name, "agent": "fake" })).unwrap()).unwrap()
     }
 
+    fn new_clown_in(&self, name: &str, project: &str) -> Clown {
+        let wanted = json!({ "name": name, "agent": "fake", "project": project, "works_in": "/work" });
+        self.clowns.create(serde_json::from_value(wanted).unwrap()).unwrap()
+    }
+
     /// Changes the clown as a window does.
     fn set(&self, clown: &mut Clown, changes: Value) {
         let Value::Object(changes) = changes else { panic!("no changes") };
@@ -619,6 +624,7 @@ async fn each_agent_reads_the_global_memory_and_the_one_of_its_projects() {
     let mut clown = core.new_clown("Ada");
     core.be(&mut clown);
     all.push(("Clowns", core.add("Clowns", same).await));
+    let mut player = core.new_clown_in("Bob", "web");
     core.choose(Some("good")).await;
 
     enum Who {
@@ -645,12 +651,19 @@ async fn each_agent_reads_the_global_memory_and_the_one_of_its_projects() {
         ("a clown with one", Clown(None), Reads::Own, &["Clowns", "global"], Some("Clowns")),
     ];
     for (count, (who, agent, agents_read, reads, own)) in (1..).zip(cases) {
-        let (session, project) = match agent {
-            Agent(project) => (Value::Null, project),
-            Clown(project) => (json!(core.own), project),
-        };
-        core.go(project);
-        core.set(&mut clown, json!({ "session": session, "project": project }));
+        core.set(&mut clown, json!({ "session": null }));
+        core.set(&mut player, json!({ "session": null }));
+        match agent {
+            Agent(project) => core.go(project),
+            Clown(None) => {
+                core.go(None);
+                core.set(&mut clown, json!({ "session": core.own }));
+            }
+            Clown(Some(project)) => {
+                core.go(Some(project));
+                core.set(&mut player, json!({ "session": core.own, "project": project }));
+            }
+        }
         core.settings.set(Settings { agents_read, ..core.settings.get() }).unwrap();
 
         let mut found = core.find(&["shop"]).await;
@@ -750,7 +763,8 @@ async fn the_clowns_and_the_runs_of_their_routines_have_one_memory() {
     core.add("Run", json!({})).await;
     assert_eq!(core.places().await, [("Doctor", "diary"), ("Run", "clowns"), ("Trick", "clowns")].map(owned));
 
-    core.set(&mut bimbo, json!({ "session": core.own, "project": "diary" }));
+    let mut doctor = core.new_clown_in("Doctor", "diary");
+    core.be(&mut doctor);
     core.go(Some("diary"));
     assert_eq!(sees(&core).await, (vec!["Doctor".to_owned()], 1), "a clown in a private project");
     core.stop().await;
