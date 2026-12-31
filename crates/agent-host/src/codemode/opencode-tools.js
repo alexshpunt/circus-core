@@ -8,6 +8,8 @@ import { Schema } from "effect";
 
 /** OpenCode names the session with it in each call of an MCP tool, and codemode sends it on. */
 const SESSION = "ai.opencode/sessionID";
+/** Without a byte for 5 minutes, Node gives up the answer, and a tool can take longer, such as one that makes a picture. */
+const SIGN_OF_LIFE_MS = 60_000;
 
 /**
  * `tools` returns the tools by the names for scripts. `callOf` returns the call of codemode that runs in a session: a tool
@@ -58,12 +60,20 @@ export async function serveTools({ tools, callOf }) {
       if (method === "notifications/cancelled") running.get(`${client} ${params.requestId}`)?.abort();
       return void response.writeHead(202).end();
     }
-    const run = methods[method];
-    const reply = run
-      ? { result: await run(params, `${client} ${id}`) }
-      : { error: { code: -32601, message: `No method ${method}` } };
-    response.writeHead(200, { "content-type": "application/json", "mcp-session-id": client });
-    response.end(JSON.stringify({ jsonrpc: "2.0", id, ...reply }));
+    response.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": client });
+    const showLife = () => response.write(":\n\n");
+    showLife();
+    const timer = setInterval(showLife, SIGN_OF_LIFE_MS);
+    try {
+      const run = methods[method];
+      const reply = run
+        ? { result: await run(params, `${client} ${id}`) }
+        : { error: { code: -32601, message: `No method ${method}` } };
+      response.write(`data: ${JSON.stringify({ jsonrpc: "2.0", id, ...reply })}\n\n`);
+    } finally {
+      clearInterval(timer);
+      response.end();
+    }
   };
 
   const server = createServer((request, response) => {
@@ -72,8 +82,6 @@ export async function serveTools({ tools, callOf }) {
       response.end(String(error?.message ?? error));
     });
   });
-  // Node ends a request after 5 minutes, and a video takes longer.
-  server.requestTimeout = 0;
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);

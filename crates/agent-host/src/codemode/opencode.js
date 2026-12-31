@@ -11,7 +11,7 @@ const INSIDE = /^(opencode|automation)(\.|$)/u;
 const ALSO = ["webfetch", "websearch"];
 const SERVERS = new Set(JSON.parse(process.env.CIRCUS_HIDDEN_SERVERS || "[]"));
 const CODEMODE = "axi";
-/** A video takes minutes, and the user can stop the script. */
+/** A picture can take minutes, and the user can stop the script. */
 const CALL_LIMIT_MS = 3_600_000;
 
 const isCopy = ({ options }) => SERVERS.has(options?.namespace);
@@ -36,7 +36,7 @@ export default {
     await context.mcp.transform((servers) => {
       servers.update(CODEMODE, (config) => {
         const { url, headers } = server;
-        const note = `the own tools of OpenCode: ${[...ALSO, "generate_image", "automations, sessions, worktrees"].join(", ")}`;
+        const note = "the own tools of OpenCode: webfetch, websearch, generate_image, automations, sessions, worktrees";
         const entry = { id: "agent", name: "opencode", note, on: true, url, headers, timeout: CALL_LIMIT_MS };
         config.environment = { ...config.environment, CODEMODE_AGENT_SERVER: JSON.stringify(entry) };
       });
