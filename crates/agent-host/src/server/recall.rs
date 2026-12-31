@@ -149,9 +149,34 @@ impl Recaller {
         settings.memory_model.filter(|_| !settings.extensions_off.iter().any(|name| name == EXTENSION))
     }
 
+    async fn is_on_for(&self, chat: Option<Chat>) -> Result<bool> {
+        let shared = self.shared().context("the host ends")?;
+        let is_general = shared.settings().get().memory_recall;
+        let is_on = waiting(move || shared.recalls(chat.as_ref())).await?;
+        if is_on && !is_general {
+            // The user turned it on for this chat alone, and the list does not tell when.
+            self.look();
+        }
+        Ok(is_on)
+    }
+
+    /// Starts the models before the message comes, because they need some seconds after a rest. A failure comes with the
+    /// message.
+    pub(super) async fn wake(self: Arc<Self>, chat: Option<Chat>) {
+        let Some(model) = self.model() else { return };
+        if self.is_on_for(chat).await.unwrap_or(false) {
+            let asked = json!({ "model": model, "isLocal": self.knows_meanings.load(Relaxed) });
+            // The next message has the same failure, and the chat shows it there.
+            let _ = self.commands.ask("memory/wake", &asked).await;
+        }
+    }
+
     async fn find(&self, Asked { chat, message, reply }: Asked) -> Result<Vec<Record>> {
         let shared = self.shared().context("the host ends")?;
         let model = self.model().context("no decision model is chosen")?;
+        if !self.is_on_for(Some(chat.clone())).await? {
+            return Ok(Vec::new());
+        }
         let message = start_of(&message, MAX_MESSAGE_CHARS).to_owned();
         let meaning = self.meaning_of(&message).await?;
         let words = message.clone();
@@ -214,8 +239,13 @@ impl Recaller {
         }
     }
 
+    async fn needs_meanings(&self) -> Result<bool> {
+        let Some(shared) = self.shared().filter(|_| self.model().is_some()) else { return Ok(false) };
+        waiting(move || shared.recalls_anywhere()).await
+    }
+
     async fn add_meanings(&self) -> Result<()> {
-        if self.model().is_none() {
+        if !self.needs_meanings().await? {
             return Ok(());
         }
         let memory = self.memory.clone();
@@ -223,7 +253,8 @@ impl Recaller {
             return Ok(());
         }
         self.commands.ask("memory/prepare", &json!({})).await?;
-        loop {
+        // The user can turn it off meanwhile.
+        while self.needs_meanings().await? {
             let memory = self.memory.clone();
             let records = waiting(move || memory.without_meaning(AT_ONCE)).await?;
             if records.is_empty() {
@@ -237,6 +268,7 @@ impl Recaller {
             let (memory, known) = (self.memory.clone(), records.into_iter().zip(meanings).collect::<Vec<_>>());
             waiting(move || memory.keep_meanings(&known)).await?;
         }
+        Ok(())
     }
 
     /// The decision models of this machine, the chosen one, and how far the local model is.

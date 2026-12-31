@@ -72,6 +72,7 @@ pub fn router(
         .route("/memory/models", get(tell_models))
         .route("/memory/model", post(choose_model))
         .route("/memory/key", post(set_key))
+        .route("/memory/wake", post(wake))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
         .with_state(shared)
 }
@@ -348,6 +349,18 @@ async fn set_key(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The user begins to write in this chat. A new chat has no session yet.
+#[derive(Deserialize)]
+struct Writing {
+    chat: Option<Chat>,
+}
+
+/// Answers at once.
+async fn wake(State(shared): State<Arc<Shared>>, Json(Writing { chat }): Json<Writing>) -> StatusCode {
+    tokio::spawn(shared.recaller.clone().wake(chat));
+    StatusCode::NO_CONTENT
+}
+
 /// The extension tells the reason in words for the user.
 fn refused(error: anyhow::Error) -> Failure {
     Failure::refused(format!("{error:#}"))
@@ -380,6 +393,19 @@ impl Shared {
 
     pub(super) fn settings(&self) -> &SettingsFile {
         &self.chats.host.settings
+    }
+
+    /// Whether the user wants records with the messages of this chat.
+    pub(super) fn recalls(&self, chat: Option<&Chat>) -> Result<bool> {
+        let own = match chat {
+            Some(chat) => self.chats.reader(None)?.view.recalls(chat),
+            None => None,
+        };
+        Ok(own.unwrap_or(self.settings().get().memory_recall))
+    }
+
+    pub(super) fn recalls_anywhere(&self) -> Result<bool> {
+        Ok(self.settings().get().memory_recall || self.chats.reader(None)?.view.has_recall())
     }
 
     /// The records that can help this chat with a message, see [Memory::candidates].

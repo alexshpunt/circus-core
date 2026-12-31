@@ -32,17 +32,23 @@ use common::{ask, exchange, hosts::Hosts, records, update};
 const TOPICS: &[Topic] = &[MEMORY, CLOWNS, ROUTINES];
 /// Stands for the models: an animal has another meaning than the rest, and all records about the shop help with a message.
 const MODELS: &str = "
+    import { appendFileSync } from 'node:fs';
     export default (core: any) => {
+      // What reaches a model.
+      const log = (text: string) => appendFileSync(new URL('../../asked.log', import.meta.url), text + '\\n');
+      core.answer('wake', ({ isLocal }) => log(`wake ${isLocal}`));
       const until = (signal: AbortSignal) =>
         new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
       core.answer('try', ({ model }) => { if (model !== 'good') throw new Error('no such model'); });
       core.answer('models', () => ({ models: [] }));
       core.answer('prepare', () => {});
       core.answer('meanings', ({ texts }, signal) => {
+        log(texts.join());
         if (texts[0].includes('heavy')) return until(signal);
         return { vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) };
       });
       core.answer('judge', ({ message, reply, records }, signal) => {
+        log(message);
         if (message.includes('slow')) return until(signal);
         if (message.includes('broken')) throw Object.assign(new Error('the service is down'), { kind: 'service_failed' });
         const wanted = message.includes('animal') ? /cat/ : message.includes('reply') ? new RegExp(reply) : /shop/;
@@ -217,6 +223,36 @@ impl Core {
         };
         timeout(PATIENCE, all).await.unwrap_or_else(|_| panic!("the agent got only {:?}", read()));
         read()
+    }
+
+    /// What reached the models.
+    fn asked(&self) -> String {
+        fs::read_to_string(self._hosts.folder().join("host/asked.log")).unwrap_or_default()
+    }
+
+    /// The choice of the user for the chat of the agent alone.
+    fn recall_here(&self, is_on: Option<bool>) {
+        self.change(&json!({ "op": "set", "id": "own", "fields": { "recall": is_on } }));
+    }
+
+    async fn wake(&self) {
+        let chat = json!({ "chat": { "agent": "fake", "session": self.own } }).to_string();
+        assert!(exchange(self.address, "POST", "/memory/wake", "", &chat).await.contains(" 204 "));
+    }
+
+    /// Says something about animals until the agent gets the record about the cat. No word of the record is in the message,
+    /// and the vectors need a moment. Gives the number of all messages.
+    async fn find_by_meaning(&self, mut count: usize) -> usize {
+        let find = async {
+            loop {
+                count += 1;
+                self.say(&format!("Which animals are here? {count}")).await;
+                if self.prompts(count).await.pop().unwrap().contains("Ada has a cat") {
+                    break count;
+                }
+            }
+        };
+        timeout(PATIENCE, find).await.expect("the search by meaning finds nothing")
     }
 
     /// What the chat shows about the records of its messages.
@@ -671,18 +707,7 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     let found = core.recalls().remove(0)["records"].clone();
     assert_eq!(names(&found).into_iter().collect::<HashSet<_>>(), ["Opening", "Tea"].map(str::to_owned).into());
 
-    // No word of the record is in the message, and the vectors come a moment after the choice of the model.
-    let mut count = 2;
-    let has_meaning = async {
-        loop {
-            count += 1;
-            core.say(&format!("Which animals are here? {count}")).await;
-            if core.prompts(count).await.pop().unwrap().contains("Ada has a cat") {
-                break;
-            }
-        }
-    };
-    timeout(PATIENCE, has_meaning).await.expect("the search by meaning finds nothing");
+    let mut count = core.find_by_meaning(2).await;
 
     core.add("Work", summary("The work is Done")).await;
     core.say("Explain your reply about the work").await;
@@ -774,17 +799,52 @@ async fn the_search_by_meaning_knows_the_records_after_the_user_turns_the_memory
     sleep(Duration::from_millis(500)).await;
     turn_off(&[]);
 
-    let mut count = 0;
-    let has_meaning = async {
-        loop {
-            count += 1;
-            core.say(&format!("Which animals are here? {count}")).await;
-            if core.prompts(count).await.pop().unwrap().contains("Ada has a cat") {
-                break;
-            }
+    core.find_by_meaning(0).await;
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn the_user_turns_the_records_off_for_all_chats_and_on_for_one() {
+    let core = Core::start("memory-recall-switch").await;
+    let turn = async |is_on: Value| {
+        let mut settings = json!(core.settings.get());
+        settings["memory_recall"] = is_on;
+        ask(core.address, "PUT", "/settings", &settings.to_string()).await;
+    };
+    turn(json!(false)).await;
+    core.choose(Some("good")).await;
+    core.add("Pets", json!({ "summary": "Ada has a cat at the shop" })).await;
+    core.wake().await;
+    core.say("The first shop").await;
+    assert_eq!(core.prompts(1).await, ["The first shop"]);
+    // Time for the vectors, which must not come.
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!((core.asked().as_str(), core.recalls()), ("", vec![]), "nothing reaches a model");
+    let mut old_window = json!(core.settings.get());
+    old_window.as_object_mut().unwrap().remove("memory_recall");
+    ask(core.address, "PUT", "/settings", &old_window.to_string()).await;
+    assert!(!core.settings.get().memory_recall, "a window that does not know the switch");
+
+    core.recall_here(Some(true));
+    let count = core.find_by_meaning(1).await;
+    core.wake().await;
+    let woken = async {
+        while !core.asked().contains("wake true") {
+            sleep(Duration::from_millis(50)).await;
         }
     };
-    timeout(PATIENCE, has_meaning).await.expect("the search by meaning finds nothing");
+    timeout(PATIENCE, woken).await.expect("the models start before the message");
+
+    turn(json!(true)).await;
+    core.recall_here(Some(false));
+    let (asked, shown) = (core.asked(), core.recalls().len());
+    core.wake().await;
+    core.say("The second shop").await;
+    assert_eq!(core.prompts(count + 1).await.pop().unwrap(), "The second shop");
+    assert_eq!((core.asked(), core.recalls().len()), (asked, shown), "the chat has its own choice");
+    core.recall_here(None);
+    core.say("The third shop").await;
+    assert!(core.prompts(count + 2).await.pop().unwrap().contains("Ada has a cat"));
     core.stop().await;
 }
 

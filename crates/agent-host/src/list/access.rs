@@ -22,17 +22,17 @@ pub const LEFT_OUT: &str = "Private projects were left out.";
 /// The later one of two rows with the same chat counts: the one in the list, or else the one that was removed last.
 const PLACES: &str = "
     SELECT id, parent, identity, private, 0 AS is_there, rev, 0 AS is_project, NULL AS name,
-        0 AS personal_memory
+        0 AS personal_memory, NULL AS recall
     FROM removed
     UNION ALL
     SELECT id, parent, identity, kind = 'project' AND COALESCE(fields ->> 'private' = 1, 0), 1, rev, kind = 'project',
-        fields ->> 'name', COALESCE(fields ->> 'personal_memory' = 1, 0)
+        fields ->> 'name', COALESCE(fields ->> 'personal_memory' = 1, 0), fields ->> 'recall' = 1
     FROM rows
     ORDER BY is_there, rev
 ";
 
 /// A chat of this computer.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Chat {
     pub agent: String,
     pub session: String,
@@ -96,6 +96,8 @@ struct Place {
     name: Option<String>,
     /// Whether its agents, and those in the projects inside of it, use the personal memory.
     personal_memory: bool,
+    /// Whether the agent of this chat gets records with each message. Without a choice, the settings decide.
+    recall: Option<bool>,
 }
 
 /// Where the agent of a chat works.
@@ -191,6 +193,7 @@ impl View {
             is_project: row.get(6)?,
             name: row.get(7)?,
             personal_memory: row.get(8)?,
+            recall: row.get(9)?,
         };
         self.places.insert(id, place);
         Ok(())
@@ -318,6 +321,16 @@ impl View {
     /// The name of the chat, if it is in the list.
     pub fn name_of(&self, chat: &Chat) -> Option<&str> {
         self.places[self.chats.get(&chat.identity())?].name.as_deref()
+    }
+
+    /// What the user chose for this chat alone, see [Place::recall].
+    pub fn recalls(&self, chat: &Chat) -> Option<bool> {
+        self.places[self.chats.get(&chat.identity())?].recall
+    }
+
+    /// Whether the user turned the records on for a chat, also when the settings have them off.
+    pub fn has_recall(&self) -> bool {
+        self.places.values().any(|place| place.is_there && place.recall == Some(true))
     }
 
     /// Whether the list has or had a row for the chat.

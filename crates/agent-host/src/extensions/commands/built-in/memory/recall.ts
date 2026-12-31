@@ -15,6 +15,7 @@ export type Needs = {
   decisions: {
     list(): Promise<Listed[]>;
     modelOf(id: string): string;
+    wake(id: string): Promise<void>;
     setKey(service: string, key?: string): Promise<void>;
     decide(model: string, task: Task, signal: AbortSignal): Promise<Record<string, number>>;
   };
@@ -39,10 +40,15 @@ export function addRecall({ answer, createLineProcess, decisions }: Needs) {
   }
 
   answer("prepare", () => files.install().then(() => undefined));
-  answer("meanings", async (texts, signal) => {
+  async function meanings(texts: object, signal: AbortSignal) {
     const installed = await files.install();
     local ??= startLocal(installed);
     return local.ask(texts, signal);
+  }
+  answer("meanings", meanings);
+  // The user begins to write. The host does not know the text yet, so each model gets a question without a use.
+  answer("wake", async ({ model, isLocal }, signal) => {
+    await Promise.all([decisions.wake(model), isLocal && meanings({ texts: ["a"], isMessage: true }, signal)]);
   });
   answer("judge", async ({ model, ...asked }, signal) => ({ records: await pick(model, asked, signal) }));
   answer("try", ({ model }, signal) => pick(model, SAMPLE, signal).then(() => undefined));
