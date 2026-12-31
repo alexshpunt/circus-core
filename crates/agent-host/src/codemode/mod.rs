@@ -128,14 +128,17 @@ impl Codemode {
     /// `folder`.
     pub async fn toolset(&self, folder: &Path, log: &AgentLog) -> Result<Toolset> {
         let environment = agent_environment();
-        self.places.check(&environment).await?;
         let copies = self.places.servers.copies(&self.id, folder);
-        if let Way::Claude = self.way
-            && let Err(error) = claude::check(&self.places.program, &self.agent, &environment, folder).await
-        {
+        if let Way::Claude = self.way {
+            // Each chat has a process of its own and waits for both checks, so they run at the same time.
+            let web = claude::check(&self.places.program, &self.agent, &environment, folder);
+            let (scripts, web) = tokio::join!(self.places.check(&environment), web);
+            scripts?;
+            let Err(error) = web else { return self.toolset_in(Way::Claude, &environment, &copies) };
             log.note(format!("scripts cannot use the web tools of Claude Code, so it keeps them: {error:#}"));
             return self.toolset_in(Way::ClaudeWithWeb, &environment, &copies);
         }
+        self.places.check(&environment).await?;
         if let Way::Codex = self.way
             && let Err(error) = codex::check(&self.places.program, &self.agent, &environment).await
         {

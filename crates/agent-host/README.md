@@ -634,6 +634,7 @@ node crates/agent-host/scenarios/mcp.mjs          # the list, a login and a rest
 node crates/agent-host/scenarios/mcp-copies.mjs   # the tools that each agent gives to its model, without a real model
 node crates/agent-host/scenarios/opencode-tools.mjs   # the own tools of OpenCode in a script, without a real model
 node crates/agent-host/scenarios/codex-tools.mjs      # the scripts of Codex on the engine of codemode, without a real model
+node crates/agent-host/scenarios/claude-tools.mjs     # the web tools of Claude Code in a script, without a real model
 node crates/agent-host/scenarios/mcp-agents.mjs   # two real agents with one login, costs a few short turns
 ```
 
