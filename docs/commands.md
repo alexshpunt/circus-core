@@ -748,7 +748,7 @@ Options:
   --date <DAY>      The day that the record is about, as 2026-12-24 (default for a new record: today)
   --text <TEXT>     The details in Markdown, with the reason and the source. [[m12]] or [[catalog/name]] is a link to a record
   --file <FILE>     Take the text from this file
-  --personal        Store it in the personal memory of your user
+  --global          Store it in the global memory, which the agents of all projects read. Only for what is useful in every project. From a private project, only when your user asks for it
   --json            JSON output even in a terminal
   --help            Print help
 ```
@@ -763,7 +763,7 @@ Usage: hc memory catalog [OPTIONS] <catalog>
 Options:
   --name <TEXT>   Another name
   --about <TEXT>  What belongs into it, in one line
-  --personal      A catalog of the personal memory of your user
+  --global        A catalog of the global memory
   --json          JSON output even in a terminal
   --help          Print help
 ```
@@ -798,7 +798,7 @@ Options:
   --date <DAY>      The day that the record is about, as 2026-12-24 (default for a new record: today)
   --text <TEXT>     The details in Markdown, with the reason and the source. [[m12]] or [[catalog/name]] is a link to a record
   --file <FILE>     Take the text from this file
-  --to <PLACE>      Move it to the personal memory or to your own project: personal or project. A clown has a part of its own in place of the project
+  --to <PLACE>      Move it to your own project or to the global memory: project or global. For global, the same holds as for `hc memory add --global`
   --json            JSON output even in a terminal
   --help            Print help
 ```
@@ -811,9 +811,9 @@ Print all records of your project with their texts as JSON, for a program. To re
 Usage: hc memory export [OPTIONS]
 
 Options:
-  --personal  The personal memory of your user
-  --json      JSON output even in a terminal
-  --help      Print help
+  --global  The global memory
+  --json    JSON output even in a terminal
+  --help    Print help
 ```
 
 ## hc memory import
@@ -824,9 +824,9 @@ Store many records of another program at once, all or none. The file has the JSO
 Usage: hc memory import [OPTIONS] <file>
 
 Options:
-  --personal  Store them in the personal memory of your user
-  --json      JSON output even in a terminal
-  --help      Print help
+  --global  Store them in the global memory. The same holds as for `hc memory add --global`
+  --json    JSON output even in a terminal
+  --help    Print help
 ```
 
 ## hc memory ls
@@ -838,7 +838,7 @@ Usage: hc memory ls [OPTIONS] [catalog]
 
 Options:
   --project <NAME>  Only this project
-  --personal        Only the personal memory of your user
+  --global          Only the global memory
   --json            JSON output even in a terminal
   --help            Print help
 ```
@@ -858,13 +858,13 @@ Options:
 ## hc memory search
 
 ```text
-Find what agents and your user stored about a subject, in the outermost project around your chat with all projects in it, and in the personal memory if it is open to you. A record needs only one of the words, and the best ones come first
+Find what agents and your user stored about a subject, in the global memory and in the outermost project around your chat with all projects in it. A record needs only one of the words, and the best ones come first
 
 Usage: hc memory search [OPTIONS] <words...>
 
 Options:
-  --project <NAME>  Only this project. It can be any project of `hc memory ls`
-  --personal        Only the personal memory of your user
+  --project <NAME>  Only this project of `hc memory ls`
+  --global          Only the global memory
   --limit <N>       How many records to print (default: 10, at most 100)
   --json            JSON output even in a terminal
   --help            Print help
