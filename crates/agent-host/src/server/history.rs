@@ -20,6 +20,7 @@ use similar::TextDiff;
 
 use super::{Cancel, Failure, Host};
 use crate::{
+    clowns::Clowns,
     context::{Change, Kind, Prompt},
     history::{ClosedChat, Conversation, Hit, Place, PromptVersion, Search, Step, Writer},
     list::{Access, Caller, Chat, LEFT_OUT, List, Reads, View},
@@ -43,16 +44,17 @@ const TOLD_PIPE: &str = "%7C";
 pub struct Shared {
     pub(super) host: Arc<Host>,
     pub(super) list: Arc<List>,
+    pub(super) clowns: Arc<Clowns>,
 }
 
-pub fn router(host: Arc<Host>, list: Arc<List>) -> Router {
+pub fn router(host: Arc<Host>, list: Arc<List>, clowns: Arc<Clowns>) -> Router {
     Router::new()
         .route("/history/search", post(search))
         .route("/history/show", post(show))
         .route("/history/prompt", post(show_prompt))
         .route("/agents/{id}/prompts", get(list_prompts))
         .route("/agents/{id}/prompts/changes", get(tell_changes))
-        .with_state(Arc::new(Shared { host, list }))
+        .with_state(Arc::new(Shared { host, list, clowns }))
 }
 
 #[derive(Deserialize)]
@@ -207,15 +209,15 @@ impl Shared {
     fn show_prompt(&self, wanted: &WantedPrompt) -> Result<Value, Failure> {
         self.host.save_all();
         let reader = self.reader(wanted.terminal.as_deref())?;
-        let chat = match (&wanted.chat, &reader.caller) {
+        let chat = match (&wanted.chat, reader.caller.chat()) {
             (Some(name), _) => {
                 let (agent, session) = name
                     .split_once('/')
                     .ok_or_else(|| Failure::refused("Name the chat as AGENT/CHAT, as `hc history search` prints it"))?;
                 Chat { agent: agent.to_owned(), session: session.to_owned() }
             }
-            (None, Caller::Agent(chat)) => chat.clone(),
-            (None, _) => return Err(Failure::refused("You are not in a chat of Circus, so name the chat")),
+            (None, Some(own)) => own.clone(),
+            (None, None) => return Err(Failure::refused("You are not in a chat of Circus, so name the chat")),
         };
         let name = format!("{}/{}", chat.agent, chat.session);
         let of = Conversation { agent: &chat.agent, session: &chat.session };
@@ -290,7 +292,8 @@ impl Shared {
 
     pub(super) fn reader(&self, terminal: Option<&str>) -> Result<Reader> {
         let keepers = self.host.keepers();
-        let caller = keepers.map_or(Caller::Unknown, |keepers| Caller::in_terminal(keepers, terminal));
+        let caller =
+            keepers.map_or(Ok(Caller::Unknown), |keepers| Caller::in_terminal(keepers, &self.clowns, terminal))?;
         let helpers = keepers.map(|keepers| keepers.helpers()).transpose()?.unwrap_or_default();
         let closed = self.host.store.closed_chats()?;
         let titles = closed.iter().map(|ClosedChat { agent, session, about, .. }| {
@@ -356,10 +359,7 @@ impl Shared {
         wanted: &Wanted,
         notes: &[String],
     ) -> Result<Vec<Place>, Failure> {
-        let own = match &reader.caller {
-            Caller::Agent(chat) => Some(chat),
-            _ => None,
-        };
+        let own = reader.caller.chat();
         if wanted.own && own.is_none() {
             return Err(Failure::refused("You are not in a chat of Circus"));
         }
@@ -478,6 +478,7 @@ impl Reader {
 
     fn notes(&self) -> Vec<&'static str> {
         let limit = match self.reads {
+            _ if matches!(self.caller, Caller::Clown { .. }) => None,
             Reads::Own => Some("Your user lets agents read only their own chat."),
             Reads::Project => Some("Your user lets agents read only the chats of their own project."),
             Reads::All => None,

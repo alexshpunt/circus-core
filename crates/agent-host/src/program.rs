@@ -122,7 +122,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
     let list = Arc::new(List::new(folder.join("list.sqlite")));
     let linear = Linear::new(programs.linear());
-    let tasks = Arc::new(Tasks::new(work.clone(), list.clone(), store.clone(), Some(keepers.clone()), linear));
+    let tasks =
+        Arc::new(Tasks::new(work.clone(), list.clone(), store.clone(), Some(keepers.clone()), clowns.clone(), linear));
     tokio::spawn(tasks.clone().follow());
     tokio::spawn(tasks.clone().follow_linear());
     let host = Arc::new(Host::new(
@@ -151,11 +152,11 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let listener = platform::listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
     let router = server::router(host.clone())
         .merge(server::clowns::router(clowns.clone(), keepers.clone(), runner.clone()))
-        .merge(server::routines::router(clowns, routines, runner.clone(), keepers))
+        .merge(server::routines::router(clowns.clone(), routines, runner.clone(), keepers))
         .merge(server::commands::router(commands))
         .merge(server::list::router(list.clone(), journal.clone(), store.clone()))
-        .merge(server::history::router(host.clone(), list.clone()))
-        .merge(server::memory::router(host.clone(), list, memory, recaller.clone()))
+        .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
+        .merge(server::memory::router(host.clone(), list, clowns, memory, recaller.clone()))
         .merge(server::tasks::router(tasks))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {
