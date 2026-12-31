@@ -24,7 +24,11 @@ type Brief = {
   status: string;
   priority: string;
   reason?: string;
+  /** The one that the task counts for. `milestone_from` is the task above that has it. */
   milestone?: string;
+  milestone_from?: string;
+  parent?: Linked;
+  parts?: [number, number];
   labels?: string[];
   project: string | null;
   chat: { name: string } | null;
@@ -39,15 +43,29 @@ type Full = Brief &
     is_yours: boolean;
     version: number;
     todo: Step[];
+    children: Linked[];
     blocks: Linked[];
     blocked_by: Linked[];
     related: Linked[];
     log: { time: string; by: string; text: string }[];
   };
+type Changes = { changes: { field: string; from: string | null; to: string | null }[] };
+type EditedAll = { changed: (Brief & Changes)[]; same: string[] };
+type Milestone = {
+  version: number;
+  name: string;
+  description: string;
+  state: "open" | "finished";
+  date: string | null;
+  project: string | null;
+  tasks: [number, number];
+  working: number;
+};
+type MilestoneFields = { description?: string; date?: string; after?: string; first?: boolean; project?: string };
 type Own = { task: Full | null; is_helper: boolean; todo: Step[]; former: Brief | null };
 type Found = { tasks: Brief[]; count: number; kept_here: boolean; notes: string[] };
 type Restored = { texts: number; lines: number; copies: number; different: [string, string][]; missing: string[] };
-type Imported = { project: string; linear: string; added: number; known: number; renumbered: [string, string][] };
+type Imported = { project: string; linear: string; added: number; known: number; milestones: number; parents: number; renumbered: [string, string][] };
 type CopyState = {
   project: string;
   linear: string | null;
@@ -57,7 +75,7 @@ type CopyState = {
   refused: string[];
   sends?: { new: string[]; changed: string[] };
 };
-type Fields = Partial<Record<Text | "title" | "status" | "priority" | "reason" | "milestone" | "project", string>> &
+type Fields = Partial<Record<Text | "title" | "status" | "priority" | "reason" | "milestone" | "parent" | "project", string>> &
   Partial<Record<"label" | "unlabel" | "blocks" | "blocked-by" | "related" | "unlink", string[]>> & {
     version?: string;
     append?: boolean;
@@ -66,6 +84,7 @@ type Filters = {
   status?: string[];
   label?: string[];
   milestone?: string;
+  parent?: string;
   project?: string;
   all?: boolean;
   limit?: string;
@@ -83,7 +102,8 @@ const RESTORED_AT_ONCE = 10;
 const FIELDS: Record<string, Option> = {
   priority: { value: "PRIORITY", description: "urgent, high, medium or low" },
   reason: { value: "TEXT", description: "Why it has this priority" },
-  milestone: { value: "NAME", description: "The larger goal that it belongs to" },
+  milestone: { value: "NAME", description: "The larger goal that it belongs to, by its name in `hc tasks milestone ls`, or none. Without one, the milestone of its parent counts" },
+  parent: { value: "NUMBER", description: "The larger task that it is a part of, or none" },
   label: { value: "LABEL", multiple: true, description: "Its kind or area" },
   project: { value: "NAME", description: "Its project, or none (default: the project of your chat)" },
   blocks: { value: "NUMBER", multiple: true, description: "A task that waits for this one" },
@@ -91,10 +111,20 @@ const FIELDS: Record<string, Option> = {
   related: { value: "NUMBER", multiple: true, description: "Another task that belongs to it" },
   description: { value: "TEXT", description: "The problem, the wanted result and the decisions" },
 };
+const MILESTONE_FIELDS: Record<string, Option> = {
+  description: { value: "TEXT", description: "What is there when it is finished, and why" },
+  date: { value: "DATE", description: "The day when it must be finished, such as 2027-02-28, or none" },
+  after: { value: "NAME", description: "Put it behind this milestone" },
+  first: { description: "Put it before all others" },
+};
+const IN_PROJECT: Record<string, Option> = {
+  project: { value: "NAME", description: "Its project (default: the outermost project around your chat)" },
+};
 const FILTERS: Record<string, Option> = {
   status: { value: "STATUS", multiple: true, description: `One of: ${STATUSES.join(", ")}` },
   label: { value: "LABEL", multiple: true, description: "Only tasks with this label" },
-  milestone: { value: "NAME", description: "Only tasks of this milestone" },
+  milestone: { value: "NAME", description: "Only tasks of this milestone, or none for those without one" },
+  parent: { value: "NUMBER", description: "Only the parts of this task, or none for those that are no part" },
   project: { value: "NAME", description: "Another project, or none (default: the outermost project around your chat, with all projects in it)" },
   all: { description: "The tasks of all projects" },
   limit: { value: "N", description: "How many to print (default: 50)" },
@@ -160,8 +190,10 @@ export default function tasks(core: Core) {
       return { text: describeOwn(own, log), json: { ...own, task: own.task && withLog(own.task, log), note: noteOf(own) } };
     },
   });
-  core.addCommand<Fields & { number: string }>("tasks edit <number>", {
-    description: "Change a task. A text replaces the old one, and this needs the version from `hc tasks show`",
+  core.addCommand<Fields & { numbers: string[] }>("tasks edit <numbers...>", {
+    description:
+      "Change a task, or give several tasks at once the same milestone, parent, priority, labels, links, status or project. " +
+      "A text replaces the old one, and this needs the version from `hc tasks show`",
     options: {
       title: { value: "TEXT", description: "A new title" },
       status: { value: "STATUS", description: "next or backlog. This also opens a finished task again" },
@@ -175,9 +207,72 @@ export default function tasks(core: Core) {
       append: { description: "Add the texts to the end of the old ones. This needs no version" },
       version: { value: "VERSION", description: "The version of the texts that you read" },
     },
-    async run({ number, ...fields }, context) {
-      return changed(await ask<Full>(context, "/tasks/edit", { number, wanted: toEdit(fields) }), "Changed");
+    async run({ numbers, ...fields }, context) {
+      const wanted = toEdit(fields);
+      if (numbers.length > 1) return describeEdits(await ask<EditedAll>(context, "/tasks/edit-all", { numbers, wanted }));
+      const task = await ask<Full & Changes>(context, "/tasks/edit", { number: numbers[0], wanted });
+      const { text, json } = changed(task, "Changed");
+      return { text, json: { ...json, changes: task.changes } };
     },
+  });
+  core.addCommand<{ project?: string; all?: boolean }>("tasks milestone ls", {
+    description: "List the open milestones of your project in their order, each with its number of finished tasks",
+    options: { ...IN_PROJECT, all: { description: "Also the finished ones" } },
+    async run({ project, all = false }, context) {
+      const { milestones } = await ask<{ milestones: Milestone[] }>(context, "/tasks/milestones", { project });
+      const shown = milestones.filter(({ state }) => all || state === "open");
+      const hidden = milestones.length - shown.length;
+      const rows = shown.map((milestone) => `- ${milestoneLine(milestone)}`).join("\n");
+      const more = hidden > 0 && `${hidden} finished milestones are not here. --all shows them.`;
+      return { text: [rows || "There is no open milestone.", more].filter(Boolean).join("\n\n"), json: { milestones: shown, hidden } };
+    },
+  });
+  core.addCommand<{ name: string; project?: string }>("tasks milestone show <name>", {
+    description: "Show a milestone with its description and all its tasks",
+    options: IN_PROJECT,
+    async run(args, context) {
+      const { list, ...milestone } = await ask<Milestone & { list: Brief[] }>(context, "/tasks/milestones/read", args);
+      const tasks = list.map((task) => `- ${line(task)}`).join("\n");
+      const parts = [
+        milestoneLine(milestone),
+        milestone.description,
+        `## Tasks\n${tasks || "It has no tasks. Give it some with `hc tasks edit NUMBERS --milestone NAME`."}`,
+        `Version: ${milestone.version}`,
+      ];
+      return { text: parts.filter(Boolean).join("\n\n"), json: { ...milestone, list } };
+    },
+  });
+  core.addCommand<MilestoneFields & { name: string }>("tasks milestone new <name>", {
+    description: "Make a milestone, at the end of the others",
+    options: { ...MILESTONE_FIELDS, ...IN_PROJECT },
+    async run({ project, ...wanted }, context) {
+      return milestoneChanged(await ask<Milestone>(context, "/tasks/milestones/new", { project, wanted }), "Made");
+    },
+  });
+  core.addCommand<MilestoneFields & { name: string; rename?: string; status?: string; version?: string }>("tasks milestone edit <name>", {
+    description: "Change a milestone. A new description replaces the old one, and this needs the version from `hc tasks milestone show`",
+    options: {
+      rename: { value: "NAME", description: "A new name. Its tasks stay in it" },
+      status: { value: "STATUS", description: "finished or open" },
+      ...MILESTONE_FIELDS,
+      ...IN_PROJECT,
+      version: { value: "VERSION", description: "The version that you read" },
+    },
+    async run({ name, project, rename, status, version, ...fields }, context) {
+      check("status", status, ["open", "finished"]);
+      const wanted = {
+        ...fields,
+        name: rename,
+        finished: status === undefined ? undefined : status === "finished",
+        version: version === undefined ? undefined : toCount(version),
+      };
+      return milestoneChanged(await ask<Milestone>(context, "/tasks/milestones/edit", { name, project, wanted }), "Changed");
+    },
+  });
+  core.addCommand<{ name: string; project?: string }>("tasks milestone rm <name>", {
+    description: "Remove a milestone that has no tasks",
+    options: IN_PROJECT,
+    run: async (args, context) => milestoneChanged(await ask<Milestone>(context, "/tasks/milestones/remove", args), "Removed"),
   });
   core.addCommand<{ number: string; text: string }>("tasks note <number> <text>", {
     description: "Write a line into the log of a task, such as a milestone or a decision",
@@ -210,13 +305,14 @@ export default function tasks(core: Core) {
       changed(await ask<Full>(context, "/tasks/end", { as: "canceled", reason }), "Canceled"),
   });
   core.addCommand<{ project: string; into?: string }>("tasks import <project>", {
-    description: "Bring all tasks of a Linear project into a project of Circus. Those that are here already stay as they are",
+    description: "Bring all tasks and milestones of a Linear project into a project of Circus. Those that are here already stay as they are, and get their parent if they have none",
     options: { into: { value: "NAME", description: "The project of Circus (default: the project of your chat)" } },
     async run({ project, into }, context) {
       const result = await ask<Imported>(context, "/tasks/import", { linear: project, project: into });
-      const { added, known, renumbered } = result;
+      const { added, known, milestones, parents, renumbered } = result;
       const lines = [
         `Brought ${added} tasks from ${result.linear} into ${result.project}. ${known} were here already.`,
+        `${milestones} milestones came too, and ${parents} tasks got their parent.`,
         "Linear did not change. The agents work with the tasks here from now on, and new tasks of the GitHub receiver come by themselves.",
         ...renumbered.map(([before, now]) => `${before} of Circus is ${now} now, because Linear has a task ${before}.`),
       ];
@@ -359,14 +455,38 @@ function withLog(task: Full, all: boolean): Full & { log_entries: number } {
   return { ...task, log: all ? task.log : task.log.slice(-LOG_ENTRIES), log_entries: task.log.length };
 }
 
-function line({ number, title, status, priority, chat, steps: [done, all], waits_for }: Brief): string {
+function line({ number, title, status, priority, chat, parent, parts, steps: [done, all], waits_for }: Brief): string {
   const facts = [
     chat ? `“${chat.name}” works on it` : status,
     priority,
+    parent && `part of ${parent.number}`,
+    parts && `${parts[0]} of ${parts[1]} parts done`,
     all > 0 && `${done} of ${all} steps`,
     waits_for?.length && `waits for ${waits_for.join(", ")}`,
   ];
   return `${number} ${title} (${facts.filter(Boolean).join(", ")})`;
+}
+
+function milestoneLine({ name, state, date, project, tasks: [done, all], working }: Milestone): string {
+  const facts = [state === "finished" && state, `${done} of ${all} tasks done`, working > 0 && `${working} in work`, date && `until ${date}`, project];
+  return `${name} (${facts.filter(Boolean).join(", ")})`;
+}
+
+function milestoneChanged(milestone: Milestone, what: string) {
+  const { description, ...json } = milestone;
+  return { text: `${what} the milestone ${milestoneLine(milestone)}`, json };
+}
+
+function describeEdits({ changed, same }: EditedAll) {
+  // They can differ, because a task keeps what it has already.
+  const texts = changed.flatMap(({ changes }) => changes.map(({ field, from, to }) => `${field.replace("_", " ")} ${to ?? (from && field !== "milestone" && field !== "parent" ? `without ${from}` : "none")}`));
+  const lines = [
+    changed.length > 0 && `Changed ${changed.length} tasks: ${[...new Set(texts)].join(", ")}`,
+    ...changed.map((task) => `- ${line(task)}`),
+    same.length > 0 && `No change: ${same.join(", ")}`,
+  ];
+  const json = { changed: changed.map(({ number, title, status, changes }) => ({ number, title, status, changes })), same };
+  return { text: lines.filter(Boolean).join("\n"), json };
 }
 
 function describeFound({ tasks, count, kept_here, notes }: Found) {
@@ -382,12 +502,19 @@ function describeSteps(steps: Step[]): string {
 
 function describe(task: Full, allLog: boolean): string {
   const links = [
+    ["Parts", task.children],
     ["Blocked by", task.blocked_by],
     ["Blocks", task.blocks],
     ["Related", task.related],
   ] as [string, Linked[]][];
-  const { reason, milestone, labels, project } = task;
-  const facts = { Reason: reason, Milestone: milestone, Labels: labels?.join(", "), Project: project };
+  const { reason, milestone, milestone_from, parent, labels, project } = task;
+  const facts = {
+    Reason: reason,
+    "Part of": parent && `${parent.number} ${parent.title} (${parent.status})`,
+    Milestone: milestone && (milestone_from ? `${milestone}, from ${milestone_from}` : milestone),
+    Labels: labels?.join(", "),
+    Project: project,
+  };
   const { log } = withLog(task, allLog);
   const parts = [
     [line(task), ...linearLines(task), ...Object.entries(facts).flatMap(([name, value]) => (value ? [`${name}: ${value}`] : []))].join("\n"),

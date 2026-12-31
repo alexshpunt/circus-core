@@ -115,7 +115,11 @@ impl Circus {
     }
 
     fn edit(&self, number: &str, edit: Value) -> Full {
-        self.tasks.edit(&self.tasks.user().unwrap(), number, &serde_json::from_value(edit).unwrap()).unwrap()
+        self.tasks.edit(&self.tasks.user().unwrap(), number, &serde_json::from_value(edit).unwrap()).unwrap().task
+    }
+
+    fn milestones(&self) -> Value {
+        json!(self.tasks.list().unwrap().milestones)
     }
 
     fn show(&self, number: &str) -> Value {
@@ -167,6 +171,11 @@ fn issue(number: u32, more: Value) -> Value {
     issue
 }
 
+fn opening() -> Value {
+    let (text, date) = ("The doors open", "2026-03-01");
+    json!({ "id": "opening", "name": "Opening", "description": text, "targetDate": date, "sortOrder": 2 })
+}
+
 fn page(nodes: Value) -> Value {
     json!({ "nodes": nodes, "pageInfo": { "hasNextPage": false, "endCursor": null } })
 }
@@ -192,7 +201,7 @@ async fn a_project_comes_from_linear_once_with_its_links_and_comments() {
                 1,
                 json!({
                     "state": { "id": "in progress", "name": "In Progress", "type": "started" }, "priority": 2, "description": "Count the money",
-                    "labels": { "nodes": [{ "name": "Bug" }] }, "projectMilestone": { "name": "Opening" },
+                    "labels": { "nodes": [{ "name": "Bug" }] }, "projectMilestone": opening(),
                     "comments": page(comments),
                     "inverseRelations": page(json!([{ "type": "blocks", "issue": { "id": "issue-2" } }])),
                 }),
@@ -208,7 +217,11 @@ async fn a_project_comes_from_linear_once_with_its_links_and_comments() {
     let brief = [&task["status"], &task["priority"], &task["milestone"], &task["labels"], &task["description"]];
     assert_eq!(json!(brief), json!(["next", "high", "Opening", ["Bug"], "Count the money"]));
     assert_eq!([&task["created"], &task["changed"]], ["2026-01-01T10:00:00.000Z", "2026-02-01T10:00:00.000Z"]);
-    assert_eq!([&task["blocked_by"][0]["number"], &task["related"][0]["number"]], ["SHO-2", "SHO-3"]);
+    assert_eq!([&task["blocked_by"][0]["number"], &task["children"][0]["number"]], ["SHO-2", "SHO-3"]);
+    assert_eq!(task["related"], json!([]));
+    let opening = &circus.milestones()[0];
+    let texts = [&opening["name"], &opening["description"], &opening["date"]];
+    assert_eq!(texts, ["Opening", "The doors open", "2026-03-01"]);
     let log: Vec<_> = task["log"].as_array().unwrap().iter().map(|line| json!([line["by"], line["text"]])).collect();
     assert_eq!(log[..2], [json!(["Robot", "First"]), json!(["Bob", "Second"])]);
     assert_eq!(circus.show("SHO-2")["ended"], "2026-01-09T10:00:00.000Z");
@@ -538,4 +551,92 @@ async fn a_linear_project_names_the_project_that_has_its_tasks() {
     let found = find("till").unwrap();
     assert!(found.kept_here && found.count == 1);
     assert!(circus.add("till", "Paint the door").brief.number.starts_with("SHO"));
+}
+
+#[tokio::test]
+async fn a_project_from_before_the_milestones_gets_its_parents_once_and_linear_no_change() {
+    let related = page(json!([{ "type": "related", "relatedIssue": { "id": "issue-1" } }]));
+    let issues = json!([
+        issue(1, json!({ "projectMilestone": opening() })),
+        issue(2, json!({ "parent": { "id": "issue-1" } })),
+        issue(3, json!({ "parent": { "id": "issue-1" }, "relations": related })),
+        issue(4, json!({ "parent": { "id": "issue-1" } })),
+    ]);
+    let circus = Circus::start("linear-parents", issues.as_array().unwrap());
+    circus.import().await;
+    circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap();
+    // As the host from before left it.
+    let work = rusqlite::Connection::open(circus.file("work.sqlite")).unwrap();
+    work.execute_batch(
+        "INSERT OR IGNORE INTO task_links SELECT id, 'related', parent FROM tasks WHERE parent IS NOT NULL;
+        UPDATE tasks SET parent = NULL; DELETE FROM task_milestones;
+        UPDATE task_linear SET known = json_remove(known, '$.placed');",
+    )
+    .unwrap();
+    circus.edit("SHO-4", json!({ "parent": "SHO-2" }));
+    circus.tasks.clone().copy_changes(false).await.unwrap();
+    circus.sent();
+    let before = circus.show("SHO-2")["changed"].clone();
+    let empty = json!({ "id": "closing", "name": "Closing", "sortOrder": 1 });
+    circus.set_linear(&json!({ "issues": issues, "milestones": [opening(), empty] }));
+
+    for parents in [2, 0] {
+        let done = circus.tasks.clone().import(None, "Till".to_owned(), Some("shop".to_owned())).await.unwrap();
+        assert_eq!((done.added, done.parents), (0, parents));
+    }
+    let names: Vec<_> = circus.milestones().as_array().unwrap().iter().map(|one| one["name"].clone()).collect();
+    assert_eq!(names, ["Closing", "Opening"]);
+    assert_eq!(circus.milestones()[1]["description"], "The doors open");
+    let epic = circus.show("SHO-1");
+    let numbers =
+        |tasks: &Value| tasks.as_array().unwrap().iter().map(|task| task["number"].clone()).collect::<Vec<_>>();
+    assert_eq!(
+        (numbers(&epic["children"]), numbers(&epic["related"])),
+        (vec![json!("SHO-2"), json!("SHO-3")], vec![json!("SHO-3")])
+    );
+    assert_eq!(
+        (&circus.show("SHO-4")["parent"]["number"], &circus.show("SHO-2")["changed"]),
+        (&json!("SHO-2"), &before)
+    );
+    circus.tasks.clone().copy_changes(false).await.unwrap();
+    assert!(circus.sent().is_empty(), "Linear knows all of this");
+}
+
+#[tokio::test]
+async fn linear_gets_the_parent_and_the_milestone_of_a_task() {
+    let circus = Circus::start("linear-place", &[issue(1, json!({}))]);
+    circus.import().await;
+    circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap();
+    let user = circus.tasks.user().unwrap();
+    let milestone = |fields: Value| serde_json::from_value(fields).unwrap();
+    let beta = milestone(json!({ "name": "Beta", "description": "It sells" }));
+    circus.tasks.add_milestone(&user, Some("shop"), &beta).unwrap();
+    let door = circus.add("shop", "Paint the door").brief.number;
+    let epic = circus.add("shop", "Paint").brief.number;
+    circus.edit(&door, json!({ "parent": epic, "milestone": "Beta" }));
+    circus.edit("SHO-1", json!({ "parent": epic }));
+    circus.tasks.clone().copy_changes(false).await.unwrap();
+    let sent: Vec<_> = circus.sent().into_iter().map(|request| request["variables"].clone()).collect();
+    assert_eq!(sent.len(), 4, "{sent:?}");
+    let (beta, epic_there) = (&sent[0]["fields"], &sent[1]["fields"]);
+    assert_eq!(json!([beta["name"], beta["description"], beta["projectId"]]), json!(["Beta", "It sells", "till"]));
+    let of = |title: &str| {
+        sent.iter()
+            .map(|one| &one["fields"])
+            .find(|fields| fields["title"].as_str().is_some_and(|text| text.ends_with(title)))
+    };
+    let door_there = of("Paint the door").unwrap();
+    assert_eq!([&door_there["parentId"], &door_there["projectMilestoneId"]], [&epic_there["id"], &beta["id"]]);
+    let first = sent.iter().find(|one| one["id"] == "issue-1").unwrap();
+    assert_eq!(first["fields"]["parentId"], epic_there["id"]);
+
+    let renamed = milestone(json!({ "name": "First shop" }));
+    let named = serde_json::from_value(json!({ "name": "Beta", "project": "shop" })).unwrap();
+    circus.tasks.edit_milestone(&user, &named, &renamed).unwrap();
+    circus.edit(&door, json!({ "parent": "none" }));
+    circus.tasks.clone().copy_changes(false).await.unwrap();
+    let sent: Vec<_> = circus.sent().iter().map(|request| request["variables"]["fields"].clone()).collect();
+    assert_eq!(sent, [json!({ "name": "First shop" }), json!({ "parentId": null })]);
+    circus.tasks.clone().copy_changes(false).await.unwrap();
+    assert!(circus.sent().is_empty());
 }

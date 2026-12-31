@@ -1,19 +1,25 @@
 //! What an agent changes in a task.
 
 use anyhow::Result;
-use rusqlite::params;
-use serde::Deserialize;
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 
 use super::{
-    Full, Head, Priority, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head, holder::own_task, log, now,
-    numbers, read::full, text_of, touch,
+    Full, Head, Priority, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head,
+    holder::own_task,
+    log,
+    milestones::{NONE, no_milestone},
+    now, numbers,
+    read::{Brief, full},
+    text_of, touch,
+    tree::{find_milestone, is_above, is_same_name, milestones},
 };
 use crate::work::Change;
 
 pub(super) const BLOCKS: &str = "blocks";
 pub(super) const RELATED: &str = "related";
 
-/// Everything that is there changes. An empty text removes a reason or a milestone.
+/// Everything that is there changes. An empty text removes a reason, and also `none` removes a milestone or a parent.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Edit {
@@ -21,7 +27,10 @@ pub struct Edit {
     status: Option<Status>,
     priority: Option<Priority>,
     reason: Option<String>,
+    /// The name or the ID of one that is there.
     milestone: Option<String>,
+    /// The number of the task that this one is a part of.
+    parent: Option<String>,
     /// The name or the ID, or `none`.
     project: Option<String>,
     label: Vec<String>,
@@ -40,6 +49,28 @@ pub struct Edit {
     version: Option<i64>,
     /// The texts go to the end of those that are there.
     append: bool,
+}
+
+/// A field that is another one now. A link has only one of the two values, and a text of the task is not here.
+#[derive(Debug, Serialize)]
+pub struct Changed {
+    pub field: &'static str,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Edited<T = Full> {
+    #[serde(flatten)]
+    pub task: T,
+    pub changes: Vec<Changed>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EditedAll {
+    pub changed: Vec<Edited<Brief>>,
+    /// The numbers of the tasks that were like this already.
+    pub same: Vec<String>,
 }
 
 /// How an agent ends its task.
@@ -91,16 +122,35 @@ impl Tasks {
         self.show(reader, &number)
     }
 
-    pub fn edit(&self, reader: &Reader, number: &str, edit: &Edit) -> Result<Full> {
-        self.work.change(&TASKS, |change| {
+    pub fn edit(&self, reader: &Reader, number: &str, edit: &Edit) -> Result<Edited> {
+        let changes = self.work.change(&TASKS, |change| {
             let task = head(change, reader, number)?;
-            if let Some(name) = &edit.project {
-                let project = reader.project(Some(name))?;
-                change.execute("UPDATE tasks SET project = ? WHERE id = ?", [&project, &task.id])?;
-            }
-            apply(change, reader, &task, edit)
+            edit_one(change, reader, &task, edit)
         })?;
-        self.show(reader, number)
+        Ok(Edited { task: self.show(reader, number)?, changes })
+    }
+
+    /// Gives several tasks the same place, priority, labels or links. All of them change, or none.
+    pub fn edit_all(&self, reader: &Reader, numbers: &[String], edit: &Edit) -> Result<EditedAll> {
+        if edit.title.is_some() || edit.texts().next().is_some() {
+            return Err(Refused::wrong("A title and the texts belong to one task. Name only one"));
+        }
+        self.work.change(&TASKS, |change| {
+            let mut tasks: Vec<Head> = Vec::new();
+            for number in numbers {
+                let task = head(change, reader, number)?;
+                if !tasks.iter().any(|other| other.id == task.id) {
+                    tasks.push(task);
+                }
+            }
+            let (mut changed, mut same) = (Vec::new(), Vec::new());
+            for task in tasks {
+                let changes = edit_one(change, reader, &task, edit)?;
+                if changes.is_empty() { same.push(task.number) } else { changed.push((task.id, changes)) }
+            }
+            let brief = |(id, changes): (String, _)| Ok(Edited { task: full(change, reader, &id)?.brief, changes });
+            Ok(EditedAll { changed: changed.into_iter().map(brief).collect::<Result<_>>()?, same })
+        })
     }
 
     /// Writes a line into the log.
@@ -150,34 +200,142 @@ impl Tasks {
     }
 }
 
-fn apply(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) -> Result<()> {
+/// Also writes a line into the log of the task.
+fn edit_one(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) -> Result<Vec<Changed>> {
+    let changes = apply(change, reader, task, edit)?;
+    if let Some(line) = describe(&changes) {
+        log(change, &task.id, &reader.author(change, &task.id)?, &line)?;
+    }
+    Ok(changes)
+}
+
+/// For everyone who sees the task, so it names no other end of a link and no former project.
+fn describe(changes: &[Changed]) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for Changed { field, to, .. } in changes {
+        let part = match *field {
+            "status" | "priority" | "project" | "milestone" | "parent" => {
+                format!("{field} to {}", to.as_deref().unwrap_or(NONE))
+            }
+            "title" | "reason" => (*field).to_owned(),
+            "label" => "labels".to_owned(),
+            _ => "links".to_owned(),
+        };
+        if !parts.contains(&part) {
+            parts.push(part);
+        }
+    }
+    (!parts.is_empty()).then(|| format!("Changed {}", parts.join(", ")))
+}
+
+/// Leaves a task without a new version if nothing changes.
+fn apply(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) -> Result<Vec<Changed>> {
     let id = &task.id;
-    let set =
-        |column: &str, value: &str| change.execute(&format!("UPDATE tasks SET {column} = ? WHERE id = ?"), [value, id]);
+    let mut changes = Vec::new();
     if let Some(title) = &edit.title {
         if title.trim().is_empty() {
             return Err(Refused::wrong("The title is empty"));
         }
-        set("title", title.trim())?;
+        changes.extend(set(change, id, "title", title.trim())?);
     }
     if let Some(priority) = edit.priority {
-        set("priority", &text_of(priority))?;
+        changes.extend(set(change, id, "priority", &text_of(priority))?);
     }
     if let Some(reason) = &edit.reason {
-        set("reason", reason.trim())?;
+        changes.extend(set(change, id, "reason", reason.trim())?);
     }
-    if let Some(milestone) = &edit.milestone {
-        set("milestone", milestone.trim())?;
-    }
-    change_status(change, reader, task, edit.status)?;
-    change_labels(change, id, edit)?;
-    change_links(change, reader, task, edit)?;
+    changes.extend(change_project(change, reader, id, edit)?);
+    changes.extend(change_milestone(change, reader, id, edit)?);
+    changes.extend(change_parent(change, reader, task, edit)?);
+    changes.extend(change_status(change, reader, task, edit.status)?);
+    changes.extend(change_labels(change, id, edit)?);
+    changes.extend(change_links(change, reader, task, edit)?);
     change_texts(change, task, edit)?;
-    touch(change, "tasks", id)
+    if !changes.is_empty() || edit.texts().next().is_some() {
+        touch(change, "tasks", id)?;
+    }
+    Ok(changes)
 }
 
-fn change_status(change: &Change, reader: &Reader, task: &Head, status: Option<Status>) -> Result<()> {
-    let Some(status) = status.filter(|status| *status != task.status) else { return Ok(()) };
+/// Nothing if the field has this value already.
+fn set(change: &Change, id: &str, field: &'static str, value: &str) -> Result<Option<Changed>> {
+    let find = format!("SELECT {field} FROM tasks WHERE id = ?");
+    let old: String = change.query_row(&find, [id], |row| row.get(0))?;
+    if old == value {
+        return Ok(None);
+    }
+    change.execute(&format!("UPDATE tasks SET {field} = ? WHERE id = ?"), [value, id])?;
+    let some = |text: &str| Some(text.to_owned()).filter(|text| !text.is_empty());
+    Ok(Some(Changed { field, from: some(&old), to: some(value) }))
+}
+
+fn change_project(change: &Change, reader: &Reader, id: &str, edit: &Edit) -> Result<Option<Changed>> {
+    let Some(name) = &edit.project else { return Ok(None) };
+    let changed = set(change, id, "project", &reader.project(Some(name))?)?;
+    let name = |id: String| {
+        let is_seen = reader.can_see(&id);
+        reader.view.name_of_project(&id).filter(|_| is_seen).map(ToOwned::to_owned)
+    };
+    Ok(changed.map(|Changed { field, from, to }| Changed { field, from: from.and_then(name), to: to.and_then(name) }))
+}
+
+/// A task that moves away from the project of its milestone loses it.
+fn change_milestone(change: &Change, reader: &Reader, id: &str, edit: &Edit) -> Result<Option<Changed>> {
+    let find = "SELECT project, milestone FROM tasks WHERE id = ?";
+    let (project, own): (String, String) = change.query_row(find, [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let wanted = match &edit.milestone {
+        Some(wanted) => wanted.trim(),
+        None if edit.project.is_some() => own.as_str(),
+        None => return Ok(None),
+    };
+    if wanted.is_empty() || wanted == NONE {
+        return set(change, id, "milestone", "");
+    }
+    let there = milestones(change)?;
+    match find_milestone(&there, reader, &project, wanted) {
+        Some(milestone) => set(change, id, "milestone", &milestone.name),
+        None if edit.milestone.is_none() => set(change, id, "milestone", ""),
+        None => {
+            let around = reader.way_out(&project);
+            Err(no_milestone(wanted, there.iter().filter(|one| around.contains(&one.project.as_str()))))
+        }
+    }
+}
+
+fn change_parent(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) -> Result<Option<Changed>> {
+    let Some(wanted) = edit.parent.as_deref().map(str::trim) else { return Ok(None) };
+    let find = "SELECT parents.id, parents.number, parents.project
+        FROM tasks JOIN tasks AS parents ON parents.id = tasks.parent WHERE tasks.id = ?";
+    let read = |row: &rusqlite::Row| Ok((row.get(0)?, row.get(1)?, row.get(2)?));
+    let old: Option<(String, String, String)> = change.query_row(find, [&task.id], read).optional()?;
+    let new = if wanted.is_empty() || wanted == NONE { None } else { Some(head(change, reader, wanted)?) };
+    if old.as_ref().map(|(id, ..)| id) == new.as_ref().map(|parent| &parent.id) {
+        return Ok(None);
+    }
+    if let Some(parent) = &new {
+        if is_above(change, &task.id, &parent.id)? {
+            let message = format!("{} is {} itself or a part of it", parent.number, task.number);
+            return Err(Refused::wrong(format!("{message}, so it cannot be its parent")));
+        }
+        let project_of = |id| change.query_row("SELECT project FROM tasks WHERE id = ?", [id], |row| row.get(0));
+        let (own, around): (String, String) = (project_of(&task.id)?, project_of(&parent.id)?);
+        if reader.is_open(&own) && !reader.is_open(&around) {
+            let message = format!("{} is in a private project, and everyone can see {}", parent.number, task.number);
+            return Err(Refused::wrong(format!("{message}. So it cannot be its parent")));
+        }
+    }
+    let id = new.as_ref().map(|parent| &parent.id);
+    change.execute("UPDATE tasks SET parent = ? WHERE id = ?", params![id, task.id])?;
+    let from = old.map(|(id, number, project)| {
+        // It has a part less now.
+        change.tell_again([id]);
+        reader.can_see(&project).then_some(number)
+    });
+    Ok(Some(Changed { field: "parent", from: from.flatten(), to: new.map(|parent| parent.number) }))
+}
+
+fn change_status(change: &Change, reader: &Reader, task: &Head, status: Option<Status>) -> Result<Option<Changed>> {
+    let Some(status) = status.filter(|status| *status != task.status) else { return Ok(None) };
     let number = &task.number;
     match status {
         Status::Working => return Err(Refused::wrong(format!("Take it with `hc tasks take {number}`"))),
@@ -198,41 +356,43 @@ fn change_status(change: &Change, reader: &Reader, task: &Head, status: Option<S
     }
     let open = "UPDATE tasks SET status = ?, ended = NULL, ended_by = NULL WHERE id = ?";
     change.execute(open, [&text_of(status), &task.id])?;
-    log(change, &task.id, &reader.author(change, &task.id)?, &format!("Moved the task to {}", text_of(status)))
+    Ok(Some(Changed { field: "status", from: Some(text_of(task.status)), to: Some(text_of(status)) }))
 }
 
-fn change_labels(change: &Change, id: &str, edit: &Edit) -> Result<()> {
-    if edit.label.is_empty() && edit.unlabel.is_empty() {
-        return Ok(());
-    }
+fn change_labels(change: &Change, id: &str, edit: &Edit) -> Result<Vec<Changed>> {
     let labels: String = change.query_row("SELECT labels FROM tasks WHERE id = ?", [id], |row| row.get(0))?;
     let mut labels: Vec<String> = serde_json::from_str(&labels)?;
-    let same = |one: &str, other: &str| one.to_lowercase() == other.to_lowercase();
-    labels.retain(|label| !edit.unlabel.iter().any(|gone| same(gone.trim(), label)));
+    let is_gone = |label: &mut String| edit.unlabel.iter().any(|gone| is_same_name(gone.trim(), label));
+    let gone = labels.extract_if(.., is_gone).map(|label| Changed { field: "label", from: Some(label), to: None });
+    let mut changes: Vec<_> = gone.collect();
     for label in edit.label.iter().map(|label| label.trim()).filter(|label| !label.is_empty()) {
-        if !labels.iter().any(|known| same(known, label)) {
+        if !labels.iter().any(|known| is_same_name(known, label)) {
             labels.push(label.to_owned());
+            changes.push(Changed { field: "label", from: None, to: Some(label.to_owned()) });
         }
     }
-    change.execute("UPDATE tasks SET labels = ? WHERE id = ?", [&serde_json::to_string(&labels)?, id])?;
-    Ok(())
+    if !changes.is_empty() {
+        change.execute("UPDATE tasks SET labels = ? WHERE id = ?", [&serde_json::to_string(&labels)?, id])?;
+    }
+    Ok(changes)
 }
 
 /// A link stands once, and both tasks show it.
-fn change_links(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) -> Result<()> {
+fn change_links(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) -> Result<Vec<Changed>> {
+    let mut changes = Vec::new();
     let wanted = [
-        (&edit.unlink, None),
-        (&edit.blocks, Some((BLOCKS, true))),
-        (&edit.blocked_by, Some((BLOCKS, false))),
-        (&edit.related, Some((RELATED, true))),
+        ("link", &edit.unlink, None),
+        (BLOCKS, &edit.blocks, Some((BLOCKS, true))),
+        ("blocked_by", &edit.blocked_by, Some((BLOCKS, false))),
+        (RELATED, &edit.related, Some((RELATED, true))),
     ];
-    for (numbers, link) in wanted {
+    for (field, numbers, link) in wanted {
         for number in numbers {
-            let other = head(change, reader, number)?.id;
+            let Head { id: other, number, .. } = head(change, reader, number)?;
             if other == task.id {
                 return Err(Refused::wrong("A task has no link to itself"));
             }
-            match link {
+            let count = match link {
                 Some((kind, is_first)) => {
                     let (from, to) = if is_first { (&task.id, &other) } else { (&other, &task.id) };
                     let find = "SELECT EXISTS (SELECT 1 FROM task_links WHERE kind = ?1 AND task = ?3 AND other = ?2)";
@@ -241,21 +401,27 @@ fn change_links(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) 
                         let message = format!("{} and {number} would wait for each other", task.number);
                         return Err(Refused::wrong(format!("{message}. Take the other link away with --unlink")));
                     }
-                    if !is_turned {
+                    if is_turned {
+                        0
+                    } else {
                         let add = "INSERT OR IGNORE INTO task_links (task, kind, other) VALUES (?, ?, ?)";
-                        change.execute(add, [from, kind, to])?;
+                        change.execute(add, [from, kind, to])?
                     }
                 }
                 None => {
                     let remove =
                         "DELETE FROM task_links WHERE (task = ?1 AND other = ?2) OR (task = ?2 AND other = ?1)";
-                    change.execute(remove, [&task.id, &other])?;
+                    change.execute(remove, [&task.id, &other])?
                 }
+            };
+            if count > 0 {
+                touch(change, "tasks", &other)?;
+                let (from, to) = if link.is_some() { (None, Some(number)) } else { (Some(number), None) };
+                changes.push(Changed { field, from, to });
             }
-            touch(change, "tasks", &other)?;
         }
     }
-    Ok(())
+    Ok(changes)
 }
 
 /// Two agents can write the same text. The second one must read what the first one wrote.
