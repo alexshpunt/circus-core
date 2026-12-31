@@ -54,9 +54,12 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   or step, and with `--diff` what changed. The first version is from the first turn after the update of Core. These are
   commands of the built-in extension [History](../crates/agent-host/src/extensions/commands/built-in/history/core.ts).
 - `hc memory` keeps what agents know for all chats: `search`, `ls` and `show` read it, and `add`, `edit`, `delete` and
-  `undo` change it. A record is in a catalog of a project or of the personal memory of the user. An agent writes only to its
-  own project, and a clown to the personal memory or to a part of its own. These are commands of the built-in extension
-  [Memory](../crates/agent-host/src/extensions/commands/built-in/memory/core.ts).
+  `undo` change it. A search looks only in the
+  projects that lie in each other around the chat and in the personal memory that the chat can read, and `--project` names
+  another one. A record is in a catalog of a project or of the personal memory of the user. An agent writes only to its
+  own project, and a clown to the personal memory or to a part of its own. `hc memory model` shows and chooses the model
+  that picks [the records for each message](../crates/agent-host/README.md#records-with-each-message). These are commands of
+  the built-in extension [Memory](../crates/agent-host/src/extensions/commands/built-in/memory/core.ts).
 - `hc tasks` keeps the tasks of each project, and `hc todo` the steps of the work of one agent. Both stay after a
   compaction and a restart. A chat has one task at most, and a task has one chat at most. A text is replaced only with
   the version that the agent read. These are commands of the built-in extension
