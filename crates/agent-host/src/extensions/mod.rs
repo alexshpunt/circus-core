@@ -38,8 +38,9 @@ pub const SEND: &str = "_app.circus/session/send";
 const BRIDGE: &str = include_str!("bridge.js");
 /// The part of the bridge that tells what fills the context.
 const CONTEXT: &str = include_str!("circus-context.js");
-/// The part of the bridge that asks the providers for their limits.
+/// The part of the bridge that asks the host for the records of the memory.
 const RECORDS: &str = include_str!("circus-records.js");
+/// The part of the bridge that asks the providers for their limits.
 const LIMITS: &str = include_str!("circus-limits.js");
 
 /// Without it, agents look for the work of others in the session files of their own kind, and find nothing.
