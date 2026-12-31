@@ -26,7 +26,7 @@ use crate::{
     convert::{meta::FROM_CORE, text_block},
     history::{About, Conversation, Owner},
     journal::Reader,
-    keeper::{Keepers, Life},
+    keeper::{Keepers, Knock, Life},
     routines::{Listed, Removed, Routine, Routines, Run, State},
     waiting::waiting,
 };
@@ -38,7 +38,6 @@ const LOOK_AT_CLOCK: Duration = Duration::from_secs(5);
 const LOOK_AT_RUN: Duration = Duration::from_secs(1);
 /// The end of a helper or of a command in the background reaches the agent a moment later and wakes it.
 const REST: Duration = Duration::from_secs(3);
-const RESTARTED: &str = "Circus restarted before the clown began";
 const DELETED: &str = "The routine was deleted before the clown began";
 const ENDED: &str = "The agent ended before the work was done";
 
@@ -58,6 +57,15 @@ struct Chat {
     session: String,
     /// Has everything since the start of the work.
     news: Reader,
+    /// The agent got the task from a former host.
+    is_taken_over: bool,
+}
+
+/// What the agent did after the last message to it.
+struct LastWork {
+    message: String,
+    /// The agent ended its work with a message.
+    has_ended: bool,
 }
 
 impl Runner {
@@ -78,7 +86,8 @@ impl Runner {
         }
     }
 
-    /// Takes over what the former host left: runs that work on, and results that no model got.
+    /// Takes over what the former host left: runs that work on, results that no model got, and results that no chat
+    /// shows.
     pub async fn go_on(self: &Arc<Self>) -> Result<()> {
         self.end_lost().await?;
         let (routines, clowns) = (self.routines.clone(), self.clowns.clone());
@@ -89,7 +98,7 @@ impl Runner {
                     routines.tell_model(&agent, &session, &routine, &run);
                 }
             }
-            routines.open_runs()
+            anyhow::Ok([routines.unsettled()?, routines.open_runs()?].concat())
         });
         for run in open.await? {
             let (routine, clown) = self.owner_of(&run.routine).await?;
@@ -199,8 +208,11 @@ impl Runner {
     }
 
     async fn work(&self, run: Run, routine: &Routine, clown: &Clown) -> Result<(), Failure> {
+        if run.ended.is_some() {
+            return self.settle(&run, routine, clown).await;
+        }
         let result = match self.open(&run, routine, clown).await {
-            Ok(chat) => self.wait_for_end(chat, &run).await.map_err(|error| format!("{error:#}")),
+            Ok(chat) => self.wait_for_end(chat, &run, routine).await.map_err(|error| format!("{error:#}")),
             Err(failure) => Err(failure.message),
         };
         let (routines, id) = (self.routines.clone(), run.id);
@@ -208,16 +220,28 @@ impl Runner {
         let Some((routine, run)) = waiting(move || routines.finish(&id, result)).await? else {
             return Ok(());
         };
+        if run.is_told(routine.about.tell)
+            && let Some((agent, session)) = chat_of(self.owner_of(&routine.id).await?.1)
+        {
+            self.routines.tell_model(&agent, &session, &routine, &run);
+        }
+        self.settle(&run, &routine, clown).await
+    }
+
+    /// Does what is left after the end of a run. The former host can have done a part of it.
+    async fn settle(&self, run: &Run, routine: &Routine, clown: &Clown) -> Result<(), Failure> {
         if run.is_told(routine.about.tell) {
-            self.tell(&routine, &run).await?;
+            self.show(routine, run).await?;
         }
         // The user finds the others in the sidebar.
         if run.state == State::Done {
-            self.close(&run, &routine, Some(clown)).await?;
+            self.close(run, routine, Some(clown)).await?;
         }
+        let (routines, id) = (self.routines.clone(), run.id.clone());
+        waiting(move || routines.settled(&id)).await?;
         let (routines, id) = (self.routines.clone(), routine.id.clone());
         for old in waiting(move || routines.forget_old(&id)).await? {
-            self.forget(&old, &routine, Some(clown)).await?;
+            self.forget(&old, routine, Some(clown)).await?;
         }
         Ok(())
     }
@@ -229,20 +253,38 @@ impl Runner {
         let mut params = json!({ "cwd": clown.folder, "mcpServers": [], "_meta": { CLOWN: clown.id } });
         let agent = run.agent.clone();
 
-        if run.state != State::Opening {
-            let session = run.session.clone().context("the run has no chat")?;
-            let news = self.host.journal.read_after(usize::MAX).without_native();
-            params["sessionId"] = session.as_str().into();
-            connection.ask("session/resume", params, OPEN_LIMIT).await?;
-            return Ok(Chat { connection, agent, session, news });
-        }
-        // The former host ended here, and nobody knows whether the agent got the task.
-        if run.session.is_some() {
-            return Err(Failure::refused(RESTARTED));
-        }
-
         // A clown that got another agent has no chat with this one.
         let origin = clown.about.session.as_ref().filter(|_| !routine.about.clean);
+
+        if let Some(session) = run.session.clone() {
+            let news = self.host.journal.read_after(usize::MAX).without_native();
+            let mut resume = params.clone();
+            resume["sessionId"] = session.as_str().into();
+            match connection.ask("session/resume", resume, OPEN_LIMIT).await {
+                Ok(mut opened) => {
+                    let chat = Chat { connection, agent, session, news, is_taken_over: true };
+                    if run.state == State::Opening {
+                        // The former host ended before it knew that the agent has the task.
+                        if !self.has_task(&chat, routine).await? {
+                            let known = opened["configOptions"].take();
+                            return self.begin(chat, run, routine, clown, known).await;
+                        }
+                        let (routines, id) = (self.routines.clone(), run.id.clone());
+                        waiting(move || routines.started(&id)).await?;
+                    }
+                    self.hear_helpers(&chat.session).await?;
+                    return Ok(chat);
+                }
+                Err(failure) if run.state != State::Opening => return Err(failure.into()),
+                Err(failure) => {
+                    println!("A run of {} gets a new chat: {failure:#}", routine.about.name);
+                    if let Err(failure) = self.close(run, routine, Some(clown)).await {
+                        println!("The former chat of the run stays: {}", failure.message);
+                    }
+                }
+            }
+        }
+
         let method = if origin.is_some() { "session/fork" } else { "session/new" };
         if let Some(origin) = origin {
             params["sessionId"] = origin.as_str().into();
@@ -257,36 +299,72 @@ impl Runner {
             return Err(Failure::refused(DELETED));
         }
 
-        let mut known = opened["configOptions"].take();
-        if origin.is_none() {
-            known = self.host.set_usual_options(&connection, &agent, &session, known).await;
-            known = set_options(&connection, &session, known, choice(&clown.about.model, &clown.about.level)).await?;
+        let known = opened["configOptions"].take();
+        let news = self.host.journal.read_after(usize::MAX).without_native();
+        let chat = Chat { connection, agent, session, news, is_taken_over: false };
+        self.begin(chat, run, routine, clown, known).await
+    }
+
+    /// Gives the run its options and its task. `known` are the options of its open chat.
+    async fn begin(
+        &self,
+        chat: Chat,
+        run: &Run,
+        routine: &Routine,
+        clown: &Clown,
+        mut known: Value,
+    ) -> Result<Chat, Failure> {
+        let Chat { connection, agent, session, .. } = &chat;
+        let is_fork = clown.about.session.is_some() && !routine.about.clean;
+        if !is_fork {
+            known = self.host.set_usual_options(connection, agent, session, known).await;
+            known = set_options(connection, session, known, choice(&clown.about.model, &clown.about.level)).await?;
         }
-        set_options(&connection, &session, known, choice(&routine.about.model, &routine.about.level)).await?;
-        if let Err(failure) = set_title(&connection, &session, &routine.about.name).await {
+        set_options(connection, session, known, choice(&routine.about.model, &routine.about.level)).await?;
+        if let Err(failure) = set_title(connection, session, &routine.about.name).await {
             println!("A run has no title: {}", failure.message);
         }
 
         let news = self.host.journal.read_after(usize::MAX).without_native();
-        connection.send(json!({
-            "jsonrpc": "2.0",
-            "id": request(run),
-            "method": "session/prompt",
-            "params": {
-                "sessionId": session,
-                "prompt": [text_block(&task(routine))],
-                "_meta": { FROM_CORE: true },
-            },
-        }))?;
+        chat.send(&request(run), &task(routine))?;
         let (routines, id) = (self.routines.clone(), run.id.clone());
         waiting(move || routines.started(&id)).await?;
-        Ok(Chat { connection, agent, session, news })
+        Ok(Chat { news, is_taken_over: false, ..chat })
+    }
+
+    /// Whether the agent got the task from the former host. Its chat can begin with the conversation of the clown.
+    async fn has_task(&self, chat: &Chat, routine: &Routine) -> Result<bool> {
+        let updates = chat.last_updates().await?;
+        let mut requests = updates.iter().rev().filter(|update| update["sessionUpdate"] == "user_message");
+        Ok(requests.next().is_some_and(|request| text_of(request).contains(&sender(routine))))
+    }
+
+    /// Opens the helpers of this chat that are awake. An agent tells its state when it opens a session, and until then
+    /// a host does not know that it works.
+    async fn hear_helpers(&self, session: &str) -> Result<()> {
+        for Knock { agent, session, folder } in self.helpers_of(session)? {
+            let opened = async {
+                if !self.keepers.is_awake(&session).await? {
+                    return Ok(());
+                }
+                let connection = self.host.running(self.host.slot(&agent)?).await?;
+                let params = json!({ "sessionId": session, "cwd": folder, "mcpServers": [] });
+                connection.ask("session/resume", params, OPEN_LIMIT).await?;
+                Ok::<_, Failure>(())
+            };
+            if let Err(failure) = opened.await {
+                println!("A run does not know whether its helper {session} works: {}", failure.message);
+            }
+        }
+        Ok(())
     }
 
     /// Returns the last message of the run, or fails with the reason why it has no result.
-    async fn wait_for_end(&self, mut chat: Chat, run: &Run) -> Result<String> {
+    async fn wait_for_end(&self, mut chat: Chat, run: &Run, routine: &Routine) -> Result<String> {
         let mut lives = self.keepers.lives();
         let mut now = Now::new(&chat, run);
+        // An agent that ended together with the former host forgot that it worked.
+        let mut can_be_broken = chat.is_taken_over;
         let mut told_waiting = run.state == State::Waiting;
         let mut busy = Instant::now();
         let mut looks = interval(LOOK_AT_RUN);
@@ -323,9 +401,15 @@ impl Runner {
                     if let Some(reason) = now.failure {
                         anyhow::bail!(reason);
                     }
-                    let last = self.last_message(&chat).await?;
-                    if !asks_user(&last) {
-                        return Ok(last);
+                    let last = chat.last_work().await?;
+                    if can_be_broken && !last.has_ended {
+                        can_be_broken = false;
+                        chat.send(&format!("{}/again", request(run)), &again(routine))?;
+                        now.is_working = true;
+                        continue;
+                    }
+                    if !asks_user(&last.message) {
+                        return Ok(last.message);
                     }
                     now.asks = true;
                 }
@@ -341,10 +425,17 @@ impl Runner {
         if working.is_empty() {
             return Ok(false);
         }
-        let helpers = self.keepers.helpers()?.into_iter();
-        let owners: HashMap<_, _> =
-            helpers.filter_map(|helper| Some((helper.session.session, helper.owner?.session))).collect();
-        let works_for = |helper: &String| {
+        Ok(self.helpers_of(session)?.iter().any(|helper| working.contains(&helper.session)))
+    }
+
+    /// The helpers of this chat, and the helpers of these.
+    fn helpers_of(&self, session: &str) -> Result<Vec<Knock>> {
+        let mut helpers = self.keepers.helpers()?;
+        let owners: HashMap<_, _> = helpers
+            .iter()
+            .filter_map(|helper| Some((helper.session.session.clone(), helper.owner.as_ref()?.session.clone())))
+            .collect();
+        let works_for = |helper: &str| {
             let mut owner = owners.get(helper);
             // Two agents that own each other have no end.
             for _ in 0..owners.len() {
@@ -356,26 +447,17 @@ impl Runner {
             }
             false
         };
-        Ok(working.iter().any(works_for))
+        helpers.retain(|helper| works_for(&helper.session.session));
+        Ok(helpers.into_iter().map(|helper| helper.session).collect())
     }
 
-    async fn last_message(&self, Chat { connection, session, .. }: &Chat) -> Result<String> {
-        let (connection, session) = (connection.clone(), session.clone());
-        let page = waiting(move || connection.page(&session, None)).await?;
-        // Before the last message of the user is the conversation that the run got from the clown.
-        let after = page.updates.iter().rev().take_while(|update| update["sessionUpdate"] != "user_message");
-        let mut texts = after.filter(|update| update["sessionUpdate"] == "agent_message").map(text_of);
-        Ok(texts.find(|text| !text.is_empty()).unwrap_or_default())
-    }
-
-    /// Puts the result as a row into the chat of the clown. The model learns it with the next message.
-    async fn tell(&self, routine: &Routine, run: &Run) -> Result<(), Failure> {
+    /// Puts the result as a row into the chat of the clown, once. The model learns it with the next message.
+    async fn show(&self, routine: &Routine, run: &Run) -> Result<(), Failure> {
         // The clown can have another chat since the start of the run.
         let (_, clown) = self.owner_of(&routine.id).await?;
         let Some((agent, session)) = chat_of(clown) else {
             return Ok(());
         };
-        self.routines.tell_model(&agent, &session, routine, run);
         let data = json!({
             "routine": routine.id,
             "name": routine.about.name,
@@ -389,8 +471,15 @@ impl Runner {
             "ended": run.ended,
         });
         let host = self.host.clone();
-        // The next message for the model still has the result if the user closed the chat.
-        waiting(move || host.keep_entry(Conversation { agent: &agent, session: &session }, RESULT, &data)).await?;
+        waiting(move || {
+            let chat = Conversation { agent: &agent, session: &session };
+            if host.store.entries(chat, RESULT)?.iter().all(|entry| entry["data"]["run"] != data["run"]) {
+                // The next message for the model still has the result if the user closed the chat.
+                host.keep_entry(chat, RESULT, &data)?;
+            }
+            anyhow::Ok(())
+        })
+        .await?;
         Ok(())
     }
 
@@ -441,6 +530,42 @@ impl Runner {
     }
 }
 
+impl Chat {
+    fn send(&self, id: &str, text: &str) -> Result<()> {
+        self.connection.send(json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "session/prompt",
+            "params": {
+                "sessionId": self.session,
+                "prompt": [text_block(text)],
+                "_meta": { FROM_CORE: true },
+            },
+        }))
+    }
+
+    async fn last_updates(&self) -> Result<Vec<Value>> {
+        let (connection, session) = (self.connection.clone(), self.session.clone());
+        Ok(waiting(move || connection.page(&session, None)).await?.updates)
+    }
+
+    async fn last_work(&self) -> Result<LastWork> {
+        Ok(LastWork::of(&self.last_updates().await?))
+    }
+}
+
+impl LastWork {
+    fn of(updates: &[Value]) -> Self {
+        let is = |update: &Value, kind: &str| update["sessionUpdate"] == kind;
+        // Before the last message of the user is the conversation that the run got from the clown.
+        let after = updates.iter().rev().take_while(|update| !is(update, "user_message"));
+        let mut steps = after.filter(|update| is(update, "agent_message") || is(update, "tool_call_update")).peekable();
+        let has_ended = steps.peek().is_some_and(|last| is(last, "agent_message") && !text_of(last).is_empty());
+        let mut texts = steps.filter(|update| is(update, "agent_message")).map(text_of);
+        Self { message: texts.find(|text| !text.is_empty()).unwrap_or_default(), has_ended }
+    }
+}
+
 /// What the journal told about a run until now.
 struct Now {
     agent: String,
@@ -464,7 +589,7 @@ impl Now {
             agent: chat.agent.clone(),
             session: chat.session.clone(),
             task: request(run),
-            is_working: run.state == State::Opening,
+            is_working: !chat.is_taken_over,
             asks: false,
             failure: None,
             questions: HashSet::new(),
@@ -580,11 +705,29 @@ fn asks_user(text: &str) -> bool {
     text.lines().any(|line| line.trim() == "```question")
 }
 
+fn name(routine: &Routine) -> String {
+    routine.about.name.replace(['"', '<', '>'], "'")
+}
+
+/// The begin of each message for the agent of a run.
+fn sender(routine: &Routine) -> String {
+    format!("<hc from=\"Routine {}\">", name(routine))
+}
+
+/// For an agent that lost its work in a restart. The user sees this message in the chat too.
+fn again(routine: &Routine) -> String {
+    format!(
+        "{}Circus restarted, and your work on this routine stopped before its end. Go on with the task where it \
+         stopped, and do not repeat what is done already. Your last message is the result, also if all was done.</hc>",
+        sender(routine)
+    )
+}
+
 fn task(routine: &Routine) -> String {
-    let name = routine.about.name.replace(['"', '<', '>'], "'");
+    let (sender, name) = (sender(routine), name(routine));
     let origin = if routine.about.clean { "" } else { " It began as a copy of your chat with the user." };
     format!(
-        "<hc from=\"Routine {name}\">This is your routine {name}. Circus started it by its schedule, and your user did \
+        "{sender}This is your routine {name}. Circus started it by its schedule, and your user did \
          not write now. This chat is only for this run.{origin}\n\n\
          Do the task below. Your last message is the result: Circus puts it into your chat with the user, so make it \
          short and complete. If your user must see it soon, run `hc routines important`. If you cannot do the task, run \
@@ -647,6 +790,23 @@ mod tests {
         assert_eq!(now.questions.len(), 1);
         read(&mut now, "to_agent", json!({ "id": 7, "result": {} }));
         assert!(now.questions.is_empty());
+    }
+
+    #[test]
+    fn work_without_a_last_message_has_no_end() {
+        let update =
+            |kind: &str, text: &str| json!({ "sessionUpdate": kind, "content": [{ "type": "text", "text": text }] });
+        let task = update("user_message", "Do it");
+        let words = update("agent_message", "I look.");
+        let call = json!({ "sessionUpdate": "tool_call_update" });
+        let has_ended = |updates: &[&Value]| {
+            LastWork::of(&updates.iter().map(|update| (*update).clone()).collect::<Vec<_>>()).has_ended
+        };
+        assert!(has_ended(&[&task, &call, &words]));
+        assert!(!has_ended(&[&task, &words, &call]));
+        assert!(!has_ended(&[&words, &task]));
+        assert!(!has_ended(&[&task, &update("agent_message", "")]));
+        assert_eq!(LastWork::of(&[task, words, call]).message, "I look.");
     }
 
     #[test]

@@ -14,6 +14,7 @@ use agent_host::{
     clowns::{CLOWNS, Clowns},
     history::{Conversation, Item, Store},
     journal::Journal,
+    keeper::Keepers,
     routines::{ROUTINES, Routines},
     schema::Schema,
     server::{self, Host, runs::Runner},
@@ -56,6 +57,8 @@ struct Running {
     journal: Arc<Journal>,
     host: Arc<Host>,
     clowns: Arc<Clowns>,
+    routines: Arc<Routines>,
+    keepers: Keepers,
     runner: Arc<Runner>,
 }
 
@@ -76,11 +79,11 @@ impl Running {
         let runner = Runner::new(host.clone(), clowns.clone(), routines.clone(), keepers.clone());
         let router = server::router(host.clone())
             .merge(server::clowns::router(clowns.clone(), keepers.clone(), runner.clone()))
-            .merge(server::routines::router(clowns.clone(), routines, runner.clone(), keepers));
+            .merge(server::routines::router(clowns.clone(), routines.clone(), runner.clone(), keepers.clone()));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, server::service(router)).await });
-        Self { address, journal, host, clowns, runner }
+        Self { address, journal, host, clowns, routines, keepers, runner }
     }
 
     async fn ask(&self, method: &str, path: &str, body: Value) -> Value {
@@ -193,6 +196,25 @@ impl Circus {
         assert_eq!(self.status("POST", "/agents/fake/messages", message).await, "202");
     }
 
+    /// Says yes to the question that the fake Pi asks in each work.
+    async fn answer(&self, session: &Value) {
+        let asks = |record: &Value| {
+            record["message"]["method"] == "elicitation/create" && record["message"]["params"]["sessionId"] == *session
+        };
+        self.heard("the agent does not ask", asks).await;
+        let asked = records(&self.running.journal).into_iter().rfind(asks).unwrap();
+        let accept = json!({ "action": "accept", "content": { "answer": true } });
+        let answer = json!({ "jsonrpc": "2.0", "id": asked["message"]["id"], "result": accept });
+        assert_eq!(self.status("POST", "/agents/fake/messages", answer).await, "202");
+    }
+
+    /// Changes the file of the routines as a host would leave it that ends in the middle of a step.
+    fn leave(&self, run: &Value, change: &str) {
+        let file = Connection::open(self.folder.0.join("work.sqlite")).unwrap();
+        let changed = file.execute(&format!("UPDATE runs SET {change} WHERE id = ?"), [run["id"].as_str().unwrap()]);
+        assert_eq!(changed.unwrap(), 1);
+    }
+
     async fn heard(&self, what: &str, is_it: impl Fn(&Value) -> bool) {
         let looks = async {
             while !records(&self.running.journal).iter().any(&is_it) {
@@ -224,8 +246,16 @@ impl Circus {
     }
 
     async fn restart(&mut self) {
+        self.end_host().await;
+        self.start_host().await;
+    }
+
+    async fn end_host(&self) {
         self.running.runner.leave_all();
         self.running.host.leave_all().await;
+    }
+
+    async fn start_host(&mut self) {
         self.running = Running::start(2, &self.hosts, &self.folder, &self.now).await;
         self.running.runner.go_on().await.unwrap();
     }
@@ -372,6 +402,111 @@ async fn a_run_goes_on_in_the_next_host() {
     circus.running.clowns.remove(clown["id"].as_str().unwrap(), clown["version"].as_i64().unwrap()).unwrap();
     circus.restart().await;
     assert_eq!(circus.routine(&id).await, Value::Null);
+    circus.stop().await;
+}
+
+#[tokio::test]
+async fn a_run_waits_for_its_helper_over_a_restart() {
+    let mut circus = Circus::new("routine-helper").await;
+    let id = circus.add("Tea", "Go", json!({})).await;
+    circus.run(&id).await;
+    let run = circus.until(&id, 1, "waiting").await;
+    let owner = circus.running.keepers.terminal_of(run["session"].as_str().unwrap()).await.unwrap();
+    let helper = json!({ "folder": circus.folder.0, "agent": "fake", "owner": owner });
+    let helper = circus.ask("POST", "/helpers", helper).await["session"].clone();
+    circus.say(&helper, "Go").await;
+    circus
+        .heard("the helper does not work", |record| {
+            record["message"]["method"] == "elicitation/create" && record["message"]["params"]["sessionId"] == helper
+        })
+        .await;
+    circus.answer(&run["session"]).await;
+    circus.until(&id, 1, "running").await;
+
+    circus.restart().await;
+    // Longer than a run rests before its end.
+    sleep(Duration::from_secs(6)).await;
+    assert_eq!(circus.routine(&id).await["runs"][0]["state"], "running", "the run left its helper");
+    circus.answer(&helper).await;
+    circus.until(&id, 1, "done").await;
+    assert_eq!(circus.rows(1).await.len(), 1);
+    circus.stop().await;
+}
+
+#[tokio::test]
+async fn the_next_host_shows_a_result_once_and_closes_the_chat() {
+    let mut circus = Circus::new("routine-settle").await;
+    let id = circus.add("Tea", QUESTION, json!({})).await;
+    circus.run(&id).await;
+    let run = circus.until(&id, 1, "waiting").await;
+    circus.end_host().await;
+    circus.running.routines.finish(run["id"].as_str().unwrap(), Ok("Green tea.".to_owned())).unwrap();
+    circus.start_host().await;
+    circus.until_closed(&run["session"]).await;
+    assert_eq!(circus.rows(1).await, ["Green tea."]);
+
+    // This host ended after the row and before it closed the chat.
+    circus.end_host().await;
+    circus.leave(&run, "unsettled = 1");
+    circus.start_host().await;
+    let settled = async {
+        while !circus.running.routines.unsettled().unwrap().is_empty() {
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(PATIENCE, settled).await.expect("the run has no end");
+    assert_eq!(circus.rows(1).await, ["Green tea."]);
+    let session = circus.clown["session"].clone();
+    circus.say(&session, "say<<Thanks.>>").await;
+    circus.heard("the clown does not answer", |record| record["native"]["type"] == "prompt").await;
+    let prompts = circus.prompts();
+    assert_eq!(prompts.last().unwrap().matches("Green tea.").count(), 1, "{prompts:?}");
+    circus.stop().await;
+}
+
+#[tokio::test]
+async fn a_run_gets_its_task_once_when_the_host_ends_at_its_begin() {
+    let mut circus = Circus::new("routine-begin").await;
+    let id = circus.add("Tea", QUESTION, json!({})).await;
+    circus.run(&id).await;
+    let run = circus.until(&id, 1, "waiting").await;
+    circus.end_host().await;
+    circus.leave(&run, "state = '\"opening\"'");
+    circus.start_host().await;
+    circus.until(&id, 1, "waiting").await;
+    assert!(circus.prompts().is_empty(), "the agent had the task already");
+    circus.say(&run["session"], "say<<Tea it is.>>").await;
+    circus.until(&id, 1, "done").await;
+
+    // The next one has a chat, but no task yet.
+    let run = circus.running.routines.begin(&id, "fake").unwrap().unwrap();
+    let chat = circus.ask("POST", "/helpers", json!({ "folder": circus.folder.0, "agent": "fake" })).await;
+    let session = chat["session"].as_str().unwrap();
+    circus.running.routines.opened(&run.id, session).unwrap();
+    circus.restart().await;
+    let run = circus.until(&id, 2, "waiting").await;
+    assert_eq!(run["session"], session);
+    assert_eq!(circus.prompts().iter().filter(|prompt| prompt.contains("This is your routine Tea")).count(), 1);
+    circus.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_that_ended_in_a_restart_goes_on_with_its_run() {
+    let mut circus = Circus::new("routine-broken").await;
+    let id = circus.add("Tea", "Go", json!({})).await;
+    circus.run(&id).await;
+    let run = circus.until(&id, 1, "waiting").await;
+    circus.end_host().await;
+    circus.running.keepers.close(run["session"].as_str().unwrap()).await.unwrap();
+    circus.start_host().await;
+    let goes_on = |record: &Value| {
+        record["native"]["message"].as_str().is_some_and(|text| text.contains("Circus restarted, and your work"))
+    };
+    circus.heard("the agent does not go on", goes_on).await;
+    circus.answer(&run["session"]).await;
+    assert_eq!(circus.until(&id, 1, "done").await["text"], "Done");
+    assert_eq!(records(&circus.running.journal).iter().filter(|record| goes_on(record)).count(), 1);
+    assert_eq!(circus.rows(1).await, ["Done"]);
     circus.stop().await;
 }
 
