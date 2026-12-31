@@ -12,7 +12,7 @@ const MISSING: &str = "NOT is_deleted AND NOT EXISTS (
     WHERE known.number = memory_records.number AND known.version = memory_records.version
 ) ORDER BY number LIMIT ?";
 const KNOWN: &str = "
-    SELECT number, meaning, project FROM memory_meanings
+    SELECT number, meaning, project, clown FROM memory_meanings
     JOIN memory_records USING (number, version)
     JOIN memory_catalogs ON memory_catalogs.id = catalog
     WHERE NOT is_deleted
@@ -66,7 +66,7 @@ pub fn search(
     let mut rows = find.query([])?;
     let mut near: Vec<(f64, i64)> = Vec::new();
     while let Some(row) = rows.next()? {
-        if reads(&row.get(2)?) {
+        if reads(&tables::place(row)?) {
             near.push((wanted.likeness(row.get_ref(1)?.as_blob()?), row.get(0)?));
         }
     }

@@ -94,7 +94,7 @@ fn content(row: &Row) -> rusqlite::Result<Content> {
 
 /// The catalog of a clown has the ID of the clown as its project too. An older host knows only projects, so it takes the
 /// catalog for one of an unknown project and shows it to no agent.
-fn place(row: &Row) -> rusqlite::Result<Place> {
+pub fn place(row: &Row) -> rusqlite::Result<Place> {
     let clown: Option<String> = row.get("clown")?;
     let project: Option<String> = row.get("project")?;
     Ok(clown.map(Place::Clown).or(project.map(Place::Project)).unwrap_or(Place::Personal))
