@@ -8,7 +8,7 @@ pub mod commands;
 mod deleting;
 mod done;
 mod entries;
-pub(crate) mod files;
+mod files;
 mod helpers;
 pub mod history;
 mod installs;
