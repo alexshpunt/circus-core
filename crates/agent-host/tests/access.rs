@@ -2,24 +2,21 @@
 
 mod common;
 
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 
 use agent_host::{
     agents::Protocol,
-    clowns::{CLOWNS, Clowns},
     extensions::Extensions,
     history::{About, Conversation, Owner},
     journal::Journal,
     keeper::Keepers,
     list::{
         Access::{self, Open, Private, Unknown},
-        Caller, Chat, Folder as ListFolder, List, View,
+        CLOWNS, Caller, Chat, Folder as ListFolder, List, View,
     },
-    routines::ROUTINES,
     schema::Schema,
     server::Host,
     summaries::SettingsFile,
-    work::Work,
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -109,19 +106,11 @@ fn agent(session: &str) -> Caller {
     Caller::Agent(chat(session))
 }
 
-fn clown<const N: usize>(closed: [&str; N]) -> Caller {
-    Caller::Clown {
-        chat: chat("clown"),
-        id: "ada".to_owned(),
-        closed: HashSet::from(closed.map(str::to_owned)),
-        personal_memory: true,
-    }
-}
-
 #[test]
 fn each_caller_reads_only_what_it_may() {
     let core = Core::new("callers");
-    let view = core.view();
+    let homes = [("clown", CLOWNS), ("clown-in-secret", "secret")];
+    let view = core.view().with_homes(homes.map(|(session, home)| (chat(session), home.to_owned())).into());
     let usual = ["shop", "web", "other"].as_slice();
     let all = ["shop", "secret", "plans", "deep", "web", "other"].as_slice();
     let but_deep = ["shop", "secret", "plans", "web", "other"].as_slice();
@@ -134,11 +123,8 @@ fn each_caller_reads_only_what_it_may() {
         ("an agent of a private project inside a private one", agent("in-deep"), all),
         ("an agent that is not in the list", agent("in-nothing"), usual),
         ("a caller that nobody knows", Caller::Unknown, usual),
-        ("a new clown", clown([]), all),
-        ("a clown without the outer private project", clown(["secret"]), usual),
-        ("a clown without the inner one", clown(["deep"]), but_deep),
-        ("a clown without both", clown(["secret", "deep"]), usual),
-        ("a clown without a project that is not private", clown(["web"]), all),
+        ("a clown in no project", agent("clown"), usual),
+        ("a clown in a private project", agent("clown-in-secret"), but_deep),
     ];
     for (name, caller, readable) in callers {
         for (project, ..) in PROJECTS {
@@ -203,7 +189,7 @@ fn a_removed_chat_stays_as_closed_as_its_project() {
 fn an_unknown_chat_is_open_only_to_the_user_and_to_itself() {
     let core = Core::new("unknown");
     let (view, lost) = (core.view(), chat("lost"));
-    for caller in [agent("in-shop"), agent("in-secret"), clown(["secret"]), Caller::Unknown] {
+    for caller in [agent("in-shop"), agent("in-secret"), Caller::Unknown] {
         assert_eq!(view.chat(&caller, &lost), Unknown, "{caller:?}");
         assert_eq!(view.project(&caller, "no-project"), Unknown, "{caller:?}");
     }
@@ -274,7 +260,6 @@ async fn the_core_knows_an_agent_by_its_terminal_and_a_helper_by_its_owner() {
     let hosts = Hosts::new("access", Protocol::PiRpc, "fake-pi.mjs");
     let core = Core::new("terminals");
     let journal = Arc::new(Journal::create(&core.folder.0.join("journal")).unwrap());
-    let work_journal = journal.clone();
     let settings = Arc::new(SettingsFile::open(&core.folder.0.join("settings.json")).unwrap());
     let spec = hosts.agent();
     let keepers: Keepers = spec.keepers.clone().unwrap();
@@ -287,14 +272,12 @@ async fn the_core_knows_an_agent_by_its_terminal_and_a_helper_by_its_owner() {
     };
     let owner = start(&Value::Null).await;
     let helper = start(&owner["terminal"]).await;
-    let work = Arc::new(Work::new(core.folder.0.join("work.sqlite"), &[CLOWNS, ROUTINES], work_journal));
-    let clowns = Clowns::new(work, core.folder.0.join("clowns"));
-    let caller = |chat: &Value| Caller::in_terminal(&keepers, &clowns, chat["terminal"].as_str()).unwrap();
+    let caller = |chat: &Value| Caller::in_terminal(&keepers, chat["terminal"].as_str());
     let named = |chat: &Value| Chat { agent: "fake".to_owned(), session: chat["session"].as_str().unwrap().to_owned() };
 
     assert_eq!(caller(&helper), Caller::Agent(named(&helper)));
-    assert_eq!(Caller::in_terminal(&keepers, &clowns, Some("no terminal")).unwrap(), Caller::Unknown);
-    assert_eq!(Caller::in_terminal(&keepers, &clowns, None).unwrap(), Caller::Unknown);
+    assert_eq!(Caller::in_terminal(&keepers, Some("no terminal")), Caller::Unknown);
+    assert_eq!(Caller::in_terminal(&keepers, None), Caller::Unknown);
 
     // No window gave the helper a row yet.
     let identity = json!(["", "fake", owner["session"]]).to_string();

@@ -45,7 +45,7 @@ impl Memory {
     pub fn import(&self, by: Option<&Chat>, rights: &Rights, place: &Place, import: Import) -> Result<Counts> {
         self.work.change(&MEMORY, |change| {
             if !(rights.writes)(place) {
-                return Err(Refused::closed(place).into());
+                return Err(Refused::closed().into());
             }
             let abouts: HashMap<_, _> =
                 import.catalogs.iter().map(|about| (about.name.trim().to_lowercase(), &*about.description)).collect();

@@ -40,7 +40,7 @@ use crate::{
     clowns::Clowns,
     history::Store,
     keeper::Keepers,
-    list::{Access, Caller, Chat, Known, List, Standing, View},
+    list::{Access, CLOWNS, Caller, Chat, Known, List, Standing, View},
     work::{Change, Topic, Work},
 };
 
@@ -228,7 +228,7 @@ impl Reader {
     /// The row of the project with this name or this Linear project, or of the one around the caller.
     pub(crate) fn project(&self, name: Option<&str>) -> Result<String> {
         let Some(name) = name else {
-            let own = self.chat().and_then(|chat| self.view.project_of(chat));
+            let own = self.chat().and_then(|chat| self.view.project_of(chat)).filter(|(id, _)| *id != CLOWNS);
             return Ok(own.map_or(NO_PROJECT, |(id, _)| id).to_owned());
         };
         if name == "none" {
@@ -269,7 +269,7 @@ impl Tasks {
     pub fn agent(&self, terminal: Option<&str>) -> Result<Reader> {
         let caller = match &self.keepers {
             None => Caller::Unknown,
-            Some(keepers) => Caller::in_terminal(keepers, &self.clowns, terminal)?,
+            Some(keepers) => Caller::in_terminal(keepers, terminal),
         };
         self.reader(caller)
     }

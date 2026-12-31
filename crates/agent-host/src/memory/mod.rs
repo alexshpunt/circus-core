@@ -1,10 +1,10 @@
-//! What the agents know, for all their chats. A record is in a catalog, and a catalog belongs to a project, to the
-//! personal part of the user or to a clown. Every change keeps the version before it, so the user can undo what an agent
-//! did.
+//! What the agents know, for all their chats. A record is in a catalog, and a catalog belongs to a project or to the
+//! global part. Every change keeps the version before it, so the user can undo what an agent did.
 //!
 //! Who can read and write what is decided by the caller, see [Rights].
 
 mod bulk;
+mod former;
 mod links;
 mod meaning;
 mod tables;
@@ -33,7 +33,6 @@ use crate::{
     work::{Change, New, Work},
 };
 
-pub const PERSONAL_CLOSED: &str = "Your user does not let this chat use the personal memory.";
 const MAX_NAME_CHARS: usize = 100;
 /// An agent gets many summaries at once.
 const MAX_SUMMARY_CHARS: usize = 1000;
@@ -50,12 +49,10 @@ pub struct Memory {
 /// The part of the memory that a catalog belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
-    Personal,
-    /// By its row in the list.
+    /// Each agent reads it.
+    Global,
+    /// By its row in the list. Only the agents that work in it read it.
     Project(String),
-    /// What this clown stores for itself. Only this clown and the user read it, because the clown can have seen private
-    /// projects.
-    Clown(String),
 }
 
 /// Which places the caller can use.
@@ -265,7 +262,7 @@ impl Memory {
     pub fn add(&self, by: Option<&Chat>, rights: &Rights, place: &Place, draft: Draft) -> Result<Record> {
         self.work.change(&MEMORY, |change| {
             if !(rights.writes)(place) {
-                return Err(Refused::closed(place).into());
+                return Err(Refused::closed().into());
             }
             let catalog = open_catalog(change, place, &draft.catalog, draft.about.as_deref())?;
             let mut content = Content {
@@ -314,7 +311,7 @@ impl Memory {
             record.version = change.replace("memory_records", &record.id, target.version)?;
             let place = to.unwrap_or(&record.place).clone();
             if !(rights.writes)(&place) {
-                return Err(Refused::closed(&place).into());
+                return Err(Refused::closed().into());
             }
 
             let old = record.content.clone();
@@ -372,7 +369,7 @@ impl Memory {
                 None => record.content.is_deleted = true,
             }
             if !(rights.writes)(&record.place) {
-                return Err(Refused::closed(&record.place).into());
+                return Err(Refused::closed().into());
             }
             // It had these links before, so they need no check.
             let targets = links::known(change, &record.content.text)?;
@@ -391,7 +388,7 @@ impl Memory {
     ) -> Result<Catalog> {
         self.work.change(&MEMORY, |change| {
             if !(rights.writes)(place) {
-                return Err(Refused::closed(place).into());
+                return Err(Refused::closed().into());
             }
             let found = tables::catalog_with(change, place, name)?;
             let mut catalog = found.ok_or_else(|| Refused(format!("There is no catalog {name}")))?;
@@ -413,11 +410,8 @@ impl Memory {
 }
 
 impl Refused {
-    fn closed(place: &Place) -> Self {
-        Self(match place {
-            Place::Project(_) | Place::Clown(_) => "You can write only to the memory of your own project".to_owned(),
-            Place::Personal => PERSONAL_CLOSED.to_owned(),
-        })
+    fn closed() -> Self {
+        Self("You can write only to the memory of your own project and to the global memory".to_owned())
     }
 
     /// The same for a record that is not there and for one that is closed.
@@ -498,7 +492,7 @@ fn open_catalog(change: &mut Change, place: &Place, name: &str, about: Option<&s
 fn writable(database: &Connection, rights: &Rights, number: i64) -> Result<Record> {
     let record = tables::record(database, number)?.filter(|record| (rights.reads)(&record.place));
     let record = record.ok_or_else(|| Refused::missing(number))?;
-    if (rights.writes)(&record.place) { Ok(record) } else { Err(Refused::closed(&record.place).into()) }
+    if (rights.writes)(&record.place) { Ok(record) } else { Err(Refused::closed().into()) }
 }
 
 /// Two chats often learn the same. An undo can make a twin, and that one can still change all but its name and place.

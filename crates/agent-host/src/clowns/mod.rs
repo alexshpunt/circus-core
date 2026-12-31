@@ -20,7 +20,7 @@ pub use told::Opening;
 use told::Told;
 
 use crate::{
-    list::Chat,
+    list::{self, Chat},
     server::from_home,
     waiting::waiting,
     work::{New, Topic, Work},
@@ -70,7 +70,7 @@ pub const CLOWNS: Topic = Topic {
 };
 const COLUMNS: &str =
     "id, version, name, folder, built_in, agent, session, model, level, icon, color, chosen, archived,
-    closed_projects, personal_memory, project, works_in";
+    project, works_in";
 /// Every window loads the icon with the list of chats.
 const MAX_ICON_BYTES: usize = 128 * 1024;
 const MAX_FOLDER_CHARS: usize = 60;
@@ -114,19 +114,8 @@ pub struct About {
     /// The user chose the icon, so the clown must not change it.
     pub chosen: bool,
     pub archived: bool,
-    /// The private projects that it must not see, by their rows in the list. A new one is open.
-    pub closed_projects: Vec<String>,
-    pub personal_memory: bool,
     /// The row of its project in the list. There it is an agent as each other one. Nothing for a clown above the projects.
     pub project: Option<String>,
-}
-
-/// The name of a clown, also of one that the user deleted.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Named {
-    pub id: String,
-    pub name: String,
-    pub is_deleted: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -176,30 +165,20 @@ impl Clowns {
         self.work.read(|database| working_in(database, agent, session))
     }
 
-    /// Those that are there and those that are gone.
-    pub fn names(&self) -> Result<Vec<Named>> {
-        self.work.read(|database| {
-            let mut find = database.prepare_cached(
-                "SELECT id, name, 0 AS is_deleted FROM clowns UNION ALL SELECT id, name, 1 FROM former_clowns",
-            )?;
-            let names = find.query_map([], |row| {
-                Ok(Named { id: row.get("id")?, name: row.get("name")?, is_deleted: row.get("is_deleted")? })
-            })?;
-            Ok(names.collect::<rusqlite::Result<_>>()?)
-        })
-    }
-
-    /// The project of each chat of a clown in a project, also of the runs of its routines: the list can have no row for them.
+    /// The project of each chat of a clown, also of the runs of its routines: the list can have no row for them.
     pub fn homes(&self) -> Result<Vec<(Chat, String)>> {
         self.work.read(|database| {
             let mut find = database.prepare_cached(
-                "SELECT agent, session, project FROM clowns WHERE project IS NOT NULL AND session IS NOT NULL
+                "SELECT agent, session, project FROM clowns WHERE session IS NOT NULL
                  UNION ALL
                  SELECT runs.agent, runs.session, project FROM runs JOIN routines ON routines.id = runs.routine
-                 JOIN clowns ON clowns.id = routines.clown WHERE project IS NOT NULL AND runs.session IS NOT NULL",
+                 JOIN clowns ON clowns.id = routines.clown WHERE runs.session IS NOT NULL",
             )?;
-            let homes =
-                find.query_map([], |row| Ok((Chat { agent: row.get(0)?, session: row.get(1)? }, row.get(2)?)))?;
+            let homes = find.query_map([], |row| {
+                let project: Option<String> = row.get(2)?;
+                let chat = Chat { agent: row.get(0)?, session: row.get(1)? };
+                Ok((chat, project.unwrap_or_else(|| list::CLOWNS.to_owned())))
+            })?;
             Ok(homes.collect::<rusqlite::Result<_>>()?)
         })
     }
@@ -227,20 +206,7 @@ impl Clowns {
             .map(|folder| from_home(folder.as_ref(), &env::home_dir().unwrap_or_default()).display().to_string());
         let folder = self.make_home(&name, |home| write_home(home, &name, task.trim()))?;
         let path = folder.to_str().context("the path of the home is not UTF-8")?.to_owned();
-        let about = About {
-            name,
-            agent,
-            session,
-            model,
-            level,
-            icon,
-            color,
-            chosen: false,
-            archived: false,
-            closed_projects: Vec::new(),
-            personal_memory: true,
-            project,
-        };
+        let about = About { name, agent, session, model, level, icon, color, chosen: false, archived: false, project };
         let created = self.work.change(&CLOWNS, |change| {
             // Another window can be faster.
             if let Some(built_in) = built_in
@@ -463,9 +429,6 @@ fn read(row: &Row) -> rusqlite::Result<Clown> {
             color: row.get("color")?,
             chosen: row.get("chosen")?,
             archived: row.get("archived")?,
-            closed_projects: serde_json::from_str(row.get_ref("closed_projects")?.as_str()?)
-                .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?,
-            personal_memory: row.get("personal_memory")?,
             project: row.get("project")?,
         },
     })
@@ -491,40 +454,11 @@ fn working_in(database: &Connection, agent: &str, session: &str) -> Result<Optio
 }
 
 fn save(database: &Connection, Clown { id, version, about, .. }: &Clown) -> Result<()> {
-    let About {
-        name,
-        agent,
-        session,
-        model,
-        level,
-        icon,
-        color,
-        chosen,
-        archived,
-        closed_projects,
-        personal_memory,
-        project,
-    } = about;
-    let closed_projects = serde_json::to_string(closed_projects)?;
+    let About { name, agent, session, model, level, icon, color, chosen, archived, project } = about;
     database.execute(
         "UPDATE clowns SET version = ?, name = ?, agent = ?, session = ?, model = ?, level = ?, icon = ?, color = ?,
-         chosen = ?, archived = ?, closed_projects = ?, personal_memory = ?, project = ? WHERE id = ?",
-        params![
-            version,
-            name,
-            agent,
-            session,
-            model,
-            level,
-            icon,
-            color,
-            chosen,
-            archived,
-            closed_projects,
-            personal_memory,
-            project,
-            id
-        ],
+         chosen = ?, archived = ?, project = ? WHERE id = ?",
+        params![version, name, agent, session, model, level, icon, color, chosen, archived, project, id],
     )?;
     Ok(())
 }

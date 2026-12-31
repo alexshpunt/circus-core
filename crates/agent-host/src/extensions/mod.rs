@@ -53,8 +53,8 @@ searches only your own chat, also what a compaction took out of your context.
 - `hc history show <id>` shows a result whole, with the steps around it.";
 
 const MEMORY: &str =
-    "Circus keeps a memory that all chats of your user share: decisions with their reasons, facts and lessons. What you \
-store there stays when your chat ends.
+    "Circus keeps a memory for the agents: decisions with their reasons, facts and lessons. Each project has its own, which \
+only the agents in this project read, and the global memory is for all agents. What you store there stays when your chat ends.
 
 - `hc memory search payment retry` finds records of your project about a subject. Search when you begin a task, before you store \
 something, and when you need a decision or a fact: a record is shorter and more certain than the history of a chat. \
