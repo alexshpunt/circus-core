@@ -1,6 +1,9 @@
 //! What differs between the systems: connections, private files, links, the terminal and the start of programs.
 
-use std::{env, path::PathBuf};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 #[cfg(unix)]
 mod unix;
@@ -17,7 +20,11 @@ pub use windows::*;
 fn folders_of_agents() -> Vec<PathBuf> {
     let mut folders = Vec::new();
     if let Some(home) = env::home_dir() {
-        folders.extend([".local/bin", ".pi/agent/bin", ".opencode/bin"].map(|folder| home.join(folder)));
+        // The components, because the user sees the path, and Windows would keep each `/` between its `\`.
+        folders.extend(
+            [".local/bin", ".pi/agent/bin", ".opencode/bin"]
+                .map(|folder| home.components().chain(Path::new(folder).components()).collect::<PathBuf>()),
+        );
     }
     if cfg!(windows) {
         let below = |variable, folder| Some(PathBuf::from(env::var_os(variable)?).join(folder));
