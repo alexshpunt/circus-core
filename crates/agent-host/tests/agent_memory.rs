@@ -282,7 +282,9 @@ impl Core {
                 }
             }
         };
-        timeout(PATIENCE, learn).await.unwrap_or_else(|_| panic!("no records come for {words}: {:?}", self.recalls()))
+        timeout(PATIENCE, learn).await.unwrap_or_else(|_| {
+            panic!("no records come for {words}: {:?}, the models got {}", self.recalls(), self.asked())
+        })
     }
 
     /// Waits until this reached the models.
@@ -838,12 +840,18 @@ async fn a_message_that_waits_takes_its_records_along_and_the_window_does_not_se
     assert!(got.starts_with("just when the shop opens\n") && got.contains("The shop opens at nine"), "{got}");
     let shown = core.shows(1).await;
     assert_eq!((names(&shown[0]["records"]), &shown[0]["isLate"]), (vec!["Opening".to_owned()], &Value::Null));
-    let shown: Vec<_> = records(&core.journal)
-        .into_iter()
-        .filter(|record| update(record)["sessionUpdate"] == "user_message")
-        .map(|record| record["message"].to_string())
-        .collect();
-    assert!(shown.iter().any(|message| message.contains("just when the shop opens")));
+    let messages = || -> Vec<_> {
+        let all = records(&core.journal).into_iter();
+        let of_the_user = all.filter(|record| update(record)["sessionUpdate"] == "user_message");
+        of_the_user.map(|record| record["message"].to_string()).collect()
+    };
+    let shows_it = async {
+        while !messages().iter().any(|message| message.contains("just when the shop opens")) {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(PATIENCE, shows_it).await.expect("the window does not get the message");
+    let shown = messages();
     assert!(!shown.iter().any(|message| message.contains("The shop opens at nine")), "{shown:?}");
 
     // The user changes the message while it waits.
