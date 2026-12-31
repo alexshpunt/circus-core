@@ -149,6 +149,10 @@ impl Member {
         self.state().is_open
     }
 
+    pub fn has_record_hook(&self) -> bool {
+        self.toolset.has_record_hook
+    }
+
     /// Whether the next host can find the process and its session.
     pub fn outlives_host(&self) -> bool {
         matches!(*self.process, AgentProcess::Kept(_)) && self.is_open()

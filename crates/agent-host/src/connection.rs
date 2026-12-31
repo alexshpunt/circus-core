@@ -197,6 +197,14 @@ impl Connection {
         }
     }
 
+    /// Whether the process of the session asks for records after its tools. Nothing if it has no process.
+    fn has_record_hook(&self, session: &str) -> Option<bool> {
+        match &self.peer {
+            Peer::Acp(agent) => agent.has_record_hook(session),
+            Peer::Pi(pi) => pi.has_record_hook(session),
+        }
+    }
+
     /// Sends one JSON-RPC message from the interface to the agent.
     pub fn send(&self, message: Value) -> Result<()> {
         if !self.is_alive() {
