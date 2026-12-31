@@ -21,7 +21,7 @@ use told::Told;
 
 use crate::{
     list::{self, Chat},
-    server::files::from_home,
+    server::from_home,
     waiting::waiting,
     work::{New, Topic, Work},
 };
@@ -127,8 +127,8 @@ pub struct Wanted {
     pub(crate) agent: String,
     pub(crate) model: Option<String>,
     pub(crate) level: Option<String>,
-    icon: Option<String>,
-    color: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) color: Option<String>,
     /// Both or none, see [`About::project`] and [`Clown::works_in`].
     pub(crate) project: Option<String>,
     pub(crate) works_in: Option<String>,

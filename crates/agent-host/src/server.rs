@@ -53,6 +53,8 @@ use serde_json::{Map, Value, json};
 use tokio::{net::TcpListener, sync::Mutex, task::spawn_blocking};
 use uuid::Uuid;
 
+pub(crate) use files::from_home;
+
 use crate::{
     agents::AgentSpec,
     connection::{Connection, OWN_REQUEST},
