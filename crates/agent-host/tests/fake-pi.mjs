@@ -9,12 +9,13 @@
 // During one with "late", Pi reads its entries at once, but its answer comes only after the end of the run.
 // With the bridge, an extension takes voice messages after a change of the model, and a subscription pays the new model.
 // As the bridge, it tells the limits while the host wants them. Each model has a provider of its own there.
-// A compaction by itself keeps what follows from the last message on.
+// A compaction by itself keeps what follows from the last message on. With "archive", it moves the entries before it from
+// the session file to the archive, as pi-compact does. Its statistics count only the entries that it still has.
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
 // It fails to compact with the instructions "fail", and it only queues its task from Circus.
 // With the file "crashes-in-fork" in its folder, a Pi that makes a fork ends with an error.
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
 
@@ -47,16 +48,16 @@ const answers = {
   get_available_models: { models: [model, large] },
   get_available_thinking_levels: { levels: ["off", "low"] },
   get_commands: { commands: [{ name: "skill:look", description: "Look closely", source: "skill" }, ...(isExtended ? bridge : [])] },
-  get_session_stats: { tokens: { input: 5, output: 3, cacheRead: 2, cacheWrite: 0, total: 10 }, cost: 0.1, contextUsage: { tokens: 10, contextWindow: 100 } },
 };
 
 const user = { role: "user", content: [{ type: "text", text: "Go" }], timestamp: 100 };
 const call = { type: "toolCall", id: "t1", name: "read", arguments: { path: "a.txt" } };
-const usage = { input: 5, output: 3, cacheRead: 2, cacheWrite: 0, reasoning: 1, totalTokens: 10 };
+const usage = { input: 5, output: 3, cacheRead: 2, cacheWrite: 0, reasoning: 1, totalTokens: 10, cost: { total: 0.25 } };
 const thinks = { role: "assistant", content: [{ type: "thinking", thinking: "Hm" }, call], timestamp: 200, provider: "fake", model: "small", usage, stopReason: "toolUse" };
 const result = { role: "toolResult", toolCallId: "t1", toolName: "read", content: [{ type: "text", text: "A" }], isError: false, timestamp: 300 };
 let says = "Done";
-const sessionFile = existsSync("keeps-sessions") && `${process.argv.includes("--session") ? flag("--session") : sessionId}.entries`;
+const openSession = process.argv.includes("--session") ? flag("--session") : sessionId;
+const sessionFile = existsSync("keeps-sessions") && `${openSession}.entries`;
 let entries = sessionFile && existsSync(sessionFile) ? JSON.parse(readFileSync(sessionFile, "utf8")) : [];
 let stored = entries.length;
 let leaf = entries.at(-1)?.id ?? null;
@@ -75,6 +76,19 @@ const keep = (entry) => {
   leaf = entries.at(-1).id;
   if (sessionFile) writeFileSync(sessionFile, JSON.stringify(entries));
 };
+const linesOf = (entries) => entries.map((entry) => `${JSON.stringify(entry)}\n`).join("");
+const archive = () => {
+  const session = `${process.cwd()}/${openSession}`;
+  appendFileSync(`${session}.archive.jsonl`, linesOf(entries));
+  entries = [];
+  writeFileSync(`${session}.jsonl`, linesOf([{ type: "session", id: openSession, cwd: process.cwd() }]));
+};
+const statistics = () => {
+  const spent = entries.flatMap(({ message }) => message?.usage ?? []);
+  const sum = (count) => spent.reduce((total, usage) => total + count(usage), 0);
+  const tokens = { input: sum((usage) => usage.input), output: sum((usage) => usage.output), cacheRead: sum((usage) => usage.cacheRead), cacheWrite: 0, total: sum((usage) => usage.totalTokens) };
+  return { sessionFile: `${process.cwd()}/${openSession}.jsonl`, tokens, cost: sum((usage) => usage.cost.total), contextUsage: { tokens: 10, contextWindow: 100 } };
+};
 const show = (message) => {
   print({ type: "message_start", message });
   keep({ type: "message", message });
@@ -83,7 +97,7 @@ const compact = (archives) => {
   print({ type: "compaction_start", reason: "threshold" });
   const facts = { summary: "Went", firstKeptEntryId: leaf, tokensBefore: 1200 };
   // An extension can move what came before out of the session.
-  if (archives) entries = [];
+  if (archives) archive();
   keep({ type: "compaction", ...facts });
   print({ type: "compaction_end", reason: "threshold", result: facts, aborted: false, willRetry: false });
 };
@@ -207,6 +221,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     const data = { entries: entries.slice(known + 1), leafId: leaf };
     return answersLate ? lateAnswers.push(() => respond(data)) : respond(data);
   }
+  if (type === "get_session_stats") return respond(statistics());
   if (type === "set_model") {
     answers.get_state = { ...answers.get_state, model: large, thinkingLevel: "off" };
     print({ type: "thinking_level_changed", level: "off" });
