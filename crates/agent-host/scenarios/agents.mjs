@@ -1,5 +1,5 @@
 // What differs between the agents before a scenario starts. Only cheap models. `compactsEarly`: files of a project in which
-// the agent compacts after few steps.
+// the agent compacts after few steps. `compactsOnlyLong`: it refuses to compact a short conversation.
 export const agents = {
   codex: {
     id: "codex",
@@ -26,6 +26,7 @@ export const agents = {
     id: "pi",
     options: { model: "openai-codex/gpt-5.6-luna", thinking: "low" },
     otherModel: "opencode-go/deepseek-v4.1-flash",
+    compactsOnlyLong: true,
     compactsEarly: { ".pi/settings.json": JSON.stringify({ compaction: { reserveTokens: 220000, keepRecentTokens: 5000 } }) },
   },
   opencode: {
@@ -36,6 +37,6 @@ export const agents = {
     // OpenCode takes its permissions only from its settings, so it asks in every scenario.
     files: { "opencode.json": JSON.stringify({ permission: { edit: "ask" } }) },
     asksAlways: true,
-    compactsEarly: { "opencode.json": JSON.stringify({ permission: { edit: "ask" }, compaction: { reserved: 230000 } }) },
+    compactsEarly: { "opencode.json": JSON.stringify({ permission: { edit: "ask" }, compaction: { background: false, buffer: "80%", keep: { tokens: 2000 } } }) },
   },
 };
