@@ -483,6 +483,8 @@ async fn linear_gets_the_changes_in_rounds_and_a_failed_round_loses_nothing() {
 
     circus.copy(json!({ "project": "shop", "copies": true, "to": "Till" })).await.unwrap();
     assert_eq!(copy(json!({ "project": "shop" })).await.unwrap().waits, 2);
+    let all = circus.tasks.copies().unwrap();
+    assert_eq!((all.len(), all[0].project.as_str(), all[0].waits), (1, "shop", 2));
     round().await.unwrap();
     assert_eq!(circus.sent().len(), 2);
     circus.edit(&numbers[0], json!({ "priority": "low" }));

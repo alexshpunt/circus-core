@@ -105,6 +105,7 @@ pub struct CopyChange {
 #[derive(Debug, Serialize)]
 pub struct CopyState {
     pub project: String,
+    pub project_id: String,
     /// The name of the Linear project. Nothing if the project has none.
     pub linear: Option<String>,
     pub copies: bool,
@@ -117,6 +118,32 @@ pub struct CopyState {
     /// What the copy would send at once. It is there while the copy waits for the user.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sends: Option<Sends>,
+}
+
+impl CopyState {
+    /// Also gives the tasks that Linear does not have as they are now.
+    fn read(
+        database: &Connection,
+        reader: &Reader,
+        links: &[Link],
+        project: &str,
+        name: &str,
+    ) -> Result<(Self, Vec<copy::Unsent>)> {
+        let link = links.iter().find(|link| link.project == project);
+        let copies = link.is_some_and(|link| link.copies);
+        let changed = copy::unsent(database, reader, links, project)?;
+        let state = Self {
+            project: name.to_owned(),
+            project_id: project.to_owned(),
+            linear: link.map(|link| link.name.clone()),
+            copies,
+            rounds: Rounds::read(database)?,
+            waits: if copies { changed.len() } else { 0 },
+            refused: changed.iter().filter_map(copy::Unsent::refusal).collect(),
+            sends: None,
+        };
+        Ok((state, changed))
+    }
 }
 
 /// The number and the title of each task.
@@ -179,6 +206,16 @@ pub(super) fn copied(database: &Connection, task: &str) -> Result<Option<Copied>
 }
 
 impl Tasks {
+    /// The state of each project that is connected with Linear, for a window.
+    pub fn copies(&self) -> Result<Vec<CopyState>> {
+        let reader = self.agent(None)?;
+        self.work.read(|database| {
+            let links = links(database)?;
+            let known = reader.view.projects().filter(|(id, _)| links.iter().any(|link| link.project == **id));
+            known.map(|(id, name)| Ok(CopyState::read(database, &reader, &links, id, name)?.0)).collect()
+        })
+    }
+
     /// Turns the copy of a project on or off, or only tells its state.
     pub async fn change_copy(self: Arc<Self>, terminal: Option<String>, change: CopyChange) -> Result<CopyState> {
         let is_now = change.now;
@@ -217,37 +254,29 @@ impl Tasks {
                     rounds::set_minutes(database, minutes)?;
                 }
                 let links = links(database)?;
-                let link = links.iter().find(|link| link.project == place.project);
-                let was_on = link.is_some_and(|link| link.copies);
-                let linear = link.map(|link| link.name.clone());
-                let rounds = Rounds::read(database)?;
-                let changed = copy::unsent(database, &reader, &links, &place.project)?;
-                let refused = changed.iter().filter_map(copy::Unsent::refusal).collect();
-                let state = |copies, sends| {
-                    let waits = if copies { changed.len() } else { 0 };
-                    CopyState { project: place.name.clone(), linear, copies, rounds, waits, refused, sends }
-                };
-                let Some(copies) = change.copies else { return Ok(state(was_on, None)) };
-                if copies && link.is_none() {
+                let (mut state, changed) = CopyState::read(database, &reader, &links, &place.project, &place.name)?;
+                let Some(copies) = change.copies else { return Ok(state) };
+                if copies && state.linear.is_none() {
                     let way = "Name one with --to, or import one with `hc tasks import`";
                     return Err(Refused::wrong(format!("{} has no project in Linear. {way}", place.name)));
                 }
-                if copies && !was_on {
-                    if change.confirm != Some(changed.len()) {
-                        let names = |is_new| {
-                            let tasks = changed.iter().filter(|task| task.is_new == is_new);
-                            tasks.map(|task| format!("{} {}", task.number, task.title)).collect()
-                        };
-                        preview = Some(state(false, Some(Sends { new: names(true), changed: names(false) })));
-                        // It takes back the connection too, so nothing stays if the user says no.
-                        anyhow::bail!("the copy waits for the user");
-                    }
+                if copies && !state.copies && change.confirm != Some(changed.len()) {
+                    let names = |is_new| {
+                        let tasks = changed.iter().filter(|task| task.is_new == is_new);
+                        tasks.map(|task| format!("{} {}", task.number, task.title)).collect()
+                    };
+                    state.sends = Some(Sends { new: names(true), changed: names(false) });
+                    preview = Some(state);
+                    // It takes back the connection too, so nothing stays if the user says no.
+                    anyhow::bail!("the copy waits for the user");
                 }
                 database.execute(
                     "UPDATE task_linear_projects SET copies = ? WHERE project = ?",
                     params![copies, place.project],
                 )?;
-                Ok(state(copies, None))
+                state.copies = copies;
+                state.waits = if copies { changed.len() } else { 0 };
+                Ok(state)
             });
             preview.map_or(done, Ok)
         })

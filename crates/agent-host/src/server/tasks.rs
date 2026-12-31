@@ -38,7 +38,7 @@ pub fn router(tasks: Arc<Tasks>) -> Router {
         .route("/tasks/end", post(end))
         .route("/tasks/import", post(import))
         .route("/tasks/restore", post(restore))
-        .route("/tasks/copy", post(change_copy))
+        .route("/tasks/copy", get(copies).post(change_copy))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
         .with_state(tasks)
 }
@@ -157,6 +157,11 @@ async fn import(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Import>
 
 async fn restore(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Wanted<Earlier>>>) -> Answer<Restored> {
     answer(tasks, asked.terminal, move |tasks, reader| tasks.restore(reader, &asked.wanted.wanted)).await
+}
+
+async fn copies(State(tasks): State<Arc<Tasks>>) -> Answer<Value> {
+    let copies = waiting(move || tasks.copies()).await?;
+    Ok(Json(json!({ "copies": copies })))
 }
 
 async fn change_copy(
