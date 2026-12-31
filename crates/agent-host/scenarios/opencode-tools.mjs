@@ -6,7 +6,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { json } from "node:stream/consumers";
-import { equal, includes } from "./checks.mjs";
+import { equal, includes, pause } from "./checks.mjs";
 import { putCodemode } from "./codemode.mjs";
 import { Host } from "./host.mjs";
 import { Talk, updateOf } from "./talk.mjs";
@@ -14,6 +14,9 @@ import { Talk, updateOf } from "./talk.mjs";
 const PARENT = "app.circus/parentToolCallId";
 /** Tools that codemode replaces, also under the names of the models of OpenAI. */
 const REPLACED = ["read", "write", "edit", "patch", "apply_patch", "bash", "shell", "grep", "glob", "list", "execute", "cd"];
+
+const CODEMODE = "axi_codemode";
+const namesOf = ({ tools = [] }) => tools.map((tool) => tool.function.name);
 
 const requests = [];
 let script = "";
@@ -24,8 +27,8 @@ const model = http.createServer(async (request, response) => {
   const isAfterScript = body.messages.at(-1).role === "tool";
   // OpenCode also asks for a title, without tools.
   if (body.tools?.length) requests.push(body);
-  const run = { index: 0, id: `call_${requests.length}`, type: "function", function: { name: "axi_codemode", arguments: JSON.stringify({ code: script }) } };
-  const isRun = body.tools?.length && !isAfterScript;
+  const run = { index: 0, id: `call_${requests.length}`, type: "function", function: { name: CODEMODE, arguments: JSON.stringify({ code: script }) } };
+  const isRun = namesOf(body).includes(CODEMODE) && !isAfterScript;
   const delta = isRun ? { role: "assistant", tool_calls: [run] } : { role: "assistant", content: "done" };
   const choices = [{ index: 0, delta, finish_reason: isRun ? "tool_calls" : "stop" }];
   response.writeHead(200, { "content-type": "text/event-stream" });
@@ -57,12 +60,18 @@ async function runScript(host, code) {
   const talk = new Talk(host, { id: "opencode", options: {} }, folder);
   await talk.open();
   const before = host.last;
-  await talk.turn("Run the script.");
+  // The first request can leave before the servers of the agent are there.
+  const isDone = () => requests.at(-1)?.messages.at(-1).role === "tool";
+  for (let turn = 0; turn < 5 && !isDone(); turn++) {
+    if (turn > 0) await pause(2);
+    await talk.turn("Run the script.");
+  }
+  equal(isDone(), true);
   const updates = host.lines.filter(({ seq }) => seq > before).map(updateOf);
   const calls = updates.filter((update) => update?._meta?.[PARENT]);
   await host.stopAgent("opencode");
   return {
-    tools: requests[0].tools.map((tool) => tool.function.name),
+    tools: namesOf(requests.at(-1)),
     result: JSON.stringify(requests.at(-1).messages.at(-1).content),
     calls: JSON.stringify(calls),
   };
@@ -80,16 +89,16 @@ const scenarios = {
     includes(result, "a page for the script | Expected string");
     includes(result, "generate_image");
     includes(calls, "webfetch");
-    equal([...REPLACED, "webfetch", "websearch", "generate_image"].filter((name) => tools.includes(name)), []);
-    equal(["axi_codemode", "question", "subagent"].filter((name) => !tools.includes(name)), []);
+    equal([...REPLACED, "webfetch", "websearch", "generate_image"].filter((name) => tools.includes(name)).join(), "");
+    equal(["axi_codemode", "question", "subagent"].filter((name) => !tools.includes(name)).join(), "");
   },
 
   "without the server of the plugin, OpenCode works as before": async (host) => {
     await writeFile(join(state, "agents/opencode-codemode/opencode-tools.js"), 'throw new Error("broken on purpose");');
     const { tools, result } = await runScript(host, 'return "it works";');
     includes(result, "it works");
-    equal(["axi_codemode", "webfetch", "websearch"].filter((name) => !tools.includes(name)), []);
-    equal([...REPLACED, "generate_image"].filter((name) => tools.includes(name)), []);
+    equal(["axi_codemode", "webfetch", "websearch"].filter((name) => !tools.includes(name)).join(), "");
+    equal([...REPLACED, "generate_image"].filter((name) => tools.includes(name)).join(), "");
   },
 };
 
