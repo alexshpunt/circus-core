@@ -49,6 +49,20 @@ test("a record that is judged several times has the mean of its scores", async (
   assert.deepEqual(await judge(decide, { limit: 0.65, orders: 2 }, one, never), ["m0"]);
 });
 
+test("each request has the same number of records, also when the memory has only a few", async () => {
+  for (const count of [1, 7, 8, 9]) {
+    const sizes = new Set();
+    const decide = async ({ questions }) => {
+      sizes.add(Object.keys(questions).length);
+      return Object.fromEntries(Object.keys(questions).map((name) => [name, 1]));
+    };
+    const few = records.slice(0, count);
+    const found = await judge(decide, { limit: 0.5, orders: 1 }, { message: "Hello", reply: "", records: few }, never);
+    assert.deepEqual([...sizes], [8]);
+    assert.deepEqual(found.sort(), few.map(({ id }) => id).sort());
+  }
+});
+
 test("a record that the model refuses to judge does not come, and the others do", async () => {
   const decide = async (task) => {
     const scores = await readScores(task);
