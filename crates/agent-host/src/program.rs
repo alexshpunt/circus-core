@@ -175,7 +175,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         .merge(server::commands::router(commands))
         .merge(server::list::router(list.clone(), journal.clone(), store.clone()))
         .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
-        .merge(server::memory::router(host.clone(), list, clowns, memory, recaller.clone()))
+        .merge(server::memory::router(host.clone(), list, clowns, memory, recaller.clone(), folder))
         .merge(server::mcp::router(servers.clone()))
         .merge(server::tasks::router(tasks))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));

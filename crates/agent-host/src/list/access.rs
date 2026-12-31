@@ -10,7 +10,6 @@ use serde_json::json;
 
 use super::List;
 use crate::{
-    clowns::{Clown, Clowns},
     history::{ClosedChat, Owner},
     keeper::{Helper, Keepers, Knock},
 };
@@ -22,14 +21,17 @@ pub const LEFT_OUT: &str = "Private projects were left out.";
 /// The later one of two rows with the same chat counts: the one in the list, or else the one that was removed last.
 const PLACES: &str = "
     SELECT id, parent, identity, private, 0 AS is_there, rev, 0 AS is_project, NULL AS name,
-        0 AS personal_memory, NULL AS recall
+        NULL AS recall
     FROM removed
     UNION ALL
     SELECT id, parent, identity, kind = 'project' AND COALESCE(fields ->> 'private' = 1, 0), 1, rev, kind = 'project',
-        fields ->> 'name', COALESCE(fields ->> 'personal_memory' = 1, 0), fields ->> 'recall' = 'on'
+        fields ->> 'name', fields ->> 'recall' = 'on'
     FROM rows
     ORDER BY is_there, rev
 ";
+
+/// The project of all clowns that are in no other one. It has no row in the list, and an older host shows it to no agent.
+pub const CLOWNS: &str = "clowns";
 
 /// A chat of this computer.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,14 +47,6 @@ pub enum Caller {
     User,
     /// Reads what an agent of its project can read, and always itself.
     Agent(Chat),
-    /// A clown, in its own chat or in one of its routines. Reads all but the private projects that the user closed for it.
-    Clown {
-        chat: Chat,
-        id: String,
-        /// The rows of these projects. One of them that is not private any more is open, as for every agent.
-        closed: HashSet<String>,
-        personal_memory: bool,
-    },
     /// Counts as an agent of another project.
     Unknown,
 }
@@ -84,7 +78,7 @@ pub struct View {
     chats: HashMap<String, String>,
     /// The owner of each helper.
     owners: HashMap<Chat, Chat>,
-    /// The project of a chat that can have no row.
+    /// The projects of clowns.
     homes: HashMap<Chat, String>,
 }
 
@@ -96,8 +90,6 @@ struct Place {
     is_there: bool,
     is_project: bool,
     name: Option<String>,
-    /// Whether its agents, and those in the projects inside of it, use the personal memory.
-    personal_memory: bool,
     /// Whether the agent of this chat gets records with each message of the user. Without a choice, the settings decide.
     recall: Option<bool>,
 }
@@ -133,29 +125,14 @@ impl Chat {
 
 impl Caller {
     /// The agent that calls from this terminal.
-    pub fn in_terminal(keepers: &Keepers, clowns: &Clowns, terminal: Option<&str>) -> Result<Self> {
+    pub fn in_terminal(keepers: &Keepers, terminal: Option<&str>) -> Self {
         let chat = terminal.and_then(|terminal| keepers.session_in(terminal));
-        chat.map_or(Ok(Self::Unknown), |chat| Self::in_chat(clowns, chat.into()))
-    }
-
-    /// The agent of this chat.
-    pub fn in_chat(clowns: &Clowns, chat: Chat) -> Result<Self> {
-        Ok(match clowns.working_in(&chat.agent, &chat.session)? {
-            None => Self::Agent(chat),
-            // In a project it is an agent as each other one.
-            Some(Clown { about, .. }) if about.project.is_some() => Self::Agent(chat),
-            Some(Clown { id, about, .. }) => Self::Clown {
-                chat,
-                id,
-                closed: about.closed_projects.into_iter().collect(),
-                personal_memory: about.personal_memory,
-            },
-        })
+        chat.map_or(Self::Unknown, |chat| Self::Agent(chat.into()))
     }
 
     pub fn chat(&self) -> Option<&Chat> {
         match self {
-            Self::Agent(chat) | Self::Clown { chat, .. } => Some(chat),
+            Self::Agent(chat) => Some(chat),
             Self::User | Self::Unknown => None,
         }
     }
@@ -185,9 +162,20 @@ impl List {
 }
 
 impl View {
-    /// `homes`: chats with the row of their project. One that has a row of its own is where this row is.
-    pub fn with_homes(self, homes: Vec<(Chat, String)>) -> Self {
-        Self { homes: homes.into_iter().collect(), ..self }
+    /// `homes`: the chats of the clowns with the rows of their projects, or with [CLOWNS]. A chat of a clown in a project
+    /// that has a row of its own is where this row is.
+    pub fn with_homes(mut self, homes: Vec<(Chat, String)>) -> Self {
+        let clowns = Place {
+            parent: None,
+            is_private: Some(false),
+            is_there: false,
+            is_project: true,
+            name: Some("Clowns".to_owned()),
+            recall: None,
+        };
+        self.places.insert(CLOWNS.to_owned(), clowns);
+        self.homes = homes.into_iter().collect();
+        self
     }
 
     fn take(&mut self, row: &Row) -> Result<()> {
@@ -201,8 +189,7 @@ impl View {
             is_there: row.get(4)?,
             is_project: row.get(6)?,
             name: row.get(7)?,
-            personal_memory: row.get(8)?,
-            recall: row.get(9)?,
+            recall: row.get(8)?,
         };
         self.places.insert(id, place);
         Ok(())
@@ -217,11 +204,10 @@ impl View {
         if caller.chat() == Some(chat) { Access::Open } else { self.access(caller, self.way_to(chat)) }
     }
 
-    /// Whether the caller can read the chat when the user lets the agents read only so much. This does not limit a clown,
-    /// because the user closes and opens the projects of each one.
+    /// Whether the caller can read the chat when the user lets the agents read only so much.
     pub fn lets_read(&self, caller: &Caller, chat: &Chat, reads: Reads) -> bool {
         let is_within = match (reads, caller) {
-            (Reads::All, _) | (_, Caller::User | Caller::Clown { .. }) => true,
+            (Reads::All, _) | (_, Caller::User) => true,
             (_, Caller::Agent(own)) if own == chat => true,
             (Reads::Project, Caller::Agent(own)) => self
                 .project_of(own)
@@ -271,46 +257,19 @@ impl View {
         self.places.get(id)?.name.as_deref()
     }
 
-    /// Whether the caller can read what the agents know about the project. A narrow `reads` leaves the own project and
-    /// those inside of it, because the memory is there for all chats of a project. It does not limit a clown, as in
-    /// [Self::lets_read].
+    /// Whether the caller can read what the agents know about the project. An agent reads only the memory of the projects
+    /// that belong together with its own. A narrow `reads` leaves the own project and those inside of it, because the
+    /// memory is there for all chats of a project.
     pub fn lets_read_memory(&self, caller: &Caller, id: &str, reads: Reads) -> bool {
-        let is_within = match (reads, caller) {
-            (Reads::All, _) | (_, Caller::User | Caller::Clown { .. }) => true,
-            (_, Caller::Agent(own)) => self
-                .project_of(own)
-                .is_some_and(|(project, _)| self.way_up(id).is_some_and(|way| way.contains(&project))),
-            (_, Caller::Unknown) => false,
+        let is_within = match caller {
+            Caller::User => true,
+            Caller::Unknown => false,
+            Caller::Agent(chat) => self.project_of(chat).is_some_and(|(own, _)| match reads {
+                Reads::All => self.is_part_of(id, self.whole_of(own)),
+                Reads::Own | Reads::Project => self.way_up(id).is_some_and(|way| way.contains(&own)),
+            }),
         };
         is_within && self.project(caller, id) == Access::Open
-    }
-
-    /// Whether a search of the caller looks into the memory of this project by itself. What it can read is more, but most
-    /// projects have nothing to do with each other. A clown is in no project more than in another.
-    pub fn searches_memory(&self, caller: &Caller, id: &str) -> bool {
-        match caller {
-            Caller::User | Caller::Clown { .. } => true,
-            Caller::Agent(chat) => {
-                self.project_of(chat).is_some_and(|(own, _)| self.is_part_of(id, self.whole_of(own)))
-            }
-            Caller::Unknown => false,
-        }
-    }
-
-    /// Whether the caller uses the personal memory. `without_project` is the switch for the chats in no project.
-    pub fn uses_personal_memory(&self, caller: &Caller, without_project: bool) -> bool {
-        match caller {
-            Caller::User => true,
-            Caller::Clown { personal_memory, .. } => *personal_memory,
-            Caller::Unknown => false,
-            Caller::Agent(chat) => match self.home_of(chat) {
-                Home::Unknown => false,
-                Home::Alone => without_project,
-                Home::Project(id) => {
-                    self.way_up(id).is_some_and(|way| way.iter().any(|id| self.places[*id].personal_memory))
-                }
-            },
-        }
     }
 
     /// The names of all projects around the chat. The nearest one is the first.
@@ -364,7 +323,6 @@ impl View {
                 let around = self.way_to(chat).unwrap_or_default();
                 Box::new(move |id| around.contains(&id))
             }
-            Caller::Clown { closed, .. } => Box::new(|id| !closed.contains(id)),
             Caller::Unknown => Box::new(|_| false),
         };
         let Some(way) = way else { return Access::Unknown };
@@ -376,10 +334,11 @@ impl View {
     fn way_to(&self, chat: &Chat) -> Option<Vec<&str>> {
         let (mut chat, mut seen) = (chat, HashSet::new());
         loop {
-            if let Some(row) = self.chats.get(&chat.identity()) {
+            let home = self.homes.get(chat);
+            if let Some(row) = self.chats.get(&chat.identity()).filter(|_| home.is_none_or(|home| home != CLOWNS)) {
                 return self.way_up(row);
             }
-            if let Some(project) = self.homes.get(chat) {
+            if let Some(project) = home {
                 return self.way_up(project);
             }
             if !seen.insert(chat) {
