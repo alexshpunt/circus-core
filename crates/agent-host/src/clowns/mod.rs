@@ -1,6 +1,8 @@
 //! The clowns: permanent agents of the user, each with one chat and a home folder. Here is what Circus knows of them.
 //! What a clown knows of itself is in its home, and only the clown writes there after its creation.
 
+mod told;
+
 use std::{
     fmt::{self, Debug, Formatter},
     fs, io,
@@ -12,6 +14,9 @@ use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+
+pub use told::Opening;
+use told::Told;
 
 use crate::{
     waiting::waiting,
@@ -51,6 +56,7 @@ pub const CLOWNS: Topic = Topic {
         ALTER TABLE clowns ADD COLUMN built_in TEXT;
         CREATE UNIQUE INDEX built_in_clowns ON clowns (built_in);
     ",
+        told::TABLE,
     ],
 };
 const COLUMNS: &str =
@@ -64,6 +70,7 @@ pub struct Clowns {
     work: Arc<Work>,
     /// Has the homes.
     folder: PathBuf,
+    told: Told,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -122,7 +129,7 @@ pub struct Wanted {
 
 impl Clowns {
     pub fn new(work: Arc<Work>, folder: PathBuf) -> Self {
-        Self { work, folder }
+        Self { work, folder, told: Told::default() }
     }
 
     /// The oldest first.
@@ -177,7 +184,7 @@ impl Clowns {
     fn make(&self, wanted: Wanted, built_in: Option<&str>) -> Result<Clown> {
         let Wanted { name, task, agent, model, level, icon, color } = wanted;
         let name = name_of(&name)?;
-        let folder = self.make_home(&name, task.trim())?;
+        let folder = self.make_home(&name, |home| write_home(home, &name, task.trim()))?;
         let path = folder.to_str().context("the path of the home is not UTF-8")?.to_owned();
         let about = About {
             name,
@@ -303,7 +310,7 @@ impl Clowns {
     }
 
     /// A clown that is gone leaves its folder, so the next one with its name gets another one.
-    fn make_home(&self, name: &str, task: &str) -> Result<PathBuf> {
+    fn make_home(&self, name: &str, write: impl FnOnce(&Path) -> io::Result<()>) -> Result<PathBuf> {
         let context = || format!("make a home in {}", self.folder.display());
         fs::create_dir_all(&self.folder).with_context(context)?;
         let plain = folder_name(name);
@@ -312,7 +319,7 @@ impl Clowns {
             let home = self.folder.join(name_of_folder);
             match fs::create_dir(&home) {
                 Ok(()) => {
-                    let written = write_home(&home, name, task).with_context(context);
+                    let written = write(&home).with_context(context);
                     if written.is_err() {
                         // Nobody knows this home yet.
                         let _ = fs::remove_dir_all(&home);
@@ -430,4 +437,37 @@ fn save(database: &Connection, Clown { id, version, about, .. }: &Clown) -> Resu
         ],
     )?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, process};
+
+    use super::*;
+    use crate::journal::Journal;
+
+    #[test]
+    fn a_clown_that_was_not_made_leaves_no_folder() {
+        let folder = env::temp_dir().join(format!("clown-no-home-{}", process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let journal = Arc::new(Journal::create(&folder.join("journal")).unwrap());
+        // No topic, so the file has no table for a clown.
+        let work = Arc::new(Work::new(folder.join("work.sqlite"), &[], journal));
+        let clowns = Clowns::new(work, folder.join("clowns"));
+        let homes = || fs::read_dir(folder.join("clowns")).unwrap().count();
+
+        let full_disk = |home: &Path| {
+            fs::write(home.join("AGENTS.md"), "# A")?;
+            Err(io::Error::from(io::ErrorKind::StorageFull))
+        };
+        clowns.make_home("Ada", full_disk).unwrap_err();
+        assert_eq!(homes(), 0);
+
+        let wanted = serde_json::json!({ "name": "Ada", "agent": "fake" });
+        clowns.create(serde_json::from_value(wanted).unwrap()).unwrap_err();
+        assert_eq!(homes(), 0);
+        drop(clowns);
+        // Windows keeps the files of the journal until its thread ends.
+        let _ = fs::remove_dir_all(folder);
+    }
 }

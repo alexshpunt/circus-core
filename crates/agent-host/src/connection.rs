@@ -230,7 +230,7 @@ impl Connection {
         if let Some(routines) = &self.agent.routines {
             routines.add_results(&self.agent.id, &mut message);
         }
-        self.add_task(&mut message);
+        self.remind(&mut message);
         match &self.peer {
             Peer::Acp(agent) => agent.receive(message, cause),
             Peer::Pi(pi) => pi.receive(message, cause),
@@ -391,6 +391,11 @@ impl Connection {
                         && let Err(error) = routines.hear(&self.agent.id, &message)
                     {
                         self.log.note(format!("A clown gets the results of its routines again: {error:#}"));
+                    }
+                    if let Some(clowns) = &self.agent.clowns
+                        && let Err(error) = clowns.hear(&self.agent.id, &message)
+                    {
+                        self.log.note(format!("A clown gets its instructions again: {error:#}"));
                     }
                     if let Peer::Acp(agent) = &self.peer {
                         agent.offer_logins(&mut message);
