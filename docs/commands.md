@@ -728,9 +728,9 @@ Options:
   --catalog <NAME>  The catalog. `hc memory ls` shows them, and a new name makes a new one
   --about <TEXT>    What belongs into the catalog, in one line. A new catalog needs it
   --summary <TEXT>  What the record says, in one line. Other agents decide by it if they read the record
-  --kind <KIND>     fact, reading, episode, decision, lesson (default for a new record: fact)
+  --kind <KIND>     fact, reading, interpretation, episode, decision, lesson (default for a new record: fact). A reading is what a source says, and an interpretation is how somebody understands the facts
   --date <DAY>      The day that the record is about, as 2026-12-24 (default for a new record: today)
-  --text <TEXT>     The details in Markdown, with the reason and the source. [[m12]] is a link to a record
+  --text <TEXT>     The details in Markdown, with the reason and the source. [[m12]] or [[catalog/name]] is a link to a record
   --file <FILE>     Take the text from this file
   --personal        Store it in the personal memory of your user
   --json            JSON output even in a terminal
@@ -778,13 +778,39 @@ Options:
   --catalog <NAME>  The catalog. `hc memory ls` shows them, and a new name makes a new one
   --about <TEXT>    What belongs into the catalog, in one line. A new catalog needs it
   --summary <TEXT>  What the record says, in one line. Other agents decide by it if they read the record
-  --kind <KIND>     fact, reading, episode, decision, lesson (default for a new record: fact)
+  --kind <KIND>     fact, reading, interpretation, episode, decision, lesson (default for a new record: fact). A reading is what a source says, and an interpretation is how somebody understands the facts
   --date <DAY>      The day that the record is about, as 2026-12-24 (default for a new record: today)
-  --text <TEXT>     The details in Markdown, with the reason and the source. [[m12]] is a link to a record
+  --text <TEXT>     The details in Markdown, with the reason and the source. [[m12]] or [[catalog/name]] is a link to a record
   --file <FILE>     Take the text from this file
   --to <PLACE>      Move it to the personal memory or to your own project: personal or project. A clown has a part of its own in place of the project
   --json            JSON output even in a terminal
   --help            Print help
+```
+
+## hc memory export
+
+```text
+Print all records of your project with their texts as JSON, for a program. To read, use `hc memory search`: it needs much less of your context
+
+Usage: hc memory export [OPTIONS]
+
+Options:
+  --personal  The personal memory of your user
+  --json      JSON output even in a terminal
+  --help      Print help
+```
+
+## hc memory import
+
+```text
+Store many records of another program at once, all or none. The file has the JSON of `hc memory export`; `id` and `version` are not needed. A record with the catalog and the name of an old one corrects it, so you can run it again
+
+Usage: hc memory import [OPTIONS] <file>
+
+Options:
+  --personal  Store them in the personal memory of your user
+  --json      JSON output even in a terminal
+  --help      Print help
 ```
 
 ## hc memory ls
