@@ -54,7 +54,7 @@ The repository had the names `herdr-core` and `circus-herdr-core` before. The ma
 
 ## Roll back persistent state
 
-Before running a previous core build, stop the current core cleanly with `hc server stop` and wait for it to exit. A clean stop folds terminal facts (such as turns and news), labels, and document changes into the files the previous build understands. A stop also ends the session's running programs. After a crash or force kill, start the current build first so it can recover the separate updates, then stop it cleanly before downgrading. If the stop logs a registry flush or document checkpoint error, resolve the storage problem and repeat the stop with the current build before downgrading.
+Before running a previous core build, stop the current core cleanly with `hc server stop` and wait for it to exit. A clean stop folds terminal facts (such as turns and news), labels, and document changes into the files the previous build understands. A stop also ends the session's running programs. After a crash or force kill, start the current build first so it can recover the separate updates, then stop it cleanly before downgrading. If the stop logs a registry flush or document checkpoint error, resolve the storage problem and repeat the stop with the current build before downgrading. [The release check](../scripts/release-check/README.md) goes this way with each build: from the last release to the build, back, and forward again.
 
 ## Promotion
 

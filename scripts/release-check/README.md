@@ -19,9 +19,12 @@ It takes about 15 seconds. The core runs for a user of its own in a new folder i
 | Crash of the host | A new host starts, and the agents still run |
 | Crash of the core | The next command starts a new core, and the terminal and the agents still run |
 | Power cut | Everything ends at once. The chat still has its history and goes on |
+| Data | The last release makes a list, a clown, records, tasks and a history of 20,000 messages. All of it is there after the update, also while the search index is made |
+| Way back | The last release starts again on the data of the candidate and shows the new data too. Then the candidate starts once more |
 
 ## Limits
 
+- The data check writes the old messages straight into the database of the last release, in the form of a message that this release wrote. `OLD_MESSAGES` changes their number.
 - The agents are [stand-ins](../../crates/agent-host/tests) that call no model. The check does not find a change in a real agent.
 - It does not start Circus itself. It talks with the core in the same way, through `hc agents connect`.
 - On Windows, only [the installer and an update with a running terminal](../test-fork-install.ps1) are checked. The agents run there too, but only [the tests of the agent host](../../crates/agent-host/tests) check them, in CI.
