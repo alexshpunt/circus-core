@@ -35,6 +35,7 @@ class ForkReleaseTest(unittest.TestCase):
             self.digests[target] = digest
             (self.dist / name).write_bytes(contents)
             (self.dist / f'{name}.sha256').write_text(f'{digest}  dist/{name}\n')
+            (self.dist / f'build-{target}.txt').write_text('2\n')
 
     def run_release(self, mode, **kwargs):
         return subprocess.run([sys.executable, str(SCRIPT), mode, str(self.root), '18', '2'], **kwargs)
@@ -65,6 +66,19 @@ class ForkReleaseTest(unittest.TestCase):
                     self.assertIn(f'Checksum mismatch: {name}', result.stderr)
                 finally:
                     archive.write_bytes(original)
+
+    def test_a_program_of_another_build_cannot_produce_a_manifest(self):
+        for target, name in ASSETS.items():
+            with self.subTest(target=target):
+                build = self.dist / f'build-{target}.txt'
+                build.write_text('1\n')
+                try:
+                    result = self.run_release('manifest', capture_output=True, text=True)
+                    self.assertFalse(self.manifest.exists())
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f'{name} has the build number 1, not 2: run all jobs again', result.stderr)
+                finally:
+                    build.write_text('2\n')
 
 
 if __name__ == '__main__':

@@ -47,6 +47,9 @@ def main():
             ext = 'zip' if target.startswith('windows-') else 'tar.gz'
             name = f'herdr-core-{target}.{ext}'
             archive = root / 'dist' / name
+            built = (root / 'dist' / f'build-{target}.txt').read_text(encoding='utf-8').strip()
+            if built != attempt:
+                raise ValueError(f'{name} has the build number {built}, not {attempt}: run all jobs again')
             checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
             advertised = archive.with_name(name + '.sha256').read_text(encoding='utf-8').split()[0]
             if checksum != advertised:
