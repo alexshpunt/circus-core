@@ -187,6 +187,17 @@ impl Circus {
         timeout(PATIENCE, looks).await.expect("the row does not come")
     }
 
+    /// Opens the chat as a window does.
+    async fn open(&self, session: &Value) {
+        let params = json!({ "sessionId": session, "cwd": self.clown["folder"], "mcpServers": [] });
+        let resume = json!({ "jsonrpc": "2.0", "id": "open", "method": "session/resume", "params": params });
+        assert_eq!(self.status("POST", "/agents/fake/messages", resume).await, "202");
+        self.heard("the chat does not open", |record| {
+            record["message"]["id"] == "open" && record["message"]["result"].is_object()
+        })
+        .await;
+    }
+
     async fn say(&self, session: &Value, text: &str) {
         let prompt = json!([{ "type": "text", "text": text }]);
         let message = json!({
@@ -378,14 +389,7 @@ async fn a_run_goes_on_in_the_next_host() {
     let run = circus.until(&id, 1, "waiting").await;
     circus.restart().await;
     // The window opens the chat again too.
-    let params = json!({ "sessionId": run["session"], "cwd": circus.clown["folder"], "mcpServers": [] });
-    let resume = json!({ "jsonrpc": "2.0", "id": "open", "method": "session/resume", "params": params });
-    assert_eq!(circus.status("POST", "/agents/fake/messages", resume).await, "202");
-    circus
-        .heard("the chat does not open", |record| {
-            record["message"]["id"] == "open" && record["message"]["result"].is_object()
-        })
-        .await;
+    circus.open(&run["session"]).await;
     let known = circus.running.clowns.instructions("fake", run["session"].as_str(), &json!({})).await;
     assert!(known.is_some(), "the agent of a run does not learn again that it is a clown");
     circus.say(&run["session"], "say<<Tea it is.>>").await;
@@ -457,6 +461,7 @@ async fn the_next_host_shows_a_result_once_and_closes_the_chat() {
     timeout(PATIENCE, settled).await.expect("the run has no end");
     assert_eq!(circus.rows(1).await, ["Green tea."]);
     let session = circus.clown["session"].clone();
+    circus.open(&session).await;
     circus.say(&session, "say<<Thanks.>>").await;
     circus.heard("the clown does not answer", |record| record["native"]["type"] == "prompt").await;
     let prompts = circus.prompts();
