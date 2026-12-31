@@ -524,6 +524,8 @@ async fn a_killed_keeper_is_an_end_only_if_its_terminal_ended() {
         let folder = Folder::new(name);
         run.request(1, "session/new", json!({ "cwd": folder.0, "mcpServers": [] })).await;
         assert!(said(&run, start).is_none());
+        // The keeper tells the core this only after its answer, and that would write the state of the terminal again.
+        until("the core can start the keeper again", || hosts.recovers()).await;
         hosts.end_silently(state);
         run.wait_for(|record| {
             record["text"].as_str().is_some_and(|text| text.starts_with("Exited") || text.starts_with("Lost"))
