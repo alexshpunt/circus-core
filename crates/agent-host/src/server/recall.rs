@@ -40,7 +40,7 @@ const CANDIDATES: usize = 100;
 const MAX_MESSAGE_CHARS: usize = 8000;
 const MAX_REPLY_CHARS: usize = 4000;
 /// A message must not wait for a long list of records.
-const AT_ONCE: usize = 16;
+const AT_ONCE: u32 = 16;
 const TRY_AGAIN: Duration = Duration::from_secs(10 * 60);
 
 pub struct Recaller {

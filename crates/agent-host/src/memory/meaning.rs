@@ -43,7 +43,7 @@ impl Meaning {
 }
 
 /// The records whose current version has no vector.
-pub fn missing(database: &Connection, limit: usize) -> Result<Vec<Record>> {
+pub fn missing(database: &Connection, limit: u32) -> Result<Vec<Record>> {
     tables::records(database, MISSING, [limit])
 }
 

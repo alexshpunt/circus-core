@@ -234,7 +234,7 @@ impl Memory {
     }
 
     /// The records that the search by meaning does not know yet.
-    pub fn without_meaning(&self, limit: usize) -> Result<Vec<Record>> {
+    pub fn without_meaning(&self, limit: u32) -> Result<Vec<Record>> {
         self.work.read(|database| meaning::missing(database, limit))
     }
 
