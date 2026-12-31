@@ -259,6 +259,21 @@ async fn a_task_gets_its_texts_from_an_earlier_tool_and_keeps_newer_ones() {
 }
 
 #[tokio::test]
+async fn a_link_that_comes_with_a_later_import_is_no_change_for_linear() {
+    let circus = Circus::start("linear-later-link", &[issue(1, json!({}))]);
+    circus.import().await;
+    let changed = circus.show("SHO-1")["changed"].clone();
+    let blocks = page(json!([{ "type": "blocks", "relatedIssue": { "id": "issue-1" } }]));
+    circus.set_linear(&json!({ "issues": [issue(1, json!({})), issue(2, json!({ "relations": blocks }))] }));
+    assert_eq!(circus.import().await, (1, 1, vec![]));
+
+    let task = circus.show("SHO-1");
+    assert_eq!([&task["blocked_by"][0]["number"], &task["changed"]], [&json!("SHO-2"), &changed]);
+    let first = circus.ask_for_copy(json!({ "project": "shop", "copies": true })).await.unwrap();
+    assert!(first.sends.is_none_or(|sends| sends.new.is_empty() && sends.changed.is_empty()));
+}
+
+#[tokio::test]
 async fn a_task_of_circus_gives_its_number_to_the_one_from_linear() {
     let circus = Circus::start("linear-numbers", &[issue(1, json!({})), issue(2, json!({}))]);
     for title in ["Paint the door", "Buy a lamp", "Clean the floor"] {

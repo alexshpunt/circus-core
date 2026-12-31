@@ -19,7 +19,7 @@ use crate::{
         NO_PROJECT, Reader, TASKS, Tasks,
         change::{BLOCKS, RELATED},
         log, numbers,
-        restore::id_from,
+        restore::{id_from, touch_in_step},
         text_of, touch,
     },
     waiting::waiting,
@@ -202,7 +202,8 @@ fn store(change: &mut Change, reader: &Reader, mut issues: Vec<(&Issue, &str)>) 
             let is_turned: bool = change.query_row(find, [kind, from, to], |row| row.get(0))?;
             let link = "INSERT OR IGNORE INTO task_links (task, kind, other) VALUES (?, ?, ?)";
             if !is_turned && change.execute(link, [from, kind, to])? > 0 && !added.contains(&other) {
-                touch(change, "tasks", &other)?;
+                // Linear has this link too.
+                touch_in_step(change, &other)?;
             }
         }
     }

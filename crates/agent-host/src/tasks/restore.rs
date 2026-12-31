@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 use jiff::Timestamp;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use uuid::{NoContext, Uuid};
 
@@ -120,21 +120,27 @@ fn restore_task(
         renew_texts(change, id)?;
     }
     if texts + lines + gone > 0 {
-        let find = "SELECT sent FROM task_linear JOIN tasks USING (id) WHERE id = ? AND sent = tasks.version";
-        let in_step: Option<i64> = change.query_row(find, [id], |row| row.get(0)).optional()?;
-        let changed: String = change.query_row("SELECT changed FROM tasks WHERE id = ?", [id], |row| row.get(0))?;
-        touch(change, "tasks", id)?;
-        // Nobody worked on the task now.
-        change.execute("UPDATE tasks SET changed = ? WHERE id = ?", [&changed, id])?;
-        // The earlier tool gave Linear these texts, so the copy has nothing to send.
-        if in_step.is_some() {
-            let keep = "UPDATE task_linear SET sent = (SELECT version FROM tasks WHERE tasks.id = ?1) WHERE id = ?1";
-            change.execute(keep, params![id])?;
-        }
+        // The earlier tool gave Linear these texts.
+        touch_in_step(change, id)?;
     }
     restored.texts += texts;
     restored.lines += lines;
     restored.copies += gone;
+    Ok(())
+}
+
+/// Gives a task what Linear has already. So nobody worked on it now, and the copy has nothing to send if it had nothing before.
+pub(super) fn touch_in_step(change: &mut Change, id: &str) -> Result<()> {
+    let find =
+        "SELECT changed, EXISTS (SELECT 1 FROM task_linear WHERE task_linear.id = tasks.id AND sent = tasks.version)
+        FROM tasks WHERE id = ?";
+    let (changed, is_in_step): (String, bool) = change.query_row(find, [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    touch(change, "tasks", id)?;
+    change.execute("UPDATE tasks SET changed = ? WHERE id = ?", [&changed, id])?;
+    if is_in_step {
+        let keep = "UPDATE task_linear SET sent = (SELECT version FROM tasks WHERE tasks.id = ?1) WHERE id = ?1";
+        change.execute(keep, params![id])?;
+    }
     Ok(())
 }
 
