@@ -1,4 +1,4 @@
-// The web tools of Claude Code in the scripts of codemode. A local server takes the place of the model, so a run costs nothing:
+// The web tools of Claude Code in the scripts of codemode, and what codemode gives in place of its Monitor. A local server takes the place of the model, so a run costs nothing:
 // CODEMODE=<path of the program> node crates/agent-host/scenarios/claude-tools.mjs
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -27,6 +27,7 @@ const resultOf = ({ messages }) => [messages.at(-1).content].flat().find(({ type
 
 /** Each request of the chat to the model. */
 const requests = [];
+/** The model runs it once in each chat. */
 let script = "";
 const model = http.createServer(async (request, response) => {
   if (request.method !== "POST" || !request.url.startsWith("/v1/messages")) return void response.writeHead(404).end("{}");
@@ -46,7 +47,7 @@ const model = http.createServer(async (request, response) => {
   // Claude Code also asks for a title, without these tools.
   if (!namesOf(body).includes("Agent")) return answer({ type: "text", text: "done" });
   requests.push(body);
-  if (resultOf(body) || !namesOf(body).includes(CODEMODE)) return answer({ type: "text", text: "done" });
+  if (script === "" || resultOf(body) || !namesOf(body).includes(CODEMODE)) return answer({ type: "text", text: "done" });
   answer({ type: "tool_use", id: "toolu_" + requests.length, name: CODEMODE, input: { code: script } });
 });
 model.listen(0, "127.0.0.1");
@@ -88,8 +89,8 @@ await mkdir(folder, { recursive: true });
 await writeFile(join(home, ".profile"), "export PATH='" + process.env.PATH + "'\n");
 await putCodemode(join(state, "agents"));
 
-/** Runs the script in a new chat. Gives the tools of the model, the result, and the calls that the chat shows. */
-async function runScript(host, code) {
+/** Runs the script in a new chat, then `next`. Gives the tools of the model, the result, and the calls that the chat shows. */
+async function runScript(host, code, next = async () => {}) {
   script = code;
   requests.length = 0;
   const talk = new Talk(host, { id: "claude", options: {} }, folder);
@@ -103,11 +104,14 @@ async function runScript(host, code) {
     await talk.turn("Run the script.");
   }
   equal(isDone(), true);
+  const last = requests.at(-1);
+  script = "";
+  await next();
   const updates = host.lines.filter(({ seq }) => seq > before).map(updateOf);
   await host.stopAgent("claude");
   return {
-    tools: toolsOf(requests.at(-1)),
-    result: JSON.stringify(resultOf(requests.at(-1)).content),
+    tools: toolsOf(last),
+    result: JSON.stringify(resultOf(last).content),
     calls: JSON.stringify(updates.filter((update) => update?._meta?.[PARENT])),
   };
 }
@@ -126,6 +130,21 @@ const scenarios = {
     includes(calls, "WebSearch");
     equal([...REPLACED, ...WEB].filter((name) => tools.includes(name)).join(), "");
     equal(["Agent", "TaskStop", "CronCreate"].filter((name) => !tools.includes(name)).join(), "");
+  },
+
+  "a line of a running command wakes Claude Code": async (host) => {
+    const command = "sleep 5; echo READY; sleep 60";
+    const { result } = await runScript(
+      host,
+      `const { session } = await bash("${command}", { background: true });
+      return tmux("wake-on-text -t " + session + " READY");`,
+      async () => {
+        const wakes = () => JSON.stringify(requests.at(-1).messages.at(-1)).includes("printed a line");
+        for (let second = 0; second < 20 && !wakes(); second++) await pause(1);
+        equal(wakes(), true);
+      },
+    );
+    includes(result, "gives you a message");
   },
 
   "without the second process, the model keeps the web tools": async (host) => {
