@@ -192,7 +192,9 @@ mod tests {
         message["params"]["prompt"] = json!([]);
         routines.add_results("pi", &mut message);
         assert_eq!(message["params"]["prompt"], json!([]), "nothing is left to tell");
-        fs::remove_dir_all(folder).unwrap();
+        drop(routines);
+        // Windows keeps the files of the journal until its thread ends.
+        let _ = fs::remove_dir_all(folder);
     }
 
     #[test]
