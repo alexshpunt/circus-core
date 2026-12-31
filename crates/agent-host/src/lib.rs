@@ -18,6 +18,7 @@ pub mod journal;
 mod json_line;
 pub mod keeper;
 pub mod list;
+pub mod mcp;
 pub mod memory;
 pub mod name;
 mod options;

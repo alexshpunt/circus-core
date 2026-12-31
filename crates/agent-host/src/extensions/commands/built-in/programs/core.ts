@@ -15,6 +15,8 @@ type Core = {
 
 /** The host writes this file into `<its folder>/built-in/programs`. */
 const PROGRAMS = join(import.meta.dirname, "../../programs/bin");
+/** The host keeps the list. */
+const MCP_SERVERS = join(import.meta.dirname, "../../mcp/servers.json");
 
 export default function programs(core: Core) {
   core.addProgram("codemode", {
@@ -23,7 +25,7 @@ export default function programs(core: Core) {
       // The installer does not bring it there.
       if (process.platform === "win32")
         throw unavailable("hc codemode does not work on Windows", "Use the tools of your own for files and commands");
-      return { ...(await installed("codemode")), args: ["codemode"] };
+      return { ...(await installed("codemode")), args: ["codemode"], env: { CODEMODE_MCP_SERVERS: MCP_SERVERS } };
     },
   });
   core.addProgram("browser", {
