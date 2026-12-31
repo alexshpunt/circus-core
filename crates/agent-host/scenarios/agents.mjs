@@ -1,4 +1,5 @@
-// What differs between the agents before a scenario starts. Only cheap models.
+// What differs between the agents before a scenario starts. Only cheap models. `compactsEarly`: files of a project in which
+// the agent compacts after few steps.
 export const agents = {
   codex: {
     id: "codex",
@@ -11,6 +12,7 @@ export const agents = {
     // Codex has its tool for questions only in the plan mode.
     asksQuestions: ["collaboration_mode", "plan"],
     endsQuestions: ["collaboration_mode", "default"],
+    compactsEarly: { ".codex/config.toml": "model_auto_compact_token_limit = 40000\n" },
   },
   claude: {
     id: "claude",
@@ -18,11 +20,13 @@ export const agents = {
     otherModel: "sonnet",
     asksFirst: ["mode", "default"],
     works: ["mode", "acceptEdits"],
+    compactsEarly: { ".claude/settings.json": JSON.stringify({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "25" } }) },
   },
   pi: {
     id: "pi",
     options: { model: "openai-codex/gpt-5.6-luna", thinking: "low" },
     otherModel: "opencode-go/deepseek-v4.1-flash",
+    compactsEarly: { ".pi/settings.json": JSON.stringify({ compaction: { reserveTokens: 220000, keepRecentTokens: 5000 } }) },
   },
   opencode: {
     id: "opencode",
@@ -32,5 +36,6 @@ export const agents = {
     // OpenCode takes its permissions only from its settings, so it asks in every scenario.
     files: { "opencode.json": JSON.stringify({ permission: { edit: "ask" } }) },
     asksAlways: true,
+    compactsEarly: { "opencode.json": JSON.stringify({ permission: { edit: "ask" }, compaction: { reserved: 230000 } }) },
   },
 };

@@ -122,7 +122,7 @@ Circus keeps the tasks of each project and the steps of your work. They outlive 
 ```sh
 hc tasks ls                                  # the open tasks of your project
 hc tasks new "Fix the login" --priority high --description "..." --take
-hc tasks show                                # your task: its texts, steps and log. Run it after a compaction
+hc tasks show                                # your task: its texts, steps and log. After a compaction Circus sends it to you
 hc todo add "Find the cause" "Fix it" "Test"
 hc todo start 1
 hc todo done 1
