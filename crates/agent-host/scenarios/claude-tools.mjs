@@ -18,6 +18,11 @@ const REPLACED = ["Read", "Write", "Edit", "NotebookEdit", "Bash", "Glob", "Grep
 const WEB = ["WebFetch", "WebSearch"];
 
 const namesOf = ({ tools = [] }) => tools.map(({ name }) => name);
+/** Claude Code gives most tools only as a list of names in a message, and the model asks for them. */
+function toolsOf(body) {
+  const lists = JSON.stringify(body.messages).matchAll(/calling them:((?:\\+n\w+)+)/gu);
+  return [...namesOf(body), ...[...lists].flatMap(([, names]) => names.split(/\\+n/u).filter(Boolean))];
+}
 const resultOf = ({ messages }) => [messages.at(-1).content].flat().find(({ type }) => type === "tool_result");
 
 /** Each request of the chat to the model. */
@@ -101,7 +106,7 @@ async function runScript(host, code) {
   const updates = host.lines.filter(({ seq }) => seq > before).map(updateOf);
   await host.stopAgent("claude");
   return {
-    tools: namesOf(requests.at(-1)),
+    tools: toolsOf(requests.at(-1)),
     result: JSON.stringify(resultOf(requests.at(-1)).content),
     calls: JSON.stringify(updates.filter((update) => update?._meta?.[PARENT])),
   };
@@ -120,7 +125,7 @@ const scenarios = {
     includes(result, "WebFetch(args");
     includes(calls, "WebSearch");
     equal([...REPLACED, ...WEB].filter((name) => tools.includes(name)).join(), "");
-    equal(["Agent", "Monitor"].filter((name) => !tools.includes(name)).join(), "");
+    equal(["Agent", "TaskStop", "CronCreate"].filter((name) => !tools.includes(name)).join(), "");
   },
 
   "without the second process, the model keeps the web tools": async (host) => {

@@ -44,7 +44,7 @@ const HIDDEN_SERVERS: &str = "CIRCUS_HIDDEN_SERVERS";
 /// The first call after the start of the machine can be slow. The user waits for the chat meanwhile.
 const CHECK_LIMIT: Duration = Duration::from_secs(10);
 
-/// Claude Code keeps Monitor: a script cannot wake it for each line of a command.
+/// KillShell is not here: it is an old name of TaskStop, which also stops helpers. Without Bash, Claude Code has no Monitor.
 const CLAUDE_TOOLS: [&str; 12] = [
     "Read",
     "Write",
@@ -53,10 +53,10 @@ const CLAUDE_TOOLS: [&str; 12] = [
     "NotebookEdit",
     "Bash",
     "BashOutput",
-    "KillShell",
     "Glob",
     "Grep",
     "LS",
+    "Monitor",
     "PowerShell",
 ];
 
@@ -128,19 +128,14 @@ impl Codemode {
     /// `folder`.
     pub async fn toolset(&self, folder: &Path, log: &AgentLog) -> Result<Toolset> {
         let environment = agent_environment();
-        let copies = self.places.servers.copies(&self.id, folder);
-        if let Way::Claude = self.way {
-            // Both start a program, and the user waits.
-            let web = claude::check(&self.places.program, &self.agent, &environment, folder);
-            let (scripts, web) = tokio::join!(self.places.check(&environment), web);
-            scripts?;
-            if let Err(error) = web {
-                log.note(format!("scripts cannot use the web tools of Claude Code, so it keeps them: {error:#}"));
-                return self.toolset_in(Way::ClaudeWithWeb, &environment, &copies);
-            }
-            return self.toolset_in(self.way, &environment, &copies);
-        }
         self.places.check(&environment).await?;
+        let copies = self.places.servers.copies(&self.id, folder);
+        if let Way::Claude = self.way
+            && let Err(error) = claude::check(&self.places.program, &self.agent, &environment, folder).await
+        {
+            log.note(format!("scripts cannot use the web tools of Claude Code, so it keeps them: {error:#}"));
+            return self.toolset_in(Way::ClaudeWithWeb, &environment, &copies);
+        }
         if let Way::Codex = self.way
             && let Err(error) = codex::check(&self.places.program, &self.agent, &environment).await
         {
