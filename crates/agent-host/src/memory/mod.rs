@@ -5,10 +5,12 @@
 //! Who can read and write what is decided by the caller, see [Rights].
 
 mod links;
+mod meaning;
 mod tables;
 mod words;
 
 use std::{
+    collections::BTreeMap,
     error::Error,
     fmt::{self, Display, Formatter},
     sync::Arc,
@@ -20,7 +22,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-pub use self::tables::MEMORY;
+pub use self::{meaning::Meaning, tables::MEMORY};
 use crate::{
     list::Chat,
     work::{Change, New, Work},
@@ -30,7 +32,12 @@ pub const PERSONAL_CLOSED: &str = "Your user does not let this chat use the pers
 const MAX_NAME_CHARS: usize = 100;
 /// An agent gets many summaries at once.
 const MAX_SUMMARY_CHARS: usize = 1000;
+/// How many records of each search count for the candidates, and how much the first places weigh. Measured with 70 records
+/// that belong to 30 messages.
+const DEPTH: usize = 200;
+const RANK_BASE: f64 = 20.0;
 
+#[derive(Clone)]
 pub struct Memory {
     work: Arc<Work>,
 }
@@ -208,6 +215,44 @@ impl Memory {
     /// The records with one of these words, the best one first.
     pub fn search(&self, text: &str, reads: impl Fn(&Place) -> bool, limit: usize) -> Result<Vec<Record>> {
         self.work.read(|database| words::search(database, text, reads, limit))
+    }
+
+    /// The records that can help with a message, the likely ones first. Without a meaning, only the words count.
+    pub fn candidates(
+        &self,
+        message: &str,
+        meaning: Option<&Meaning>,
+        reads: impl Fn(&Place) -> bool,
+        limit: usize,
+    ) -> Result<Vec<Record>> {
+        self.work.read(|database| {
+            let by_words = words::search(database, message, &reads, DEPTH)?;
+            let by_meaning = meaning.map(|meaning| meaning::search(database, meaning, &reads, DEPTH)).transpose()?;
+            let mut scored: BTreeMap<i64, (f64, Record)> = BTreeMap::new();
+            for found in [by_words, by_meaning.unwrap_or_default()] {
+                for (rank, record) in (1..).zip(found) {
+                    scored.entry(record.number).or_insert((0.0, record)).0 += 1.0 / (RANK_BASE + f64::from(rank));
+                }
+            }
+            let mut scored: Vec<_> = scored.into_values().collect();
+            scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+            Ok(scored.into_iter().take(limit).map(|(_, record)| record).collect())
+        })
+    }
+
+    pub fn has_records(&self) -> Result<bool> {
+        self.work.read(|database| Ok(!tables::records(database, "NOT is_deleted LIMIT 1", [])?.is_empty()))
+    }
+
+    /// The records that the search by meaning does not know yet.
+    pub fn without_meaning(&self, limit: u32) -> Result<Vec<Record>> {
+        self.work.read(|database| meaning::missing(database, limit))
+    }
+
+    pub fn keep_meanings(&self, meanings: &[(Record, Meaning)]) -> Result<()> {
+        self.work.change(&MEMORY, |change| {
+            meanings.iter().try_for_each(|(record, meaning)| meaning::keep(change, record, meaning))
+        })
     }
 
     pub fn add(&self, by: Option<&Chat>, rights: &Rights, place: &Place, draft: Draft) -> Result<Record> {

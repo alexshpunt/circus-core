@@ -2,28 +2,60 @@
 
 mod common;
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{collections::HashSet, fs, net::SocketAddr, process::Command, sync::Arc, time::Duration};
 
 use agent_host::{
     agents::Protocol,
     clowns::{CLOWNS, Clown, Clowns},
-    extensions::Extensions,
+    extensions::{
+        Extensions,
+        commands::{Commands, Reach},
+    },
     history::{Conversation, Item, Store},
     journal::Journal,
     list::{List, Reads},
     memory::{MEMORY, Memory},
     routines::ROUTINES,
     schema::Schema,
-    server::{self, Host},
+    server::{self, Host, recall::Recaller},
     summaries::{Settings, SettingsFile},
     work::{Topic, Work},
 };
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
+use tokio::{
+    net::TcpListener,
+    time::{sleep, timeout},
+};
 
-use common::{ask, hosts::Hosts};
+use common::{ask, exchange, hosts::Hosts, records, update};
 
 const TOPICS: &[Topic] = &[MEMORY, CLOWNS, ROUTINES];
+/// Stands for the models: an animal has another meaning than the rest, and all records about the shop help with a message.
+const MODELS: &str = "
+    import { appendFileSync } from 'node:fs';
+    export default (core: any) => {
+      // What reaches a model.
+      const log = (text: string) => appendFileSync(new URL('../../asked.log', import.meta.url), text + '\\n');
+      core.answer('wake', ({ isLocal }) => log(`wake ${isLocal}`));
+      const until = (signal: AbortSignal) =>
+        new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+      core.answer('try', ({ model }) => { if (model !== 'good') throw new Error('no such model'); });
+      core.answer('models', () => ({ models: [] }));
+      core.answer('prepare', () => {});
+      core.answer('meanings', ({ texts }, signal) => {
+        log(texts.join());
+        if (texts[0].includes('heavy')) return until(signal);
+        return { vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) };
+      });
+      core.answer('judge', ({ message, reply, records }, signal) => {
+        log(message);
+        if (message.includes('slow')) return until(signal);
+        if (message.includes('broken')) throw Object.assign(new Error('the service is down'), { kind: 'service_failed' });
+        const wanted = message.includes('animal') ? /cat/ : message.includes('reply') ? new RegExp(reply) : /shop/;
+        return { records: records.filter(({ summary }) => wanted.test(summary)).map(({ id }) => id) };
+      });
+    };";
+const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A core with these projects, and an agent that can move between them:
 /// ```text
@@ -40,6 +72,7 @@ struct Core {
     settings: Arc<SettingsFile>,
     store: Arc<Store>,
     list: Arc<List>,
+    journal: Arc<Journal>,
     work: Arc<Work>,
     clowns: Arc<Clowns>,
     address: SocketAddr,
@@ -58,14 +91,21 @@ impl Core {
         let list = Arc::new(List::new(folder.join("list.sqlite")));
         let journal = Arc::new(Journal::create(&folder.join("journal")).unwrap());
         let work = Arc::new(Work::new(folder.join("work.sqlite"), TOPICS, journal.clone()));
-        let agents = vec![hosts.agent()];
         let schema = Arc::new(Schema::pinned());
-        let host = Host::new(agents, Extensions::default(), journal, schema, store.clone(), settings.clone());
+        fs::create_dir_all(folder.join("extensions/memory")).unwrap();
+        fs::write(folder.join("extensions/memory/core.ts"), MODELS).unwrap();
+        let reach = Reach { core: folder.join("hc"), host: folder.join("host.sock") };
+        let commands = Commands::open_in(folder.join("extensions"), &folder, settings.clone(), reach).unwrap();
+        let memory = Memory::new(work.clone());
+        let recaller = Arc::new(Recaller::new(Arc::new(commands), memory.clone()));
+        let agents = vec![hosts.agent().with_recall(recaller.clone())];
+        let host = Host::new(agents, Extensions::default(), journal.clone(), schema, store.clone(), settings.clone());
         let host = Arc::new(host);
         let clowns = Arc::new(Clowns::new(work.clone(), folder.join("clowns")));
+        tokio::spawn(recaller.clone().keep_meanings(settings.follow()));
         let router = server::router(host.clone())
             .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
-            .merge(server::memory::router(host, list.clone(), clowns.clone(), Memory::new(work.clone())));
+            .merge(server::memory::router(host, list.clone(), clowns.clone(), memory, recaller));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, server::service(router)).await });
@@ -74,7 +114,7 @@ impl Core {
         let chat: Value = serde_json::from_str(&ask(address, "POST", "/helpers", &wanted).await).unwrap();
         let text = |name: &str| chat[name].as_str().unwrap().to_owned();
         let (own, terminal) = (text("session"), text("terminal"));
-        let core = Self { _hosts: hosts, settings, store, list, work, clowns, address, own, terminal };
+        let core = Self { _hosts: hosts, settings, store, list, journal, work, clowns, address, own, terminal };
         for (project, parent, fields) in [
             ("shop", None, json!({})),
             ("web", Some("shop"), json!({})),
@@ -150,6 +190,75 @@ impl Core {
 
     async fn find(&self, words: &[&str]) -> Vec<String> {
         names(&self.post("search", json!({ "words": words })).await.unwrap()["records"])
+    }
+
+    async fn choose(&self, model: Option<&str>) -> String {
+        exchange(self.address, "POST", "/memory/model", "", &json!({ "model": model }).to_string()).await
+    }
+
+    async fn send(&self, method: &str, id: Option<&str>, more: Value) {
+        let mut message = json!({ "jsonrpc": "2.0", "method": method, "params": { "sessionId": self.own } });
+        message["params"].as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        if let Some(id) = id {
+            message["id"] = json!(id);
+        }
+        ask(self.address, "POST", "/agents/fake/messages", &message.to_string()).await;
+    }
+
+    async fn say(&self, text: &str) {
+        self.send("session/prompt", Some(text), json!({ "prompt": [{ "type": "text", "text": text }] })).await;
+    }
+
+    /// What the agent got, once it has this many messages.
+    async fn prompts(&self, count: usize) -> Vec<String> {
+        let read = || {
+            let native = records(&self.journal).into_iter().map(|mut record| record["native"].take());
+            let prompts = native.filter(|native| native["type"] == "prompt" || native["type"] == "steer");
+            prompts.filter_map(|native| native["message"].as_str().map(str::to_owned)).collect::<Vec<_>>()
+        };
+        let all = async {
+            while read().len() < count {
+                sleep(Duration::from_millis(50)).await;
+            }
+        };
+        timeout(PATIENCE, all).await.unwrap_or_else(|_| panic!("the agent got only {:?}", read()));
+        read()
+    }
+
+    /// What reached the models.
+    fn asked(&self) -> String {
+        fs::read_to_string(self._hosts.folder().join("host/asked.log")).unwrap_or_default()
+    }
+
+    /// The choice of the user for the chat of the agent alone.
+    fn recall_here(&self, choice: Option<&str>) {
+        self.change(&json!({ "op": "set", "id": "own", "fields": { "recall": choice } }));
+    }
+
+    async fn wake(&self) {
+        let chat = json!({ "chat": { "agent": "fake", "session": self.own } }).to_string();
+        assert!(exchange(self.address, "POST", "/memory/wake", "", &chat).await.contains(" 204 "));
+    }
+
+    /// Says something about animals until the agent gets the record about the cat. No word of the record is in the message,
+    /// and the vectors need a moment. Gives the number of all messages.
+    async fn find_by_meaning(&self, mut count: usize) -> usize {
+        let find = async {
+            loop {
+                count += 1;
+                self.say(&format!("Which animals are here? {count}")).await;
+                if self.prompts(count).await.pop().unwrap().contains("Ada has a cat") {
+                    break count;
+                }
+            }
+        };
+        timeout(PATIENCE, find).await.expect("the search by meaning finds nothing")
+    }
+
+    /// What the chat shows about the records of its messages.
+    fn recalls(&self) -> Vec<Value> {
+        let of = Conversation { agent: "fake", session: &self.own };
+        self.store.entries(of, "memory_recall").unwrap().into_iter().map(|entry| entry["data"].clone()).collect()
     }
 
     async fn stop(&self) {
@@ -336,10 +445,14 @@ async fn an_agent_reads_and_writes_only_what_its_project_opens() {
         core.go(project);
         core.settings.set(Settings { agents_read, ..core.settings.get() }).unwrap();
         let about = format!("{project:?} {agents_read:?}");
-        let mut found = core.find(&["about"]).await;
-        found.sort();
-        assert_eq!(found, reads, "{about}");
         for (name, record) in &mut all {
+            let part = if *name == "personal" { json!("personal") } else { json!({ "project": name }) };
+            let found = core.post("search", json!({ "words": ["about"], "part": part })).await.unwrap();
+            assert_eq!(
+                names(&found["records"]).contains(&(*name).to_owned()),
+                reads.contains(name),
+                "{about} finds {name}"
+            );
             let shown = core.post("show", json!({ "number": record["number"] })).await;
             assert_eq!(shown.is_ok(), reads.contains(name), "{about} reads {name}");
             let text = json!({ "text": format!("{about} was here") });
@@ -567,4 +680,223 @@ async fn the_user_sees_all_records_and_changes_each_of_them() {
     assert_eq!(steps[0]["version"], deleted["version"]);
     assert_eq!(steps[1]["by"]["session"], core.own.as_str());
     core.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does_not_see_them() {
+    let core = Core::start("memory-recall").await;
+    let summary = |text: &str| json!({ "summary": text });
+    core.go(Some("diary"));
+    core.add("Secret", summary("The shop has a secret")).await;
+    core.go(Some("shop"));
+    core.add("Opening", summary("The shop opens at nine")).await;
+    core.add("Tea", summary("Tea at the shop is free")).await;
+    core.add("Pets", summary("Ada has a cat")).await;
+    core.say("When does the shop open?").await;
+    assert_eq!(core.prompts(1).await, ["When does the shop open?"], "the user chose no model");
+    assert_eq!(core.recalls(), [] as [Value; 0]);
+
+    assert!(core.choose(Some("bad")).await.contains(" 400 "), "a model that does not answer");
+    assert_eq!(core.settings.get().memory_model, None);
+    assert!(core.choose(Some("good")).await.contains(" 204 "));
+    core.say("just when the shop opens").await;
+    let got = core.prompts(2).await.remove(1);
+    assert!(got.starts_with("just when the shop opens\n") && got.contains("<hc from=\"Memory\">"), "{got}");
+    assert!(got.contains("The shop opens at nine") && got.contains("Tea at the shop is free"), "{got}");
+    assert!(!got.contains("secret") && !got.contains("cat"), "{got}");
+    let found = core.recalls().remove(0)["records"].clone();
+    assert_eq!(names(&found).into_iter().collect::<HashSet<_>>(), ["Opening", "Tea"].map(str::to_owned).into());
+
+    let mut count = core.find_by_meaning(2).await;
+
+    core.add("Work", summary("The work is Done")).await;
+    core.say("Explain your reply about the work").await;
+    count += 1;
+    let got = core.prompts(count).await.pop().unwrap();
+    assert!(got.contains("The work is Done"), "the model knows the last answer of the agent: {got}");
+
+    let mut settings = json!(core.settings.get());
+    settings["memory_model"] = Value::Null;
+    ask(core.address, "PUT", "/settings", &settings.to_string()).await;
+    assert_eq!(core.settings.get().memory_model.as_deref(), Some("good"), "a window with old settings");
+    settings["extensions_off"] = json!(["memory"]);
+    ask(core.address, "PUT", "/settings", &settings.to_string()).await;
+    let shown = core.recalls().len();
+    core.say("What about the shop without a memory?").await;
+    count += 1;
+    assert_eq!(core.prompts(count).await.pop().unwrap(), "What about the shop without a memory?");
+    assert_eq!(core.recalls().len(), shown);
+    settings["extensions_off"] = json!([]);
+    ask(core.address, "PUT", "/settings", &settings.to_string()).await;
+
+    core.say("/help").await;
+    assert_eq!(core.prompts(count + 1).await.pop().unwrap(), "/help");
+    let shown: Vec<_> = records(&core.journal)
+        .into_iter()
+        .filter(|record| update(record)["sessionUpdate"] == "user_message")
+        .map(|record| record["message"].to_string())
+        .collect();
+    assert!(shown.iter().any(|message| message.contains("just when the shop opens")));
+    assert!(!shown.iter().any(|message| message.contains("The shop opens at nine")), "{shown:?}");
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_message_and_a_search_bring_only_records_of_projects_that_belong_together() {
+    let core = Core::start("memory-recall-scope").await;
+    for (project, parent, is_private) in [("app", "shop", false), ("safe", "shop", true), ("box", "safe", false)] {
+        let fields = json!({ "name": project, "private": is_private });
+        core.change(&json!({ "op": "add", "id": project, "kind": "project", "parent": parent, "fields": fields }));
+    }
+    for project in ["shop", "web", "app", "safe", "box", "garden", "diary", "home", "kitchen"] {
+        core.go(Some(project));
+        core.add(project, json!({ "summary": "The shop opens at nine" })).await;
+    }
+    core.add("personal", json!({ "summary": "The shop opens at nine", "part": "personal" })).await;
+    core.choose(Some("good")).await;
+
+    let shop: &[&str] = &["app", "shop", "web"];
+    let cases: [(Option<&str>, &[&str]); 9] = [
+        (Some("shop"), shop),
+        (Some("web"), shop),
+        (Some("app"), shop),
+        (Some("safe"), &["box", "safe"]),
+        (Some("box"), &["box", "safe"]),
+        (Some("garden"), &["garden"]),
+        (Some("diary"), &["diary"]),
+        (Some("kitchen"), &["home", "kitchen", "personal"]),
+        (None, &["personal"]),
+    ];
+    for (number, (project, expected)) in (1..).zip(cases) {
+        core.go(project);
+        core.say(&format!("The shop from {project:?}")).await;
+        core.prompts(number).await;
+        let recalled = names(&core.recalls()[number - 1]["records"]);
+        for mut found in [recalled, core.find(&["shop"]).await] {
+            found.sort();
+            assert_eq!(found, expected, "from {project:?}");
+        }
+    }
+    core.settings.set(Settings { personal_memory_without_project: false, ..core.settings.get() }).unwrap();
+    assert_eq!(core.find(&["shop"]).await, [] as [String; 0]);
+    core.say("The shop without records").await;
+    assert_eq!(core.prompts(cases.len() + 1).await.pop().unwrap(), "The shop without records");
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn the_search_by_meaning_knows_the_records_after_the_user_turns_the_memory_on_again() {
+    let core = Core::start("memory-recall-off").await;
+    core.choose(Some("good")).await;
+    let turn_off = |names: &[&str]| {
+        let mut settings = json!(core.settings.get());
+        settings["extensions_off"] = json!(names);
+        core.settings.set(serde_json::from_value(settings).unwrap()).unwrap();
+    };
+    turn_off(&["memory"]);
+    core.add("Pets", json!({ "summary": "Ada has a cat" })).await;
+    // The host sees that the memory is off before it is on again.
+    sleep(Duration::from_millis(500)).await;
+    turn_off(&[]);
+
+    core.find_by_meaning(0).await;
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn the_user_turns_the_records_off_for_all_chats_and_on_for_one() {
+    let core = Core::start("memory-recall-switch").await;
+    let turn = async |is_on: Value| {
+        let mut settings = json!(core.settings.get());
+        settings["memory_recall"] = is_on;
+        ask(core.address, "PUT", "/settings", &settings.to_string()).await;
+    };
+    turn(json!(false)).await;
+    core.choose(Some("good")).await;
+    core.add("Pets", json!({ "summary": "Ada has a cat at the shop" })).await;
+    core.wake().await;
+    core.say("The first shop").await;
+    assert_eq!(core.prompts(1).await, ["The first shop"]);
+    // Time for the vectors, which must not come.
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!((core.asked().as_str(), core.recalls()), ("", vec![]), "nothing reaches a model");
+    let mut old_window = json!(core.settings.get());
+    old_window.as_object_mut().unwrap().remove("memory_recall");
+    ask(core.address, "PUT", "/settings", &old_window.to_string()).await;
+    assert!(!core.settings.get().memory_recall, "a window that does not know the switch");
+
+    core.recall_here(Some("on"));
+    let count = core.find_by_meaning(1).await;
+    core.wake().await;
+    let woken = async {
+        while !core.asked().contains("wake true") {
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(PATIENCE, woken).await.expect("the models start before the message");
+
+    turn(json!(true)).await;
+    core.recall_here(Some("off"));
+    let (asked, shown) = (core.asked(), core.recalls().len());
+    core.wake().await;
+    core.say("The second shop").await;
+    assert_eq!(core.prompts(count + 1).await.pop().unwrap(), "The second shop");
+    assert_eq!((core.asked(), core.recalls().len()), (asked, shown), "the chat has its own choice");
+    core.recall_here(None);
+    core.say("The third shop").await;
+    assert!(core.prompts(count + 2).await.pop().unwrap().contains("Ada has a cat"));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_clown_gets_records_of_a_private_project_until_the_user_closes_it() {
+    let core = Core::start("memory-recall-clown").await;
+    core.go(Some("diary"));
+    core.add("Secret", json!({ "summary": "The shop has a secret" })).await;
+    core.go(Some("shop"));
+    core.choose(Some("good")).await;
+    let mut clown = core.new_clown("Ada");
+    core.be(&mut clown);
+
+    core.say("What about the shop?").await;
+    assert!(core.prompts(1).await[0].contains("has a secret"));
+    core.set(&mut clown, json!({ "closed_projects": ["diary"] }));
+    core.say("And the shop now?").await;
+    assert_eq!(core.prompts(2).await[1], "And the shop now?");
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_message_reaches_the_agent_in_its_turn_also_when_the_search_fails_or_the_user_stops_it() {
+    let core = Core::start("memory-recall-fails").await;
+    core.add("Opening", json!({ "summary": "The shop opens at nine" })).await;
+    core.choose(Some("good")).await;
+
+    core.say("The broken shop").await;
+    assert_eq!(core.prompts(1).await, ["The broken shop"]);
+    assert_eq!(core.recalls(), [json!({ "failed": "the service is down" })]);
+
+    core.say("The slow shop").await;
+    core.say("The next shop").await;
+    core.send("session/cancel", None, json!({})).await;
+    core.say("The last shop").await;
+    let got = core.prompts(3).await;
+    assert_eq!(got[1], "The slow shop");
+    let last = got.last().unwrap();
+    assert!(last.starts_with("The last shop\n") && last.contains("<hc from=\"Memory\">"), "{got:?}");
+    let failed = core.recalls().into_iter().filter(|recall| !recall["failed"].is_null()).count();
+    assert_eq!(failed, 1, "the message waited for the time limit of the search and not for the stop");
+
+    // The words alone would find the record.
+    core.say("The heavy shop").await;
+    assert_eq!(core.prompts(got.len() + 1).await.pop().unwrap(), "The heavy shop");
+    assert!(core.recalls().contains(&json!({ "failed": "the search took longer than 5 s" })));
+    core.stop().await;
+}
+
+#[test]
+fn the_tests_of_the_models_pass() {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/recall.test.mjs");
+    let output = Command::new("node").args(["--test", script]).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
 }

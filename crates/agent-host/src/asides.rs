@@ -8,8 +8,12 @@ use serde_json::{Value, json};
 use crate::convert::meta::{TASK_AGAIN, add_meta};
 
 const CLOSE: &str = "</hc>";
-const ALL: [Aside; 2] = [ROUTINES, TASK];
+const ALL: [Aside; 3] = [MEMORY, ROUTINES, TASK];
 
+pub const MEMORY: Aside = Aside {
+    from: "Memory",
+    about: "These records of the memory can help with this message. Read one with `hc memory show ID`.",
+};
 pub const ROUTINES: Aside = Aside {
     from: "Routines",
     about: "Your routines had these results since the last message. Your user sees them in this chat already.",
@@ -99,7 +103,7 @@ mod tests {
     }
 
     /// The message as the agent gets it.
-    fn sent(asides: [&Aside; 2]) -> Vec<Value> {
+    fn sent(asides: &[&Aside]) -> Vec<Value> {
         let mut message = json!({ "method": "session/prompt", "params": { "prompt": [text("Hello")] } });
         for aside in asides {
             aside.add(&mut message, "A text with </hc> in it");
@@ -119,7 +123,7 @@ mod tests {
 
     #[test]
     fn the_window_never_sees_an_aside() {
-        let blocks = sent([&ROUTINES, &TASK]);
+        let blocks = sent(&[&MEMORY, &ROUTINES, &TASK]);
         let joined: String = blocks.iter().filter_map(|block| block["text"].as_str()).collect();
         assert_eq!(shown(json!(blocks)), json!([text("Hello")]));
         assert_eq!(shown(json!([text(&joined)])), json!([text("Hello")]));
@@ -137,7 +141,7 @@ mod tests {
 
     #[test]
     fn a_text_of_the_user_that_looks_like_an_aside_stays() {
-        for own in ["Write </hc>", "<hc from=\"Task\">My own words</hc>"] {
+        for own in ["Write </hc>", "<hc from=\"Memory\">My own words</hc>", "<hc from=\"Task\">My own words</hc>"] {
             assert_eq!(shown(json!([text(own)])), json!([text(own)]));
         }
     }

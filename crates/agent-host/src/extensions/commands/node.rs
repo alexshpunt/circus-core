@@ -143,8 +143,24 @@ impl Node {
         }
     }
 
-    async fn ask(&self, extension: Option<Name>, mut question: Value) -> Result<Outcome, End> {
-        let id = self.calls.last_id.fetch_add(1, Ordering::Relaxed);
+    /// Asks an extension for something that no command of `hc` shows. Whoever drops this stops the work on it.
+    pub async fn question(&self, question: &str, params: &Value) -> Result<Outcome, End> {
+        let id = self.new_id();
+        let mut stop = Stop { process: &self.process, id, is_needed: true };
+        let answer = self.ask_as(id, None, json!({ "question": question, "params": params })).await;
+        stop.is_needed = false;
+        answer
+    }
+
+    fn new_id(&self) -> u64 {
+        self.calls.last_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    async fn ask(&self, extension: Option<Name>, question: Value) -> Result<Outcome, End> {
+        self.ask_as(self.new_id(), extension, question).await
+    }
+
+    async fn ask_as(&self, id: u64, extension: Option<Name>, mut question: Value) -> Result<Outcome, End> {
         question["id"] = id.into();
         let (answer, answered) = oneshot::channel();
         self.calls.open().insert(id, Call { extension, answer });
@@ -164,6 +180,22 @@ impl Node {
 impl From<Problem> for End {
     fn from(problem: Problem) -> Self {
         Self { suspect: Some(problem.extension), message: problem.message }
+    }
+}
+
+/// Tells Node.js that nobody waits for the answer any more.
+struct Stop<'a> {
+    process: &'a LineProcess,
+    id: u64,
+    is_needed: bool,
+}
+
+impl Drop for Stop<'_> {
+    fn drop(&mut self) {
+        if self.is_needed {
+            // If Node.js is gone, the work is gone too.
+            let _ = self.process.write_line(json!({ "id": self.id, "stop": true }).to_string());
+        }
     }
 }
 

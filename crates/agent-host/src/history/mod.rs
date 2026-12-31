@@ -35,7 +35,7 @@ use tokio::{sync::Notify, time::sleep};
 pub use around::{Around, Step};
 pub use delete::{Fork, Kept, Size};
 pub use forks::Last;
-pub use item::Item;
+pub use item::{Item, Role};
 pub use prompts::PromptVersion;
 pub use search::{Found, Hit, Place, Search, Writer};
 pub use store::{About, ClosedChat, Conversation, Message, Owner, Page, Store};
