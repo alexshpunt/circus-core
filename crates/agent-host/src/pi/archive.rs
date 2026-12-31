@@ -135,7 +135,7 @@ fn size(path: &Path) -> Result<u64> {
 
 /// The usage of the entries from this place on, by their IDs, and the end of the last whole line.
 fn usages(path: &Path, start: u64) -> Result<(BTreeMap<String, Usage>, u64)> {
-    let read = || {
+    let read = || -> io::Result<_> {
         let mut file = File::open(path)?;
         file.seek(SeekFrom::Start(start))?;
         let mut lines = BufReader::new(file);
