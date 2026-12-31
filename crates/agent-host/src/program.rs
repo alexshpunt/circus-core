@@ -132,6 +132,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     ));
     host.empty_old_pictures(list.clone());
     store.clear_unused_soon();
+    store.index_soon();
     let answers = host.clone();
     tokio::spawn(async move { answers.answer_door(door).await });
     let listens = host.clone();
