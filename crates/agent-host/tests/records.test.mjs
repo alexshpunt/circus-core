@@ -1,6 +1,6 @@
 // Pi and OpenCode ask the host for the records after each tool. tests/extensions.rs runs this.
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,6 @@ import { laterRecords } from "../src/extensions/circus-records.js";
 /** A host that answers with this. */
 async function start(t, answer) {
   const folder = mkdtempSync(join(tmpdir(), "circus-records-"));
-  mkdirSync(folder, { recursive: true });
   const socket = process.platform === "win32" ? `\\\\.\\pipe\\circus-records-${process.pid}-${Date.now()}` : join(folder, "s");
   const file = join(folder, "circus-host.json");
   writeFileSync(file, JSON.stringify({ socket, route: "/memory/later" }));
