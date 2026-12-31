@@ -209,6 +209,8 @@ impl Connection {
             && let Some(session) = message["params"]["sessionId"].as_str()
         {
             self.resumes().insert(message["id"].to_string(), session.to_owned());
+            // The next message can come before the answer to this one.
+            self.look_for_compaction(session);
         }
 
         let mut outbox = self.outbox();
@@ -546,9 +548,6 @@ impl Connection {
         let answers = message.get("method").is_none();
         if answers && let Some(session) = self.resumes().remove(&message["id"].to_string()) {
             let is_open = message.get("result").is_some();
-            if is_open {
-                self.look_for_compaction(&session);
-            }
             if let Some(keepers) = &self.agent.keepers {
                 keepers.opened(session, is_open);
             }

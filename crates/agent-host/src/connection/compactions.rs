@@ -126,8 +126,8 @@ impl Connection {
         if self.agent.tasks.is_none() {
             return;
         }
-        match self.recorder.page(session, None) {
-            Ok(page) => self.compactions.opened(session, &page.updates),
+        match self.recorder.newest(session) {
+            Ok(updates) => self.compactions.opened(session, &updates),
             Err(error) => self.log.note(format!("It is not known if {session} needs its task again: {error:#}")),
         }
     }
