@@ -207,7 +207,7 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/calls", post(calls::show))
         .route("/chats/closed", get(closing::tell).post(deleting::close))
         .route("/chats/closed/sizes", get(deleting::sizes))
-        .route("/chats/deleted", post(deleting::delete))
+        .route("/chats/deleted", get(deleting::state).post(deleting::delete))
         .route("/chats/done", get(done::list).post(done::mark))
         .route("/chats/forks", get(deleting::forks))
         .route("/blocks", post(tell_blocks))

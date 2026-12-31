@@ -6,12 +6,14 @@ mod delete;
 mod forks;
 mod item;
 mod merge;
+mod page;
 mod pictures;
 mod prompts;
 mod rewind;
 mod search;
 mod store;
 mod told;
+mod unused;
 mod work;
 
 use std::{

@@ -198,7 +198,7 @@ Only the user removes a history: `POST /chats/deleted` [deletes it for good](./s
 
 - The messages, the steps, the pictures and all other rows of the chat go in one step. A recording goes too if no other chat has it.
 - Forks read a part of their source, so they go with it. The request names the forks that the user saw. If they are other ones now, or if one of the chats is open, nothing changes. A fork that an older host stored has its own copy of all messages, and it stays.
-- The text is also gone from the disk: SQLite writes zeros over what it deletes, and the host empties `history.sqlite-wal`. Only a former version of a message that an older host changed can stay in an unused part of a page until SQLite uses it again.
+- The text also leaves `history.sqlite` and its log. SQLite writes zeros over the rows that it deletes, but older versions left copies of rows in unused parts of the pages. So the host [clears these parts](./src/history/unused.rs) in the background, also after its next start. The chats go on meanwhile. `GET /chats/deleted` tells `clearing` until nothing is left. If the disk is full, the host tries again after an hour.
 - The [journal](#journal) is not changed. It loses its old lines when it is full.
 - A task keeps what an agent wrote into it, because the task belongs to its project and not to the chat.
 - The agent keeps its own copy of the session. The table `deleted` has the agent and the ID of the session, so that late words of the agent do not come back. When the user opens the session again, its history begins again with the copy of the agent.
@@ -481,6 +481,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /chats/closed` | The user deleted these chats, and their agents stopped: `[{agent, session, title, folder}]`. Their history stays. All windows take the chats away, and `session/resume` brings one back |
 | `GET /chats/closed/sizes` | How many bytes of text each closed chat has: `[{agent, session, bytes}]`. It can take seconds, so it is a request of its own. A fork has only its own part |
 | `GET /chats/forks?agent=…&session=…` | The chats that read a part of this one, also the forks of its forks: `[{agent, session, title, closed}]`. `title` is `null` if the fork is open |
+| `GET /chats/deleted` | `{clearing}`: whether pieces of deleted histories can still be in the file |
 | `POST /chats/deleted` | [Deletes the history](#history) of a closed chat and of its forks for good: `{agent, session, forks}`, with the sessions of all its forks. Status 409 if one of the chats is open or if it has other forks. Then nothing changed |
 | `POST /helpers/closed` | Closes a helper with all helpers under it and takes their chats away from the windows: `{terminal, owner}`, with the terminals of the helper and of the agent that asks. Their history stays. The answer has the closed chats: `[{agent, session, terminal}]`. Status 400 if one of them works for another agent, talks with the user, or was not started by an agent. Then all of them stay |
 | `POST /helpers/{session}/give-back` | The user is done with the helper: its owner hears of its stops again |
