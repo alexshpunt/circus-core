@@ -449,13 +449,13 @@ async fn a_running_agent_knows_its_task_after_a_restart_of_the_host() {
 }
 
 #[tokio::test]
-async fn a_helper_reads_the_task_of_its_owner_and_takes_none() {
+async fn a_helper_reads_the_task_of_its_owner_and_can_take_another_one() {
     let core = Core::start("tasks-helper").await;
     let pay = core.chat("Pay", "shop").await;
     let helper = core.open(Some(&pay)).await;
     core.add(&pay, json!({ "title": "Card numbers" })).await;
-    core.take(&helper, "SHO-1").await.unwrap_err();
     core.take(&pay, "SHO-1").await.unwrap();
+    core.take(&helper, "SHO-1").await.unwrap_err();
 
     let own = core.own(&helper).await;
     assert_eq!((&own["is_helper"], &own["task"]["number"]), (&json!(true), &json!("SHO-1")));
@@ -463,6 +463,13 @@ async fn a_helper_reads_the_task_of_its_owner_and_takes_none() {
     // Its steps are its own.
     core.todo(&helper, json!({ "do": "add", "texts": ["Read"] })).await;
     assert!(core.todo(&pay, Value::Null).await.is_empty());
+
+    core.add(&pay, json!({ "title": "Receipts" })).await;
+    core.take(&helper, "SHO-2").await.unwrap();
+    assert_eq!(core.own(&helper).await["task"]["number"], json!("SHO-2"));
+    assert_eq!(core.own(&pay).await["task"]["number"], json!("SHO-1"));
+    core.ask(&helper, "/tasks/end", json!({ "as": "done", "verification": "It works" })).await.unwrap();
+    assert_eq!(core.own(&helper).await["task"]["number"], json!("SHO-1"), "it reads the one of its owner again");
     core.stop().await;
 }
 

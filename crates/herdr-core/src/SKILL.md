@@ -137,7 +137,8 @@ hc tasks done --verification "All tests pass"
   `--append` it adds to the text and needs no version.
 - `hc tasks import <project>` brings the tasks of a Linear project once, when the user asks for it. Work with them only
   here from then on. `hc tasks copy on` gives Linear a copy. Turn it on only when the user wants it.
-- A helper takes no task. It reads the one of its owner with `hc tasks show`.
+- A helper without a task reads the one of its owner with `hc tasks show`. It takes a task only if you give it one: write
+  "take SHO-7" into its message.
 
 ### An agent without a chat
 
