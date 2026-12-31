@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { equal } from "./checks.mjs";
+import { equal, until } from "./checks.mjs";
 import { putCodemode } from "./codemode.mjs";
 import { Host } from "./host.mjs";
 import { filesWith, McpList } from "./mcp-list.mjs";
@@ -68,6 +68,13 @@ try {
   equal(existsSync(join(agents, `mcp/logins/${remote}.json`)), false);
   equal(web.reused, 0);
   console.log("ok a logout deletes the login");
+
+  // The login of a removed server stays for the undo. The next host deletes it, or this one after some time.
+  await list.logIn(remote);
+  await list.act(remote, "remove");
+  await host.restart();
+  await until("without the login of a removed server", async () => !(await filesWith(agents, web.tokens)).length, 20);
+  console.log("ok a removed server loses its login");
 } finally {
   web.close();
   await host.close();
