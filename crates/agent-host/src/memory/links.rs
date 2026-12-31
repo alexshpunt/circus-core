@@ -1,12 +1,60 @@
-//! A text names another record as `[[m12]]`. The number stays when that record gets another name or place.
+//! A text names another record as `[[m12]]`. The number stays when that record gets another name or place. A writer can also
+//! name a record of the same place by its catalog and its name, such as `[[notes/Retries]]`. The stored text has the number.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use anyhow::Result;
 use rusqlite::{Connection, params};
 
-use super::{Links, Record, Refused, Rights, tables};
+use super::{Links, Place, Record, Refused, Rights, tables};
 use crate::work::Change;
+
+/// The records of one place by their names and by their numbers.
+pub struct Names {
+    numbers: HashMap<String, i64>,
+    names: HashMap<i64, String>,
+}
+
+impl Names {
+    pub fn of(database: &Connection, place: &Place) -> Result<Self> {
+        let mut find = database.prepare_cached(
+            "SELECT number, memory_catalogs.name || '/' || memory_records.name AS name, project, clown
+                FROM memory_records JOIN memory_catalogs ON memory_catalogs.id = catalog WHERE NOT is_deleted",
+        )?;
+        let all = find.query_map([], |row| Ok((tables::place(row)?, row.get("number")?, row.get("name")?)))?;
+        let mut names: HashMap<i64, String> = HashMap::new();
+        for row in all {
+            let (own, number, name): (Place, i64, String) = row?;
+            if own == *place {
+                names.insert(number, name);
+            }
+        }
+        Ok(Self { numbers: names.iter().map(|(number, name)| (name.clone(), *number)).collect(), names })
+    }
+
+    /// A name that no record has stays as it is.
+    pub fn to_numbers(&self, text: &str) -> String {
+        replaced(text, |name| self.numbers.get(name).map(|number| format!("m{number}")))
+    }
+
+    pub fn to_names(&self, text: &str) -> String {
+        replaced(text, |id| self.names.get(&id.strip_prefix('m')?.parse().ok()?).cloned())
+    }
+}
+
+/// Gives each link another target, or leaves it.
+fn replaced(text: &str, new: impl Fn(&str) -> Option<String>) -> String {
+    let mut parts = text.split("[[");
+    let mut all = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        all.push_str("[[");
+        match part.split_once("]]").and_then(|(target, rest)| Some((new(target)?, rest))) {
+            Some((target, rest)) => all.extend([&target, "]]", rest]),
+            None => all.push_str(part),
+        }
+    }
+    all
+}
 
 fn numbers(text: &str) -> BTreeSet<i64> {
     let ends = text.split("[[m").skip(1).filter_map(|rest| rest.split_once("]]"));
