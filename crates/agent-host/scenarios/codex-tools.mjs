@@ -1,12 +1,13 @@
 // The scripts of Codex on the engine of codemode. A local server takes the place of the model, so a run costs nothing:
 // CODEMODE=<path of the program> node crates/agent-host/scenarios/codex-tools.mjs
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { json } from "node:stream/consumers";
-import { equal, includes, until } from "./checks.mjs";
+import { equal, includes, pause } from "./checks.mjs";
 import { putCodemode } from "./codemode.mjs";
 import { Host } from "./host.mjs";
 import { Talk, updateOf } from "./talk.mjs";
@@ -15,16 +16,21 @@ const PARENT = "app.circus/parentToolCallId";
 /** Tools of Codex that codemode replaces. */
 const REPLACED = ["shell", "shell_command", "exec_command", "write_stdin", "apply_patch", "view_image"];
 
-/** Each request to the model. */
+const MESSAGE = "Run the script.";
+
+/** Each request of a chat to the model. */
 const requests = [];
 /** What the model answers, one item for each request. After them it says done. */
 let steps = [];
 const model = http.createServer(async (request, response) => {
   if (!request.url.endsWith("/responses")) return void response.writeHead(404).end("{}");
-  requests.push(await json(request));
-  const id = String(requests.length);
+  const body = await json(request);
+  // The titles of a chat and of its work come from the same model.
+  const isOfChat = body.input.some((item) => item.role === "user" && item.content.some((part) => part.text === MESSAGE));
+  if (isOfChat) requests.push(body);
+  const id = randomUUID();
   const done = { type: "message", id: `message_${id}`, role: "assistant", content: [{ type: "output_text", text: "done" }] };
-  const item = steps.shift()?.(`call_${id}`) ?? done;
+  const item = (isOfChat && steps.shift()?.(`call_${id}`)) || done;
   const usage = { input_tokens: 1, output_tokens: 1, total_tokens: 2 };
   response.writeHead(200, { "content-type": "text/event-stream" });
   for (const event of [
@@ -56,7 +62,8 @@ function toolsOf({ tools = [], input }) {
   return all.flatMap((tool) => [tool, ...(tool.tools ?? [])]).map((tool) => tool.name);
 }
 
-const resultOf = (request) => JSON.stringify(request.input.at(-1).output);
+/** The result of the last call that the model made. */
+const lastResult = () => JSON.stringify(requests.at(-1).input.findLast((item) => item.type.endsWith("_output")).output);
 
 const state = await mkdtemp(join(tmpdir(), "agent-host-"));
 const home = join(state, "home");
@@ -101,11 +108,12 @@ const scenarios = {
       host,
       exec(`const { output } = await bash("echo from the shell; pwd");
       const time = await tools.clock__curr_time({});
+      await tools.list_mcp_resources({});
       return [output, Object.keys(time), await api("clock__curr_time")].join(" | ");`),
     );
     const before = host.last;
-    await talk.turn("Run the script.");
-    const result = resultOf(requests.at(-1));
+    await talk.turn(MESSAGE);
+    const result = lastResult();
     includes(result, "from the shell");
     includes(result, folder);
     includes(result, "current_time");
@@ -117,7 +125,7 @@ const scenarios = {
       equal(more.length, 0);
       equal(script.status, "completed");
       const inside = calls.filter((call) => call._meta?.[PARENT] === script.toolCallId);
-      equal(inside.length, 2);
+      equal(inside.length, 3);
       includes(JSON.stringify(inside), "clock__curr_time");
     };
     check(callsSince(host, before));
@@ -127,33 +135,52 @@ const scenarios = {
   },
 
   "the user stops a script": async (host) => {
-    const talk = await open(host, exec('await bash("echo $$ > pid; exec sleep 300"); return "too late";'));
+    const talk = await open(host, exec('await bash("sleep 15"); return "too late";'), exec('return "next";'));
     const before = host.last;
-    await talk.prompt("Run the script.");
-    const pid = async () => Number(await readFile(join(folder, "pid"), "utf8").catch(() => 0));
-    await until("running", pid, 30);
+    await talk.prompt(MESSAGE);
+    await talk.update("tool_call_update", before, (update) => update.name === "bash");
     await talk.notify("session/cancel", { sessionId: talk.sessionId });
     await talk.idle(before);
-    const isOver = async () => {
-      try {
-        process.kill(await pid(), 0);
-        return false;
-      } catch {
-        return true;
-      }
-    };
-    await until("stopped", isOver, 10);
-    equal(callsSince(host, before).some((call) => call.status === "completed"), false);
+    equal(callsSince(host, before).map((call) => call.status).join(), "failed,cancelled");
+
+    await talk.turn(MESSAGE);
+    includes(lastResult(), "next");
+  },
+
+  "the model hears a message of the user while a script runs": async (host) => {
+    const talk = await open(host, exec('await bash("sleep 8"); return "the end";'), (id) => ({
+      type: "function_call",
+      id: `item_${id}`,
+      call_id: id,
+      name: "wait",
+      arguments: JSON.stringify({ cell_id: /cell ID ([\w-]+)/.exec(lastResult())?.[1], yield_time_ms: 60_000 }),
+    }));
+    const before = host.last;
+    await talk.prompt(MESSAGE);
+    await talk.update("tool_call_update", before, (update) => update.name === "bash");
+    await talk.prompt("Hurry up.");
+    await talk.idle(before);
+    includes(lastResult(), "the end");
   },
 
   "without the engine, Codex works as before": async (host) => {
     await host.stopAgent("codex");
     const program = join(state, "agents/programs/bin/codemode");
-    await writeFile(program, (await readFile(program, "utf8")).replace("\n", '\n[ "$1" = check-codex ] && exit 1\n'));
-    const talk = await open(host, codemode('return "it works";'));
-    await talk.turn("Run the script.");
-    includes(resultOf(requests.at(-1)), "it works");
-    const tools = toolsOf(requests[0]);
+    const broken = '\n[ "$1" = check-codex ] && echo "broken on purpose" >&2 && exit 1\n';
+    await writeFile(program, (await readFile(program, "utf8")).replace("\n", broken));
+    const before = host.last;
+    const talk = await open(host);
+    equal(host.lines.some(({ seq, text }) => seq > before && text?.includes("broken on purpose")), true);
+    // The first request can leave before the server is there.
+    const hasServer = () => requests.length > 0 && toolsOf(requests.at(-1)).includes("codemode");
+    for (let turn = 0; turn < 5 && !hasServer(); turn++) {
+      if (turn > 0) await pause(2);
+      await talk.turn(MESSAGE);
+    }
+    steps = [codemode('return "it works";')];
+    await talk.turn(MESSAGE);
+    includes(lastResult(), "it works");
+    const tools = toolsOf(requests.at(-1));
     equal(tools.includes("codemode"), true);
     equal(REPLACED.filter((name) => tools.includes(name)).join(), "");
   },
