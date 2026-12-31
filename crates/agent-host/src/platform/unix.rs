@@ -21,6 +21,7 @@ use tokio::{
 
 const PRIVATE_FOLDER: u32 = 0o700;
 const PRIVATE_FILE: u32 = 0o600;
+const PROGRAM: u32 = 0o755;
 
 /// Takes the place of a program that was killed and left its socket.
 pub fn listen(socket: &Path) -> io::Result<Listener> {
@@ -86,6 +87,11 @@ pub fn folder_behind(link: &Path) -> Option<String> {
 
 pub fn is_program(file: &Path) -> bool {
     file.metadata().is_ok_and(|data| data.is_file() && data.permissions().mode() & 0o111 != 0)
+}
+
+/// Lets the system start the file, such as a script with a first line for its shell.
+pub fn make_program(file: &Path) -> io::Result<()> {
+    fs::set_permissions(file, fs::Permissions::from_mode(PROGRAM))
 }
 
 pub fn command(program: impl AsRef<OsStr>) -> Command {

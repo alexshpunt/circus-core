@@ -35,6 +35,7 @@ fn agent(hosts: &Hosts, folder: &Folder, program: &str) -> AgentSpec {
         calls: "/calls.sock".into(),
         opencode_plugin: "/plugin".into(),
         codex_models: "/models.json".into(),
+        codex_launcher: "/launcher".into(),
         servers: Arc::new(servers),
     };
     AgentSpec { id: "claude".to_owned(), ..hosts.agent() }.with_codemode(&places)

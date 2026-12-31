@@ -369,7 +369,7 @@ impl Shared {
     async fn choose_toolset(&self, folder: &Path) -> Result<Toolset> {
         match &self.agent.codemode {
             Some(codemode) if self.settings.get().codemode_agents.contains(&self.agent.id) => {
-                codemode.toolset(folder).await
+                codemode.toolset(folder, &self.log).await
             }
             _ => Ok(Toolset::default()),
         }
