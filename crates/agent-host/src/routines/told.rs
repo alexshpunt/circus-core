@@ -56,9 +56,10 @@ impl Routines {
     }
 
     pub(super) fn keep_from_model(&self, runs: &[Run]) {
-        for results in self.results.known().untold.values_mut() {
+        self.results.known().untold.retain(|_, results| {
             results.retain(|told| runs.iter().all(|run| run.id != told.run));
-        }
+            !results.is_empty()
+        });
     }
 
     /// Adds the results to a message for the agent. A command takes no other text.
@@ -184,6 +185,13 @@ mod tests {
         routines.add_results("pi", &mut message);
         let text = message["params"]["prompt"][0]["text"].as_str().unwrap();
         assert!(!text.contains("Result 1.") && text.contains("Result 2.") && text.contains("Result 21."), "{text}");
+
+        let last = routines.runs(&id).unwrap().remove(0);
+        routines.tell_model("pi", "chat", &routines.find(&id).unwrap(), &last);
+        routines.keep_from_model(&[last]);
+        message["params"]["prompt"] = json!([]);
+        routines.add_results("pi", &mut message);
+        assert_eq!(message["params"]["prompt"], json!([]), "nothing is left to tell");
         fs::remove_dir_all(folder).unwrap();
     }
 
