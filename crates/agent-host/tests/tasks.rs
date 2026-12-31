@@ -184,6 +184,12 @@ impl Core {
     async fn resume(&self, agent: &Agent) {
         let params = json!({ "sessionId": agent.session, "cwd": self.folder.0, "mcpServers": [] });
         self.message(json!({ "jsonrpc": "2.0", "id": "resume", "method": "session/resume", "params": params })).await;
+        let is_answer = |record: &Value| {
+            record["direction"] == "from_agent"
+                && record["message"]["id"] == "resume"
+                && record["message"]["result"].is_object()
+        };
+        until("the open session", || records(&self.now().journal).iter().any(is_answer)).await;
     }
 
     async fn prompt(&self, agent: &Agent, text: &str) {
@@ -338,6 +344,33 @@ async fn a_text_changes_only_with_the_version_that_the_agent_read() {
     core.edit(&cart, "SHO-1", json!({ "title": "New", "state": "Mine", "version": read })).await.unwrap_err();
     let task = core.ask(&pay, "/tasks/read", json!({ "number": "sho-1" })).await.unwrap();
     assert_eq!((&task["title"], &task["priority"]), (&json!("Card numbers"), &json!("urgent")));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn state_takes_no_steps() {
+    const OLD: &str = "Current: tests\n[x] Build\n[ ] Test";
+    let core = Core::start("tasks-state-steps").await;
+    let pay = core.chat("Pay", "shop").await;
+    core.ask(&pay, "/tasks/new", json!({ "wanted": { "title": "Refunds", "state": OLD } })).await.unwrap_err();
+    core.add(&pay, json!({ "title": "Card numbers", "state": "Begun" })).await;
+    core.take(&pay, "SHO-1").await.unwrap();
+
+    let steps = json!({ "state": OLD, "append": true });
+    let (status, message) = core.edit(&pay, "SHO-1", steps.clone()).await.unwrap_err();
+    assert_eq!(status, 400);
+    assert!(message.contains("[x] Build") && message.contains("hc todo add"), "{message}");
+    let facts = json!({ "state": "Clean up:\n- /tmp/shop", "findings": "[ ] is a box", "append": true });
+    let task = core.edit(&pay, "SHO-1", facts).await.unwrap();
+    assert_eq!(task["state"], "Begun\nClean up:\n- /tmp/shop");
+
+    // A finished task keeps its form, and an old State does not stop a change of the rest.
+    core.ask(&pay, "/tasks/end", json!({ "as": "done", "verification": "I saw it" })).await.unwrap();
+    core.edit(&pay, "SHO-1", steps).await.unwrap();
+    core.edit(&pay, "SHO-1", json!({ "status": "next" })).await.unwrap();
+    core.edit(&pay, "SHO-1", json!({ "findings": "Slow", "append": true })).await.unwrap();
+    let task = core.edit(&pay, "SHO-1", json!({ "state": "Next: the bank", "append": true })).await.unwrap();
+    assert!(task["state"].as_str().unwrap().ends_with("[ ] Test\nNext: the bank"), "{task}");
     core.stop().await;
 }
 

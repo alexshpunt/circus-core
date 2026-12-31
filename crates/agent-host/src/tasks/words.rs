@@ -10,7 +10,7 @@ const LINES: [&str; 5] = [
     "",
     "- After a compaction, Circus gives you your task again by itself: its description, its State and its open steps. After a new start of your chat, run `hc tasks show` before you go on.",
     "- For work with several steps, keep them with `hc todo`: the user sees them in the chat. Use it in place of a plan tool of your own. `hc todo clear` removes the finished ones. `hc todo --help` has the commands.",
-    "- `hc tasks` finds, makes, takes and finishes tasks. While you work on one, keep its State up to date, so that you or the next agent can go on from there. If the project keeps its tasks in another place, such as Linear, follow the rules of the project. Before the first use, run `hc tasks --help`.",
+    "- `hc tasks` finds, makes, takes and finishes tasks. While you work on one, keep its State up to date, so that you or the next agent can go on from there. State holds the facts, such as the branch and what you wait for, and the steps are only in `hc todo`. If the project keeps its tasks in another place, such as Linear, follow the rules of the project. Before the first use, run `hc tasks --help`.",
 ];
 
 pub fn extension() -> Extension {

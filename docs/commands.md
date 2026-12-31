@@ -1349,7 +1349,7 @@ Options:
   --description <TEXT>   The problem, the wanted result and the decisions
   --unlabel <LABEL>      Take a label away
   --unlink <NUMBER>      Take all links to this task away
-  --state <TEXT>         Where the work is now, for you after a compaction or for the next agent
+  --state <TEXT>         Where the work is now, for you after a compaction or for the next agent. Facts only: the steps are in `hc todo`
   --findings <TEXT>      What you learned that others need
   --deviations <TEXT>    Where the work differs from the description, and why
   --verification <TEXT>  How you checked the result

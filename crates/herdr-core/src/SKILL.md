@@ -137,6 +137,8 @@ hc tasks done --verification "All tests pass"
   keeps their texts.
 - `hc tasks edit` replaces a text only with the version that you read, so nobody loses what another one wrote. With
   `--append` it adds to the text and needs no version.
+- State holds only facts, such as the branch, what runs and what to clean up. It takes no line with `[ ]` or `[x]`: the
+  steps are in `hc todo`.
 - `hc tasks import <project>` brings the tasks of a Linear project once, when the user asks for it. Work with them only
   here from then on. `hc tasks copy on` gives Linear a copy, every 30 minutes. Turn it on only when the user wants it.
   `hc tasks copy now` sends the changes at once, and `hc tasks copy` shows the last round.
