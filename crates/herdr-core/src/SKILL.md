@@ -95,7 +95,9 @@ name. `hc history show <id>` shows a result with the steps around it. In an answ
 
 The memory has what agents and your user stored for later: decisions, facts and lessons of each project. Each chat of the
 project can read it. When you begin a task, look for its subject: `hc memory search payment retry`. It names each record in
-one line, and `hc memory show m12` gives the whole text.
+one line, and `hc memory show m12` gives the whole text. The search takes the outermost project around your chat with all
+projects in it, and the personal memory if it is open to you. When your user asks about another project, name it with
+`--project`.
 
 Store what another chat needs and cannot see in the code, such as why something was decided, or what failed. Do not store
 the state of your work, or what the code or the history of Git tells already.

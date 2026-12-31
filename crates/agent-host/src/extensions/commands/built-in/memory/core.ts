@@ -88,10 +88,11 @@ export default function memory(core: Core) {
     "memory search <words...>",
     {
       description:
-        "Find what agents and your user stored about a subject, in all projects that you can read. " +
-        "A record needs only one of the words, and the best ones come first",
+        "Find what agents and your user stored about a subject, in the outermost project around your chat with all " +
+        "projects in it, and in the personal memory if it is open to you. A record needs only one of the words, and the " +
+        "best ones come first",
       options: {
-        project: { value: "NAME", description: "Only this project" },
+        project: { value: "NAME", description: "Only this project. It can be any project of `hc memory ls`" },
         personal: { description: "Only the personal memory of your user" },
         limit: { value: "N", description: "How many records to print (default: 10, at most 100)" },
       },
@@ -100,7 +101,7 @@ export default function memory(core: Core) {
         const found = await ask<Found>("search", body, context);
         const next = found.records.length
           ? "Read one with `hc memory show ID`."
-          : "Nothing has one of these words. Try others, or look into `hc memory ls`.";
+          : "Nothing here has one of these words. Try others, or `--project NAME` with another project of `hc memory ls`.";
         return { text: join([list(found.records), next, ...found.notes]), json: { ...found, next } };
       },
     },

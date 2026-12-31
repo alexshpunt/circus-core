@@ -409,10 +409,14 @@ async fn an_agent_reads_and_writes_only_what_its_project_opens() {
         core.go(project);
         core.settings.set(Settings { agents_read, ..core.settings.get() }).unwrap();
         let about = format!("{project:?} {agents_read:?}");
-        let mut found = core.find(&["about"]).await;
-        found.sort();
-        assert_eq!(found, reads, "{about}");
         for (name, record) in &mut all {
+            let part = if *name == "personal" { json!("personal") } else { json!({ "project": name }) };
+            let found = core.post("search", json!({ "words": ["about"], "part": part })).await.unwrap();
+            assert_eq!(
+                names(&found["records"]).contains(&(*name).to_owned()),
+                reads.contains(name),
+                "{about} finds {name}"
+            );
             let shown = core.post("show", json!({ "number": record["number"] })).await;
             assert_eq!(shown.is_ok(), reads.contains(name), "{about} reads {name}");
             let text = json!({ "text": format!("{about} was here") });
@@ -709,6 +713,49 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
         .collect();
     assert!(shown.iter().any(|message| message.contains("just when the shop opens")));
     assert!(!shown.iter().any(|message| message.contains("The shop opens at nine")), "{shown:?}");
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_message_and_a_search_bring_only_records_of_projects_that_belong_together() {
+    let core = Core::start("memory-recall-scope").await;
+    for (project, parent, is_private) in [("app", "shop", false), ("safe", "shop", true), ("box", "safe", false)] {
+        let fields = json!({ "name": project, "private": is_private });
+        core.change(&json!({ "op": "add", "id": project, "kind": "project", "parent": parent, "fields": fields }));
+    }
+    for project in ["shop", "web", "app", "safe", "box", "garden", "diary", "home", "kitchen"] {
+        core.go(Some(project));
+        core.add(project, json!({ "summary": "The shop opens at nine" })).await;
+    }
+    core.add("personal", json!({ "summary": "The shop opens at nine", "part": "personal" })).await;
+    core.choose(Some("good")).await;
+
+    let shop: &[&str] = &["app", "shop", "web"];
+    let cases: [(Option<&str>, &[&str]); 9] = [
+        (Some("shop"), shop),
+        (Some("web"), shop),
+        (Some("app"), shop),
+        (Some("safe"), &["box", "safe"]),
+        (Some("box"), &["box", "safe"]),
+        (Some("garden"), &["garden"]),
+        (Some("diary"), &["diary"]),
+        (Some("kitchen"), &["home", "kitchen", "personal"]),
+        (None, &["personal"]),
+    ];
+    for (number, (project, expected)) in (1..).zip(cases) {
+        core.go(project);
+        core.say(&format!("The shop from {project:?}")).await;
+        core.prompts(number).await;
+        let recalled = names(&core.recalls()[number - 1]["records"]);
+        for mut found in [recalled, core.find(&["shop"]).await] {
+            found.sort();
+            assert_eq!(found, expected, "from {project:?}");
+        }
+    }
+    core.settings.set(Settings { personal_memory_without_project: false, ..core.settings.get() }).unwrap();
+    assert_eq!(core.find(&["shop"]).await, [] as [String; 0]);
+    core.say("The shop without records").await;
+    assert_eq!(core.prompts(cases.len() + 1).await.pop().unwrap(), "The shop without records");
     core.stop().await;
 }
 

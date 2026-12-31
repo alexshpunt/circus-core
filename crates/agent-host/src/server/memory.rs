@@ -353,6 +353,14 @@ fn refused(error: anyhow::Error) -> Failure {
     Failure::refused(format!("{error:#}"))
 }
 
+/// Whether a search without a chosen part looks there. The rights tell the rest.
+fn is_near(reader: &Reader, place: &Place) -> bool {
+    match place {
+        Place::Project(id) => reader.view.searches_memory(&reader.caller, id),
+        Place::Personal | Place::Clown(_) => true,
+    }
+}
+
 /// What a caller can use now, see [Rights].
 struct Owned<'a> {
     reads: Box<dyn Fn(&Place) -> bool + 'a>,
@@ -384,7 +392,8 @@ impl Shared {
     ) -> Result<Vec<Record>> {
         let mut reader = self.chats.reader(None)?;
         reader.caller = Caller::in_chat(&self.chats.clowns, chat.clone())?;
-        self.memory.candidates(message, meaning, self.rights(&reader).reads, limit)
+        let rights = self.rights(&reader);
+        self.memory.candidates(message, meaning, |place| (rights.reads)(place) && is_near(&reader, place), limit)
     }
 
     fn reader(&self, by: &By) -> Result<Reader> {
@@ -557,7 +566,10 @@ impl Shared {
         let reader = self.reader(&wanted.by)?;
         let rights = self.rights(&reader);
         let part = wanted.part.as_ref();
-        let is_open = |place: &Place| (rights.reads)(place) && self.is_wanted(&reader, part, place);
+        let is_open = |place: &Place| {
+            let is_wanted = if part.is_some() { self.is_wanted(&reader, part, place) } else { is_near(&reader, place) };
+            (rights.reads)(place) && is_wanted
+        };
         let limit = wanted.limit.unwrap_or(HITS).clamp(1, MAX_HITS);
         let found = self.memory.search(&wanted.words.join(" "), is_open, limit)?;
         let records = found.iter().map(|record| self.tell(&reader, record)).collect::<Result<Vec<_>>>()?;

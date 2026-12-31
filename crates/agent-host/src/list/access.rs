@@ -239,6 +239,15 @@ impl View {
         shared
     }
 
+    /// The outermost project that shares with this one.
+    pub fn whole_of<'a>(&'a self, id: &'a str) -> &'a str {
+        self.shared_projects(id).last().copied().unwrap_or(id)
+    }
+
+    pub fn is_part_of(&self, id: &str, whole: &str) -> bool {
+        id == whole || self.shared_projects(id).contains(&whole)
+    }
+
     pub fn home_of(&self, chat: &Chat) -> Home<'_> {
         match self.way_to(chat) {
             None => Home::Unknown,
@@ -262,6 +271,18 @@ impl View {
             (_, Caller::Unknown) => false,
         };
         is_within && self.project(caller, id) == Access::Open
+    }
+
+    /// Whether a search of the caller looks into the memory of this project by itself. What it can read is more, but most
+    /// projects have nothing to do with each other. A clown is in no project more than in another.
+    pub fn searches_memory(&self, caller: &Caller, id: &str) -> bool {
+        match caller {
+            Caller::User | Caller::Clown { .. } => true,
+            Caller::Agent(chat) => {
+                self.project_of(chat).is_some_and(|(own, _)| self.is_part_of(id, self.whole_of(own)))
+            }
+            Caller::Unknown => false,
+        }
     }
 
     /// Whether the caller uses the personal memory. `without_project` is the switch for the chats in no project.
