@@ -3,7 +3,7 @@
 //! everything that is not in the index yet. So the hits are the same with and without it.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, HashSet},
     sync::{Arc, Weak},
     thread,
     time::{Duration, Instant},
@@ -79,7 +79,7 @@ const LETTERS: usize = 3;
 /// More letters of a very long word do not make the candidates fewer.
 const MOST_PARTS: usize = 64;
 /// With more, it is faster to read everything in its order.
-const MOST_CANDIDATES: usize = 5000;
+const MOST_CANDIDATES: usize = 20_000;
 /// The chats write between two of these changes.
 const LONGEST_CHANGE: Duration = Duration::from_millis(10);
 const PAUSE: Duration = Duration::from_millis(5);
@@ -152,7 +152,7 @@ impl Store {
             let text = searched_text(&change, of, &item)?.unwrap_or_default();
             change
                 .prepare_cached("INSERT INTO search_words (rowid, text) VALUES (?, ?)")?
-                .execute(params![id, fold(&text)])?;
+                .execute(params![id, without_repeats(&fold(&text))])?;
             change.prepare_cached("UPDATE searchable SET is_indexed = 1 WHERE id = ?")?.execute([id])?;
         }
         change.commit()?;
@@ -192,7 +192,7 @@ pub(super) fn prepare(database: &mut Connection) -> Result<()> {
 }
 
 /// Everything that can have all the words. Nothing if the index does not help with them.
-pub(super) fn candidates(database: &Connection, words: &[String]) -> Result<Option<Vec<Candidate>>> {
+pub(super) fn candidates(database: &Connection, words: &[String], with_steps: bool) -> Result<Option<Vec<Candidate>>> {
     let Some(parts) = parts_of(words) else { return Ok(None) };
     // One moment for both, or a text could go from the one to the other between them.
     let mut query = database.prepare_cached(
@@ -201,11 +201,13 @@ pub(super) fn candidates(database: &Connection, words: &[String]) -> Result<Opti
             UNION ALL SELECT id FROM (SELECT id FROM searchable WHERE NOT is_indexed LIMIT ?2)
         )
         SELECT agent, session, key, position
-        FROM (SELECT id FROM candidates LIMIT ?2) CROSS JOIN searchable USING (id)
-            CROSS JOIN items USING (agent, session, key)",
+        FROM candidates CROSS JOIN searchable USING (id)
+            CROSS JOIN items USING (agent, session, key)
+        WHERE ?3 OR key GLOB 'messageId/*'
+        LIMIT ?2",
     )?;
     let most = i64::try_from(MOST_CANDIDATES + 1)?;
-    let rows = query.query_map(params![parts, most], |row| {
+    let rows = query.query_map(params![parts, most, with_steps], |row| {
         Ok(Candidate { agent: row.get(0)?, session: row.get(1)?, key: row.get(2)?, position: row.get(3)? })
     })?;
     let candidates = rows.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -222,6 +224,22 @@ fn parts_of(words: &[String]) -> Option<String> {
     let parts: Vec<_> =
         parts.into_iter().take(MOST_PARTS).map(|part| format!(r#""{}""#, part.replace('"', r#""""#))).collect();
     (!parts.is_empty()).then(|| parts.join(" AND "))
+}
+
+/// The index only tells whether a text has three letters, not how often. So a repeated part costs time for nothing, a
+/// second for a long output. The rest can get some parts that the text does not have, and the search looks at the text.
+fn without_repeats(text: &str) -> String {
+    let letters: Vec<_> = text.chars().collect();
+    let mut known = HashSet::new();
+    let mut rest = String::new();
+    let mut end = 0;
+    for (start, part) in letters.windows(LETTERS).enumerate() {
+        if known.insert([part[0], part[1], part[2]]) {
+            rest.extend(&letters[start.max(end)..start + LETTERS]);
+            end = start + LETTERS;
+        }
+    }
+    rest
 }
 
 /// Gives all letters that a search takes for the same one the same form. The folding of SQLite is another one than the
@@ -338,7 +356,7 @@ mod tests {
 
     /// How many texts the search reads for the words.
     fn looked_at(store: &Store, words: &[&str]) -> Option<usize> {
-        candidates(&store.reader().unwrap(), &search(words).words).unwrap().map(|candidates| candidates.len())
+        candidates(&store.reader().unwrap(), &search(words).words, true).unwrap().map(|candidates| candidates.len())
     }
 
     /// Whether the index still has the three letters somewhere, also in a part that is marked as deleted.
@@ -491,6 +509,13 @@ mod tests {
                 assert_eq!(fold(other.as_str()), fold(&letter.to_string()), "{letter} and {}", other.as_str());
             }
         }
+    }
+
+    #[test]
+    fn each_three_letters_stay_once() {
+        assert_eq!(without_repeats("lamp lamp lamp chair"), "lamp lamp chair");
+        assert_eq!(without_repeats("план"), "план");
+        assert_eq!(without_repeats("ab"), "");
     }
 
     #[test]

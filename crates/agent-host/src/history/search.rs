@@ -218,7 +218,7 @@ struct Piece {
 impl Store {
     /// The conversations that have the words, in the order of the search. Ends early after a cancellation.
     pub fn search(&self, search: &Search, is_cancelled: &AtomicBool) -> Result<Vec<Found>> {
-        self.search_in(search, index::candidates(&self.reader()?, &search.words)?, is_cancelled)
+        self.search_in(search, index::candidates(&self.reader()?, &search.words, search.steps)?, is_cancelled)
     }
 
     /// Without candidates, it looks at everything.
