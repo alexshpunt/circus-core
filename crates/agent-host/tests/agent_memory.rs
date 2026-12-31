@@ -505,9 +505,9 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     assert!(core.choose(Some("bad")).await.contains(" 400 "), "a model that does not answer");
     assert_eq!(core.settings.get().memory_model, None);
     assert!(core.choose(Some("good")).await.contains(" 204 "));
-    core.say("Tell me when the shop opens").await;
+    core.say("just when the shop opens").await;
     let got = core.prompts(2).await.remove(1);
-    assert!(got.starts_with("Tell me when the shop opens\n") && got.contains("<hc from=\"Memory\">"), "{got}");
+    assert!(got.starts_with("just when the shop opens\n") && got.contains("<hc from=\"Memory\">"), "{got}");
     assert!(got.contains("The shop opens at nine") && got.contains("Tea at the shop is free"), "{got}");
     assert!(!got.contains("secret") && !got.contains("cat"), "{got}");
     let found = core.recalls().remove(0)["records"].clone();
@@ -539,7 +539,7 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
         .filter(|record| update(record)["sessionUpdate"] == "user_message")
         .map(|record| record["message"].to_string())
         .collect();
-    assert!(shown.iter().any(|message| message.contains("Tell me when the shop opens")));
+    assert!(shown.iter().any(|message| message.contains("just when the shop opens")));
     assert!(!shown.iter().any(|message| message.contains("The shop opens at nine")), "{shown:?}");
     core.stop().await;
 }
