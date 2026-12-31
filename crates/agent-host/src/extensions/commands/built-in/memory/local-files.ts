@@ -36,6 +36,8 @@ const MODEL: File = {
 };
 export const FILES: Files = { model: MODEL, engine: ENGINES[`${process.platform}-${process.arch}`] };
 const FOLDER = join(homedir(), ".circus/memory-model");
+/** The tar of Windows reads zip files too, and one of Git that comes first in PATH does not. */
+const TAR = process.platform === "win32" ? join(process.env.SystemRoot!, "System32/tar.exe") : "tar";
 /** A connection that gives nothing for this time is dead. */
 const SILENCE_MS = 60_000;
 
@@ -59,8 +61,7 @@ export function createLocalFiles(files = FILES, folder = FOLDER) {
       await download(files.engine, archive, tell);
       await rm(engine, { recursive: true, force: true });
       await mkdir(engine);
-      // The tar of Windows reads zip files too.
-      await promisify(execFile)("tar", ["-xf", archive, "-C", engine]);
+      await promisify(execFile)(TAR, ["-xf", archive, "-C", engine]);
       await writeFile(join(engine, "complete"), "");
       await rm(archive);
     }

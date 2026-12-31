@@ -26,6 +26,7 @@ use crate::{
     history::Conversation,
     list::Chat,
     memory::{Meaning, Memory, Record},
+    summaries::Settings,
     waiting::waiting,
 };
 
@@ -263,7 +264,7 @@ impl Recaller {
         }
         let shared = self.shared().context("the host ends")?;
         let settings = shared.settings();
-        settings.set(crate::summaries::Settings { memory_model: model, ..settings.get() })?;
+        settings.set(Settings { memory_model: model, ..settings.get() })?;
         self.look();
         Ok(())
     }
