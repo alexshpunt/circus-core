@@ -156,6 +156,7 @@ With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent 
 - **Before each start of an agent** the host runs a small script with the program. If this fails, the agent keeps its own tools, and the chat gets a notice with the reason.
 - The program tells the chat about each edit and command with [`POST /calls`](#requests). The variable `CODEMODE_CALLS_SOCKET` has the socket.
 - **The MCP servers** in the settings of an agent stay, except those that [scripts have](#mcp-servers-for-the-scripts).
+- **The own tools of OpenCode** that have no counterpart in codemode, such as `webfetch` and `generate_image`, are functions of a script: `tools.opencode.webfetch(...)`. The plugin offers them as an [MCP server](./src/codemode/opencode-tools.js) inside the process of OpenCode and gives its address to the codemode program in the variable `CODEMODE_AGENT_SERVER`. The model does not have them. If the server does not start, `webfetch` and `websearch` stay with the model.
 - **After the end of a script**, a new error in a file and the end of a background command wake the agent with [`POST /notices`](#requests). If the host does not take the notice, the result of the next script has it.
 - After an update of an agent, run [its scenarios](./scenarios/codemode.mjs) with codemode, `run.mjs claude codemode`: new names of tools or settings could give the agent its own tools back, or leave it without any.
 - The program is only for Linux. On Windows without WSL, `codemode` of `GET /agents` is `false` for all agents.
@@ -604,6 +605,7 @@ The [MCP servers for the scripts](#mcp-servers-for-the-scripts) have scenarios o
 ```sh
 node crates/agent-host/scenarios/mcp.mjs          # the list, a login and a restart, without an agent
 node crates/agent-host/scenarios/mcp-copies.mjs   # the tools that each agent gives to its model, without a real model
+node crates/agent-host/scenarios/opencode-tools.mjs   # the own tools of OpenCode in a script, without a real model
 node crates/agent-host/scenarios/mcp-agents.mjs   # two real agents with one login, costs a few short turns
 ```
 

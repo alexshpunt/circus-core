@@ -26,7 +26,9 @@ use crate::{
     process::{Environment, agent_environment},
 };
 
-const OPENCODE_PLUGIN: &str = include_str!("opencode.js");
+/// The first file is the plugin, and it loads the second one.
+const OPENCODE_PLUGIN: [(&str, &str); 2] =
+    [("index.js", include_str!("opencode.js")), ("opencode-tools.js", include_str!("opencode-tools.js"))];
 /// The App knows the tool by this name. Claude Code hides the tools of a server with the name `ide`.
 const SERVER: &str = "axi";
 /// Where the program tells the chat about each edit and command of a script.
@@ -196,7 +198,9 @@ pub fn write_opencode_plugin(folder: &Path) -> Result<PathBuf> {
     let plugin = folder.join("opencode-codemode");
     let context = || format!("write {}", plugin.display());
     fs::create_dir_all(&plugin).with_context(context)?;
-    fs::write(plugin.join("index.js"), OPENCODE_PLUGIN).with_context(context)?;
+    for (name, text) in OPENCODE_PLUGIN {
+        fs::write(plugin.join(name), text).with_context(context)?;
+    }
     // OpenCode runs in the folder of its project.
     path::absolute(&plugin).with_context(context)
 }
