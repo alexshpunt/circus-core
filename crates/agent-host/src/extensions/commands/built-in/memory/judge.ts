@@ -12,10 +12,14 @@ export type Measured = { limit: number; orders: number };
 
 const MEASURED: [RegExp, Measured][] = [
   // Pi knows this version only as the latest one. For the same record, 1.13 and 1.16 give other numbers.
-  // One order found 60 to 62 of the 70 records with 4 to 9 wrong ones, and two orders found 62 with 2 to 5.
+  // It found 62 or 63 of the 70 records with 5 to 7 wrong ones.
   [/(^|\/)jev-(1\.14(\.0)?|latest)$/, { limit: 0.65, orders: 2 }],
-  // The same record got 0.92 beside some records and 0 beside others.
-  [/(^|\/)gpt-6-luna/, { limit: 0.55, orders: 3 }],
+  // 63 with 7 wrong ones. The same record got 0.92 beside some records and 0 beside others, so two orders are not enough.
+  [/(^|\/)gpt-6-luna(-decisions?)?$/, { limit: 0.4, orders: 3 }],
+  // 62 or 63 with 3 to 5 wrong ones.
+  [/(^|\/)gemini-decision-1$/, { limit: 0.65, orders: 2 }],
+  // 64 or 65 with 7 to 9 wrong ones. It refuses some messages with a filter for sensitive words.
+  [/(^|\/)gemini-decision-2$/, { limit: 0.7, orders: 2 }],
 ];
 const RECORDS_IN_REQUEST = 8;
 /** They complete a request, because the same record gets a lower number beside fewer others: 0.65 alone and 0.96 here. */
