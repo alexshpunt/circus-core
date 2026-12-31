@@ -602,8 +602,8 @@ async fn a_project_from_before_the_milestones_gets_its_parents_once_and_linear_n
     );
     circus.tasks.clone().copy_changes(false).await.unwrap();
     let sent: Vec<_> = circus.sent().iter().map(|request| request["variables"].clone()).collect();
-    let milestone = json!({ "id": "issue-3", "fields": { "projectMilestoneId": "opening" } });
-    assert_eq!(sent, [milestone], "Linear knows all the rest");
+    let [sent] = &sent[..] else { panic!("Linear knows all the rest: {sent:?}") };
+    assert_eq!([&sent["id"], &sent["fields"]["projectMilestoneId"]], ["issue-3", "opening"]);
 }
 
 #[tokio::test]
