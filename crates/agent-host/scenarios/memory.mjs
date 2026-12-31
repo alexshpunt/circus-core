@@ -1,5 +1,7 @@
 // What the chats of a project know from each other through `hc memory`.
 import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { equal, includes, pause } from "./checks.mjs";
 import { allowed } from "./helpers.mjs";
 import { Talk, updateOf } from "./talk.mjs";
@@ -60,7 +62,7 @@ export const memoryScenarios = {
   },
 
   // MEMORY_MODEL names another decision model of `hc memory model`. Each message goes to its service.
-  "memory: records come with a message": async (talk) => {
+  "memory: records come after a tool": async (talk) => {
     const { host, agent, sessionId: session } = talk;
     await inProject(talk, "florist");
     const records = [
@@ -78,14 +80,31 @@ export const memoryScenarios = {
     await host.hc("memory", "model", model);
     await localModel(host);
 
+    // The hook of a project goes on to run beside the one of Circus.
+    const ran = join(talk.folder, "own-hook.txt");
+    if (agent === "claude") {
+      mkdirSync(join(talk.folder, ".claude"), { recursive: true });
+      const hook = { type: "command", command: `echo ran >> '${ran}'` };
+      writeFileSync(join(talk.folder, ".claude/settings.json"), JSON.stringify({ hooks: { PostToolUse: [{ hooks: [hook] }] } }));
+    }
     const before = host.last;
-    await talk.turn("Where is our delivery van parked?");
+    // The search ends while the command runs.
+    await allowed(talk, () =>
+      talk.turn(
+        "First run the shell command `sleep 8; echo ready`, and wait for its end. Then answer in one sentence: where is our " +
+          "delivery van parked? If you do not know it, say so and search nowhere.",
+      ),
+    );
     const notes = await host.json("GET", `/entries?${new URLSearchParams({ agent, session, type: "memory_recall" })}`);
-    equal(JSON.stringify(notes.map(({ data }) => data.records?.map(({ name }) => name) ?? data)), '[["Delivery van"]]');
+    const told = notes.map(({ data }) => (data.isLate ? "late" : (data.records?.map(({ name }) => name) ?? data)));
+    equal(JSON.stringify(told), '[["Delivery van"]]');
     includes(talk.lastAnswer(before), "4711");
-    const shown = host.lines.filter((line) => line.seq > before && updateOf(line)?.sessionUpdate?.startsWith("user_message"));
-    includes(JSON.stringify(shown), "parked?");
-    equal(JSON.stringify(shown).includes("4711"), false);
+    const isShown = (line) => /^(user_message|tool_call)/.test(updateOf(line)?.sessionUpdate);
+    const shown = JSON.stringify(host.lines.filter((line) => line.seq > before && isShown(line)));
+    includes(shown, "parked?");
+    includes(shown, "ready");
+    equal(/4711|These records/.test(shown), false);
+    if (agent === "claude") includes(readFileSync(ran, "utf8"), "ran");
     await host.hc("memory", "model", "none");
   },
 };
