@@ -52,6 +52,9 @@ type CopyState = {
   project: string;
   linear: string | null;
   copies: boolean;
+  rounds: { minutes: number; ended: string | null; fault: string | null };
+  waits: number;
+  refused: string[];
   sends?: { new: string[]; changed: string[] };
 };
 type Fields = Partial<Record<Text | "title" | "status" | "priority" | "reason" | "milestone" | "project", string>> &
@@ -244,27 +247,36 @@ export default function tasks(core: Core) {
       return { text: lines.join("\n"), json: all };
     },
   });
-  core.addCommand<{ state?: string; project?: string; to?: string; confirm?: string }>("tasks copy [state]", {
-    description: "Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it. `on` first shows what would go to Linear",
+  core.addCommand<{ state?: string; project?: string; to?: string; confirm?: string; every?: string }>("tasks copy [state]", {
+    description: "Show the copy of the tasks that Linear gets and its last round, or turn it on or off. Do it only when the user asks for it. `on` first shows what would go to Linear, and `now` does not wait for the next round",
     options: {
       project: { value: "NAME", description: "The project of Circus (default: the project of your chat)" },
       to: { value: "PROJECT", description: "The Linear project, for a project without an import" },
       confirm: { value: "COUNT", description: "Start the copy, after the user saw what it sends and agreed" },
+      every: { value: "MINUTES", description: "The pause between two rounds, for all projects (default: 30)" },
     },
-    async run({ state, project, to, confirm }, context) {
-      check("state", state, ["on", "off"]);
+    async run({ state, project, to, confirm, every }, context) {
+      check("state", state, ["on", "off", "now"]);
       if (to !== undefined && state !== "on") throw refusal("--to needs `hc tasks copy on`");
       if (confirm !== undefined && (state !== "on" || !/^\d+$/.test(confirm)))
         throw refusal("--confirm needs `hc tasks copy on` and the number that it told");
-      const copies = state && state === "on";
+      if (every !== undefined && !/^[1-9]\d{0,4}$/.test(every)) throw refusal("--every needs a number of minutes from 1");
       const result = await ask<CopyState>(context, "/tasks/copy", {
-        wanted: { copies, project, to, confirm: confirm === undefined ? undefined : Number(confirm) },
+        wanted: {
+          copies: state === "on" || state === "off" ? state === "on" : undefined,
+          now: state === "now",
+          project,
+          to,
+          confirm: confirm === undefined ? undefined : Number(confirm),
+          minutes: every === undefined ? undefined : Number(every),
+        },
       });
-      if (result.sends) return { text: describeSends(result), json: result };
-      const text = result.copies
-        ? `Linear gets a copy of the tasks of ${result.project} in its project ${result.linear}, about a minute after a change.`
-        : `Linear gets no copy of the tasks of ${result.project}.${result.linear ? " What is there already stays." : ""}`;
-      return { text, json: result };
+      if (state === "now" && result.rounds.fault)
+        throw Object.assign(new Error(`Linear did not take the round: ${result.rounds.fault}`), {
+          kind: "unavailable",
+          hint: "nothing is lost, and the next round tries it again",
+        });
+      return { text: result.sends ? describeSends(result) : describeCopy(result), json: result };
     },
   });
 
@@ -410,7 +422,19 @@ function refusal(message: string): Error {
   return Object.assign(new Error(message), { kind: "invalid_params", hint: "see `hc tasks --help` and `hc todo --help`" });
 }
 
-function describeSends({ project, linear, sends }: CopyState) {
+function describeCopy({ project, linear, copies, rounds, waits, refused }: CopyState) {
+  if (!linear) return `Linear gets no copy of the tasks of ${project}.`;
+  const last = rounds.ended ? `The last round was at ${rounds.ended}` : "There was no round yet";
+  return [
+    copies
+      ? `Linear gets a copy of the tasks of ${project} in its project ${linear}, every ${rounds.minutes} minutes. ${waits} changed tasks wait.`
+      : `Linear gets no copy of the tasks of ${project}. What is there already stays.`,
+    `${last}${rounds.fault ? `, and it stopped early: ${rounds.fault}. The next one goes on` : ""}.`,
+    ...refused.map((task) => `Linear did not take ${task}`),
+  ].join("\n");
+}
+
+function describeSends({ project, linear, sends, rounds }: CopyState) {
   const { new: added, changed } = sends!;
   return [
     `Nothing went to Linear yet. The copy of ${project} would send this to its project ${linear}:`,
@@ -418,7 +442,7 @@ function describeSends({ project, linear, sends }: CopyState) {
     ...added.map((task) => `- ${task}`),
     `${changed.length} changed issues`,
     ...changed.map((task) => `- ${task}`),
-    "Later it sends each change of a task about a minute after it.",
+    `Later it sends the changes every ${rounds.minutes} minutes.`,
     `Show this to the user. Only after a yes, run the same command with --confirm ${added.length + changed.length}.`,
   ].join("\n");
 }

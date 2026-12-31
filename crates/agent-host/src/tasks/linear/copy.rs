@@ -116,18 +116,26 @@ pub(super) struct Unsent {
     pub is_new: bool,
     /// Linear refused it a short time ago.
     is_later: bool,
+    fault: Option<String>,
 }
 
-/// A task goes to the Linear project of its own project, or of the nearest one around it.
+impl Unsent {
+    pub fn refusal(&self) -> Option<String> {
+        self.fault.as_ref().map(|fault| format!("{} {}: {fault}", self.number, self.title))
+    }
+}
+
+/// A task goes to the Linear project of its own project, or of the nearest one around it. Those that failed before come last,
+/// so one that always fails keeps no other one back.
 pub(super) fn unsent(database: &Connection, reader: &Reader, links: &[Link], to: &str) -> Result<Vec<Unsent>> {
     let goes_there = |project: &str| {
         let shared = reader.view.shared_projects(project);
         shared.into_iter().find(|id| links.iter().any(|link| link.project == **id)) == Some(to)
     };
     let mut find = database.prepare_cached(
-        "SELECT project, tasks.id, tasks.version, number, title, issue IS NULL, later IS NOT NULL AND later > ?
+        "SELECT project, tasks.id, tasks.version, number, title, issue IS NULL, later IS NOT NULL AND later > ?, fault
         FROM tasks LEFT JOIN task_linear ON task_linear.id = tasks.id
-        WHERE tasks.version IS NOT sent ORDER BY tasks.id",
+        WHERE tasks.version IS NOT sent ORDER BY coalesce(tries, 0), tasks.id",
     )?;
     let read = |row: &Row| {
         let task = Unsent {
@@ -137,6 +145,7 @@ pub(super) fn unsent(database: &Connection, reader: &Reader, links: &[Link], to:
             title: row.get(4)?,
             is_new: row.get(5)?,
             is_later: row.get(6)?,
+            fault: row.get(7)?,
         };
         Ok((row.get::<_, String>(0)?, task))
     };
@@ -146,12 +155,12 @@ pub(super) fn unsent(database: &Connection, reader: &Reader, links: &[Link], to:
 
 impl Tasks {
     /// Sends each changed task once, with everything that changed since the last time.
-    pub async fn copy_changes(self: Arc<Self>) -> Result<()> {
+    pub async fn copy_changes(self: Arc<Self>, also_refused: bool) -> Result<()> {
         let (mut done, mut states) = (HashSet::new(), HashMap::new());
         loop {
             let (tasks, skipped) = (self.clone(), done.clone());
             // The user can make a project private at any time, so each task looks again.
-            let Some(next) = waiting(move || tasks.next_to_copy(&skipped)).await? else { return Ok(()) };
+            let Some(next) = waiting(move || tasks.next_to_copy(&skipped, also_refused)).await? else { return Ok(()) };
             done.insert(next.id.clone());
             let result = self.send(&next, &mut states).await;
             // Linear is not there or wants a pause, and the next task would find the same.
@@ -164,7 +173,7 @@ impl Tasks {
         }
     }
 
-    fn next_to_copy(&self, skipped: &HashSet<String>) -> Result<Option<Waiting>> {
+    fn next_to_copy(&self, skipped: &HashSet<String>, also_refused: bool) -> Result<Option<Waiting>> {
         // It sees no private project, so the links of the task name nothing from there.
         let reader = self.agent(None)?;
         self.work.change(&TASKS, |change| {
@@ -178,7 +187,7 @@ impl Tasks {
                 }
                 let next = unsent(change, &reader, &links, &link.project)?
                     .into_iter()
-                    .find(|task| !task.is_later && !skipped.contains(&task.id));
+                    .find(|task| (also_refused || !task.is_later) && !skipped.contains(&task.id));
                 let Some(Unsent { id, version, .. }) = next else { continue };
                 // The ID is here before Linear hears of it, so a lost answer makes no second issue.
                 let add = "INSERT OR IGNORE INTO task_linear (id, version, issue, imported) VALUES (?, 1, ?, 0)";
@@ -396,6 +405,11 @@ impl Tasks {
                             task.id
                         ],
                     )?
+                }
+                // Linear did not answer, so it said nothing about the task.
+                Err(error) if !error.is::<Declined>() => {
+                    let set = "UPDATE task_linear SET version = ?, tries = tries + 1 WHERE id = ?";
+                    change.execute(set, params![version, task.id])?
                 }
                 Err(error) => {
                     let pause = FIRST_PAUSE.saturating_mul(1_i32 << task.tries.min(10)).min(LONGEST_PAUSE);

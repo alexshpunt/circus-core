@@ -227,7 +227,7 @@ async fn a_task_gets_its_texts_from_an_earlier_tool_and_keeps_newer_ones() {
     assert!(circus.is_kept_here());
     circus.edit("SHO-2", json!({ "findings": "The key is lost" }));
     circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap();
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     circus.sent();
     let changed = circus.show("SHO-1")["changed"].clone();
 
@@ -252,7 +252,7 @@ async fn a_task_gets_its_texts_from_an_earlier_tool_and_keeps_newer_ones() {
     let log: Vec<_> = task["log"].as_array().unwrap().iter().map(|line| line["text"].clone()).collect();
     assert_eq!(log[..2], ["Paint it red", "Chose red"]);
     assert_eq!(circus.show("SHO-2")["findings"], "The key is lost");
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert!(circus.sent().is_empty(), "Linear has these texts already");
 }
 
@@ -300,13 +300,13 @@ async fn linear_gets_a_copy_only_when_the_user_wants_it_and_one_request_for_many
     let circus = Circus::start("linear-copy", &[issue(1, json!({})), issue(2, json!({}))]);
     circus.import().await;
     let number = circus.add("shop", "Paint the door").brief.number;
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert!(circus.sent().is_empty(), "the copy is off at first");
 
     assert!(circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap().copies);
     circus.edit(&number, json!({ "state": "The paint is here", "priority": "urgent" }));
     circus.edit(&number, json!({ "title": "Paint the red door", "blocked_by": ["SHO-1"] }));
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     let sent = circus.sent();
     // The link changed SHO-1 too, and nobody changed SHO-2.
     assert_eq!(sent.len(), 2);
@@ -322,10 +322,10 @@ async fn linear_gets_a_copy_only_when_the_user_wants_it_and_one_request_for_many
     assert_eq!(fields, ["description"], "only the text of SHO-1 is another one now");
     assert!(circus.show(&number)["linear"]["url"].is_string());
 
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert!(circus.sent().is_empty(), "nothing changed since then");
     circus.edit(&number, json!({ "priority": "low" }));
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     let sent = circus.sent();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["variables"]["id"], new["id"], "it changes the copy that is there");
@@ -344,10 +344,10 @@ async fn the_copy_waits_until_the_user_saw_what_it_sends() {
     assert_eq!((sends.new, sends.changed), (vec![format!("{number} Paint the door")], vec!["SHO-2 Task 2".to_owned()]));
     circus.add("shop", "Paint the wall");
     assert!(!on(Some(2)).await.unwrap().copies, "the user did not see the new task");
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert!(circus.sent().is_empty());
     assert!(on(Some(3)).await.unwrap().copies);
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert_eq!(circus.sent().len(), 3);
 }
 
@@ -357,7 +357,7 @@ async fn an_issue_that_linear_sends_to_github_gets_no_copy() {
     circus.import().await;
     circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap();
     circus.edit("SHO-1", json!({ "state": "The key is under the mat", "status": "backlog" }));
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert!(circus.sent().is_empty());
     assert!(circus.show("SHO-1")["linear"]["fault"].as_str().unwrap().contains("github"));
 }
@@ -371,7 +371,7 @@ async fn a_text_that_mentions_a_person_stays_as_it_is() {
     circus.import().await;
     circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap();
     circus.edit("SHO-1", json!({ "state": "Asked", "priority": "low" }));
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert_eq!(circus.sent()[0]["variables"]["fields"], json!({ "priority": 4 }));
     assert!(circus.show("SHO-1")["linear"]["fault"].as_str().unwrap().contains("mentions a person"));
 }
@@ -383,20 +383,20 @@ async fn the_copy_leaves_what_somebody_changed_in_linear() {
     circus.import().await;
     circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap();
     circus.edit("SHO-1", json!({ "findings": "The door is red" }));
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     let sent = circus.sent();
     let fields: Vec<_> = sent[0]["variables"]["fields"].as_object().unwrap().keys().collect();
     assert_eq!(fields, ["description"], "the status of Linear is more exact, and nobody changed it here");
 
     circus.in_linear("issue-1", &json!({ "title": "A title from the phone" }));
     circus.edit("SHO-1", json!({ "title": "A title of an agent", "priority": "urgent" }));
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     let sent = circus.sent();
     assert_eq!(sent[0]["variables"]["fields"], json!({ "priority": 1 }));
     let fault = circus.show("SHO-1")["linear"]["fault"].clone();
     assert!(fault.as_str().unwrap().contains("title"), "{fault}");
     circus.edit("SHO-1", json!({ "priority": "low" }));
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert_eq!(circus.sent()[0]["variables"]["fields"], json!({ "priority": 4 }), "the title stays newer");
 }
 
@@ -412,7 +412,7 @@ async fn a_task_of_an_inner_project_goes_to_the_nearest_project_in_linear() {
     circus.add("window", "Clean the glass");
     circus.add("safe", "Change the lock");
     circus.copy(json!({ "project": "shop", "copies": true, "to": "Till" })).await.unwrap();
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     let sent = circus.sent();
     assert_eq!(sent.len(), 1);
     assert!(sent[0].to_string().contains("Clean the glass"));
@@ -424,19 +424,19 @@ async fn a_task_says_why_linear_did_not_take_it_and_a_lost_answer_makes_no_secon
     let number = circus.add("shop", "Paint the door").brief.number;
     circus.copy(json!({ "project": "shop", "copies": true, "to": "Till" })).await.unwrap();
     circus.fail_with(Some("The title is too long"));
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert_eq!(circus.show(&number)["linear"]["fault"], "The title is too long");
     circus.sent();
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert!(circus.sent().is_empty(), "it does not try again at once");
 
     circus.fail_with(Some("lost"));
     circus.try_now();
-    circus.tasks.clone().copy_changes().await.unwrap_err();
+    circus.tasks.clone().copy_changes(false).await.unwrap_err();
     circus.fail_with(None);
     circus.try_now();
     circus.sent();
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert!(circus.sent().is_empty(), "the first try made the issue already, with the same texts");
     assert!(circus.show(&number)["linear"]["copied"].is_string());
     assert_eq!(circus.show(&number)["linear"]["fault"], Value::Null);
@@ -452,7 +452,7 @@ async fn linear_gets_nothing_of_a_private_project() {
     circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap();
     let secret = circus.add("diary", "A secret").brief.number;
     circus.edit("SHO-1", json!({ "state": "Open", "related": [secret] }));
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     let sent = circus.sent();
     assert_eq!(sent.len(), 1);
     assert!(!sent[0].to_string().contains("A secret"));
@@ -462,9 +462,61 @@ async fn linear_gets_nothing_of_a_private_project() {
     };
     set_private(true);
     circus.edit("SHO-1", json!({ "findings": "Private" }));
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     set_private(false);
-    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.tasks.clone().copy_changes(false).await.unwrap();
     assert!(circus.sent().is_empty(), "the copy stays off until the user turns it on again");
     assert!(!circus.copy(json!({ "project": "shop" })).await.unwrap().copies);
+}
+
+#[tokio::test]
+async fn linear_gets_the_changes_in_rounds_and_a_failed_round_loses_nothing() {
+    let circus = Circus::start("linear-rounds", &[]);
+    let round = || circus.tasks.clone().make_due_round();
+    let copy = |change: Value| circus.ask_for_copy(change);
+    let numbers = ["Paint the door", "Paint the wall"].map(|title| circus.add("shop", title).brief.number);
+    round().await.unwrap();
+    let state = copy(json!({ "project": "shop" })).await.unwrap();
+    assert_eq!((state.rounds.minutes.get(), state.rounds.ended), (30, None), "nobody uses Linear");
+
+    circus.copy(json!({ "project": "shop", "copies": true, "to": "Till" })).await.unwrap();
+    assert_eq!(copy(json!({ "project": "shop" })).await.unwrap().waits, 2);
+    round().await.unwrap();
+    assert_eq!(circus.sent().len(), 2);
+    circus.edit(&numbers[0], json!({ "priority": "low" }));
+    round().await.unwrap();
+    assert!(circus.sent().is_empty(), "the last round was a moment ago");
+
+    circus.fail_with(Some("lost"));
+    let failed = copy(json!({ "project": "shop", "now": true })).await.unwrap();
+    assert!(failed.rounds.fault.is_some());
+    assert_eq!((failed.waits, failed.refused), (1, Vec::new()), "the task has no fault");
+    assert_eq!(circus.show(&numbers[0])["linear"]["fault"], Value::Null);
+    circus.fail_with(None);
+    circus.edit(&numbers[1], json!({ "priority": "low" }));
+    circus.sent();
+    let done = copy(json!({ "project": "shop", "now": true, "minutes": 5 })).await.unwrap();
+    assert_eq!((done.waits, done.rounds.fault, done.rounds.minutes.get()), (0, None, 5));
+
+    circus.edit(&numbers[1], json!({ "priority": "high" }));
+    let work = rusqlite::Connection::open(circus.file("work.sqlite")).unwrap();
+    let ago = format!("{:.3}", Timestamp::now() - jiff::SignedDuration::from_mins(6));
+    work.execute("UPDATE task_linear_rounds SET ended = ?", [ago]).unwrap();
+    circus.sent();
+    round().await.unwrap();
+    assert_eq!(circus.sent().len(), 1, "the pause of five minutes is over");
+}
+
+#[tokio::test]
+async fn a_linear_project_names_the_project_that_has_its_tasks() {
+    let circus = Circus::start("linear-id", &[issue(1, json!({}))]);
+    let find = |project: &str| {
+        let filter: Filter = serde_json::from_value(json!({ "project": project })).unwrap();
+        circus.tasks.find(&circus.tasks.user().unwrap(), &filter)
+    };
+    assert!(find("till").is_err(), "its tasks are still there");
+    circus.import().await;
+    let found = find("till").unwrap();
+    assert!(found.kept_here && found.count == 1);
+    assert!(circus.add("till", "Paint the door").brief.number.starts_with("SHO"));
 }
