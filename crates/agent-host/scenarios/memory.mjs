@@ -63,7 +63,7 @@ export const memoryScenarios = {
 
   // MEMORY_MODEL names another decision model of `hc memory model`. Each message goes to its service.
   "memory: records come after a tool": async (talk) => {
-    const { host, agent, sessionId: session } = talk;
+    const { host, agent } = talk;
     await inProject(talk, "florist");
     const records = [
       ["Delivery van", "The delivery van of the shop is parked in bay 4711 behind the bakery"],
@@ -79,6 +79,11 @@ export const memoryScenarios = {
     if (!model) throw new Error("There is no decision model with a key or a login");
     await host.hc("memory", "model", model);
     await localModel(host);
+    if (agent === "codex") {
+      // Codex reads the trust for the hook when it starts, and the choice of the model gives it.
+      await talk.open();
+      await inProject(talk, "florist");
+    }
 
     // The hook of a project goes on to run beside the one of Circus.
     const ran = join(talk.folder, "own-hook.txt");
@@ -87,6 +92,7 @@ export const memoryScenarios = {
       const hook = { type: "command", command: `echo ran >> '${ran}'` };
       writeFileSync(join(talk.folder, ".claude/settings.json"), JSON.stringify({ hooks: { PostToolUse: [{ hooks: [hook] }] } }));
     }
+    const session = talk.sessionId;
     const before = host.last;
     // The search ends while the command runs.
     await allowed(talk, () =>

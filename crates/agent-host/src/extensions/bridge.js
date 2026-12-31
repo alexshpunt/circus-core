@@ -141,8 +141,10 @@ export default function (pi, limitsOf = createLimits({ folder: join(dirname(file
       else delete options.sections[section];
     }
   });
-  // Records of the memory that came later than their message. The host does not show them.
-  pi.on('tool_result', async ({ content }, ctx) => {
+  // Records of the memory that came later than their message. The host does not show them. The result of a call that another
+  // tool made goes to that tool and not to the agent.
+  pi.on('tool_result', async ({ content, parentToolCallId }, ctx) => {
+    if (parentToolCallId) return;
     const text = await laterRecords('pi', ctx.sessionManager.getSessionId());
     if (text) return { content: [...content, { type: 'text', text }] };
   });

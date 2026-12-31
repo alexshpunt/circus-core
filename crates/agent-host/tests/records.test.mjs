@@ -1,6 +1,6 @@
 // Pi and OpenCode ask the host for the records after each tool. tests/extensions.rs runs this.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,4 +46,18 @@ test("a host that is silent, gone or wrong changes nothing and does not hold the
     assert.equal(await laterRecords("pi", "s1", host), undefined, name);
     assert.ok(Date.now() - begin < 1000, name);
   }
+});
+
+test("Pi gives the records to the agent and not to a tool that made the call", async (t) => {
+  const host = await start(t, (request, response) => response.end('{"text":"The records"}'));
+  const names = ["bridge.js", "circus-context.js", "circus-limits.js", "circus-records.js"];
+  for (const name of names) copyFileSync(new URL(`../src/extensions/${name}`, import.meta.url), new URL(name, host));
+  writeFileSync(new URL("package.json", host), '{"type":"module"}');
+  const { default: bridge } = await import(new URL("bridge.js", host));
+  const listeners = new Map();
+  bridge({ registerCommand() {}, on: (name, listener) => listeners.set(name, listener), events: { emit() {}, on() {} }, appendEntry() {} });
+  const told = (event) => listeners.get("tool_result")(event, { sessionManager: { getSessionId: () => "s1" } });
+  const content = [{ type: "text", text: "ready" }];
+  assert.deepEqual(await told({ content }), { content: [...content, { type: "text", text: "The records" }] });
+  assert.equal(await told({ content, parentToolCallId: "t1" }), undefined);
 });
