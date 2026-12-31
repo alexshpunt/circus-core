@@ -168,7 +168,7 @@ export default function tasks(core: Core) {
       ...FIELDS,
       unlabel: { value: "LABEL", multiple: true, description: "Take a label away" },
       unlink: { value: "NUMBER", multiple: true, description: "Take all links to this task away" },
-      state: { value: "TEXT", description: "Where the work is now, for you after a compaction or for the next agent" },
+      state: { value: "TEXT", description: "Where the work is now, for you after a compaction or for the next agent. Facts only: the steps are in `hc todo`" },
       findings: { value: "TEXT", description: "What you learned that others need" },
       deviations: { value: "TEXT", description: "Where the work differs from the description, and why" },
       verification: { value: "TEXT", description: "How you checked the result" },

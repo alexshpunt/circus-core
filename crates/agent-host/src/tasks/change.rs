@@ -268,6 +268,13 @@ fn change_texts(change: &Change, task: &Head, edit: &Edit) -> Result<()> {
         let message = format!("The texts of {} changed after you read them. {again} with your new text", task.number);
         return Err(Refused { why: Why::Stale, message }.into());
     }
+    let is_open = !matches!(edit.status.unwrap_or(task.status), Status::Done | Status::Canceled);
+    if let Some(step) = edit.state.as_deref().filter(|_| is_open).and_then(first_step) {
+        let rule = "State holds only facts, and the steps are in `hc todo`, where the user sees them";
+        let way = "Add them to your task with `hc todo add \"STEP\" \"STEP\"`, and mark the finished ones with `hc todo done N`";
+        let list = "Then write State without them. A list of things to clean up starts with `- ` and has no box";
+        return Err(Refused::wrong(format!("State has a step: “{step}”. {rule}. {way}. {list}")));
+    }
     for (name, text) in edit.texts() {
         let text = text.trim();
         let old: String =
@@ -286,8 +293,39 @@ fn change_texts(change: &Change, task: &Head, edit: &Edit) -> Result<()> {
     renew_texts(change, &task.id)
 }
 
+/// The first line with a box to tick, such as `- [ ] Build`.
+fn first_step(text: &str) -> Option<&str> {
+    let is_step = |line: &&str| {
+        let line = line.trim_start_matches(|sign: char| sign.is_ascii_digit() || "-*+.) \t".contains(sign));
+        ["[ ]", "[x]", "[X]"].iter().any(|sign| {
+            line.strip_prefix(sign).is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+        })
+    };
+    text.lines().map(str::trim).find(is_step)
+}
+
 pub(super) fn renew_texts(change: &Change, id: &str) -> Result<()> {
     let renew = "UPDATE tasks SET texts = max(texts + 1, CAST(unixepoch('subsec') * 1000000 AS INTEGER)) WHERE id = ?";
     change.execute(renew, [id])?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_line_with_a_box_to_tick_is_a_step() {
+        for step in ["[ ] Build", "[x] Build", "- [ ] Build", "  * [X] Build", "2. [x] Build", "[ ]"] {
+            assert_eq!(first_step(&format!("Current: tests\n{step}\nMore")), Some(step.trim()));
+        }
+        for fact in [
+            "- /tmp/build on the server",
+            "[x](https://example.com) is the page",
+            "The list has [ ] in it",
+            "[docs] Build",
+        ] {
+            assert_eq!(first_step(fact), None, "{fact}");
+        }
+    }
 }
