@@ -28,6 +28,8 @@ const server = spawn(
     ...["--model", model, "--embeddings", "--pooling", "last", "--host", "127.0.0.1", "--port", port, "--api-key", key],
     ...["--ctx-size", TOKENS, "--batch-size", TOKENS, "--ubatch-size", TOKENS, "--parallel", 1, "--threads", THREADS],
     ...["--gpu-layers", 0, "--no-webui"],
+    // Half of the start: a first load that only looks if the model fits, a run without a text, and the template of a chat.
+    ...["--fit", "off", "--no-warmup", "--no-jinja", "--chat-template", "chatml"],
   ].map(String),
   { stdio: ["ignore", "ignore", "pipe"], windowsHide: true },
 );
