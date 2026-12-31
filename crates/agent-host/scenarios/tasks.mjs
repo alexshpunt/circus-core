@@ -13,9 +13,9 @@ const QUESTION = "Which color does the door of the shop get? One word.";
 export const taskScenarios = {
   "tasks: the message after a compaction brings the task": async (talk) => {
     await takeTask(talk);
-    // Pi does not compact a short conversation.
+    // Pi never compacts the last 20 000 tokens, so one long message is not enough.
     const long = Array.from({ length: 8 }, (_, part) => numbers(part + 1)).join("\n");
-    if (talk.profile.compactsOnlyLong) await talk.turn(`Do nothing with these numbers. Reply only: ok\n${long}`);
+    for (let time = 0; talk.profile.compactsOnlyLong && time < 2; time++) await talk.turn(`Do nothing with these numbers. Reply only: ok\n${long}`);
     const before = talk.host.last;
     await talk.turn("/compact");
     await talk.update("compaction_update", before, ({ status }) => status === "completed");
