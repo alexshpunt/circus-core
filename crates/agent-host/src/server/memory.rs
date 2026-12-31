@@ -329,7 +329,8 @@ impl Shared {
         meaning: Option<&Meaning>,
         limit: usize,
     ) -> Result<Vec<Record>> {
-        let reader = Reader { caller: Caller::Agent(chat.clone()), ..self.chats.reader(None)? };
+        let mut reader = self.chats.reader(None)?;
+        reader.caller = Caller::Agent(chat.clone());
         self.memory.candidates(message, meaning, self.rights(&reader).reads, limit)
     }
 

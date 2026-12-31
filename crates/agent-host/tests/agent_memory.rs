@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::{collections::HashSet, net::SocketAddr, sync::Arc};
+use std::{collections::HashSet, fs, net::SocketAddr, sync::Arc, time::Duration};
 
 use agent_host::{
     agents::Protocol,
@@ -20,11 +20,31 @@ use agent_host::{
     work::{Topic, Work},
 };
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
+use tokio::{
+    net::TcpListener,
+    time::{sleep, timeout},
+};
 
-use common::{ask, hosts::Hosts};
+use common::{ask, exchange, hosts::Hosts, records, update};
 
 const TOPICS: &[Topic] = &[MEMORY];
+/// Stands for the models: an animal has another meaning than the rest, and all records about the shop help with a message.
+const MODELS: &str = "
+    export default (core: any) => {
+      const until = (signal: AbortSignal) =>
+        new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+      core.answer('try', ({ model }) => { if (model !== 'good') throw new Error('no such model'); });
+      core.answer('models', () => ({ models: [] }));
+      core.answer('prepare', () => {});
+      core.answer('meanings', ({ texts }) => ({ vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) }));
+      core.answer('judge', ({ message, reply, records }, signal) => {
+        if (message.includes('slow')) return until(signal);
+        if (message.includes('broken')) throw new Error('the service is down');
+        const wanted = message.includes('animal') ? /cat/ : message.includes('reply') ? new RegExp(reply) : /shop/;
+        return { records: records.filter(({ summary }) => wanted.test(summary)).map(({ id }) => id) };
+      });
+    };";
+const PATIENCE: Duration = Duration::from_secs(20);
 
 /// A core with these projects, and an agent that can move between them:
 /// ```text
@@ -41,6 +61,7 @@ struct Core {
     settings: Arc<SettingsFile>,
     store: Arc<Store>,
     list: Arc<List>,
+    journal: Arc<Journal>,
     address: SocketAddr,
     own: String,
     terminal: String,
@@ -57,7 +78,6 @@ impl Core {
         let list = Arc::new(List::new(folder.join("list.sqlite")));
         let journal = Arc::new(Journal::create(&folder.join("journal")).unwrap());
         let work = Arc::new(Work::new(folder.join("work.sqlite"), TOPICS, journal.clone()));
-        let agents = vec![hosts.agent()];
         let schema = Arc::new(Schema::pinned());
         let host = Host::new(agents, Extensions::default(), journal, schema, store.clone(), settings.clone());
         let host = Arc::new(host);
@@ -73,8 +93,16 @@ impl Core {
         let wanted = json!({ "folder": folder, "agent": "fake" }).to_string();
         let chat: Value = serde_json::from_str(&ask(address, "POST", "/helpers", &wanted).await).unwrap();
         let text = |name: &str| chat[name].as_str().unwrap().to_owned();
-        let core =
-            Self { _hosts: hosts, settings, store, list, address, own: text("session"), terminal: text("terminal") };
+        let core = Self {
+            _hosts: hosts,
+            settings,
+            store,
+            list,
+            journal,
+            address,
+            own: text("session"),
+            terminal: text("terminal"),
+        };
         for (project, parent, fields) in [
             ("shop", None, json!({})),
             ("web", Some("shop"), json!({})),
@@ -129,6 +157,45 @@ impl Core {
 
     async fn find(&self, words: &[&str]) -> Vec<String> {
         names(&self.post("search", json!({ "words": words })).await.unwrap()["records"])
+    }
+
+    async fn choose(&self, model: Option<&str>) -> String {
+        exchange(self.address, "POST", "/memory/model", "", &json!({ "model": model }).to_string()).await
+    }
+
+    async fn send(&self, method: &str, id: Option<&str>, more: Value) {
+        let mut message = json!({ "jsonrpc": "2.0", "method": method, "params": { "sessionId": self.own } });
+        message["params"].as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        if let Some(id) = id {
+            message["id"] = json!(id);
+        }
+        ask(self.address, "POST", "/agents/fake/messages", &message.to_string()).await;
+    }
+
+    async fn say(&self, text: &str) {
+        self.send("session/prompt", Some(text), json!({ "prompt": [{ "type": "text", "text": text }] })).await;
+    }
+
+    /// What the agent got, once it has this many messages.
+    async fn prompts(&self, count: usize) -> Vec<String> {
+        let read = || {
+            let native = records(&self.journal).into_iter().map(|mut record| record["native"].take());
+            let prompts = native.filter(|native| native["type"] == "prompt" || native["type"] == "steer");
+            prompts.filter_map(|native| native["message"].as_str().map(str::to_owned)).collect::<Vec<_>>()
+        };
+        let all = async {
+            while read().len() < count {
+                sleep(Duration::from_millis(50)).await;
+            }
+        };
+        timeout(PATIENCE, all).await.unwrap_or_else(|_| panic!("the agent got only {:?}", read()));
+        read()
+    }
+
+    /// What the chat shows about the records of its messages.
+    fn recalls(&self) -> Vec<Value> {
+        let of = Conversation { agent: "fake", session: &self.own };
+        self.store.entries(of, "memory_recall").unwrap().into_iter().map(|entry| entry["data"].clone()).collect()
     }
 
     async fn stop(&self) {
@@ -414,5 +481,75 @@ async fn the_user_sees_all_records_and_changes_each_of_them() {
     assert_eq!((&steps[0]["what"], &steps[0]["by"]), (&json!("deleted"), &Value::Null));
     assert_eq!(steps[0]["version"], deleted["version"]);
     assert_eq!(steps[1]["by"]["session"], core.own.as_str());
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does_not_see_them() {
+    let core = Core::start("memory-recall").await;
+    let summary = |text: &str| json!({ "summary": text });
+    core.go(Some("diary"));
+    core.add("Secret", summary("The shop has a secret")).await;
+    core.go(Some("shop"));
+    core.add("Opening", summary("The shop opens at nine")).await;
+    core.add("Tea", summary("Tea at the shop is free")).await;
+    core.add("Pets", summary("Ada has a cat")).await;
+    core.say("When does the shop open?").await;
+    assert_eq!(core.prompts(1).await, ["When does the shop open?"], "the user chose no model");
+    assert_eq!(core.recalls(), [] as [Value; 0]);
+
+    assert!(core.choose(Some("bad")).await.contains(" 400 "), "a model that does not answer");
+    assert_eq!(core.settings.get().memory_model, None);
+    assert!(core.choose(Some("good")).await.contains(" 204 "));
+    core.say("Tell me when the shop opens").await;
+    let got = core.prompts(2).await.remove(1);
+    assert!(got.starts_with("Tell me when the shop opens\n\n<hc from=\"Memory\">"), "{got}");
+    assert!(got.contains("The shop opens at nine") && got.contains("Tea at the shop is free"), "{got}");
+    assert!(!got.contains("secret") && !got.contains("cat"), "{got}");
+    let found = core.recalls().remove(0)["records"].clone();
+    assert_eq!(names(&found).into_iter().collect::<HashSet<_>>(), ["Opening", "Tea"].map(str::to_owned).into());
+
+    // No word of the record is in the message, and the vectors come a moment after the choice of the model.
+    let mut count = 2;
+    let has_meaning = async {
+        loop {
+            count += 1;
+            core.say(&format!("Which animals are here? {count}")).await;
+            if core.prompts(count).await.pop().unwrap().contains("Ada has a cat") {
+                break;
+            }
+        }
+    };
+    timeout(PATIENCE, has_meaning).await.expect("the search by meaning finds nothing");
+
+    core.say("/help").await;
+    assert_eq!(core.prompts(count + 1).await.pop().unwrap(), "/help");
+    let shown: Vec<_> = records(&core.journal)
+        .into_iter()
+        .filter(|record| update(record)["sessionUpdate"] == "user_message")
+        .map(|record| record["message"].to_string())
+        .collect();
+    assert!(shown.iter().any(|message| message.contains("Tell me when the shop opens")));
+    assert!(!shown.iter().any(|message| message.contains("The shop opens at nine")), "{shown:?}");
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_message_reaches_the_agent_in_its_turn_also_when_the_search_fails_or_the_user_stops_it() {
+    let core = Core::start("memory-recall-fails").await;
+    core.add("Opening", json!({ "summary": "The shop opens at nine" })).await;
+    core.choose(Some("good")).await;
+
+    core.say("The broken shop").await;
+    assert_eq!(core.prompts(1).await, ["The broken shop"]);
+    assert_eq!(core.recalls(), [json!({ "failed": "the service is down" })]);
+
+    core.say("The slow shop").await;
+    core.say("The next shop").await;
+    core.send("session/cancel", None, json!({})).await;
+    core.say("The last shop").await;
+    let got = core.prompts(3).await;
+    assert_eq!(got[1], "The slow shop");
+    assert!(got.last().unwrap().starts_with("The last shop\n\n<hc from=\"Memory\">"), "{got:?}");
     core.stop().await;
 }
