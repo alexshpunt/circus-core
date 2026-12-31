@@ -21,7 +21,7 @@ use told::Told;
 
 use crate::{
     list::Chat,
-    server::files::from_home,
+    server::from_home,
     waiting::waiting,
     work::{New, Topic, Work},
 };

@@ -8,7 +8,7 @@ pub mod commands;
 mod deleting;
 mod done;
 mod entries;
-pub(crate) mod files;
+mod files;
 mod helpers;
 pub mod history;
 mod installs;
@@ -52,6 +52,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::{net::TcpListener, sync::Mutex, task::spawn_blocking};
 use uuid::Uuid;
+
+pub(crate) use files::from_home;
 
 use crate::{
     agents::AgentSpec,
