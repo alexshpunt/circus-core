@@ -3,7 +3,7 @@
 
 use anyhow::Result;
 use jiff::{Timestamp, ToSpan};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 use super::store::{Conversation, Store};
@@ -37,7 +37,8 @@ impl Store {
     /// best one first. Returns whether there is a new version.
     pub fn keep_prompt(&self, of: Conversation, prompt: &Prompt, times: &[Timestamp]) -> Result<bool> {
         let mut database = self.database();
-        let write = database.transaction()?;
+        // It reads first. With a later lock, a write of another connection in between would make this one fail at once.
+        let write = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let last = last_version(&write, of)?;
         if let Some(PromptVersion { prompt: last, .. }) = &last
             && prompt.missing.len() >= last.missing.len()
@@ -105,6 +106,8 @@ fn version(time: &str, prompt: &str) -> Result<PromptVersion> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use serde_json::json;
     use tempfile::TempDir;
 
@@ -133,6 +136,31 @@ mod tests {
 
     fn count(store: &Store) -> i64 {
         store.database().query_row("SELECT count(*) FROM prompts", [], |row| row.get(0)).unwrap()
+    }
+
+    thread_local! {
+        /// The connection that writes at this moment.
+        static OTHER: RefCell<Option<Connection>> = const { RefCell::new(None) };
+    }
+
+    #[test]
+    fn a_version_waits_for_the_write_of_another_connection() {
+        let (folder, store) = open();
+        store.keep_prompt(ONE, &prompt("a", "Monday"), &at(10)).unwrap();
+        let other = Connection::open(folder.path().join("history.sqlite")).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE; INSERT INTO prompts (hash, prompt) VALUES ('other', '{}')").unwrap();
+        OTHER.set(Some(other));
+        // SQLite calls it when the store meets the lock, so the other write ends exactly then.
+        let finish = |_| {
+            if let Some(other) = OTHER.take() {
+                other.execute_batch("COMMIT").unwrap();
+            }
+            true
+        };
+        store.database().busy_handler(Some(finish)).unwrap();
+        assert!(store.keep_prompt(ONE, &prompt("b", "Monday"), &at(20)).unwrap());
+        assert_eq!(store.prompt_versions(ONE).unwrap().len(), 2);
+        assert!(OTHER.take().is_none(), "the store did not meet the lock");
     }
 
     #[test]
