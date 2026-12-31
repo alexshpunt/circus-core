@@ -229,6 +229,14 @@ impl Keepers {
         Ok(known.collect())
     }
 
+    /// Whether the agent of the session has a process. One that the core starts again now has one soon.
+    pub async fn is_awake(&self, session: &str) -> Result<bool> {
+        let Ok(Start { terminal: Some(terminal), label, .. }) = self.files(session).start() else {
+            return Ok(false);
+        };
+        Ok(!self.core.has_ended(&terminal, &label).await?)
+    }
+
     /// The stops of the helper are for its owner again.
     pub async fn give_back(&self, session: &str) -> Result<()> {
         let terminal = self.files(session).start()?.terminal.context("the helper has no terminal")?;
