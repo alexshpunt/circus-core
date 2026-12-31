@@ -11,8 +11,11 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::{CLOWNS, Clowns, working_in};
-use crate::asides::{self, prompt_of};
+use super::{CLOWNS, Clowns, FOLLOWS, working_in};
+use crate::{
+    asides::{self, prompt_of},
+    list::Chat,
+};
 
 /// `began` is the mark of the instructions that the agent itself has for the conversation, and `told` the mark of the
 /// last ones that came with a message.
@@ -26,7 +29,11 @@ pub(super) const TABLE: &str = "CREATE TABLE clown_instructions (
 
 /// The messages that the agent did not answer yet, by the agent and the ID of the request.
 #[derive(Default)]
-pub(super) struct Told(Mutex<HashMap<(String, String), Sent>>);
+pub(super) struct Told {
+    sent: Mutex<HashMap<(String, String), Sent>>,
+    /// The sessions whose message with the conversation so far has no answer yet. A message can have instructions too.
+    histories: Mutex<HashMap<(String, String), String>>,
+}
 
 enum Sent {
     /// It opens a new session.
@@ -42,18 +49,34 @@ pub struct Opening {
     source: Option<String>,
     /// The mark of the instructions that the agent takes.
     began: Option<String>,
+    /// The former chats of the clown whose conversation the session needs.
+    follows: Vec<Chat>,
 }
 
 impl Opening {
     /// `params` are the ones of the request that opens the session.
     pub fn new(params: &Value, instructions: Option<&str>) -> Self {
-        Self { source: params["sessionId"].as_str().map(str::to_owned), began: instructions.map(mark) }
+        // A wrong list counts as none: the session opens without the past.
+        let follows = serde_json::from_value(params["_meta"][FOLLOWS].clone()).unwrap_or_default();
+        Self { source: params["sessionId"].as_str().map(str::to_owned), began: instructions.map(mark), follows }
     }
 }
 
 impl Told {
     fn sent(&self) -> MutexGuard<'_, HashMap<(String, String), Sent>> {
-        self.0.lock().expect("no code panics while it holds the messages")
+        self.sent.lock().expect("no code panics while it holds the messages")
+    }
+
+    fn histories(&self) -> MutexGuard<'_, HashMap<(String, String), String>> {
+        self.histories.lock().expect("no code panics while it holds the messages")
+    }
+
+    pub(super) fn has_history(&self, agent: &str, session: &str) -> bool {
+        self.histories().iter().any(|((by, _), of)| by == agent && of == session)
+    }
+
+    pub(super) fn send_history(&self, request: (String, String), session: String) {
+        self.histories().insert(request, session);
     }
 }
 
@@ -64,7 +87,7 @@ impl Clowns {
     }
 
     /// The agent has this session with these instructions now.
-    pub fn opened(&self, agent: &str, session: &str, Opening { source, began }: &Opening) -> Result<()> {
+    pub fn opened(&self, agent: &str, session: &str, Opening { source, began, follows }: &Opening) -> Result<()> {
         self.work.change(&CLOWNS, |change| {
             if let Some(source) = source {
                 change.execute(
@@ -72,6 +95,18 @@ impl Clowns {
                      SELECT agent, ?2, began, told FROM clown_instructions WHERE agent = ?1 AND session = ?3
                      ON CONFLICT DO NOTHING",
                     params![agent, session, source],
+                )?;
+                change.execute(
+                    "INSERT INTO clown_follows (agent, session, follows)
+                     SELECT agent, ?2, follows FROM clown_follows WHERE agent = ?1 AND session = ?3
+                     ON CONFLICT DO NOTHING",
+                    params![agent, session, source],
+                )?;
+            }
+            if !follows.is_empty() {
+                change.execute(
+                    "INSERT OR REPLACE INTO clown_follows (agent, session, follows) VALUES (?, ?, ?)",
+                    params![agent, session, serde_json::to_string(follows)?],
                 )?;
             }
             if began.is_some() {
@@ -116,7 +151,12 @@ impl Clowns {
         if message.get("method").is_some() {
             return Ok(());
         }
-        let sent = self.told.sent().remove(&(agent.to_owned(), message["id"].to_string()));
+        let request = (agent.to_owned(), message["id"].to_string());
+        let history = self.told.histories().remove(&request);
+        if let Some(session) = history.filter(|_| message.get("error").is_none()) {
+            self.forget_follows(agent, &session)?;
+        }
+        let sent = self.told.sent().remove(&request);
         let Some(sent) = sent.filter(|_| message.get("error").is_none()) else {
             return Ok(());
         };
@@ -147,10 +187,16 @@ impl Clowns {
         })
     }
 
+    /// The process of the session is gone, and it answers nothing any more.
+    pub fn ended(&self, agent: &str, session: &str) {
+        self.told.histories().retain(|(by, _), of| by != agent || of != session);
+    }
+
     /// Nobody writes into this session any more.
     pub fn forget_session(&self, agent: &str, session: &str) -> Result<()> {
         self.work.change(&CLOWNS, |change| {
             change.execute("DELETE FROM clown_instructions WHERE agent = ? AND session = ?", [agent, session])?;
+            change.execute("DELETE FROM clown_follows WHERE agent = ? AND session = ?", [agent, session])?;
             Ok(())
         })
     }

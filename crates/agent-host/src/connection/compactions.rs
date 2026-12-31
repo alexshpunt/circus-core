@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::Connection;
 use crate::{
     asides::{TASK, prompt_of},
+    clowns::UNKNOWN_SIZE,
     convert::LETTER,
     keeper::{Letter, Typed},
     list::Chat,
@@ -133,7 +134,8 @@ impl Connection {
         }
     }
 
-    /// Adds what the agent has to know again after a compaction, and what is new for a clown.
+    /// Adds what the agent has to know again after a compaction, and what is new for a clown, also the conversation that
+    /// a former agent of it had.
     pub(super) fn remind(&self, message: &mut Value) {
         let Some(session) = message["params"]["sessionId"].as_str().map(str::to_owned) else {
             return;
@@ -141,6 +143,13 @@ impl Connection {
         let is_after_compaction = prompt_of(message).is_some() && self.compactions.take_for(&session, &message["id"]);
         if is_after_compaction {
             self.look_for_lost_instructions(&session);
+        }
+        if let Some(clowns) = &self.agent.clowns {
+            let remembered = |model: &str| clowns.context_size(&self.agent.id, model).ok().flatten();
+            let size = self.sizes.of(&session, remembered).unwrap_or(UNKNOWN_SIZE);
+            if let Err(error) = clowns.add_history(&self.agent.id, message, &self.store, size) {
+                self.log.note(format!("A clown does not get its conversation: {error:#}"));
+            }
         }
         if let Some(clowns) = &self.agent.clowns
             && let Err(error) = clowns.add_news(&self.agent.id, message)

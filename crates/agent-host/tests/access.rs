@@ -12,7 +12,7 @@ use agent_host::{
     keeper::Keepers,
     list::{
         Access::{self, Open, Private, Unknown},
-        CLOWNS, Caller, Chat, Folder as ListFolder, List, View,
+        CLOWNS, Caller, Chat, ClownChat, Folder as ListFolder, List, Reads, View,
     },
     schema::Schema,
     server::Host,
@@ -110,7 +110,9 @@ fn agent(session: &str) -> Caller {
 fn each_caller_reads_only_what_it_may() {
     let core = Core::new("callers");
     let homes = [("clown", CLOWNS), ("clown-in-secret", "secret")];
-    let view = core.view().with_homes(homes.map(|(session, home)| (chat(session), home.to_owned())).into());
+    let view = core.view().with_homes(
+        homes.map(|(session, home)| ClownChat { chat: chat(session), project: home.to_owned(), present: None }).into(),
+    );
     let usual = ["shop", "web", "other"].as_slice();
     let all = ["shop", "secret", "plans", "deep", "web", "other"].as_slice();
     let but_deep = ["shop", "secret", "plans", "web", "other"].as_slice();
@@ -290,4 +292,13 @@ async fn the_core_knows_an_agent_by_its_terminal_and_a_helper_by_its_owner() {
     assert_eq!(view.project(&caller(&helper), "secret"), Private);
     assert_eq!(view.chat(&agent("in-other"), &named(&helper)), Open);
     ask(address, "POST", "/agents/fake/stop", "").await;
+}
+
+#[test]
+fn a_clown_reads_its_former_chats_as_its_own_one() {
+    let core = Core::new("former");
+    let of = |session: &str, present| ClownChat { chat: chat(session), project: CLOWNS.to_owned(), present };
+    let view = core.view().with_homes(vec![of("now", None), of("before", Some(chat("now")))]);
+    assert!(view.lets_read(&agent("now"), &chat("before"), Reads::Own));
+    assert!(!view.lets_read(&agent("in-other"), &chat("before"), Reads::Own));
 }

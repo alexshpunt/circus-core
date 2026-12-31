@@ -40,6 +40,16 @@ pub struct Chat {
     pub session: String,
 }
 
+/// A chat of a clown, or of a run of its routines.
+#[derive(Clone, Debug)]
+pub struct ClownChat {
+    pub chat: Chat,
+    /// The row of the project of the clown, or [CLOWNS].
+    pub project: String,
+    /// For a former chat of the clown, its present one.
+    pub present: Option<Chat>,
+}
+
 /// Who wants to read something.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Caller {
@@ -80,6 +90,8 @@ pub struct View {
     owners: HashMap<Chat, Chat>,
     /// The projects of clowns.
     homes: HashMap<Chat, String>,
+    /// The present chat of the clown of each former one.
+    present: HashMap<Chat, Chat>,
 }
 
 struct Place {
@@ -150,7 +162,13 @@ impl List {
         // A helper that works again counts as it is now.
         let owners = closed.chain(helpers).collect();
         self.file.with(|database| {
-            let mut view = View { places: HashMap::new(), chats: HashMap::new(), owners, homes: HashMap::new() };
+            let mut view = View {
+                places: HashMap::new(),
+                chats: HashMap::new(),
+                owners,
+                homes: HashMap::new(),
+                present: HashMap::new(),
+            };
             let mut find = database.prepare_cached(PLACES)?;
             let mut rows = find.query([])?;
             while let Some(row) = rows.next()? {
@@ -164,7 +182,7 @@ impl List {
 impl View {
     /// `homes`: the chats of the clowns with the rows of their projects, or with [CLOWNS]. A chat of a clown in a project
     /// that has a row of its own is where this row is.
-    pub fn with_homes(mut self, homes: Vec<(Chat, String)>) -> Self {
+    pub fn with_homes(mut self, homes: Vec<ClownChat>) -> Self {
         let clowns = Place {
             parent: None,
             is_private: Some(false),
@@ -174,7 +192,12 @@ impl View {
             recall: None,
         };
         self.places.insert(CLOWNS.to_owned(), clowns);
-        self.homes = homes.into_iter().collect();
+        for ClownChat { chat, project, present } in homes {
+            if let Some(present) = present {
+                self.present.insert(chat.clone(), present);
+            }
+            self.homes.insert(chat, project);
+        }
         self
     }
 
@@ -208,7 +231,7 @@ impl View {
     pub fn lets_read(&self, caller: &Caller, chat: &Chat, reads: Reads) -> bool {
         let is_within = match (reads, caller) {
             (Reads::All, _) | (_, Caller::User) => true,
-            (_, Caller::Agent(own)) if own == chat => true,
+            (_, Caller::Agent(own)) if own == chat || self.present.get(chat) == Some(own) => true,
             (Reads::Project, Caller::Agent(own)) => self
                 .project_of(own)
                 .is_some_and(|(project, _)| self.way_to(chat).is_some_and(|way| way.contains(&project))),

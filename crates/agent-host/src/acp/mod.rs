@@ -35,7 +35,7 @@ use self::{
 use crate::{
     agent_process::{self, Started},
     agents::{AgentSpec, Program},
-    clowns::{self, CLOWN, Opening},
+    clowns::{self, CLOWN, FOLLOWS, Opening},
     codemode::Toolset,
     convert::{
         LETTER, folder_of, notice,
@@ -255,9 +255,11 @@ impl Shared {
         {
             message["params"]["additionalDirectories"] = json!([home]);
         }
-        // It is for the host.
+        // They are for the host.
+        let params = message["params"].clone();
         if let Some(meta) = message["params"]["_meta"].as_object_mut() {
             meta.remove(CLOWN);
+            meta.remove(FOLLOWS);
         }
         let takes_instructions = member.takes_instructions();
         if session.is_none()
@@ -265,7 +267,7 @@ impl Shared {
         {
             // A fork keeps the instructions of its source.
             let is_new = message["method"] == "session/new" && takes_instructions;
-            let opening = Opening::new(&message["params"], Some(clown).filter(|_| is_new));
+            let opening = Opening::new(&params, is_new.then_some(clown));
             clowns.opens(&self.agent.id, &message["id"], opening);
         }
         if takes_instructions && let Some(text) = self.switches.telling(clowns::NAME, clown).instructions() {

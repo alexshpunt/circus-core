@@ -20,7 +20,7 @@ pub use prompt::{Change, Missing, Prompt, PromptPart, Told};
 
 /// Pi counts a picture as this many characters too.
 const PICTURE_CHARACTERS: usize = 4800;
-const CHARACTERS_PER_TOKEN: f64 = 4.0;
+pub const CHARACTERS_PER_TOKEN: f64 = 4.0;
 const MAX_DETAIL: usize = 200;
 
 /// Where the host reads what an agent sent to the model.
