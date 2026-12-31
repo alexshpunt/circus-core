@@ -79,7 +79,8 @@ impl Clowns {
     pub fn context_size(&self, agent: &str, model: &str) -> Result<Option<u64>> {
         self.work.read(|database| {
             let find = "SELECT size FROM context_sizes WHERE agent = ? AND model = ?";
-            Ok(database.query_row(find, [agent, model], |row| row.get(0)).optional()?)
+            let size = database.query_row(find, [agent, model], |row| row.get::<_, i64>(0)).optional()?;
+            Ok(size.map(i64::unsigned_abs))
         })
     }
 
@@ -91,7 +92,7 @@ impl Clowns {
             change.execute(
                 "INSERT INTO context_sizes (agent, model, size) VALUES (?, ?, ?)
                  ON CONFLICT DO UPDATE SET size = excluded.size",
-                params![agent, model, size],
+                params![agent, model, size.cast_signed()],
             )?;
             Ok(())
         })
