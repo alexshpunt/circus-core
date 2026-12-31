@@ -816,12 +816,12 @@ Options:
 ## hc memory search
 
 ```text
-Find what agents and your user stored about a subject, in all projects that you can read. A record needs only one of the words, and the best ones come first
+Find what agents and your user stored about a subject, in the outermost project around your chat with all projects in it, and in the personal memory if it is open to you. A record needs only one of the words, and the best ones come first
 
 Usage: hc memory search [OPTIONS] <words...>
 
 Options:
-  --project <NAME>  Only this project
+  --project <NAME>  Only this project. It can be any project of `hc memory ls`
   --personal        Only the personal memory of your user
   --limit <N>       How many records to print (default: 10, at most 100)
   --json            JSON output even in a terminal
