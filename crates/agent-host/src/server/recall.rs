@@ -21,9 +21,10 @@ use tokio::{
 
 use super::memory::Shared;
 use crate::{
-    connection::{Asked, Recall},
+    connection::{Asked, Recall, Recalled},
     extensions::commands::Commands,
     history::Conversation,
+    later::Hooks,
     list::Chat,
     memory::{Meaning, Memory, Record},
     summaries::Settings,
@@ -33,8 +34,8 @@ use crate::{
 const EXTENSION: &str = "memory";
 /// The type of the entry in a chat that its agent got records, or why it got none.
 const ENTRY: &str = "memory_recall";
-/// The user waits for the answer meanwhile.
-const LIMIT: Duration = Duration::from_secs(5);
+/// The agent works meanwhile, and the records come after one of its tools.
+const LIMIT: Duration = Duration::from_secs(20);
 const CANDIDATES: usize = 100;
 /// The beginning of a long message tells what it is about, and the end of a long answer is the nearest to the message.
 const MAX_MESSAGE_CHARS: usize = 8000;
@@ -46,6 +47,7 @@ const TRY_AGAIN: Duration = Duration::from_secs(10 * 60);
 pub struct Recaller {
     commands: Arc<Commands>,
     memory: Memory,
+    hooks: Arc<Hooks>,
     /// The host starts the agents, and each agent has this.
     shared: OnceLock<Weak<Shared>>,
     /// Whether the local model is there and each record had its vector once.
@@ -75,22 +77,33 @@ impl Recall for Recaller {
         self.model().is_some()
     }
 
-    fn recall(&self, asked: Asked) -> BoxFuture<'_, Option<String>> {
+    fn recall(&self, asked: Asked) -> BoxFuture<'_, Option<Recalled>> {
         async move {
-            let chat = asked.chat.clone();
             let found = timeout(LIMIT, self.find(asked)).await;
             let found = found.unwrap_or_else(|_| bail_late());
-            let (text, entry) = match found {
-                Ok(records) if records.is_empty() => return None,
+            match found {
+                Ok(records) if records.is_empty() => None,
                 Ok(records) => {
                     let named =
                         records.iter().map(|record| json!({ "number": record.number, "name": record.content.name }));
-                    (Some(tell(&records)), json!({ "records": named.collect::<Vec<_>>() }))
+                    let entry = json!({ "records": named.collect::<Vec<_>>() });
+                    Some(Recalled { text: Some(tell(&records)), entry })
                 }
-                Err(error) => (None, json!({ "failed": format!("{error:#}") })),
-            };
-            self.note(chat, entry).await;
-            text
+                Err(error) => Some(Recalled { text: None, entry: json!({ "failed": format!("{error:#}") }) }),
+            }
+        }
+        .boxed()
+    }
+
+    fn note(&self, chat: Chat, entry: Value) -> BoxFuture<'_, ()> {
+        async move {
+            let Some(shared) = self.shared() else { return };
+            let kept = waiting(move || {
+                shared.host().keep_entry(Conversation { agent: &chat.agent, session: &chat.session }, ENTRY, &entry)
+            });
+            if let Err(error) = kept.await {
+                println!("A chat does not show the records that its agent got: {error:#}");
+            }
         }
         .boxed()
     }
@@ -118,10 +131,11 @@ fn end_of(text: &str, limit: usize) -> &str {
 }
 
 impl Recaller {
-    pub fn new(commands: Arc<Commands>, memory: Memory) -> Self {
+    pub fn new(commands: Arc<Commands>, memory: Memory, hooks: Arc<Hooks>) -> Self {
         Self {
             commands,
             memory,
+            hooks,
             shared: OnceLock::new(),
             knows_meanings: AtomicBool::new(false),
             changed: Notify::new(),
@@ -212,16 +226,6 @@ impl Recaller {
         Ok(vectors.iter().map(|vector| Meaning::new(vector)).collect())
     }
 
-    async fn note(&self, chat: Chat, data: Value) {
-        let Some(shared) = self.shared() else { return };
-        let kept = waiting(move || {
-            shared.host().keep_entry(Conversation { agent: &chat.agent, session: &chat.session }, ENTRY, &data)
-        });
-        if let Err(error) = kept.await {
-            println!("A chat does not show the records that its agent got: {error:#}");
-        }
-    }
-
     /// Gives each record its vector, while the user has a decision model. The first time, this brings the local model to
     /// the machine.
     pub async fn keep_meanings(self: Arc<Self>, mut settings: watch::Receiver<Settings>) {
@@ -246,6 +250,8 @@ impl Recaller {
 
     async fn add_meanings(&self) -> Result<()> {
         if !self.needs_meanings().await? {
+            let hooks = self.hooks.clone();
+            waiting(move || hooks.codex.remove()).await?;
             return Ok(());
         }
         let memory = self.memory.clone();

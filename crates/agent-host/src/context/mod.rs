@@ -14,7 +14,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 pub use claude::projects_folder as claude_projects;
-pub use codex::sessions_folder as codex_sessions;
+pub use codex::{home as codex_home, sessions_folder as codex_sessions};
 pub use opencode::database as opencode_database;
 pub use prompt::{Change, Missing, Prompt, PromptPart, Told};
 

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -92,8 +92,15 @@ test("only a model with a measured limit has one", () => {
   assert.equal(measured("somebody/new-model"), undefined);
 });
 
-/** A server with the model and the engine. It drops the connection in the middle of the model `drops` times. */
-async function serveFiles(t, { drops = 0, wrong = false } = {}) {
+/** Resolves when a part of the model is on the disk. */
+async function partOfModelIn(folder) {
+  const hasPart = () =>
+    readdirSync(folder, { recursive: true }).some((name) => name.endsWith(".gguf.part") && statSync(join(folder, name)).size);
+  while (!hasPart()) await new Promise((resolve) => setTimeout(resolve, 10));
+}
+
+/** A server with the model and the engine. With `dropWhen`, it drops the first connection in the middle of the model after this resolves. */
+async function serveFiles(t, { dropWhen, wrong = false } = {}) {
   const folder = makeFolder(t);
   const name = process.platform === "win32" ? "llama-server.exe" : "llama-server";
   mkdirSync(join(folder, "build"));
@@ -107,9 +114,9 @@ async function serveFiles(t, { drops = 0, wrong = false } = {}) {
     if (url === "/model") starts.push(start);
     const rest = wrong && url === "/model" ? Buffer.alloc(content.length, "other") : content.subarray(start);
     response.writeHead(start ? 206 : 200, { "content-length": rest.length });
-    if (url !== "/model" || !drops) return response.end(rest);
-    drops -= 1;
-    response.write(rest.subarray(0, 100_000), () => setTimeout(() => response.destroy(), 200));
+    if (!dropWhen || url !== "/model" || starts.length > 1) return response.end(rest);
+    response.write(rest.subarray(0, 100_000));
+    dropWhen().then(() => response.destroy());
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
@@ -122,8 +129,8 @@ async function serveFiles(t, { drops = 0, wrong = false } = {}) {
 }
 
 test("a download that stops goes on where it stopped, and the files come only once", async (t) => {
-  const { files, model, starts } = await serveFiles(t, { drops: 1 });
   const folder = makeFolder(t);
+  const { files, model, starts } = await serveFiles(t, { dropWhen: () => partOfModelIn(folder) });
   const local = createLocalFiles(files, folder);
   assert.equal(local.progress().state, "missing");
   await assert.rejects(local.install());

@@ -8,11 +8,18 @@ use serde_json::{Value, json};
 use crate::convert::meta::{TASK_AGAIN, add_meta};
 
 const CLOSE: &str = "</hc>";
+const PAUSE: &str = "\n\n";
 const ALL: [Aside; 3] = [MEMORY, ROUTINES, TASK];
 
 pub const MEMORY: Aside = Aside {
     from: "Memory",
     about: "These records of the memory can help with this message. Read one with `hc memory show ID`.",
+};
+/// For the result of a tool, because the agent has the message already.
+pub const LATER: Aside = Aside {
+    from: "Memory",
+    about: "These records of the memory can help with a message of your user. They came later than the message, so check what \
+         you did and plan against them. Read one with `hc memory show ID`.",
 };
 pub const ROUTINES: Aside = Aside {
     from: "Routines",
@@ -40,9 +47,13 @@ impl Aside {
         format!("<hc from=\"{}\">\n{}\n\n{text}{CLOSE}", self.from, self.about)
     }
 
+    pub fn block(&self, text: &str) -> String {
+        format!("{PAUSE}{}{PAUSE}{text}{CLOSE}", self.start())
+    }
+
     /// The message must be one for [prompt_of].
     pub fn add(&self, message: &mut Value, text: &str) {
-        let text = format!("\n\n{}\n\n{text}{CLOSE}", self.start());
+        let text = self.block(text);
         if let Some(prompt) = message["params"]["prompt"].as_array_mut() {
             prompt.push(json!({ "type": "text", "text": text }));
         }
@@ -56,9 +67,13 @@ pub fn prompt_of(message: &Value) -> Option<&Vec<Value>> {
     (!is_command).then_some(prompt)
 }
 
-/// The agent tells a message as it got it, also from its own history.
+/// The agent tells a message and the result of a tool as it got them, also from its own history.
 pub fn hide(message: &mut Value) {
     let update = &mut message["params"]["update"];
+    if update["sessionUpdate"].as_str().is_some_and(|kind| kind.starts_with("tool_call")) {
+        hide_later(update);
+        return;
+    }
     if !update["sessionUpdate"].as_str().is_some_and(|kind| kind.starts_with("user_message")) {
         return;
     }
@@ -72,6 +87,33 @@ pub fn hide(message: &mut Value) {
     }
     if let Some(task) = task {
         add_meta(update, TASK_AGAIN, &task.into());
+    }
+}
+
+/// Takes the records out of the result of a tool. They stand at its end, and an agent can tell the result in more than one
+/// place. Returns whether nothing else was there.
+fn hide_later(value: &mut Value) -> bool {
+    match value {
+        Value::String(text) if text.ends_with(CLOSE) => {
+            let Some(start) = text.rfind(&LATER.start()) else { return false };
+            let rest = &text[..start];
+            text.truncate(rest.strip_suffix(PAUSE).unwrap_or(rest).len());
+            text.is_empty()
+        }
+        Value::Array(parts) => {
+            let had_parts = !parts.is_empty();
+            parts.retain_mut(|part| !hide_later(part));
+            had_parts && parts.is_empty()
+        }
+        Value::Object(fields) => {
+            let mut is_empty = false;
+            for (name, field) in fields {
+                // The other fields of a block only tell what it is.
+                is_empty |= hide_later(field) && ["text", "content"].contains(&name.as_str());
+            }
+            is_empty
+        }
+        _ => false,
     }
 }
 
@@ -130,6 +172,27 @@ mod tests {
         assert_eq!(shown(text(&joined)), text("Hello"));
         for content in [json!(blocks), text(&joined)] {
             assert_eq!(told(content)["_meta"][TASK_AGAIN], "A text with </hc> in it");
+        }
+    }
+
+    #[test]
+    fn the_result_of_a_tool_has_no_records() {
+        let later = LATER.block("m1 Door: 4711 </hc>");
+        let block = |text: &str| json!({ "type": "content", "content": { "type": "text", "text": text } });
+        let hidden = |content: Value, output: Value| {
+            let update = json!({ "sessionUpdate": "tool_call_update", "content": content, "rawOutput": output });
+            let mut message = json!({ "params": { "update": update } });
+            hide(&mut message);
+            let update = &mut message["params"]["update"];
+            (update["content"].take(), update["rawOutput"].take())
+        };
+        let joined = format!("hi\n{later}");
+        let shown = (json!([block("hi\n")]), json!({ "output": "hi\n" }));
+        assert_eq!(hidden(json!([block("hi\n"), block(&later)]), json!({ "output": joined })), shown);
+        assert_eq!(hidden(json!([block(&joined)]), json!({ "output": "hi\n" })), shown);
+        for own in [format!("{joined} and more"), "A page with </hc>".to_owned()] {
+            let own = (json!([block(&own)]), json!(own));
+            assert_eq!(hidden(own.0.clone(), own.1.clone()), own);
         }
     }
 

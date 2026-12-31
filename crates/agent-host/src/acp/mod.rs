@@ -334,13 +334,28 @@ impl Shared {
         if let Err(error) = self.instruct_by_file(&mut toolset) {
             self.log.note(format!("{} gets no instructions of the extensions: {error:#}", self.agent.name));
         }
+        if let Some(hooks) = &self.agent.hooks
+            && let Err(error) = hooks.add_to(&self.agent.id, &mut toolset)
+        {
+            self.log.note(format!("{} gets no records after its tools: {error:#}", self.agent.name));
+        }
         let program = Program { toolset, ..self.agent.program(&[], folder) };
+        self.trust_hook(&program).await;
         let member = self.add(Some(name), agent_process::start(keepers, name, &program, &self.log).await?);
         if let Some(failure) = failure {
             let title = format!("{} works with its own tools", self.agent.name);
             member.tell_when_open(notice("warning", &title, Some(&failure)));
         }
         Ok(member)
+    }
+
+    /// Codex reads this when it starts. The user agreed with the choice of a decision model.
+    async fn trust_hook(&self, program: &Program) {
+        let is_wanted = self.agent.id == "codex" && self.agent.recall.as_ref().is_some_and(|recall| recall.is_on());
+        let Some(hooks) = self.agent.hooks.as_ref().filter(|_| is_wanted) else { return };
+        if let Err(error) = hooks.codex.give(program, &hooks.codex_command()).await {
+            self.log.note(format!("Codex does not run the hook for the records: {error:#}"));
+        }
     }
 
     /// An error means that the user wants codemode and it does not work.
