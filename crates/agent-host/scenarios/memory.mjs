@@ -83,7 +83,8 @@ export const memoryScenarios = {
     includes(talk.lastAnswer(before), "Kowalski");
     const notes = await host.json("GET", `/entries?${new URLSearchParams({ agent, session, type: "memory_recall" })}`);
     equal(JSON.stringify(notes.map(({ data }) => data.records?.map(({ name }) => name) ?? data)), '[["Delivery van"]]');
-    const shown = host.lines.filter((line) => line.seq > before && updateOf(line)?.sessionUpdate === "user_message");
+    const shown = host.lines.filter((line) => line.seq > before && updateOf(line)?.sessionUpdate?.startsWith("user_message"));
+    includes(JSON.stringify(shown), "parked?");
     equal(JSON.stringify(shown).includes("Kowalski"), false);
     await host.hc("memory", "model", "none");
   },
