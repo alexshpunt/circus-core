@@ -233,11 +233,10 @@ impl Tasks {
 
     /// Makes a milestone for each name that has none: an older host or a move of a project leaves such names.
     pub(super) fn adopt_milestones(&self) -> Result<()> {
-        let is_missing = |database: &Connection| Ok(!missing(database, &self.user()?)?.is_empty());
-        if !self.work.read(is_missing)? {
+        let reader = self.user()?;
+        if self.work.read(|database| Ok(missing(database, &reader)?.is_empty()))? {
             return Ok(());
         }
-        let reader = self.user()?;
         self.work.change(&TASKS, |change| {
             for (project, name) in missing(change, &reader)? {
                 // An earlier one of them can be for this name too.
