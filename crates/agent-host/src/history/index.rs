@@ -3,7 +3,7 @@
 //! everything that is not in the index yet. So the hits are the same with and without it.
 
 use std::{
-    collections::{BTreeSet, HashSet},
+    collections::BTreeSet,
     sync::{Arc, Weak},
     thread,
     time::{Duration, Instant},
@@ -18,11 +18,13 @@ use super::{
 };
 
 /// Each message and each call has a row in `searchable`. The triggers keep the rows right, so a host that does not know the
-/// index does it too: what changes leaves the index and waits for the next step of [`Store::index_waiting`].
+/// index does it too: a text that changes gets a new row, which waits for the next step of [`Store::index_waiting`].
+/// The number of a row that goes is in `forgotten_words` until the index removes its words. That takes too long for the
+/// change of a chat, and the search does not find a row that is not there. No number comes twice.
 /// A change of [`searched_text`] or [`fold`] must give the tables new names, or the search misses old texts.
 const TABLES: &str = "
     CREATE TABLE searchable (
-        id INTEGER PRIMARY KEY,
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
         agent TEXT NOT NULL,
         session TEXT NOT NULL,
         key TEXT NOT NULL,
@@ -33,42 +35,51 @@ const TABLES: &str = "
     CREATE VIRTUAL TABLE search_words USING fts5(
         text, content = '', contentless_delete = 1, detail = none, tokenize = 'trigram case_sensitive 1'
     );
+    CREATE TABLE forgotten_words (id INTEGER PRIMARY KEY) STRICT;
     CREATE TABLE searched_terminals (
         agent TEXT NOT NULL,
         session TEXT NOT NULL,
         terminal TEXT NOT NULL,
-        id INTEGER NOT NULL,
-        PRIMARY KEY (agent, session, terminal, id)
+        key TEXT NOT NULL,
+        PRIMARY KEY (agent, session, terminal, key)
     ) STRICT;
 
     CREATE TRIGGER searchable_leaves AFTER DELETE ON searchable WHEN OLD.is_indexed BEGIN
-        DELETE FROM search_words WHERE rowid = OLD.id;
-    END;
-    CREATE TRIGGER searchable_waits AFTER UPDATE OF is_indexed ON searchable WHEN OLD.is_indexed AND NOT NEW.is_indexed BEGIN
-        DELETE FROM search_words WHERE rowid = OLD.id;
+        INSERT INTO forgotten_words VALUES (OLD.id);
     END;
 
     CREATE TRIGGER searchable_comes AFTER INSERT ON items
     WHEN NEW.key GLOB 'messageId/*' OR NEW.key GLOB 'toolCallId/*' BEGIN
         INSERT INTO searchable (agent, session, key) VALUES (NEW.agent, NEW.session, NEW.key);
     END;
-    CREATE TRIGGER searchable_changes AFTER UPDATE OF item ON items WHEN OLD.item != NEW.item BEGIN
-        UPDATE searchable SET is_indexed = 0
-        WHERE agent = NEW.agent AND session = NEW.session AND key = NEW.key AND is_indexed;
+    CREATE TRIGGER searchable_changes AFTER UPDATE OF item ON items
+    WHEN OLD.item != NEW.item AND (NEW.key GLOB 'messageId/*' OR NEW.key GLOB 'toolCallId/*') BEGIN
+        DELETE FROM searchable WHERE agent = NEW.agent AND session = NEW.session AND key = NEW.key AND is_indexed;
+        INSERT INTO searchable (agent, session, key) VALUES (NEW.agent, NEW.session, NEW.key) ON CONFLICT DO NOTHING;
     END;
     CREATE TRIGGER searchable_goes AFTER DELETE ON items BEGIN
         DELETE FROM searchable WHERE agent = OLD.agent AND session = OLD.session AND key = OLD.key;
     END;
 
     CREATE TRIGGER terminal_comes AFTER INSERT ON items WHEN NEW.key GLOB 'terminalId/*' BEGIN
-        UPDATE searchable SET is_indexed = 0 WHERE is_indexed AND id IN (
-            SELECT id FROM searched_terminals WHERE agent = NEW.agent AND session = NEW.session AND terminal = NEW.key
+        DELETE FROM searchable WHERE is_indexed AND (agent, session, key) IN (
+            SELECT agent, session, key FROM searched_terminals
+            WHERE agent = NEW.agent AND session = NEW.session AND terminal = NEW.key
         );
+        INSERT INTO searchable (agent, session, key)
+        SELECT agent, session, key FROM searched_terminals JOIN items USING (agent, session, key)
+        WHERE agent = NEW.agent AND session = NEW.session AND terminal = NEW.key
+        ON CONFLICT DO NOTHING;
     END;
     CREATE TRIGGER terminal_changes AFTER UPDATE OF item ON items WHEN NEW.key GLOB 'terminalId/*' BEGIN
-        UPDATE searchable SET is_indexed = 0 WHERE is_indexed AND id IN (
-            SELECT id FROM searched_terminals WHERE agent = NEW.agent AND session = NEW.session AND terminal = NEW.key
+        DELETE FROM searchable WHERE is_indexed AND (agent, session, key) IN (
+            SELECT agent, session, key FROM searched_terminals
+            WHERE agent = NEW.agent AND session = NEW.session AND terminal = NEW.key
         );
+        INSERT INTO searchable (agent, session, key)
+        SELECT agent, session, key FROM searched_terminals JOIN items USING (agent, session, key)
+        WHERE agent = NEW.agent AND session = NEW.session AND terminal = NEW.key
+        ON CONFLICT DO NOTHING;
     END;
 
     INSERT INTO searchable (agent, session, key)
@@ -78,8 +89,13 @@ const TABLES: &str = "
 const LETTERS: usize = 3;
 /// More letters of a very long word do not make the candidates fewer.
 const MOST_PARTS: usize = 64;
-/// With more, it is faster to read everything in its order.
-const MOST_CANDIDATES: usize = 20_000;
+/// With a larger share of the texts, it is faster to read everything in its order. In a short history nothing is slow.
+const SHARE_OF_CANDIDATES: usize = 8;
+const FEW_CANDIDATES: usize = 1000;
+/// From this length on, the repeated parts of a text cost more than the look for them.
+const LONG_TEXT: usize = 50_000;
+/// So many of the last parts of a long text are known.
+const KNOWN_PARTS: usize = 1 << 16;
 /// The chats write between two of these changes.
 const LONGEST_CHANGE: Duration = Duration::from_millis(10);
 const PAUSE: Duration = Duration::from_millis(5);
@@ -93,7 +109,6 @@ pub(super) struct Candidate {
     pub agent: String,
     pub session: String,
     pub key: String,
-    pub position: i64,
 }
 
 impl Store {
@@ -114,6 +129,7 @@ impl Store {
     /// Takes everything into the index that waits for it and does not change any more. If the process ends first, the next
     /// host goes on.
     pub fn index_waiting(&self) -> Result<()> {
+        self.remove_forgotten()?;
         let mut last = 0;
         while let Some(id) = self.index_some(last)? {
             last = id;
@@ -147,20 +163,45 @@ impl Store {
             for terminal in item.terminals() {
                 change
                     .prepare_cached("INSERT INTO searched_terminals VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")?
-                    .execute(params![agent, session, terminal, id])?;
+                    .execute(params![agent, session, terminal, key])?;
             }
             let text = searched_text(&change, of, &item)?.unwrap_or_default();
             change
                 .prepare_cached("INSERT INTO search_words (rowid, text) VALUES (?, ?)")?
-                .execute(params![id, without_repeats(&fold(&text))])?;
+                .execute(params![id, without_repeats(fold(&text))])?;
             change.prepare_cached("UPDATE searchable SET is_indexed = 1 WHERE id = ?")?.execute([id])?;
         }
         change.commit()?;
         Ok(last)
     }
 
+    /// Marks the words of the rows that are gone as deleted.
+    fn remove_forgotten(&self) -> Result<()> {
+        loop {
+            {
+                let mut database = self.database();
+                let change = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let start = Instant::now();
+                while start.elapsed() < LONGEST_CHANGE {
+                    let next: Option<i64> = change
+                        .prepare_cached("SELECT id FROM forgotten_words LIMIT 1")?
+                        .query_row([], |row| row.get(0))
+                        .optional()?;
+                    let Some(id) = next else {
+                        return Ok(change.commit()?);
+                    };
+                    change.prepare_cached("DELETE FROM search_words WHERE rowid = ?")?.execute([id])?;
+                    change.prepare_cached("DELETE FROM forgotten_words WHERE id = ?")?.execute([id])?;
+                }
+                change.commit()?;
+            }
+            thread::sleep(PAUSE);
+        }
+    }
+
     /// The index only marks what leaves it. This writes the rest of it again, without the marked parts.
     pub(super) fn forget_words(&self) -> Result<()> {
+        self.remove_forgotten()?;
         // The first step joins all parts of the index, and the next ones go on with it.
         let mut pages = -PAGES_OF_A_STEP;
         loop {
@@ -194,24 +235,22 @@ pub(super) fn prepare(database: &mut Connection) -> Result<()> {
 /// Everything that can have all the words. Nothing if the index does not help with them.
 pub(super) fn candidates(database: &Connection, words: &[String], with_steps: bool) -> Result<Option<Vec<Candidate>>> {
     let Some(parts) = parts_of(words) else { return Ok(None) };
-    // One moment for both, or a text could go from the one to the other between them.
+    let count: usize = database.query_row("SELECT count(*) FROM searchable", [], |row| row.get(0))?;
+    let most = FEW_CANDIDATES.max(count / SHARE_OF_CANDIDATES);
+    // One query, so that no text goes from one part of it to the other meanwhile.
     let mut query = database.prepare_cached(
-        "WITH candidates AS (
-            SELECT id FROM (SELECT rowid AS id FROM search_words WHERE search_words MATCH ?1 LIMIT ?2)
-            UNION ALL SELECT id FROM (SELECT id FROM searchable WHERE NOT is_indexed LIMIT ?2)
-        )
-        SELECT agent, session, key, position
-        FROM candidates CROSS JOIN searchable USING (id)
-            CROSS JOIN items USING (agent, session, key)
-        WHERE ?3 OR key GLOB 'messageId/*'
-        LIMIT ?2",
+        "SELECT agent, session, key FROM (
+            SELECT rowid AS id FROM search_words WHERE search_words MATCH ?1
+            UNION ALL SELECT id FROM searchable WHERE NOT is_indexed
+        ) CROSS JOIN searchable USING (id)
+        WHERE ?2 OR key GLOB 'messageId/*'
+        LIMIT ?3",
     )?;
-    let most = i64::try_from(MOST_CANDIDATES + 1)?;
-    let rows = query.query_map(params![parts, most, with_steps], |row| {
-        Ok(Candidate { agent: row.get(0)?, session: row.get(1)?, key: row.get(2)?, position: row.get(3)? })
+    let rows = query.query_map(params![parts, with_steps, most + 1], |row| {
+        Ok(Candidate { agent: row.get(0)?, session: row.get(1)?, key: row.get(2)? })
     })?;
     let candidates = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok((candidates.len() <= MOST_CANDIDATES).then_some(candidates))
+    Ok((candidates.len() <= most).then_some(candidates))
 }
 
 /// The query for all three letters that follow each other in the words. Nothing if all words are too short.
@@ -226,15 +265,22 @@ fn parts_of(words: &[String]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" AND "))
 }
 
-/// The index only tells whether a text has three letters, not how often. So a repeated part costs time for nothing, a
-/// second for a long output. The rest can get some parts that the text does not have, and the search looks at the text.
-fn without_repeats(text: &str) -> String {
+/// The index only tells whether a text has three letters, not how often. The repeated parts of a long output cost up to
+/// a second for nothing. This leaves most of them out. The rest can get some parts that the text does not have, and the
+/// search looks at the text itself.
+fn without_repeats(text: String) -> String {
+    if text.len() < LONG_TEXT {
+        return text;
+    }
     let letters: Vec<_> = text.chars().collect();
-    let mut known = HashSet::new();
+    let mut known = vec![['\0'; LETTERS]; KNOWN_PARTS];
     let mut rest = String::new();
     let mut end = 0;
     for (start, part) in letters.windows(LETTERS).enumerate() {
-        if known.insert([part[0], part[1], part[2]]) {
+        let number = part.iter().fold(0, |number: usize, letter| number.wrapping_mul(1031) + *letter as usize);
+        let place = &mut known[number % KNOWN_PARTS];
+        if place != part {
+            place.copy_from_slice(part);
             rest.extend(&letters[start.max(end)..start + LETTERS]);
             end = start + LETTERS;
         }
@@ -439,7 +485,7 @@ mod tests {
         store.save(CHAT, &[message("last", "a lamp")]).unwrap();
         let remove = "SELECT group_concat(format('DROP %s IF EXISTS %s;', type, name), ' ') FROM sqlite_schema
             WHERE name LIKE 'searchable%' AND type = 'trigger' OR name LIKE 'terminal_%'
-                OR name IN ('searchable', 'searched_terminals', 'search_words')";
+                OR name IN ('searchable', 'searched_terminals', 'forgotten_words', 'search_words')";
         let remove: String = store.database().query_row(remove, [], |row| row.get(0)).unwrap();
         store.database().execute_batch(&remove).unwrap();
         drop(store);
@@ -512,10 +558,34 @@ mod tests {
     }
 
     #[test]
-    fn each_three_letters_stay_once() {
-        assert_eq!(without_repeats("lamp lamp lamp chair"), "lamp lamp chair");
-        assert_eq!(without_repeats("план"), "план");
-        assert_eq!(without_repeats("ab"), "");
+    fn long_text_keeps_each_part_and_loses_the_repeats() {
+        let lines: String = (0..20_000).map(|line| format!("line {line} of the план\n")).collect();
+        let rest = without_repeats(lines.clone());
+        assert!(rest.len() * 3 < lines.len(), "{} of {}", rest.len(), lines.len());
+        let parts = |text: &str| {
+            let letters: Vec<_> = text.chars().collect();
+            letters.windows(LETTERS).map(<[char]>::to_vec).collect::<BTreeSet<_>>()
+        };
+        assert!(parts(&rest).is_superset(&parts(&lines)));
+    }
+
+    /// With many hits in the steps, a search of the messages still finds its few ones.
+    #[test]
+    fn limit_of_the_candidates_counts_only_what_is_searched() {
+        let (_folder, store) = store();
+        let calls: Vec<_> = (0..=FEW_CANDIDATES)
+            .map(|number| call(&number.to_string(), "completed", "lamp", &json!([])))
+            .chain([message("m", "a lamp")])
+            .collect();
+        store.save(CHAT, &calls).unwrap();
+        store.index_waiting().unwrap();
+        assert_eq!(looked_at(&store, &["lamp"]), None);
+        let messages = Search { steps: false, ..search(&["lamp"]) };
+        let found = store.search(&messages, &AtomicBool::new(false)).unwrap();
+        assert_eq!(found, store.search_in(&messages, None, &AtomicBool::new(false)).unwrap());
+        assert_eq!(found[0].count, 1);
+        let found = candidates(&store.reader().unwrap(), &messages.words, false).unwrap().unwrap();
+        assert_eq!(found.len(), 1);
     }
 
     #[test]

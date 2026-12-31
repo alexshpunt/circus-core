@@ -275,14 +275,15 @@ impl Store {
 }
 
 fn pieces_of(database: &Connection, search: &Search, candidates: Option<Vec<Candidate>>) -> Result<Vec<Piece>> {
-    let by_session = candidates.map(|mut candidates| {
-        candidates.sort_by_key(|candidate| Reverse(candidate.position));
+    let by_session = candidates.map(|candidates| {
         let mut by_session: HashMap<_, Vec<_>> = HashMap::new();
-        for Candidate { agent, session, key, position } in candidates {
-            by_session.entry((agent, session)).or_default().push((position, key));
+        for Candidate { agent, session, key } in candidates {
+            by_session.entry((agent, session)).or_default().push(key);
         }
         by_session
     });
+    let mut place_of =
+        database.prepare("SELECT position FROM items WHERE agent = ? AND session = ? AND key = ? AND position < ?")?;
     let mut borders = database.prepare(
         "SELECT position FROM (
             SELECT position, row_number() OVER (ORDER BY position DESC) AS number FROM items
@@ -309,8 +310,14 @@ fn pieces_of(database: &Connection, search: &Search, candidates: Option<Vec<Cand
             let mut end = end.end_in(index).min(until.saturating_add(1));
             if let Some(by_session) = &by_session {
                 // Several forks can read the same source.
-                let here = by_session.get(&(agent.clone(), session.clone())).into_iter().flatten();
-                let keys: Vec<_> = here.filter(|(position, _)| *position < end).map(|(_, key)| key.clone()).collect();
+                let mut keys = Vec::new();
+                for key in by_session.get(&(agent.clone(), session.clone())).into_iter().flatten() {
+                    let position =
+                        place_of.query_row(params![agent, session, key, end], |row| row.get(0)).optional()?;
+                    keys.extend(position.map(|position: i64| (Reverse(position), key.clone())));
+                }
+                keys.sort();
+                let keys: Vec<_> = keys.into_iter().map(|(_, key)| key).collect();
                 pieces.extend(keys.chunks(PIECE_CANDIDATES).map(|keys| Piece {
                     place,
                     session: session.clone(),
