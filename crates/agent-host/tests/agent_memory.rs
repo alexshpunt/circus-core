@@ -849,8 +849,9 @@ async fn a_message_that_waits_takes_its_records_along_and_the_window_does_not_se
     let prompt = json!([{ "type": "text", "text": "Which animals live in the shop?" }]);
     core.send("_app.circus/outbox/release", Some("release"), with(&request, json!({ "prompt": prompt }))).await;
     assert_eq!(core.prompts(4).await[3], "Which animals live in the shop?", "the records of the former words are gone");
-    core.nothing_comes().await;
-    assert_eq!(core.recalls().len(), 1);
+    let got = core.learn("“Which animals live in the shop?”").await;
+    assert!(got.contains("Ada has a cat") && !got.contains("The shop opens at nine"), "{got}");
+    assert_eq!(core.shows(2).await.len(), 2);
     core.stop().await;
 }
 
@@ -889,7 +890,7 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
     core.send("session/cancel", None, json!({})).await;
     core.say("Again nothing").await;
     core.nothing_comes().await;
-    assert_eq!(core.shows(4).await.len(), 4, "a stop shows nothing");
+    assert_eq!(core.shows(4).await.len(), 4, "a stop shows nothing: {:?}", core.recalls());
 
     core.say("The slow shop").await;
     core.searched("The slow shop").await;
@@ -1039,9 +1040,13 @@ async fn the_chat_shows_why_a_search_failed() {
     assert_eq!(core.later().await, None);
 
     // The words alone would find the record.
+    core.add("Pets", json!({ "summary": "Ada has a cat" })).await;
+    core.find_by_meaning(1).await;
+    sleep(MOMENT).await;
+    let shown = core.recalls().len();
     core.say("The heavy shop").await;
-    assert_eq!(core.shows(2).await[1], json!({ "failed": "the search took longer than 20 s" }));
-    core.nothing_comes().await;
+    let shown = core.shows(shown + 1).await.pop().unwrap();
+    assert_eq!(shown, json!({ "failed": "the search took longer than 20 s" }));
     core.stop().await;
 }
 
