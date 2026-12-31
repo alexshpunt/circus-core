@@ -22,6 +22,7 @@ use super::{
     prompts,
     rewind::{cursor_key, removed},
     told::{Outline, Told},
+    unused,
 };
 use crate::{convert::meta::TIME, name::Name};
 
@@ -120,7 +121,7 @@ const WAITING_TABLE: &str = "
 /// How long a chat stays in the lists of the closed and of the done ones.
 const KEEP_LISTED: &str = "-1 year";
 /// Another host can write for a moment while one ends and the next one starts.
-const WAIT_FOR_LOCK: Duration = Duration::from_secs(5);
+pub(super) const WAIT_FOR_LOCK: Duration = Duration::from_secs(5);
 
 /// A page is long enough to fill several screens, and it begins with a message of the user.
 const PAGE_ITEMS: usize = 100;
@@ -193,6 +194,7 @@ impl From<Item> for Message {
 pub struct Store {
     path: PathBuf,
     database: Mutex<Connection>,
+    pub(super) clearing: Mutex<()>,
 }
 
 impl Store {
@@ -203,7 +205,7 @@ impl Store {
         let database = open_database(path).with_context(|| format!("open {}", path.display()))?;
         // A host that was killed can leave a log with a deleted chat. If another host uses the file now, it stays.
         delete::empty_log(path)?;
-        Ok(Self { path: path.to_owned(), database: Mutex::new(database) })
+        Ok(Self { path: path.to_owned(), database: Mutex::new(database), clearing: Mutex::default() })
     }
 
     pub(super) fn path(&self) -> &Path {
@@ -672,6 +674,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(FORKS_TABLES)?;
     database.execute_batch(PICTURES_TABLES)?;
     delete::prepare(&database)?;
+    unused::prepare(&database)?;
     Ok(database)
 }
 

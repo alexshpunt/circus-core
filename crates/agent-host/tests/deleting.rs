@@ -241,6 +241,8 @@ async fn nothing_of_a_deleted_chat_is_left() {
     };
     assert_eq!(others(chats.tables()), others(before));
 
+    chats.store.clear_unused().unwrap();
+    assert_eq!(chats.get("/chats/deleted").await, json!({ "clearing": false }));
     let history = chats.history();
     let log = history.with_extension("sqlite-wal");
     for word in ["secretword", "formerword", "About gone"] {

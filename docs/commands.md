@@ -1287,12 +1287,27 @@ Options:
   --help  Print help
 ```
 
+## hc tasks copy
+
+```text
+Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it. `on` first shows what would go to Linear
+
+Usage: hc tasks copy [OPTIONS] [state]
+
+Options:
+  --project <NAME>   The project of Circus (default: the project of your chat)
+  --to <PROJECT>     The Linear project, for a project without an import
+  --confirm <COUNT>  Start the copy, after the user saw what it sends and agreed
+  --json             JSON output even in a terminal
+  --help             Print help
+```
+
 ## hc tasks done
 
 ```text
 Finish your task. It needs a Verification
 
-Usage: hc tasks done [OPTIONS]
+Usage: hc tasks done [OPTIONS] [number]
 
 Options:
   --verification <TEXT>  How you checked the result. It replaces the old one
@@ -1331,6 +1346,19 @@ Options:
   --help                 Print help
 ```
 
+## hc tasks import
+
+```text
+Bring all tasks of a Linear project into a project of Circus. Those that are here already stay as they are
+
+Usage: hc tasks import [OPTIONS] <project>
+
+Options:
+  --into <NAME>  The project of Circus (default: the project of your chat)
+  --json         JSON output even in a terminal
+  --help         Print help
+```
+
 ## hc tasks leave
 
 ```text
@@ -1354,7 +1382,7 @@ Options:
   --status <STATUS>   One of: backlog, next, working, done, canceled
   --label <LABEL>     Only tasks with this label
   --milestone <NAME>  Only tasks of this milestone
-  --project <NAME>    Another project, or none (default: the project of your chat)
+  --project <NAME>    Another project, or none (default: the outermost project around your chat, with all projects in it)
   --all               The tasks of all projects
   --limit <N>         How many to print (default: 50)
   --json              JSON output even in a terminal
@@ -1407,7 +1435,7 @@ Options:
   --status <STATUS>   One of: backlog, next, working, done, canceled
   --label <LABEL>     Only tasks with this label
   --milestone <NAME>  Only tasks of this milestone
-  --project <NAME>    Another project, or none (default: the project of your chat)
+  --project <NAME>    Another project, or none (default: the outermost project around your chat, with all projects in it)
   --all               The tasks of all projects
   --limit <N>         How many to print (default: 50)
   --json              JSON output even in a terminal
