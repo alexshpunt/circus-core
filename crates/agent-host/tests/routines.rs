@@ -631,9 +631,9 @@ async fn an_agent_makes_a_clown_that_works_in_its_project_as_each_other_agent_th
     assert_eq!(run["text"], "Clean.");
     assert_eq!(view().project_of(&chat(&run["session"])), Some(("shop", "Shop")));
     circus.until_closed(&run["session"]).await;
-    let closed = running.host.store.closed_chats().unwrap();
-    let about = closed.into_iter().find(|chat| run["session"] == chat.session.as_str()).unwrap().about;
-    assert_eq!(about.folder.as_deref(), shop.to_str());
+    let closed = circus.closed().await;
+    let about = closed.iter().find(|chat| chat["session"] == run["session"]).unwrap();
+    assert_eq!(about["folder"], json!(shop), "{about}");
     let own = |name: &std::ffi::OsString| !before.contains(name) && name.to_string_lossy().ends_with(".md");
     assert!(!files().iter().any(own), "the project has files of the clown: {:?}", files());
 

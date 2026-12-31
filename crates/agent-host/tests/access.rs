@@ -13,7 +13,7 @@ use agent_host::{
     keeper::Keepers,
     list::{
         Access::{self, Open, Private, Unknown},
-        Caller, Chat, List, View,
+        Caller, Chat, Folder as ListFolder, List, View,
     },
     routines::ROUTINES,
     schema::Schema,
