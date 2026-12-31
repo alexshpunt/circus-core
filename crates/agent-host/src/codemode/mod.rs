@@ -6,6 +6,7 @@
 //!
 //! Codex has a script tool of its own. The program runs the scripts of this tool, so Codex needs no server.
 
+mod claude;
 mod codex;
 
 use std::{
@@ -43,7 +44,8 @@ const HIDDEN_SERVERS: &str = "CIRCUS_HIDDEN_SERVERS";
 /// The first call after the start of the machine can be slow. The user waits for the chat meanwhile.
 const CHECK_LIMIT: Duration = Duration::from_secs(10);
 
-const CLAUDE_TOOLS: [&str; 13] = [
+/// KillShell is not here: it is an old name of TaskStop, which also stops helpers. Without Bash, Claude Code has no Monitor.
+const CLAUDE_TOOLS: [&str; 12] = [
     "Read",
     "Write",
     "Edit",
@@ -51,7 +53,6 @@ const CLAUDE_TOOLS: [&str; 13] = [
     "NotebookEdit",
     "Bash",
     "BashOutput",
-    "KillShell",
     "Glob",
     "Grep",
     "LS",
@@ -86,7 +87,10 @@ pub struct Places {
 
 #[derive(Clone, Copy, Debug)]
 enum Way {
+    /// Scripts have the tools for the web.
     Claude,
+    /// Claude Code keeps its own tools for the web.
+    ClaudeWithWeb,
     /// The program runs the scripts of Codex.
     Codex,
     /// Codex has its own script tool and also the server. It works in each version of Codex.
@@ -124,8 +128,17 @@ impl Codemode {
     /// `folder`.
     pub async fn toolset(&self, folder: &Path, log: &AgentLog) -> Result<Toolset> {
         let environment = agent_environment();
-        self.places.check(&environment).await?;
         let copies = self.places.servers.copies(&self.id, folder);
+        if let Way::Claude = self.way {
+            // Each chat has a process of its own and waits for both checks, so they run at the same time.
+            let web = claude::check(&self.places.program, &self.agent, &environment, folder);
+            let (scripts, web) = tokio::join!(self.places.check(&environment), web);
+            scripts?;
+            let Err(error) = web else { return self.toolset_in(Way::Claude, &environment, &copies) };
+            log.note(format!("scripts cannot use the web tools of Claude Code, so it keeps them: {error:#}"));
+            return self.toolset_in(Way::ClaudeWithWeb, &environment, &copies);
+        }
+        self.places.check(&environment).await?;
         if let Way::Codex = self.way
             && let Err(error) = codex::check(&self.places.program, &self.agent, &environment).await
         {
@@ -150,9 +163,13 @@ impl Codemode {
         };
         let servers = json!([{ "type": "stdio", "name": SERVER, "command": program, "args": ["mcp"], "env": [] }]);
         let opening = match way {
-            Way::Claude => {
-                let copies = copies.iter().map(|own| format!("mcp__{}", name_in_tools(&own.name)));
-                let hidden: Vec<_> = CLAUDE_TOOLS.map(str::to_owned).into_iter().chain(copies).collect();
+            Way::Claude | Way::ClaudeWithWeb => {
+                let mut hidden = CLAUDE_TOOLS.map(str::to_owned).to_vec();
+                hidden.extend(copies.iter().map(|own| format!("mcp__{}", name_in_tools(&own.name))));
+                if let Way::Claude = way {
+                    hidden.extend(claude::WEB_TOOLS.map(str::to_owned));
+                    own.insert(claude::AGENT_SERVER.to_owned(), claude::server(&self.agent)?.to_string());
+                }
                 let options = json!({
                     "disallowedTools": hidden,
                     "allowedTools": [format!("mcp__{SERVER}__codemode")],
@@ -312,6 +329,21 @@ mod tests {
         assert_eq!(params["mcpServers"][1]["command"], "/bin/codemode");
         assert_eq!(params["_meta"]["claudeCode"]["options"]["model"], "small");
         assert!(params["_meta"]["claudeCode"]["options"]["disallowedTools"].is_array());
+    }
+
+    #[test]
+    fn claude_code_loses_its_web_tools_only_when_scripts_have_them() {
+        let hidden = |toolset: &Toolset| toolset.opening["_meta"]["claudeCode"]["options"]["disallowedTools"].clone();
+        let web = json!("WebSearch");
+
+        let moved = toolset(Way::Claude, &[]).unwrap();
+        assert!(hidden(&moved).as_array().unwrap().contains(&web));
+        let server: Value = serde_json::from_str(&moved.environment[claude::AGENT_SERVER]).unwrap();
+        assert_eq!(server["command"], "/bin/adapter");
+
+        let kept = toolset(Way::ClaudeWithWeb, &[]).unwrap();
+        assert!(!hidden(&kept).as_array().unwrap().contains(&web));
+        assert!(!kept.environment.contains_key(claude::AGENT_SERVER));
     }
 
     #[test]
