@@ -8,7 +8,6 @@ use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use uuid::{NoContext, Uuid};
 
 use super::{
     Account, Link, connect,
@@ -19,7 +18,9 @@ use crate::{
     tasks::{
         NO_PROJECT, Reader, TASKS, Tasks,
         change::{BLOCKS, RELATED},
-        log, numbers, text_of, touch,
+        log, numbers,
+        restore::id_from,
+        text_of, touch,
     },
     waiting::waiting,
     work::Change,
@@ -285,11 +286,4 @@ fn add(change: &mut Change, issue: &Issue, project: &str, number: &str) -> Resul
     let known = serde_json::to_string(&issue.in_step())?;
     change.execute(link, params![new.id, new.version, issue.id, issue.team.id, issue.url, known])?;
     Ok(new.id)
-}
-
-/// The log is in the order of its IDs, and a comment is older than the lines of today.
-fn id_from(time: Timestamp) -> String {
-    let seconds = u64::try_from(time.as_second()).unwrap_or_default();
-    let part = u32::try_from(time.subsec_nanosecond()).unwrap_or_default();
-    Uuid::new_v7(uuid::Timestamp::from_unix(NoContext, seconds, part)).to_string()
 }

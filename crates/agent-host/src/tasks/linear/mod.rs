@@ -287,6 +287,11 @@ struct Place {
     folder: PathBuf,
 }
 
+/// Whether one of these projects has its tasks from Linear.
+pub(super) fn has_link(database: &Connection, projects: &[&str]) -> Result<bool> {
+    Ok(links(database)?.iter().any(|link| projects.contains(&link.project.as_str())))
+}
+
 fn is_private(reader: &Reader, project: &str) -> bool {
     reader.view.project(&Caller::Unknown, project) != Access::Open
 }

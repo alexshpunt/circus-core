@@ -120,6 +120,11 @@ impl Circus {
         serde_json::to_value(self.tasks.show(&self.tasks.user().unwrap(), number).unwrap()).unwrap()
     }
 
+    fn is_kept_here(&self) -> bool {
+        let shop: Filter = serde_json::from_value(json!({ "project": "shop" })).unwrap();
+        self.tasks.find(&self.tasks.user().unwrap(), &shop).unwrap().kept_here
+    }
+
     fn numbers(&self) -> Vec<String> {
         let all: Filter =
             serde_json::from_value(json!({ "all": true, "status": ["backlog", "next", "done"] })).unwrap();
@@ -206,6 +211,49 @@ async fn a_project_comes_from_linear_once_with_its_links_and_comments() {
     assert_eq!(log[..2], [json!(["Robot", "First"]), json!(["Bob", "Second"])]);
     assert_eq!(circus.show("SHO-2")["ended"], "2026-01-09T10:00:00.000Z");
     assert!(circus.sent().is_empty(), "Linear stays as it is");
+}
+
+#[tokio::test]
+async fn a_task_gets_its_texts_from_an_earlier_tool_and_keeps_newer_ones() {
+    let line = |time: &str, body: &str| json!({ "createdAt": time, "body": body, "user": { "name": "Bob" }, "botActor": null });
+    let comments = json!([
+        line("2026-01-02T10:00:00.000Z", "Paint it red"),
+        line("2026-01-04T10:00:00.000Z", "## State\n\nThe door is open\n\n_Mirror of the memory_"),
+    ]);
+    let circus =
+        Circus::start("linear-restore", &[issue(1, json!({ "comments": page(comments) })), issue(2, json!({}))]);
+    assert!(!circus.is_kept_here());
+    circus.import().await;
+    assert!(circus.is_kept_here());
+    circus.edit("SHO-2", json!({ "findings": "The key is lost" }));
+    circus.copy(json!({ "project": "shop", "copies": true })).await.unwrap();
+    circus.tasks.clone().copy_changes().await.unwrap();
+    circus.sent();
+    let changed = circus.show("SHO-1")["changed"].clone();
+
+    let milestone = json!({ "time": "2026-01-03T10:00:00.000Z", "author": "Ada", "text": "Chose red" });
+    let earlier = json!({ "copies": ["_Mirror of the memory_"], "tasks": [
+        { "number": "SHO-1", "state": "The door is open\n", "log": [milestone] },
+        { "number": "SHO-2", "findings": "The key is here", "verification": "Looked" },
+        { "number": "SHO-9", "state": "Nobody knows it" },
+    ] });
+    let restore = || {
+        let earlier = serde_json::from_value(earlier.clone()).unwrap();
+        json!(circus.tasks.restore(&circus.tasks.user().unwrap(), &earlier).unwrap())
+    };
+    let (different, missing) = (json!([["SHO-2", "findings"]]), json!(["SHO-9"]));
+    let first = json!({ "texts": 2, "lines": 1, "copies": 1, "different": different, "missing": missing });
+    assert_eq!(restore(), first);
+    let again = json!({ "texts": 0, "lines": 0, "copies": 0, "different": different, "missing": missing });
+    assert_eq!(restore(), again);
+
+    let task = circus.show("SHO-1");
+    assert_eq!([&task["state"], &task["changed"]], [&json!("The door is open"), &changed]);
+    let log: Vec<_> = task["log"].as_array().unwrap().iter().map(|line| line["text"].clone()).collect();
+    assert_eq!(log[..2], ["Paint it red", "Chose red"]);
+    assert_eq!(circus.show("SHO-2")["findings"], "The key is lost");
+    circus.tasks.clone().copy_changes().await.unwrap();
+    assert!(circus.sent().is_empty(), "Linear has these texts already");
 }
 
 #[tokio::test]

@@ -1,7 +1,10 @@
 // Tasks: what the agents have to do, and the steps of the work of one agent. The agent host keeps them and has all rules,
 // such as one task for a chat. Here are only the commands and their texts.
 
-type Context = { terminal: string | null };
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+type Context = { terminal: string | null; folder: string };
 type Option = { value?: string; multiple?: boolean; description: string };
 type Command<Args> = {
   description: string;
@@ -42,7 +45,8 @@ type Full = Brief &
     log: { time: string; by: string; text: string }[];
   };
 type Own = { task: Full | null; is_helper: boolean; todo: Step[]; former: Brief | null };
-type Found = { tasks: Brief[]; count: number; notes: string[] };
+type Found = { tasks: Brief[]; count: number; kept_here: boolean; notes: string[] };
+type Restored = { texts: number; lines: number; copies: number; different: [string, string][]; missing: string[] };
 type Imported = { project: string; linear: string; added: number; known: number; renumbered: [string, string][] };
 type CopyState = {
   project: string;
@@ -70,6 +74,8 @@ const PRIORITIES = ["urgent", "high", "medium", "low"];
 const MARKS = { next: "[ ]", now: "[>]", done: "[x]" };
 /** An agent needs the last ones. All are in the JSON of --log. */
 const LOG_ENTRIES = 5;
+/** A file can have more than one request takes. */
+const RESTORED_AT_ONCE = 10;
 
 const FIELDS: Record<string, Option> = {
   priority: { value: "PRIORITY", description: "urgent, high, medium or low" },
@@ -214,6 +220,30 @@ export default function tasks(core: Core) {
       return { text: lines.join("\n"), json: result };
     },
   });
+  core.addCommand<{ file: string }>("tasks restore <file>", {
+    description:
+      "Give tasks the texts and the log that they had in an earlier tool, from a JSON file. A text that a task has here already stays. Do it only when the user asks for it",
+    options: {},
+    async run({ file }, context) {
+      const { tasks, copies } = await readEarlier(resolve(context.folder, file));
+      const all: Restored = { texts: 0, lines: 0, copies: 0, different: [], missing: [] };
+      for (let from = 0; from < tasks.length; from += RESTORED_AT_ONCE) {
+        const wanted = { tasks: tasks.slice(from, from + RESTORED_AT_ONCE), copies };
+        const part = await ask<Restored>(context, "/tasks/restore", { wanted });
+        all.texts += part.texts;
+        all.lines += part.lines;
+        all.copies += part.copies;
+        all.different.push(...part.different);
+        all.missing.push(...part.missing);
+      }
+      const lines = [
+        `Added ${all.texts} texts and ${all.lines} lines of the log. Removed ${all.copies} lines that were copies.`,
+        ...all.different.map(([number, name]) => `${number} has another ${name} here, and it stays.`),
+        ...all.missing.map((number) => `There is no task ${number} here.`),
+      ];
+      return { text: lines.join("\n"), json: all };
+    },
+  });
   core.addCommand<{ state?: string; project?: string; to?: string; confirm?: string }>("tasks copy [state]", {
     description: "Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it. `on` first shows what would go to Linear",
     options: {
@@ -278,6 +308,16 @@ export default function tasks(core: Core) {
   });
 }
 
+async function readEarlier(path: string): Promise<{ tasks: object[]; copies?: string[] }> {
+  try {
+    const earlier = JSON.parse(await readFile(path, "utf8"));
+    if (Array.isArray(earlier?.tasks)) return earlier;
+  } catch (error) {
+    throw refusal(`${path} cannot be read: ${(error as Error).message}`);
+  }
+  throw refusal(`${path} has no list \`tasks\``);
+}
+
 function toEdit({ version, "blocked-by": blocked_by, ...fields }: Fields): object {
   check("status", fields.status, STATUSES);
   check("priority", fields.priority, PRIORITIES);
@@ -312,11 +352,11 @@ function line({ number, title, status, priority, chat, steps: [done, all], waits
   return `${number} ${title} (${facts.filter(Boolean).join(", ")})`;
 }
 
-function describeFound({ tasks, count, notes }: Found) {
+function describeFound({ tasks, count, kept_here, notes }: Found) {
   const rows = tasks.map((task) => `- ${line(task)}${task.quote ? `\n  ${task.quote}` : ""}`).join("\n");
   const more = count > tasks.length && `These are ${tasks.length} of ${count}. Use --limit for more.`;
   const text = [rows || "No task matches.", more, ...notes].filter(Boolean).join("\n\n");
-  return { text, json: { tasks, count, notes } };
+  return { text, json: { tasks, count, kept_here, notes } };
 }
 
 function describeSteps(steps: Step[]): string {

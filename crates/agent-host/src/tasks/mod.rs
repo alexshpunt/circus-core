@@ -6,6 +6,7 @@ mod holder;
 mod linear;
 mod numbers;
 mod read;
+mod restore;
 mod steps;
 mod words;
 
@@ -26,6 +27,7 @@ pub use self::{
     change::{Edit, End},
     linear::{CopyChange, CopyState, Imported, Linear},
     read::{Filter, Found, Full, Own},
+    restore::{Earlier, Restored},
     steps::StepsChange,
     words::extension,
 };
