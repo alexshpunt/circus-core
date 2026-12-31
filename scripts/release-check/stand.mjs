@@ -1,7 +1,7 @@
 // A user of its own for the check: a home folder with an installed core and with agents that need no model. Nothing of it
 // reaches the core of the real user.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -107,6 +107,23 @@ export class Stand {
     const before = this.terminals();
     await run();
     return until("new terminal", () => this.terminals().find((terminal) => !before.includes(terminal)));
+  }
+
+  async crashCore() {
+    const pid = this.corePid();
+    kill(pid);
+    await this.endOf(pid);
+  }
+
+  /** A window that connects to a core at its end gets no answer. */
+  endOf(pid) {
+    return until("end of the core", () => !this.processes().some((process) => process.pid === pid));
+  }
+
+  /** Puts another core in the place of the installed one. A program can still run from the old file, so that file is not written. */
+  replaceCore(program) {
+    rmSync(this.hcPath);
+    copyFileSync(program, this.hcPath);
   }
 
   /** Kills all processes at once, as a power cut does. */
