@@ -50,7 +50,11 @@ export async function filesWith(folder, words) {
   for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const path = join(entry.parentPath, entry.name);
-    const content = await readFile(path, "latin1");
+    // The host can delete a login while this looks.
+    const content = await readFile(path, "latin1").catch((error) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    });
     if (words.some((word) => content.includes(word))) found.push(relative(folder, path));
   }
   return found.sort();
