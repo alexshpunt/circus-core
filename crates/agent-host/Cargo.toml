@@ -29,8 +29,10 @@ rusqlite = { version = "0.44", default-features = false, features = ["backup", "
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.10"
+shlex = "2"
 similar = "2"
 tempfile = "3"
+toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.6", features = ["fs"] }
 uuid = { version = "1", features = ["serde", "v4", "v7"] }

@@ -328,7 +328,7 @@ impl Shared {
         if let Some(found) = agent_process::find(keepers, name, &self.log).await? {
             return Ok(self.add(Some(name), found));
         }
-        let toolset = self.choose_toolset().await;
+        let toolset = self.choose_toolset(folder).await;
         let failure = toolset.as_ref().err().map(|error| format!("{error:#}"));
         let mut toolset = toolset.unwrap_or_default();
         if let Err(error) = self.instruct_by_file(&mut toolset) {
@@ -344,9 +344,11 @@ impl Shared {
     }
 
     /// An error means that the user wants codemode and it does not work.
-    async fn choose_toolset(&self) -> Result<Toolset> {
+    async fn choose_toolset(&self, folder: &Path) -> Result<Toolset> {
         match &self.agent.codemode {
-            Some(codemode) if self.settings.get().codemode_agents.contains(&self.agent.id) => codemode.toolset().await,
+            Some(codemode) if self.settings.get().codemode_agents.contains(&self.agent.id) => {
+                codemode.toolset(folder).await
+            }
             _ => Ok(Toolset::default()),
         }
     }

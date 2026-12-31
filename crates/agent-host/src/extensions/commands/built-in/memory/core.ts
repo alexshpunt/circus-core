@@ -208,9 +208,9 @@ export default function memory(core: Core) {
 
   core.addCommand<{ id?: string }>("memory model [id]", {
     description:
-      "Show the decision models that can pick the records for each message, or choose one: with it, an agent gets the " +
-      "matching records without a search. Each message, the answer before it and up to 100 summaries go to the service " +
-      "of this model, so choose one only when your user asks for it. `none` turns it off",
+      "Show the decision models that can pick the records for each message of your user, or choose one: with it, an " +
+      "agent gets the records that match such a message without a search. The message, the answer before it and up to " +
+      "100 summaries go to the service of this model, so choose one only when your user asks for it. `none` turns it off",
     options: {},
     async run({ id }) {
       if (id !== undefined) await core.host("POST", "/memory/model", { model: id === "none" ? null : id });

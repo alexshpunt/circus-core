@@ -11,10 +11,11 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
 
 use self::extensions::Bridge;
 use super::{
+    archive::Archive,
     backlog::{Backlog, Covered, Standing},
     config::{Config, available_commands, set_command},
     dialogs::{Dialogs, Shown},
@@ -53,6 +54,8 @@ pub struct Session {
     /// Know the terminals of Pi. Without them the session tells nothing about its background work.
     keepers: Option<Keepers>,
     was_running: bool,
+    /// Locked while the session asks for the usage, so an older answer never comes after a newer one.
+    archive: AsyncMutex<Archive>,
     state: Mutex<State>,
 }
 
@@ -145,8 +148,9 @@ impl Session {
             typed: Some(Vec::new()),
             background: None,
         };
-        let session =
-            Arc::new(Self { id, rpc, sink, switches, limits, keepers, was_running, state: Mutex::new(state) });
+        let archive = AsyncMutex::default();
+        let state = Mutex::new(state);
+        let session = Arc::new(Self { id, rpc, sink, switches, limits, keepers, was_running, archive, state });
         tokio::spawn(session.clone().read(output));
         if let Some(keepers) = &session.keepers {
             tokio::spawn(follow_background(Arc::downgrade(&session), keepers.terminals().follow()));
@@ -757,21 +761,38 @@ impl Session {
     }
 
     async fn try_refresh(&self, settled: bool) -> Result<(), Failure> {
-        let stats = self.call(json!({ "type": "get_session_stats" }), None).await?;
-        let on_subscription = self.state().on_subscription;
-        self.update(usage_update(&stats.result, on_subscription), stats.cause);
-        if !settled {
-            return Ok(());
+        if settled {
+            self.tell_cursors().await?;
+            self.tell_config().await?;
         }
+        // The last, because the first look at a large archive takes seconds.
+        self.tell_usage().await
+    }
 
-        self.tell_cursors().await?;
-
+    async fn tell_config(&self) -> Result<(), Failure> {
         let before = self.state().config.options();
         let cause = self.load_config(None).await?;
         let options = self.state().config.options();
         if options != before {
             self.update(config_update(options), cause);
         }
+        Ok(())
+    }
+
+    async fn tell_usage(&self) -> Result<(), Failure> {
+        let mut archive = self.archive.lock().await;
+        let stats = loop {
+            let mut stats = self.call(json!({ "type": "get_session_stats" }), None).await?;
+            // Only a session in memory has no file.
+            let Some(file) = stats.result["sessionFile"].as_str().map(PathBuf::from) else { break stats };
+            // After a cut, Pi counts again: its answer can be from before it.
+            if !archive.follow(file).await? {
+                archive.cut().add_to(&mut stats.result);
+                break stats;
+            }
+        };
+        let on_subscription = self.state().on_subscription;
+        self.update(usage_update(&stats.result, on_subscription), stats.cause);
         Ok(())
     }
 

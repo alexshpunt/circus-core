@@ -188,9 +188,10 @@ impl Drop for Session {
         // Anything still running from this session is a bug; never leave it behind.
         let mut leaks = Vec::new();
         let ours = format!("XDG_STATE_HOME={}\0", self.root.join("state").display());
-        // A process in the act of exiting is not a leak: give stragglers a moment.
+        // A process in the act of exiting is not a leak: give stragglers a moment. An `hc` whose call the stop cut off
+        // waits up to 10 s for a restarted core, see `client::reconnect`. A keeper asks about its agent at that moment.
         let start = Instant::now();
-        while !procs_with(&ours).is_empty() && start.elapsed() < Duration::from_secs(2) {
+        while !procs_with(&ours).is_empty() && start.elapsed() < Duration::from_secs(12) {
             std::thread::sleep(Duration::from_millis(50));
         }
         for pid in procs_with(&ours) {

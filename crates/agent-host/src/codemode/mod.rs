@@ -11,6 +11,7 @@ use std::{
     fs,
     path::{self, Path, PathBuf},
     process::Stdio,
+    sync::Arc,
     time::Duration,
 };
 
@@ -20,6 +21,7 @@ use serde_json::{Value, json};
 use tokio::time::timeout;
 
 use crate::{
+    mcp::{self, Own, Servers},
     platform,
     process::{Environment, agent_environment},
 };
@@ -29,6 +31,8 @@ const OPENCODE_PLUGIN: &str = include_str!("opencode.js");
 const SERVER: &str = "axi";
 /// Where the program tells the chat about each edit and command of a script.
 const CALLS_SOCKET: &str = "CODEMODE_CALLS_SOCKET";
+/// Tells the plugin of OpenCode the servers that scripts have already.
+const HIDDEN_SERVERS: &str = "CIRCUS_HIDDEN_SERVERS";
 /// The first call after the start of the machine can be slow. The user waits for the chat meanwhile.
 const CHECK_LIMIT: Duration = Duration::from_secs(10);
 
@@ -51,6 +55,7 @@ const CLAUDE_TOOLS: [&str; 13] = [
 /// Gives the tool to one agent.
 #[derive(Clone, Debug)]
 pub struct Codemode {
+    id: String,
     way: Way,
     /// The command that starts the agent.
     agent: Vec<String>,
@@ -66,6 +71,8 @@ pub struct Places {
     pub opencode_plugin: PathBuf,
     /// The file for the models of Codex, which this module writes.
     pub codex_models: PathBuf,
+    /// The MCP servers for the scripts.
+    pub servers: Arc<Servers>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -93,7 +100,7 @@ impl Codemode {
             "opencode" => Way::OpenCode,
             _ => return None,
         };
-        Some(Self { way, agent: command.to_vec(), places: places.clone() })
+        Some(Self { id: id.to_owned(), way, agent: command.to_vec(), places: places.clone() })
     }
 
     /// Asks this command for what only the agent knows.
@@ -101,20 +108,26 @@ impl Codemode {
         Self { agent: command.to_vec(), ..self }
     }
 
-    /// An agent without tools cannot work, so this fails if the program does not run a script now.
-    pub async fn toolset(&self) -> Result<Toolset> {
+    /// An agent without tools cannot work, so this fails if the program does not run a script now. The agent starts in
+    /// `folder`.
+    pub async fn toolset(&self, folder: &Path) -> Result<Toolset> {
         let environment = agent_environment();
         self.places.check(&environment).await?;
         if let Way::Codex = self.way {
             let write = codex::write_models(&self.agent, &environment, &self.places.codex_models);
             timeout(CHECK_LIMIT, write).await.context("Codex did not tell its models in time")??;
         }
-        self.toolset_in(&environment)
+        let copies = self.places.servers.copies(&self.id, folder);
+        self.toolset_in(&environment, &copies)
     }
 
-    fn toolset_in(&self, environment: &Environment) -> Result<Toolset> {
+    /// `copies` are servers in the settings of the agent that scripts have already. The agent works without them.
+    fn toolset_in(&self, environment: &Environment, copies: &[Own]) -> Result<Toolset> {
         let program = text(&self.places.program)?;
-        let mut own = BTreeMap::from([(CALLS_SOCKET.to_owned(), text(&self.places.calls)?.to_owned())]);
+        let mut own = BTreeMap::from([
+            (CALLS_SOCKET.to_owned(), text(&self.places.calls)?.to_owned()),
+            (mcp::SERVERS_FILE.to_owned(), text(self.places.servers.file())?.to_owned()),
+        ]);
         let mut add_settings = |name: &str, settings: Value| -> Result<()> {
             own.insert(name.to_owned(), with_settings(environment, name, &settings)?);
             Ok(())
@@ -122,19 +135,23 @@ impl Codemode {
         let servers = json!([{ "type": "stdio", "name": SERVER, "command": program, "args": ["mcp"], "env": [] }]);
         let opening = match self.way {
             Way::Claude => {
+                let copies = copies.iter().map(|own| format!("mcp__{}", name_in_tools(&own.name)));
+                let hidden: Vec<_> = CLAUDE_TOOLS.map(str::to_owned).into_iter().chain(copies).collect();
                 let options = json!({
-                    "disallowedTools": CLAUDE_TOOLS,
+                    "disallowedTools": hidden,
                     "allowedTools": [format!("mcp__{SERVER}__codemode")],
                 });
                 json!({ "mcpServers": servers, "_meta": { "claudeCode": { "options": options } } })
             }
             Way::Codex => {
-                add_settings("CODEX_CONFIG", codex::settings(text(&self.places.codex_models)?))?;
+                add_settings("CODEX_CONFIG", codex::settings(text(&self.places.codex_models)?, copies))?;
                 json!({ "mcpServers": servers })
             }
             Way::OpenCode => {
                 let plugin = text(&self.places.opencode_plugin)?;
                 add_settings("OPENCODE_CONFIG_CONTENT", opencode_settings(program, plugin))?;
+                let names: Vec<_> = copies.iter().map(|own| name_in_tools(&own.name)).collect();
+                own.insert(HIDDEN_SERVERS.to_owned(), json!(names).to_string());
                 Value::Null
             }
         };
@@ -216,6 +233,12 @@ fn merge(target: &mut Value, more: &Value) {
     }
 }
 
+/// Claude Code and OpenCode change the name of a server in this way for the names of its tools.
+fn name_in_tools(server: &str) -> String {
+    let word = |letter: char| if letter.is_ascii_alphanumeric() || "-_".contains(letter) { letter } else { '_' };
+    server.chars().map(word).collect()
+}
+
 fn text(path: &Path) -> Result<&str> {
     path.to_str().with_context(|| format!("{} is not UTF-8", path.display()))
 }
@@ -223,16 +246,25 @@ fn text(path: &Path) -> Result<&str> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+    use crate::{journal::Journal, mcp::Homes};
 
     fn toolset(agent: &str, environment: &[(&str, &str)]) -> Result<Toolset> {
+        toolset_without(agent, environment, &[])
+    }
+
+    fn toolset_without(agent: &str, environment: &[(&str, &str)], copies: &[Own]) -> Result<Toolset> {
+        let folder = tempfile::tempdir().unwrap();
+        let journal = Arc::new(Journal::create(folder.path()).unwrap());
+        let homes = Homes::in_home(folder.path());
         let places = Places {
+            servers: Arc::new(Servers::new(Path::new("/host"), "/bin/codemode".into(), homes, journal)),
             program: "/bin/codemode".into(),
             calls: "/calls".into(),
             opencode_plugin: "/plugin".into(),
             codex_models: "/models.json".into(),
         };
         let environment = environment.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned()));
-        Codemode::for_agent(agent, &[], &places).unwrap().toolset_in(&environment.collect())
+        Codemode::for_agent(agent, &[], &places).unwrap().toolset_in(&environment.collect(), copies)
     }
 
     #[test]
@@ -267,6 +299,25 @@ mod tests {
         assert_eq!(settings["model"], "small");
         assert_eq!(settings["features"]["web"], true);
         assert_eq!(settings["features"]["shell_tool"], false);
+    }
+
+    #[test]
+    fn scripts_have_the_list_and_the_agent_works_without_its_copies() {
+        let home = tempfile::tempdir().unwrap();
+        let config = "[mcp_servers.docs]\ncommand = \"docs\"\nenv = { TOKEN = \"hunter2\" }\n";
+        fs::create_dir(home.path().join(".codex")).unwrap();
+        fs::write(home.path().join(".codex/config.toml"), config).unwrap();
+        let copies = Homes::in_home(home.path()).of_user();
+
+        let codex = toolset_without("codex", &[], &copies).unwrap().environment;
+        assert_eq!(codex[mcp::SERVERS_FILE], "/host/mcp/servers.json");
+        let settings: Value = serde_json::from_str(&codex["CODEX_CONFIG"]).unwrap();
+        assert_eq!(settings["mcp_servers"]["docs"], json!({ "enabled": false, "command": "docs" }));
+        let named = settings["mcp_servers"][SERVER]["env_vars"].as_array().unwrap();
+        assert!(named.contains(&mcp::SERVERS_FILE.into()));
+
+        let opencode = toolset_without("opencode", &[], &copies).unwrap().environment;
+        assert_eq!(opencode[HIDDEN_SERVERS], r#"["docs"]"#);
     }
 
     #[test]

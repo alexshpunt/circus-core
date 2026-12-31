@@ -1,5 +1,6 @@
 //! Pi as an ACP v2 agent. Pi speaks its own RPC protocol, and one Pi process holds one session.
 
+mod archive;
 mod backlog;
 mod config;
 mod content;

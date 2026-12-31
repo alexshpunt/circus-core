@@ -32,6 +32,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | `sessions/` | The [running sessions](#agents-that-outlive-the-host) |
 | `settings.json` | The settings of the interface. An edit of the file counts too |
 | `recordings/` | The voice messages, with their words in a `.txt` next to each one |
+| `mcp/` | The [MCP servers for the scripts](#mcp-servers-for-the-scripts) with their secrets, and the logins of codemode. Only the user can open it |
 | `extensions.json` | The [extensions](#extensions) that the interface brings with it |
 | `brought/` | The files of their commands. `hc` asks the host for a command that it does not know only if this folder or the one of the user has an extension |
 | `packages/` | The [packages of the extensions](#extensions) |
@@ -60,6 +61,7 @@ The journal and the history hold your real messages. The errors of the host are 
 | [pi](./src/pi) | Converts Pi RPC to ACP v2 |
 | [acp_v1](./src/acp_v1) | Converts ACP v1 to v2 |
 | [convert](./src/convert) | What both converters use: [diffs](./src/convert/patch.rs) and [sink.rs](./src/convert/sink.rs), which passes the results on, each with the record that caused it |
+| [mcp](./src/mcp) | Keeps the [MCP servers for the scripts](#mcp-servers-for-the-scripts) |
 | [schema.rs](./src/schema.rs) | Checks each message against the pinned schema. A message that breaks the schema still goes through |
 | [journal](./src/journal) | Keeps every message in order, in the files of the run |
 | [server.rs](./src/server.rs) | Serves the live journal and takes messages to agents |
@@ -153,9 +155,26 @@ With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent 
 - **A change of the setting** counts from the next start of an agent. The start file of the keeper has the additions, so the next host repeats them for an agent that runs. With other servers in a later request, Claude Code would start its session again.
 - **Before each start of an agent** the host runs a small script with the program. If this fails, the agent keeps its own tools, and the chat gets a notice with the reason.
 - The program tells the chat about each edit and command with [`POST /calls`](#requests). The variable `CODEMODE_CALLS_SOCKET` has the socket.
+- **The MCP servers** in the settings of an agent stay, except those that [scripts have](#mcp-servers-for-the-scripts).
 - **After the end of a script**, a new error in a file and the end of a background command wake the agent with [`POST /notices`](#requests). If the host does not take the notice, the result of the next script has it.
 - After an update of an agent, run [its scenarios](./scenarios/codemode.mjs) with codemode, `run.mjs claude codemode`: new names of tools or settings could give the agent its own tools back, or leave it without any.
 - The program is only for Linux. On Windows without WSL, `codemode` of `GET /agents` is `false` for all agents.
+
+### MCP servers for the scripts
+
+The user has one list of MCP servers, and the scripts of [codemode](#codemode) can call their tools in each agent. The program codemode is the only client of these servers. [mcp](./src/mcp/mod.rs) keeps the list and asks the program what the settings show.
+
+| File in `mcp/` | Who writes it | Content |
+| --- | --- | --- |
+| `servers.json` | The host | For each server the address or the command, its secrets, the line about its purpose, and the tools that are off |
+| `logins/` | codemode | The logins, with the ID of the server as the name |
+
+- The variable `CODEMODE_MCP_SERVERS` has the path of the list, for an agent, for `hc codemode` and for the commands of the host. The program reads the list for each script, so a change needs no restart of an agent.
+- **The state of a server** comes from `codemode mcp-servers check <id>`, a login from `login <id>`, and `logout <id>` deletes it ([program.rs](./src/mcp/program.rs)). The host stops the program with SIGTERM when the user cancels or changes something. The states are only in its memory, so each host asks for them when it starts.
+- **A removed server** can come back for 5 minutes. Then its login goes too, or at the next start of the host.
+- **The settings of Claude Code, Codex and OpenCode** can give servers to the list ([found.rs](./src/mcp/found.rs)). The host only reads them and does not look for logins.
+- **An agent with codemode loses its own copy** of a server in the list, so that the model does not have the same tools twice. A copy has the same address, or the same command with no other value for a variable. If the server does not work or needs a login, the agent keeps its copy. This counts from the next start of the agent.
+- The secrets are only in the file and in the answer to the windows. The host takes them out of each reason of a failure.
 
 ### History
 
@@ -260,9 +279,9 @@ The [memory](./src/memory) has what agents and the user want to keep for all cha
 
 #### Records with each message
 
-An agent does not know what is in the memory, so it does not search for it. If the user chose a decision model, the agent gets the records that match each message. A decision model does not chat: it answers a question with the probability of a yes. Without one, an agent finds records only with `hc memory search`.
+An agent does not know what is in the memory, so it does not search for it. If the user chose a decision model, the agent gets the records that match each message of the user. A decision model does not chat: it answers a question with the probability of a yes. Without one, an agent finds records only with `hc memory search`.
 
-1. [The queue of the session](./src/connection/recall.rs) holds a message of the user or of another agent while the host searches, for 5 seconds at most. Later messages wait behind it. A stop of the user ends the search, and the message goes on without records. A command, such as `/compact`, does not wait.
+1. [The queue of the session](./src/connection/recall.rs) holds a message of the user while the host searches, for 5 seconds at most. Later messages wait behind it. A message of another agent or of Circus starts no search and no model, because an agent can search with `hc memory`. A stop of the user ends the search, and the message goes on without records. A command, such as `/compact`, does not wait.
 2. [The host](./src/server/recall.rs) takes the 100 best records that `hc memory search` would find for this chat without options, by their words and by [their meaning](./src/memory/meaning.rs). So the size of the request does not grow with the memory.
 3. [The decision model](./src/extensions/commands/built-in/memory/judge.ts) compares these with the message and the last answer of the agent. Each model has a limit of its own for a match, because the same number means something else in another model. So a new version of a model needs a new measurement, and a model whose limit nobody measured is not in the list.
 4. The names and summaries go to the agent at the end of the message, as `<hc from="Memory">`. [No window shows this block](./src/asides.rs). The chat gets an entry of the type `memory_recall` with `{records: [{number, name}]}`, or with `{failed}` and the reason.
@@ -473,6 +492,12 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /agents/{id}/context?session=…` | [What fills the context](./protocol/README.md#what-fills-the-context) of an open session: the parts with their sizes and their text, and what was only in the last request. `null` if the agent tells only the total or does not run. The journal does not have the answer |
 | `GET /agents/{id}/prompts?session=…` | `{versions: [{since, changed: [{kind, name}], missing}]}`: when [the system prompt](#system-prompts) of a chat changed, and which parts. The first version has no changes |
 | `GET /agents/{id}/prompts/changes?session=…&since=…` | `[{kind, name, before, after}]`: the texts that changed in the version from this time. `before` or `after` is `null` for a part that is new or gone |
+| `GET /mcp` | The [MCP servers for the scripts](#mcp-servers-for-the-scripts): `{servers: [{id, name, note, on, address, is_web, secrets, state, reason, url, login, account, tools: [{name, description, changes, on}]}]}`. `state` is `off`, `connecting`, `login`, `waiting`, `failed` or `ready`. While it is `waiting`, `url` is the page for the browser. After each change the journal has the note `_circus/work_changed` with the topic `mcp` |
+| `POST /mcp` | `{name, address, note, secrets}` adds a server. `address` can be a command, and `secrets` has `NAME=value` on each line: variables for a command, headers for an address. A name of a function that scripts have already, such as `bash`, is refused. The answer is `{id}` |
+| `POST /mcp/{id}` | Changes `on`, `note`, `secrets` or one tool with `tool: {name, on}` |
+| `POST /mcp/{id}/retry`, `/login`, `/cancel`, `/logout`, `/remove`, `/restore` | Connects again, starts or stops a login, deletes the login, removes the server and takes this back |
+| `POST /mcp/check` | Asks again for the state of all servers that are on |
+| `GET /mcp/found`, `POST /mcp/found` | The servers in the settings of the agents: `{servers: [{key, name, address, agents, is_there}]}`. `{keys}` copies some of them |
 | `GET /memory` | The whole [memory](#memory) for the window of the user: `{catalogs: [{id, project, clown, name, description}], records: [{id, number, version, project, clown, catalog, name, summary, kind, date, text, from, added}]}`. `project` is the row in the list. `clown` is `{id, name, is_deleted}` in the part of a clown. Both are `null` in the personal memory |
 | `GET /memory/steps?number=…&limit=…` | The changes of one record or of all, the newest first: `[{number, version, time, what, by, now, before, place}]`. `place` is `{project, clown, catalog}`, as in `GET /memory`. `what` is `added`, `corrected`, `moved`, `deleted` or `undone`, and `by` is `null` for the user |
 | `GET /memory/models` | The decision models that can pick the [records with each message](#records-with-each-message), the chosen one and the state of the local model: `{chosen, models: [{id, name, by, isReady, keyPage}], local: {state, received, total, reason}}`. `state` is `missing`, `loading`, `ready` or `failed` |
@@ -572,6 +597,14 @@ The user can start [terminals of their own](./src/keeper/shells.rs) in a chat. T
 node crates/agent-host/scenarios/run.mjs codex                      # all scenarios, or name some after the agent
 node crates/agent-host/scenarios/report.mjs "permission: allowed"   # the messages of one scenario, for all agents
 node crates/agent-host/scenarios/report.mjs                         # how many messages of each kind came
+```
+
+The [MCP servers for the scripts](#mcp-servers-for-the-scripts) have scenarios of their own, with a test server. `CODEMODE` can name a build of codemode that is not released.
+
+```sh
+node crates/agent-host/scenarios/mcp.mjs          # the list, a login and a restart, without an agent
+node crates/agent-host/scenarios/mcp-copies.mjs   # the tools that each agent gives to its model, without a real model
+node crates/agent-host/scenarios/mcp-agents.mjs   # two real agents with one login, costs a few short turns
 ```
 
 The results are in `.local/scenarios/`. A new run replaces the results of its agent. Keep them out of Git, because they contain your settings. A new agent is ready when it passes all scenarios and [each difference](./protocol/README.md#differences-between-the-agents) is fixed or written down.
