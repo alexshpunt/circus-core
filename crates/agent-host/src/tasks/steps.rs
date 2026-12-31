@@ -5,7 +5,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{Reader, Refused, TASKS, Tasks, record_of, text_of, touch, word};
+use super::{Reader, Refused, TASKS, Tasks, log, record_of, text_of, touch, word};
 use crate::{list::Chat, work::Change};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,12 +52,20 @@ pub enum StepsChange {
     Remove {
         steps: Vec<usize>,
     },
+    /// Removes the finished ones.
+    Clear,
 }
 
 struct Stored {
     id: String,
     text: String,
     state: StepState,
+}
+
+impl Stored {
+    fn is_done(&self) -> bool {
+        self.state == StepState::Done
+    }
 }
 
 pub fn list(database: &Connection, owner: &str) -> Result<Vec<Step>> {
@@ -99,8 +107,18 @@ impl Tasks {
         self.work.change(&TASKS, |change| {
             self.need_record(change, chat)?;
             let (owner, table) = owner_of(change, chat)?.expect("the chat has a record");
-            let steps = apply(stored(change, &owner)?, wanted)?;
+            let before = stored(change, &owner)?;
+            // New work begins. Agents forget to clear the steps of the earlier one.
+            let begins = matches!(wanted, StepsChange::Add { .. }) && before.iter().all(Stored::is_done);
+            let clears = begins || matches!(wanted, StepsChange::Clear);
+            let (gone, steps): (Vec<_>, Vec<_>) =
+                apply(before, wanted)?.into_iter().partition(|step| clears && step.is_done());
             save(change, &owner, &steps)?;
+            if table == "tasks" && !gone.is_empty() {
+                let texts: Vec<_> = gone.iter().map(|step| step.text.replace('\n', " ")).collect();
+                let line = format!("Cleared finished steps: {}", texts.join("; "));
+                log(change, &owner, &reader.author(change, &owner)?, &line)?;
+            }
             touch(change, table, &owner)?;
             list(change, &owner)
         })
@@ -155,6 +173,8 @@ fn apply(mut steps: Vec<Stored>, wanted: StepsChange) -> Result<Vec<Stored>> {
         StepsChange::Undone { steps: open } => {
             places(open)?.into_iter().for_each(|at| steps[at].state = StepState::Next);
         }
+        // The caller takes them out, as for new work.
+        StepsChange::Clear => {}
         StepsChange::DoneAll => steps.iter_mut().for_each(|step| step.state = StepState::Done),
         StepsChange::Edit { step, text } => steps[place(step)?].text = filled(text)?,
         StepsChange::Remove { steps: gone } => {

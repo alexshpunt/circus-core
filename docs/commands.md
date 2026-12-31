@@ -1507,7 +1507,7 @@ Options:
 ## hc todo add
 
 ```text
-Add steps, one for each text
+Add steps, one for each text. If all steps are done, the new ones replace them
 
 Usage: hc todo add [OPTIONS] <texts...>
 
@@ -1515,6 +1515,18 @@ Options:
   --after <STEP>  Put them behind this step, or behind 0 (default: at the end)
   --json          JSON output even in a terminal
   --help          Print help
+```
+
+## hc todo clear
+
+```text
+Remove all finished steps. The log of your task keeps their texts
+
+Usage: hc todo clear [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
 ```
 
 ## hc todo done

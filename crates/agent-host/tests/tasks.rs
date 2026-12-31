@@ -378,6 +378,35 @@ async fn the_steps_of_a_chat_move_into_the_task_that_it_takes() {
 }
 
 #[tokio::test]
+async fn finished_steps_go_when_new_work_begins_and_the_log_keeps_them() {
+    let core = Core::start("tasks-clear").await;
+    let pay = core.chat("Pay", "shop").await;
+    let add = async |text: &str| core.todo(&pay, json!({ "do": "add", "texts": [text] })).await;
+    let all_done = async || core.todo(&pay, json!({ "do": "done_all" })).await;
+    let cleared = async || {
+        let task = core.ask(&pay, "/tasks/read", json!({ "number": "SHO-1" })).await.unwrap();
+        let log = task["log"].as_array().unwrap().iter().map(|line| line["text"].as_str().unwrap().to_owned());
+        log.filter(|text| text.contains("steps")).collect::<Vec<_>>()
+    };
+    add("Plan").await;
+    all_done().await;
+    assert_eq!(add("Look").await, ["Look next"]);
+
+    core.add(&pay, json!({ "title": "Card numbers" })).await;
+    core.take(&pay, "SHO-1").await.unwrap();
+    add("Build").await;
+    core.todo(&pay, json!({ "do": "done", "steps": [1] })).await;
+    assert_eq!(add("Test").await, ["Look done", "Build next", "Test next"], "open steps keep the finished ones");
+    assert_eq!(core.todo(&pay, json!({ "do": "clear" })).await, ["Build next", "Test next"]);
+    core.todo(&pay, json!({ "do": "clear" })).await;
+    all_done().await;
+    core.ask(&pay, "/todo", json!({ "wanted": { "do": "add", "texts": [" "] } })).await.unwrap_err();
+    assert_eq!(core.todo(&pay, json!({ "do": "add", "texts": ["Ship"], "after": 1 })).await, ["Ship next"]);
+    assert_eq!(cleared().await, ["Cleared finished steps: Look", "Cleared finished steps: Build; Test"]);
+    core.stop().await;
+}
+
+#[tokio::test]
 async fn a_task_is_free_while_its_chat_is_in_the_archive() {
     let core = Core::start("tasks-archive").await;
     let (pay, cart) = (core.chat("Pay", "shop").await, core.chat("Cart", "shop").await);
