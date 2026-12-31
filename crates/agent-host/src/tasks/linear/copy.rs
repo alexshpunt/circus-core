@@ -21,6 +21,7 @@ use super::{
     is_private,
     issue::{Content, InStep},
     links,
+    milestones::{Place, Placed, of_task, send_parts_again},
 };
 use crate::{
     tasks::{
@@ -49,6 +50,7 @@ struct Waiting {
     project: String,
     account: Account,
     task: Full,
+    place: Place,
 }
 
 /// A status of a team in Linear.
@@ -68,10 +70,17 @@ struct Known {
     url: String,
     #[serde(flatten)]
     content: Content,
+    parent: Option<Id>,
+    project_milestone: Option<Id>,
     /// The services that get each change of the issue, such as GitHub.
     synced_with: Option<Vec<Service>>,
     /// Only the request for one issue asks for it.
     document_content: Option<Document>,
+}
+
+#[derive(Deserialize)]
+struct Id {
+    id: String,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +90,11 @@ struct Document {
 }
 
 impl Known {
+    fn place(&self) -> Place {
+        let id = |place: &Option<Id>| place.as_ref().map(|place| place.id.clone());
+        Place { parent: id(&self.parent), milestone: id(&self.project_milestone) }
+    }
+
     /// The text that Linear gives has only the name of a mentioned person. If it goes back, the mention is gone.
     fn mentions_person(&self) -> bool {
         let state = self.document_content.as_ref().and_then(|document| document.content_state.as_ref());
@@ -96,7 +110,8 @@ struct Service {
     service: String,
 }
 
-const KNOWN: &str = "url title description priority state { id } syncedWith { service }";
+const KNOWN: &str =
+    "url title description priority state { id } syncedWith { service } parent { id } projectMilestone { id }";
 
 struct Sent {
     url: String,
@@ -126,7 +141,7 @@ impl Unsent {
 }
 
 /// A task goes to the Linear project of its own project, or of the nearest one around it. Those that failed before come last,
-/// so one that always fails keeps no other one back.
+/// so one that always fails keeps no other one back. A task comes before its parts, because their issues name its issue.
 pub(super) fn unsent(database: &Connection, reader: &Reader, links: &[Link], to: &str) -> Result<Vec<Unsent>> {
     let goes_there = |project: &str| {
         let shared = reader.view.shared_projects(project);
@@ -135,7 +150,7 @@ pub(super) fn unsent(database: &Connection, reader: &Reader, links: &[Link], to:
     let mut find = database.prepare_cached(
         "SELECT project, tasks.id, tasks.version, number, title, issue IS NULL, later IS NOT NULL AND later > ?, fault
         FROM tasks LEFT JOIN task_linear ON task_linear.id = tasks.id
-        WHERE tasks.version IS NOT sent ORDER BY coalesce(tries, 0), tasks.id",
+        WHERE tasks.version IS NOT sent ORDER BY coalesce(tries, 0), parent IS NOT NULL, tasks.id",
     )?;
     let read = |row: &Row| {
         let task = Unsent {
@@ -156,6 +171,7 @@ pub(super) fn unsent(database: &Connection, reader: &Reader, links: &[Link], to:
 impl Tasks {
     /// Sends each changed task once, with everything that changed since the last time.
     pub async fn copy_changes(self: Arc<Self>, also_refused: bool) -> Result<()> {
+        self.clone().copy_milestones().await?;
         let (mut done, mut states) = (HashSet::new(), HashMap::new());
         loop {
             let (tasks, skipped) = (self.clone(), done.clone());
@@ -194,6 +210,7 @@ impl Tasks {
                 change.execute(add, [&id, &Uuid::new_v4().to_string()])?;
                 let find = "SELECT issue, imported, url IS NOT NULL, tries, team, known FROM task_linear WHERE id = ?";
                 let task = full(change, &reader, &id)?;
+                let place = of_task(change, &reader, &links, &id)?;
                 let Link { team, linear, .. } = link;
                 return Ok(Some(change.query_row(find, [&id], |row| {
                     Ok(Waiting {
@@ -208,6 +225,7 @@ impl Tasks {
                         id: id.clone(),
                         version,
                         task,
+                        place,
                     })
                 })?));
             }
@@ -247,27 +265,39 @@ impl Tasks {
             "description": text_for_linear(&task.task),
             "priority": priority_in_linear(brief.priority),
         });
-        if let Some(state) = state {
-            fields["stateId"] = json!(state);
+        let Place { parent, milestone } = &task.place;
+        for (field, value) in
+            [("stateId", state), ("parentId", parent.as_deref()), ("projectMilestoneId", milestone.as_deref())]
+        {
+            if let Some(value) = value {
+                fields[field] = json!(value);
+            }
         }
         let query = format!(
             "mutation($fields: IssueCreateInput!) {{ changed: issueCreate(input: $fields) {{ issue {{ {KNOWN} }} }} }}"
         );
-        let Known { url, content, .. } = self.change(task, &query, json!({ "fields": fields })).await?;
-        let in_step = InStep { linear: content, status: brief.status, priority: brief.priority };
-        Ok(Sent { url, in_step, newer: Vec::new(), keeps_text: false })
+        let made = self.change(task, &query, json!({ "fields": fields })).await?;
+        let placed = Some(Placed { here: task.place.clone(), there: made.place() });
+        let in_step = InStep { linear: made.content, status: brief.status, priority: brief.priority, placed };
+        Ok(Sent { url: made.url, in_step, newer: Vec::new(), keeps_text: false })
     }
 
     /// Changes only what is different, and nothing that is newer in Linear.
     async fn update(&self, task: &Waiting, state: Option<&str>, there: Known) -> Result<Sent> {
         let brief = &task.task.brief;
         let mentions_person = there.mentions_person();
+        let mut place = there.place();
         let Known { mut url, content: mut now, .. } = there;
         let mut in_step = task.in_step.clone().unwrap_or_else(|| InStep {
             linear: now.clone(),
             status: brief.status,
             priority: brief.priority,
+            placed: None,
         });
+        // The import still has to bring this parent.
+        let waits_for_import = in_step.placed.is_none() && place.parent.is_some() && task.place.parent.is_none();
+        let mut placed =
+            in_step.placed.take().unwrap_or_else(|| Placed { here: Place::default(), there: place.clone() });
         let is_first = task.in_step.is_none();
         let (title, text, priority) =
             (title_of(task), text_for_linear(&task.task), f64::from(priority_in_linear(brief.priority)));
@@ -298,6 +328,20 @@ impl Tasks {
                 (is_first || in_step.status != brief.status) && state.is_some_and(|state| state != now.state.id),
                 now.state == old.state,
             ),
+            (
+                "parent",
+                "parentId",
+                json!(task.place.parent),
+                placed.here.parent != task.place.parent && place.parent != task.place.parent,
+                place.parent == placed.there.parent,
+            ),
+            (
+                "milestone",
+                "projectMilestoneId",
+                json!(task.place.milestone),
+                placed.here.milestone != task.place.milestone && place.milestone != task.place.milestone,
+                place.milestone == placed.there.milestone,
+            ),
         ];
         let (mut fields, mut newer) = (serde_json::Map::new(), Vec::new());
         for (name, field, value, _, is_old) in parts.into_iter().filter(|(_, _, _, is_wanted, _)| *is_wanted) {
@@ -314,6 +358,7 @@ impl Tasks {
                 }}"
             );
             let changed = self.change(task, &query, json!({ "id": task.issue, "fields": fields })).await?;
+            place = changed.place();
             (url, now) = (changed.url, changed.content);
         }
         // What the copy left alone keeps its old value here, so it is still newer the next time.
@@ -329,6 +374,13 @@ impl Tasks {
         if !newer.contains(&"status") && in_step.status != brief.status {
             (in_step.linear.state, in_step.status) = (now.state, brief.status);
         }
+        if !newer.contains(&"parent") {
+            (placed.here.parent, placed.there.parent) = (task.place.parent.clone(), place.parent);
+        }
+        if !newer.contains(&"milestone") {
+            (placed.here.milestone, placed.there.milestone) = (task.place.milestone.clone(), place.milestone);
+        }
+        in_step.placed = Some(placed).filter(|_| !waits_for_import);
         Ok(Sent { url, in_step, newer, keeps_text: is_other_text && mentions_person })
     }
 
@@ -404,21 +456,24 @@ impl Tasks {
                             serde_json::to_string(&in_step)?,
                             task.id
                         ],
-                    )?
+                    )?;
+                    if !task.is_there {
+                        send_parts_again(change, &task.id)?;
+                    }
                 }
                 // Linear did not answer, so it said nothing about the task.
                 Err(error) if !error.is::<Declined>() => {
                     let set = "UPDATE task_linear SET version = ?, tries = tries + 1 WHERE id = ?";
-                    change.execute(set, params![version, task.id])?
+                    change.execute(set, params![version, task.id])?;
                 }
                 Err(error) => {
                     let pause = FIRST_PAUSE.saturating_mul(1_i32 << task.tries.min(10)).min(LONGEST_PAUSE);
                     let later = format!("{:.3}", Timestamp::now() + pause);
                     let set =
                         "UPDATE task_linear SET version = ?, fault = ?, tries = tries + 1, later = ? WHERE id = ?";
-                    change.execute(set, params![version, format!("{error:#}"), later, task.id])?
+                    change.execute(set, params![version, format!("{error:#}"), later, task.id])?;
                 }
-            };
+            }
             Ok(())
         })
     }

@@ -143,6 +143,21 @@ impl Core {
         self.ask(agent, "/tasks/edit", json!({ "number": number, "wanted": edit })).await
     }
 
+    async fn edit_all(&self, agent: &Agent, numbers: &[&str], edit: Value) -> Result<Value, (u16, String)> {
+        self.ask(agent, "/tasks/edit-all", json!({ "numbers": numbers, "wanted": edit })).await
+    }
+
+    async fn milestone(&self, agent: &Agent, what: &str, request: Value) -> Result<Value, (u16, String)> {
+        self.ask(agent, &format!("/tasks/milestones/{what}"), request).await
+    }
+
+    /// The names of the milestones, with the done and all tasks.
+    async fn milestones(&self, agent: &Agent) -> Vec<String> {
+        let found = self.ask(agent, "/tasks/milestones", json!({})).await.unwrap();
+        let line = |one: &Value| format!("{} {}/{}", one["name"].as_str().unwrap(), one["tasks"][0], one["tasks"][1]);
+        found["milestones"].as_array().unwrap().iter().map(line).collect()
+    }
+
     async fn take(&self, agent: &Agent, number: &str) -> Result<Value, (u16, String)> {
         self.ask(agent, "/tasks/take", json!({ "number": number })).await
     }
@@ -591,6 +606,7 @@ async fn an_agent_finds_the_tasks_that_it_can_see() {
     let core = Core::start("tasks-find").await;
     let (pay, diary) = (core.chat("Pay", "shop").await, core.chat("Notes", "diary").await);
     core.add(&pay, json!({ "title": "Card numbers", "priority": "low", "description": "The bank wants Tokens" })).await;
+    core.milestone(&pay, "new", json!({ "wanted": { "name": "Beta" } })).await.unwrap();
     core.add(&pay, json!({
         "title": "Receipts", "priority": "high", "label": ["Print", "print"], "milestone": "Beta", "blocked_by": ["SHO-1"],
     })).await;
@@ -700,5 +716,149 @@ async fn a_resting_agent_gets_its_task_with_the_next_message() {
     core.resume(&ada).await;
     core.say(&ada, "just four").await;
     assert_eq!(core.given_tasks().len(), 1, "the next host knows the compaction");
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_milestone_counts_its_tasks_and_keeps_them_when_it_gets_another_name() {
+    let core = Core::start("tasks-milestones").await;
+    let pay = core.chat("Pay", "shop").await;
+    for name in ["Beta", "Launch"] {
+        core.milestone(&pay, "new", json!({ "wanted": { "name": name } })).await.unwrap();
+    }
+    let alpha = json!({ "name": "Alpha", "description": "It runs", "date": "2027-02-28", "first": true });
+    let alpha = core.milestone(&pay, "new", json!({ "wanted": alpha })).await.unwrap();
+    assert_eq!(core.milestones(&pay).await, ["Alpha 0/0", "Beta 0/0", "Launch 0/0"]);
+    core.milestone(&pay, "new", json!({ "wanted": { "name": "beta" } })).await.unwrap_err();
+    core.milestone(&pay, "edit", json!({ "name": "Beta", "wanted": { "date": "soon" } })).await.unwrap_err();
+
+    core.add(&pay, json!({ "title": "Card numbers", "milestone": "beta" })).await;
+    core.add(&pay, json!({ "title": "Receipts", "milestone": "Beta" })).await;
+    let (status, message) = core.edit(&pay, "SHO-1", json!({ "milestone": "Gamma" })).await.unwrap_err();
+    assert_eq!(status, 404);
+    assert!(message.contains("Alpha, Beta, Launch"), "{message}");
+    core.take(&pay, "SHO-1").await.unwrap();
+    core.ask(&pay, "/tasks/end", json!({ "as": "canceled", "reason": "Nobody pays" })).await.unwrap();
+    core.take(&pay, "SHO-2").await.unwrap();
+    assert_eq!(core.milestones(&pay).await[1], "Beta 0/1", "a canceled task does not count");
+    core.ask(&pay, "/tasks/end", json!({ "as": "done", "verification": "I saw it" })).await.unwrap();
+
+    let renamed = json!({ "name": "Beta", "wanted": { "name": "First shop", "after": "Launch", "finished": true } });
+    assert_eq!(core.milestone(&pay, "edit", renamed).await.unwrap()["state"], "finished");
+    assert_eq!(core.milestones(&pay).await, ["Alpha 0/0", "Launch 0/0", "First shop 1/1"]);
+    let windows = core.send("GET", "/tasks", "").await.unwrap();
+    assert_eq!(windows["tasks"][1]["milestone"], "First shop");
+    assert_eq!(windows["tasks"][1]["milestone_id"], windows["milestones"][2]["id"]);
+
+    let text = |version: Option<&Value>| {
+        core.milestone(&pay, "edit", json!({ "name": "Alpha", "wanted": { "description": "New", "version": version } }))
+    };
+    assert_eq!(text(None).await.unwrap_err().0, 400);
+    text(Some(&alpha["version"])).await.unwrap();
+    assert_eq!(text(Some(&alpha["version"])).await.unwrap_err().0, 409);
+    core.milestone(&pay, "remove", json!({ "name": "First shop" })).await.unwrap_err();
+    core.edit_all(&pay, &["SHO-1", "SHO-2"], json!({ "milestone": "none" })).await.unwrap();
+    core.milestone(&pay, "remove", json!({ "name": "First shop" })).await.unwrap();
+    assert_eq!(core.milestones(&pay).await, ["Alpha 0/0", "Launch 0/0"]);
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_part_counts_for_the_milestone_of_the_task_above() {
+    let core = Core::start("tasks-parts").await;
+    let pay = core.chat("Pay", "shop").await;
+    for name in ["Beta", "Launch"] {
+        core.milestone(&pay, "new", json!({ "wanted": { "name": name } })).await.unwrap();
+    }
+    core.add(&pay, json!({ "title": "Payments", "milestone": "Beta" })).await;
+    for title in ["Card numbers", "Receipts", "Refunds"] {
+        core.add(&pay, json!({ "title": title, "parent": "SHO-1" })).await;
+    }
+    core.edit(&pay, "SHO-4", json!({ "milestone": "Launch" })).await.unwrap();
+    core.edit(&pay, "SHO-3", json!({ "parent": "SHO-2" })).await.unwrap();
+    core.take(&pay, "SHO-3").await.unwrap();
+    core.ask(&pay, "/tasks/end", json!({ "as": "done", "verification": "I saw it" })).await.unwrap();
+
+    let epic = core.ask(&pay, "/tasks/read", json!({ "number": "SHO-1" })).await.unwrap();
+    assert_eq!((&epic["parts"], numbers(&epic["children"])), (&json!([0, 2]), vec!["SHO-2".into(), "SHO-4".into()]));
+    let part = core.ask(&pay, "/tasks/read", json!({ "number": "SHO-3" })).await.unwrap();
+    let place = json!([part["parent"]["number"], part["milestone"], part["milestone_from"]]);
+    assert_eq!(place, json!(["SHO-2", "Beta", "SHO-1"]));
+    // Only SHO-3 is work of its own there: the others have parts.
+    assert_eq!(core.milestones(&pay).await, ["Beta 1/1", "Launch 0/1"]);
+    assert_eq!(core.find(&pay, json!({ "parent": "sho-1" })).await, ["SHO-2", "SHO-4"]);
+    assert_eq!(core.find(&pay, json!({ "parent": "none" })).await, ["SHO-1"]);
+
+    for (number, parent) in [("SHO-1", "SHO-1"), ("SHO-1", "SHO-3")] {
+        assert_eq!(core.edit(&pay, number, json!({ "parent": parent })).await.unwrap_err().0, 400);
+    }
+    let alone = core.edit(&pay, "SHO-3", json!({ "parent": "none" })).await.unwrap();
+    assert_eq!((&alone["parent"], &alone["milestone"]), (&Value::Null, &Value::Null));
+    assert_eq!(alone["changes"], json!([{ "field": "parent", "from": "SHO-2", "to": null }]));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn several_tasks_get_one_place_at_once_or_none_of_them_does() {
+    let core = Core::start("tasks-several").await;
+    let pay = core.chat("Pay", "shop").await;
+    core.milestone(&pay, "new", json!({ "wanted": { "name": "Beta" } })).await.unwrap();
+    for title in ["Payments", "Card numbers", "Receipts"] {
+        core.add(&pay, json!({ "title": title })).await;
+    }
+    core.edit(&pay, "SHO-3", json!({ "milestone": "Beta" })).await.unwrap();
+    let edit = json!({ "milestone": "Beta" });
+    let done = core.edit_all(&pay, &["SHO-2", "sho-2", "SHO-3"], edit.clone()).await.unwrap();
+    assert_eq!((numbers(&done["changed"]), &done["same"]), (vec!["SHO-2".to_owned()], &json!(["SHO-3"])));
+    assert_eq!(done["changed"][0]["changes"], json!([{ "field": "milestone", "from": null, "to": "Beta" }]));
+    let log = async |number: &str| {
+        let task = core.ask(&pay, "/tasks/read", json!({ "number": number })).await.unwrap();
+        task["log"].as_array().unwrap().len()
+    };
+    assert_eq!((log("SHO-2").await, log("SHO-3").await), (2, 2), "one line for each change");
+
+    core.edit_all(&pay, &["SHO-2", "SHO-1"], json!({ "parent": "SHO-1" })).await.unwrap_err();
+    core.edit_all(&pay, &["SHO-2", "SHO-9"], json!({ "priority": "low" })).await.unwrap_err();
+    core.edit_all(&pay, &["SHO-2", "SHO-3"], json!({ "findings": "Slow" })).await.unwrap_err();
+    let task = core.ask(&pay, "/tasks/read", json!({ "number": "SHO-2" })).await.unwrap();
+    assert_eq!((&task["parent"], &task["priority"]), (&Value::Null, &json!("medium")));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_private_project_tells_nothing_through_parents_and_milestones() {
+    let core = Core::start("tasks-private-place").await;
+    let fields = json!({ "name": "safe", "private": true });
+    core.change(&json!({ "op": "add", "id": "safe", "kind": "project", "parent": "shop", "fields": fields }));
+    let (pay, safe) = (core.chat("Pay", "shop").await, core.chat("Safe", "safe").await);
+    core.milestone(&pay, "new", json!({ "wanted": { "name": "Beta" } })).await.unwrap();
+    core.milestone(&safe, "new", json!({ "wanted": { "name": "Vault" } })).await.unwrap();
+    assert_eq!(core.milestones(&pay).await, ["Beta 0/0"]);
+    core.add(&pay, json!({ "title": "Payments", "milestone": "Beta" })).await;
+    core.add(&safe, json!({ "title": "The lock", "milestone": "Vault", "parent": "SHO-1" })).await;
+
+    core.add(&safe, json!({ "title": "The key" })).await;
+    let (_, message) = core.edit(&safe, "SHO-1", json!({ "parent": "SAF-2" })).await.unwrap_err();
+    assert!(message.contains("private"), "{message}");
+    core.edit(&safe, "SAF-1", json!({ "milestone": "Beta" })).await.unwrap_err();
+    let seen = core.ask(&pay, "/tasks/read", json!({ "number": "SHO-1" })).await.unwrap();
+    assert_eq!((&seen["parts"], numbers(&seen["children"]).len()), (&Value::Null, 0));
+    assert_eq!(core.milestones(&pay).await, ["Beta 0/1"]);
+    let user = core.send("GET", "/tasks/SHO-1", "").await.unwrap();
+    assert_eq!(user["parts"], json!([0, 1]), "the user sees everything");
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_milestone_from_an_older_host_becomes_one_by_itself() {
+    let mut core = Core::start("tasks-older").await;
+    let pay = core.chat("Pay", "shop").await;
+    for title in ["Card numbers", "Receipts"] {
+        core.add(&pay, json!({ "title": title })).await;
+    }
+    let work = rusqlite::Connection::open(core.folder.0.join("work.sqlite")).unwrap();
+    work.execute("UPDATE tasks SET milestone = 'Beta'", []).unwrap();
+    core.next_host().await;
+    assert_eq!(core.milestones(&pay).await, ["Beta 0/2"]);
     core.stop().await;
 }

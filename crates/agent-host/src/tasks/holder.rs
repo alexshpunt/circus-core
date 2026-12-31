@@ -92,6 +92,7 @@ impl Tasks {
 
     /// Brings the tasks in line with the list of chats.
     pub(super) fn settle(&self) -> Result<()> {
+        self.adopt_milestones()?;
         let records = self.records("")?;
         let known: Vec<_> = records.iter().map(|record| record.known.clone()).collect();
         for (record, standing) in records.into_iter().zip(self.list.standing(&known)?) {

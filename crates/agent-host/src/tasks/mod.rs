@@ -5,10 +5,12 @@ mod again;
 mod change;
 mod holder;
 mod linear;
+mod milestones;
 mod numbers;
 mod read;
 mod restore;
 mod steps;
+mod tree;
 mod words;
 
 use std::{
@@ -26,9 +28,10 @@ use serde_json::Value;
 use uuid::Uuid;
 
 pub use self::{
-    change::{Edit, End},
+    change::{Edit, Edited, EditedAll, End},
     linear::{CopyChange, CopyState, Imported, Linear},
-    read::{Filter, Found, Full, Own},
+    milestones::{FullMilestone, MilestoneBrief, MilestoneEdit, Named},
+    read::{All, Filter, Found, Full, Own},
     restore::{Earlier, Restored},
     steps::{StepState, StepsChange},
     words::extension,
@@ -100,7 +103,7 @@ pub const TASKS: Topic = Topic {
             UNIQUE (agent, session)
         ) STRICT;
         CREATE TABLE task_prefixes (prefix TEXT PRIMARY KEY, project TEXT NOT NULL UNIQUE, next INTEGER NOT NULL) STRICT;
-    ", linear::TABLES, linear::ROUNDS_TABLE],
+    ", linear::TABLES, linear::ROUNDS_TABLE, milestones::TABLES],
 };
 
 /// The project of a task that is in none.
@@ -213,9 +216,8 @@ impl Reader {
     /// private project has no name in a task outside of private projects.
     fn name_in(&self, database: &Connection, task: &str, chat: &Chat) -> Result<String> {
         let project: String = database.query_row("SELECT project FROM tasks WHERE id = ?", [task], |row| row.get(0))?;
-        let is_open = project == NO_PROJECT || self.view.project(&Caller::Unknown, &project) == Access::Open;
         let is_private = self.view.chat(&Caller::Unknown, chat) == Access::Private;
-        Ok(if is_open && is_private { PRIVATE_CHAT.to_owned() } else { self.name_of(chat) })
+        Ok(if self.is_open(&project) && is_private { PRIVATE_CHAT.to_owned() } else { self.name_of(chat) })
     }
 
     /// For the log of the task.
@@ -356,6 +358,10 @@ fn touch(change: &mut Change, table: &'static str, id: &str) -> Result<()> {
     change.execute(&format!("UPDATE {table} SET version = ? WHERE id = ?"), params![version, id])?;
     if table == "tasks" {
         change.execute("UPDATE tasks SET changed = ? WHERE id = ?", [&now(), id])?;
+        // It shows its parts and how many are done.
+        let find = "SELECT parent FROM tasks WHERE id = ?";
+        let parent: Option<String> = change.query_row(find, [id], |row| row.get(0))?;
+        change.tell_again(parent);
     }
     Ok(())
 }
