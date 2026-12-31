@@ -92,7 +92,7 @@ fn the_end_stays_when_it_does_not_fit() {
     let carried = |max| store.carried(std::slice::from_ref(&former), max).unwrap().unwrap();
 
     // First the results of the steps go.
-    let text = carried(2000);
+    let text = carried(1750);
     assert!(text.contains("old old") && text.contains("ran: build") && !text.contains("noise"), "{text}");
     // Then the oldest messages, and the text tells where they are.
     let text = carried(800);
