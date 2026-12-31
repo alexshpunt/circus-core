@@ -1,6 +1,7 @@
 //! The clowns: permanent agents of the user, each with one chat and a home folder. Here is what Circus knows of them.
 //! What a clown knows of itself is in its home, and only the clown writes there after its creation.
 
+mod follows;
 mod told;
 
 use std::{
@@ -12,15 +13,16 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params, types::Type};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+pub use follows::{FOLLOWS, UNKNOWN_SIZE};
 pub use told::Opening;
 use told::Told;
 
 use crate::{
-    list::{self, Chat},
+    list::{self, Chat, ClownChat},
     server::from_home,
     waiting::waiting,
     work::{New, Topic, Work},
@@ -66,11 +68,13 @@ pub const CLOWNS: Topic = Topic {
         ALTER TABLE clowns ADD COLUMN project TEXT;
         ALTER TABLE clowns ADD COLUMN works_in TEXT;
     ",
+        "ALTER TABLE clowns ADD COLUMN former TEXT NOT NULL DEFAULT '[]';",
+        follows::TABLE,
     ],
 };
 const COLUMNS: &str =
     "id, version, name, folder, built_in, agent, session, model, level, icon, color, chosen, archived,
-    project, works_in";
+    project, works_in, former";
 /// Every window loads the icon with the list of chats.
 const MAX_ICON_BYTES: usize = 128 * 1024;
 const MAX_FOLDER_CHARS: usize = 60;
@@ -116,6 +120,9 @@ pub struct About {
     pub archived: bool,
     /// The row of its project in the list. There it is an agent as each other one. Nothing for a clown above the projects.
     pub project: Option<String>,
+    /// The chats that the clown had with its former agents, the oldest first. It reads them as its present one.
+    #[serde(default)]
+    pub former: Vec<Chat>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -165,19 +172,26 @@ impl Clowns {
         self.work.read(|database| working_in(database, agent, session))
     }
 
-    /// The project of each chat of a clown, also of the runs of its routines: the list can have no row for them.
-    pub fn homes(&self) -> Result<Vec<(Chat, String)>> {
+    /// The project of each chat of a clown, also of its former ones and of the runs of its routines: the list can have
+    /// no row for them. A former chat also names the present one, which counts as the same chat.
+    pub fn homes(&self) -> Result<Vec<ClownChat>> {
         self.work.read(|database| {
             let mut find = database.prepare_cached(
-                "SELECT agent, session, project FROM clowns WHERE session IS NOT NULL
+                "SELECT agent, session, project, NULL, NULL FROM clowns WHERE session IS NOT NULL
                  UNION ALL
-                 SELECT runs.agent, runs.session, project FROM runs JOIN routines ON routines.id = runs.routine
+                 SELECT former.value ->> 'agent', former.value ->> 'session', project, clowns.agent, clowns.session
+                 FROM clowns, json_each(clowns.former) AS former
+                 UNION ALL
+                 SELECT runs.agent, runs.session, project, NULL, NULL FROM runs JOIN routines ON routines.id = runs.routine
                  JOIN clowns ON clowns.id = routines.clown WHERE runs.session IS NOT NULL",
             )?;
             let homes = find.query_map([], |row| {
                 let project: Option<String> = row.get(2)?;
                 let chat = Chat { agent: row.get(0)?, session: row.get(1)? };
-                Ok((chat, project.unwrap_or_else(|| list::CLOWNS.to_owned())))
+                let present: Option<(String, Option<String>)> =
+                    row.get::<_, Option<String>>(3)?.map(|agent| Ok::<_, rusqlite::Error>((agent, row.get(4)?))).transpose()?;
+                let present = present.and_then(|(agent, session)| Some(Chat { agent, session: session? }));
+                Ok(ClownChat { chat, project: project.unwrap_or_else(|| list::CLOWNS.to_owned()), present })
             })?;
             Ok(homes.collect::<rusqlite::Result<_>>()?)
         })
@@ -206,7 +220,19 @@ impl Clowns {
             .map(|folder| from_home(folder.as_ref(), &env::home_dir().unwrap_or_default()).display().to_string());
         let folder = self.make_home(&name, |home| write_home(home, &name, task.trim()))?;
         let path = folder.to_str().context("the path of the home is not UTF-8")?.to_owned();
-        let about = About { name, agent, session, model, level, icon, color, chosen: false, archived: false, project };
+        let about = About {
+            name,
+            agent,
+            session,
+            model,
+            level,
+            icon,
+            color,
+            chosen: false,
+            archived: false,
+            project,
+            former: Vec::new(),
+        };
         let created = self.work.change(&CLOWNS, |change| {
             // Another window can be faster.
             if let Some(built_in) = built_in
@@ -269,7 +295,7 @@ impl Clowns {
             let version = change.replace("clowns", id, from)?;
             let clown = find(change, "id = ?", &[id])?.context("the clown is gone")?;
             if clown.built_in.is_some() {
-                let about = About { session: None, archived: true, ..clown.about };
+                let about = About { session: None, former: Vec::new(), archived: true, ..clown.about };
                 save(change, &Clown { version, about, ..clown })?;
                 return Ok(false);
             }
@@ -430,6 +456,8 @@ fn read(row: &Row) -> rusqlite::Result<Clown> {
             chosen: row.get("chosen")?,
             archived: row.get("archived")?,
             project: row.get("project")?,
+            former: serde_json::from_str(&row.get::<_, String>("former")?)
+                .map_err(|error| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(error)))?,
         },
     })
 }
@@ -454,11 +482,12 @@ fn working_in(database: &Connection, agent: &str, session: &str) -> Result<Optio
 }
 
 fn save(database: &Connection, Clown { id, version, about, .. }: &Clown) -> Result<()> {
-    let About { name, agent, session, model, level, icon, color, chosen, archived, project } = about;
+    let About { name, agent, session, model, level, icon, color, chosen, archived, project, former } = about;
+    let former = serde_json::to_string(former)?;
     database.execute(
         "UPDATE clowns SET version = ?, name = ?, agent = ?, session = ?, model = ?, level = ?, icon = ?, color = ?,
-         chosen = ?, archived = ?, project = ? WHERE id = ?",
-        params![version, name, agent, session, model, level, icon, color, chosen, archived, project, id],
+         chosen = ?, archived = ?, project = ?, former = ? WHERE id = ?",
+        params![version, name, agent, session, model, level, icon, color, chosen, archived, project, former, id],
     )?;
     Ok(())
 }

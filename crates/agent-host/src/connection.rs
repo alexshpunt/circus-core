@@ -3,6 +3,7 @@
 mod compactions;
 mod prompts;
 mod recall;
+mod sizes;
 
 use std::{
     collections::HashMap,
@@ -44,6 +45,7 @@ use compactions::Compactions;
 use prompts::Prompts;
 use recall::Searches;
 pub use recall::{Asked, Recall, Recalled};
+use sizes::Sizes;
 
 const PROTOCOL_VERSION: u64 = 2;
 /// Starts the IDs of the requests that the host makes for itself.
@@ -76,6 +78,7 @@ pub struct Connection {
     prompts: Prompts,
     searches: Searches,
     compactions: Compactions,
+    sizes: Sizes,
 }
 
 /// What stands on the other side of the connection and speaks ACP v2.
@@ -168,6 +171,7 @@ impl Connection {
             prompts: Prompts::default(),
             searches: Searches::default(),
             compactions: Compactions::default(),
+            sizes: Sizes::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
         // A thread of its own, because the history waits for the disk after each message.
@@ -218,6 +222,7 @@ impl Connection {
         let seq = self.log.add(&entry);
 
         self.recorder.sent(&message);
+        self.sizes.sent(&message);
         if message["method"] == "session/resume"
             && let Some(session) = message["params"]["sessionId"].as_str()
         {
@@ -395,6 +400,7 @@ impl Connection {
                 Told::Message(Converted { mut message, cause, is_past }) => {
                     self.offer_outbox(&mut message);
                     asides::hide(&mut message);
+                    self.learn_size(&message);
                     if let Some(routines) = &self.agent.routines
                         && let Err(error) = routines.hear(&self.agent.id, &message)
                     {
@@ -429,6 +435,10 @@ impl Connection {
                 Told::SessionEnded(session) => {
                     self.recorder.session_ended(&session);
                     self.compactions.forget(&session);
+                    self.sizes.forget(&session);
+                    if let Some(clowns) = &self.agent.clowns {
+                        clowns.ended(&self.agent.id, &session);
+                    }
                     self.searches.forget(&session);
                     let mut outbox = self.outbox();
                     let steps = outbox.ended(&session);
@@ -506,6 +516,15 @@ impl Connection {
         }
         for message in messages {
             self.deliver(message, cause);
+        }
+    }
+
+    fn learn_size(&self, message: &Value) {
+        let learned = self.sizes.hear(message);
+        if let Some((clowns, (model, size))) = self.agent.clowns.as_ref().zip(learned)
+            && let Err(error) = clowns.keep_context_size(&self.agent.id, &model, size)
+        {
+            self.log.note(format!("The size of the context of {model} is not kept: {error:#}"));
         }
     }
 

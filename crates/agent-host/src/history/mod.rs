@@ -2,6 +2,7 @@
 //! such as the messages before a compaction. It never reads the files of an agent.
 
 mod around;
+mod carried;
 mod delete;
 mod forks;
 mod index;

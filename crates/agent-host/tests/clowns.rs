@@ -11,8 +11,9 @@ use std::{
 
 use agent_host::{
     agents::{AgentSpec, Protocol},
-    clowns::{CLOWN, CLOWNS, Clowns},
+    clowns::{CLOWN, CLOWNS, Clowns, FOLLOWS},
     extensions::Extensions,
+    history::{Conversation, Item, Store},
     journal::Journal,
     keeper::Keepers,
     routines::{ROUTINES, Routines},
@@ -326,4 +327,53 @@ async fn a_clown_gives_itself_an_icon_until_the_user_chooses_one() {
     circus.change(&chosen, json!({ "icon": null, "chosen": false })).await;
     assert_eq!(circus.ask("POST", "/clowns/icon", wanted(PICTURE)).await["icon"], PICTURE);
     ask(circus.address, "POST", "/agents/fake/stop", "").await;
+}
+
+fn store_message(store: &Store, agent: &str, session: &str, text: &str) {
+    let content = json!([{ "type": "text", "text": text }]);
+    let update = json!({ "sessionUpdate": "user_message", "messageId": "u", "content": content });
+    let item = Item::new("messageId/u".to_owned(), &update, None);
+    store.save(Conversation { agent, session }, &[item]).unwrap();
+}
+
+#[tokio::test]
+async fn a_new_agent_of_a_clown_gets_the_conversation_and_no_window_shows_it() {
+    let circus = Circus::without_agents("clown-new-agent").await;
+    let ada = circus.create("Ada", "").await;
+    assert_eq!(ada["former"], json!([]));
+    let codex = fake_agent(Protocol::AcpV2, "fake-codex.mjs").with_clowns(circus.clowns.clone());
+    let store = empty_history();
+    let run = Run::start_with_history("clown-new-agent", codex, store.clone()).await;
+    let prompts = || -> Vec<String> {
+        fs::read_to_string(home(&ada).join("prompts")).unwrap_or_default().lines().map(str::to_owned).collect()
+    };
+    let say = async |id: u64, session: &Value, count: usize| {
+        let prompt = json!([{ "type": "text", "text": "alone" }]);
+        run.request(id, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
+        until("the prompt", || prompts().len() == count).await;
+        prompts().pop().unwrap()
+    };
+    fs::write(home(&ada).join("go-on"), "").unwrap();
+
+    // The former agent is one of another kind, and its chat is in the same history.
+    let former = json!({ "agent": "pi", "session": "old" });
+    store_message(&store, "pi", "old", "The word is plum.");
+    let meta = json!({ CLOWN: ada["id"], FOLLOWS: [former] });
+    let opening = json!({ "cwd": home(&ada), "mcpServers": [], "_meta": meta });
+    let session = run.request(1, "session/new", opening).await["sessionId"].clone();
+    let changed = circus.change(&ada, json!({ "session": session, "former": [former] })).await;
+    assert_eq!(changed["former"], json!([former]));
+    assert_eq!(circus.list().await[0]["former"], json!([former]));
+    let homes = circus.clowns.homes().unwrap();
+    assert!(homes.iter().any(|home| home.chat.session == "old" && home.present.is_some()), "{homes:?}");
+
+    let first = say(2, &session, 1).await;
+    assert!(first.contains("The word is plum."), "{first}");
+    let second = say(3, &session, 2).await;
+    assert!(!second.contains("plum"), "{second}");
+    let shown = run.records().iter().any(|record| record["message"]["params"]["update"].to_string().contains("plum"));
+    assert!(!shown, "a window shows the conversation as words of the user");
+    let opened = text(home(&ada).join("openings"));
+    assert!(!opened.contains(FOLLOWS) && !opened.contains(CLOWN), "{opened}");
+    run.agent.stop().await;
 }
