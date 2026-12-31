@@ -20,14 +20,14 @@ export const agents = {
     otherModel: "sonnet",
     asksFirst: ["mode", "default"],
     works: ["mode", "acceptEdits"],
-    compactsEarly: { ".claude/settings.json": JSON.stringify({ env: { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "25" } }) },
+    compactsEarly: { ".claude/settings.json": JSON.stringify({ env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: "100000", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "60" } }) },
   },
   pi: {
     id: "pi",
     options: { model: "openai-codex/gpt-5.6-luna", thinking: "low" },
     otherModel: "opencode-go/deepseek-v4.1-flash",
     compactsOnlyLong: true,
-    compactsEarly: { ".pi/settings.json": JSON.stringify({ compaction: { reserveTokens: 220000, keepRecentTokens: 5000 } }) },
+    compactsEarly: { ".pi/settings.json": JSON.stringify({ compaction: { reserveTokens: 258000, keepRecentTokens: 3000 } }) },
   },
   opencode: {
     id: "opencode",
@@ -37,6 +37,6 @@ export const agents = {
     // OpenCode takes its permissions only from its settings, so it asks in every scenario.
     files: { "opencode.json": JSON.stringify({ permission: { edit: "ask" } }) },
     asksAlways: true,
-    compactsEarly: { "opencode.json": JSON.stringify({ permission: { edit: "ask" }, compaction: { background: false, buffer: "80%", keep: { tokens: 2000 } } }) },
+    compactsEarly: { "opencode.json": JSON.stringify({ permission: { edit: "ask" }, compaction: { background: false, buffer: "98%", keep: { tokens: 2000 } } }) },
   },
 };
