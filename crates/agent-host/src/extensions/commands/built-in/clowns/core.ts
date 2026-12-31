@@ -1,4 +1,4 @@
-// Clowns: the permanent agents of the user. A clown gives itself an icon here. The agent host keeps the clowns, and it
+// Clowns: the permanent agents of the user. An agent makes one here, and a clown gives itself an icon. The agent host keeps the clowns, and it
 // refuses a new icon while the user chose one.
 import { readFile } from "node:fs/promises";
 import { extname, resolve } from "node:path";
@@ -15,7 +15,7 @@ const TYPES: Record<string, string> = {
 type Context = { folder: string; terminal: string | null };
 type Command<Args> = {
   description: string;
-  options: Record<string, never>;
+  options: Record<string, { value: string; description: string }>;
   run(args: Args, context: Context): Promise<{ text: string; json: object }>;
 };
 type Core = {
@@ -23,9 +23,26 @@ type Core = {
   host<Result>(method: string, path: string, body?: object): Promise<Result>;
   ownAgent(context: Context): Promise<string | null>;
 };
-type Clown = { id: string; name: string };
+type Clown = { id: string; name: string; session: string; works_in: string };
+type Wanted = { name: string; task: string; project?: string; agent?: string; model?: string; level?: string };
 
 export default function clowns(core: Core) {
+  core.addCommand<Wanted>("clowns new <name> <task>", {
+    description:
+      "Make a clown in your project: a permanent agent with a chat, a name and a home of its own. It works in the folder " +
+      "of the project and begins with its task at once. Make one only if your user asks for it",
+    options: {
+      project: { value: "NAME", description: "Another project than yours" },
+      agent: { value: "AGENT", description: "Which agent plays it, such as claude (default: yours)" },
+      model: { value: "MODEL", description: "Another model than the usual one" },
+      level: { value: "LEVEL", description: "Another reasoning level than the usual one" },
+    },
+    async run(wanted, context) {
+      const clown = await core.host<Clown>("POST", "/clowns/new", { terminal: await core.ownAgent(context), ...wanted });
+      const { id, name, session, works_in: folder } = clown;
+      return { text: `${name} works now in ${folder}. Your user finds it in the sidebar, in the project`, json: { id, name, session, folder } };
+    },
+  });
   core.addCommand("clowns icon <file>", {
     description:
       "Give yourself an icon, if you are a clown: a square SVG or picture that is clear at 16 pixels. " +

@@ -21,7 +21,7 @@ use super::{
     titles::set_title,
 };
 use crate::{
-    clowns::{CLOWN, Clown, Clowns},
+    clowns::{CLOWN, Clown, Clowns, Wanted},
     connection::{Connection, OWN_REQUEST},
     convert::{meta::FROM_CORE, text_block},
     history::{About, Conversation, Owner},
@@ -39,6 +39,11 @@ const LOOK_AT_RUN: Duration = Duration::from_secs(1);
 /// The end of a helper or of a command in the background reaches the agent a moment later and wakes it.
 const REST: Duration = Duration::from_secs(3);
 const DELETED: &str = "The routine was deleted before the clown began";
+/// The first messages for a clown that an agent made.
+const BEGIN: &str = "<hc from=\"Circus\">Another agent of this project made you just now. Your AGENTS.md has your task. Begin \
+    with it. If it has set times, make a routine for it.</hc>";
+const INTRODUCE: &str = "<hc from=\"Circus\">Another agent of this project made you just now. Introduce yourself to your user \
+    in a few words.</hc>";
 const ENDED: &str = "The agent ended before the work was done";
 
 pub struct Runner {
@@ -131,6 +136,37 @@ impl Runner {
             self.follow(run.clone(), routine, clown);
         }
         Ok(run)
+    }
+
+    /// Makes a clown that another agent wants, and lets it begin with its task. Its chat opens first, so the windows never
+    /// see it without one. It learns with the first message that it is a clown.
+    pub(super) async fn make_clown(&self, mut wanted: Wanted) -> Result<Clown, Failure> {
+        let connection = self.host.running(self.host.slot(&wanted.agent)?).await?;
+        let params = json!({ "cwd": wanted.works_in, "mcpServers": [] });
+        let mut opened = connection.ask("session/new", params, OPEN_LIMIT).await?;
+        let session = opened["sessionId"].as_str().context("the agent named no session")?.to_owned();
+        let made = async {
+            let known = opened["configOptions"].take();
+            let known = self.host.set_usual_options(&connection, &wanted.agent, &session, known).await;
+            set_options(&connection, &session, known, choice(&wanted.model, &wanted.level)).await?;
+            wanted.session = Some(session.clone());
+            let has_task = !wanted.task.trim().is_empty();
+            let clowns = self.clowns.clone();
+            Ok::<_, Failure>((waiting(move || clowns.create(wanted)).await?, has_task))
+        };
+        let (clown, has_task) = match made.await {
+            Ok(made) => made,
+            Err(failure) => {
+                let _ = connection.ask("session/close", json!({ "sessionId": session }), CLOSE_LIMIT).await;
+                return Err(failure);
+            }
+        };
+        if let Err(failure) = set_title(&connection, &session, &clown.about.name).await {
+            println!("The chat of a clown has no title: {}", failure.message);
+        }
+        let start = if has_task { BEGIN } else { INTRODUCE };
+        connection.send(prompt(&format!("{OWN_REQUEST}clown/{}", clown.id), &session, start))?;
+        Ok(clown)
     }
 
     async fn owner_of(&self, routine: &str) -> Result<(Routine, Clown)> {
@@ -250,7 +286,7 @@ impl Runner {
     async fn open(&self, run: &Run, routine: &Routine, clown: &Clown) -> Result<Chat, Failure> {
         let slot = self.host.slot(&run.agent)?;
         let connection = self.host.running(slot).await?;
-        let mut params = json!({ "cwd": clown.folder, "mcpServers": [], "_meta": { CLOWN: clown.id } });
+        let mut params = json!({ "cwd": clown.cwd(), "mcpServers": [], "_meta": { CLOWN: clown.id } });
         let agent = run.agent.clone();
 
         // A clown that got another agent has no chat with this one.
@@ -521,7 +557,7 @@ impl Runner {
         connection.ask("session/close", json!({ "sessionId": session }), CLOSE_LIMIT).await?;
         self.keepers.forget(&session).await?;
         let owner = clown.cloned().and_then(chat_of).map(|(agent, session)| Owner { agent, session });
-        let folder = clown.map(|clown| clown.folder.clone());
+        let folder = clown.map(|clown| clown.cwd().to_owned());
         let about = About { title: Some(routine.about.name.clone()), folder, owner };
         let (store, agent, name) = (self.host.store.clone(), run.agent.clone(), session.clone());
         waiting(move || store.close_with_pictures(Conversation { agent: &agent, session: &name }, &about)).await?;
@@ -536,16 +572,7 @@ impl Runner {
 
 impl Chat {
     fn send(&self, id: &str, text: &str) -> Result<()> {
-        self.connection.send(json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": "session/prompt",
-            "params": {
-                "sessionId": self.session,
-                "prompt": [text_block(text)],
-                "_meta": { FROM_CORE: true },
-            },
-        }))
+        self.connection.send(prompt(id, &self.session, text))
     }
 
     async fn last_updates(&self) -> Result<Vec<Value>> {
@@ -676,6 +703,15 @@ impl Now {
             _ => {}
         }
     }
+}
+
+fn prompt(id: &str, session: &str, text: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "session/prompt",
+        "params": { "sessionId": session, "prompt": [text_block(text)], "_meta": { FROM_CORE: true } },
+    })
 }
 
 fn request(run: &Run) -> String {

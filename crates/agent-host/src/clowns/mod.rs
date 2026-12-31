@@ -4,6 +4,7 @@
 mod told;
 
 use std::{
+    env,
     fmt::{self, Debug, Formatter},
     fs, io,
     path::{Path, PathBuf},
@@ -19,6 +20,8 @@ pub use told::Opening;
 use told::Told;
 
 use crate::{
+    list::Chat,
+    server::files::from_home,
     waiting::waiting,
     work::{New, Topic, Work},
 };
@@ -28,6 +31,8 @@ pub const CLOWN: &str = "app.circus/clown";
 
 /// Each clown gets it when its session opens. It is not in the home, so an update changes no file of a clown.
 const PROMPT: &str = include_str!("prompt.md");
+const IN_HOME: &str = include_str!("in-home.md");
+const IN_PROJECT: &str = include_str!("in-project.md");
 /// Names the topic, and the instructions in Pi.
 pub const NAME: &str = "clowns";
 pub const CLOWNS: Topic = Topic {
@@ -57,14 +62,20 @@ pub const CLOWNS: Topic = Topic {
         CREATE UNIQUE INDEX built_in_clowns ON clowns (built_in);
     ",
         told::TABLE,
+        "
+        ALTER TABLE clowns ADD COLUMN project TEXT;
+        ALTER TABLE clowns ADD COLUMN works_in TEXT;
+    ",
     ],
 };
 const COLUMNS: &str =
     "id, version, name, folder, built_in, agent, session, model, level, icon, color, chosen, archived,
-    closed_projects, personal_memory";
+    closed_projects, personal_memory, project, works_in";
 /// Every window loads the icon with the list of chats.
 const MAX_ICON_BYTES: usize = 128 * 1024;
 const MAX_FOLDER_CHARS: usize = 60;
+/// What a clown in a project reads of its own AGENTS.md with its instructions. The rest is in the file.
+const MAX_ABOUT_CHARS: usize = 20_000;
 
 pub struct Clowns {
     work: Arc<Work>,
@@ -79,6 +90,8 @@ pub struct Clown {
     pub version: i64,
     /// Its home.
     pub folder: String,
+    /// The folder of its project. A clown in no project works in its home.
+    pub works_in: Option<String>,
     /// The name that the interface has for a clown that comes with Circus. The user made the others.
     pub built_in: Option<String>,
     #[serde(flatten)]
@@ -104,6 +117,8 @@ pub struct About {
     /// The private projects that it must not see, by their rows in the list. A new one is open.
     pub closed_projects: Vec<String>,
     pub personal_memory: bool,
+    /// The row of its project in the list. There it is an agent as each other one. Nothing for a clown above the projects.
+    pub project: Option<String>,
 }
 
 /// The name of a clown, also of one that the user deleted.
@@ -114,17 +129,23 @@ pub struct Named {
     pub is_deleted: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct Wanted {
-    name: String,
+    pub(crate) name: String,
     /// In the words of the user. A clown without one takes any work.
     #[serde(default)]
-    task: String,
-    agent: String,
-    model: Option<String>,
-    level: Option<String>,
+    pub(crate) task: String,
+    pub(crate) agent: String,
+    pub(crate) model: Option<String>,
+    pub(crate) level: Option<String>,
     icon: Option<String>,
     color: Option<String>,
+    /// Both or none, see [`About::project`] and [`Clown::works_in`].
+    pub(crate) project: Option<String>,
+    pub(crate) works_in: Option<String>,
+    /// Its chat, if it began before the clown.
+    #[serde(skip)]
+    pub(crate) session: Option<String>,
 }
 
 impl Clowns {
@@ -168,6 +189,21 @@ impl Clowns {
         })
     }
 
+    /// The project of each chat of a clown in a project, also of the runs of its routines: the list can have no row for them.
+    pub fn homes(&self) -> Result<Vec<(Chat, String)>> {
+        self.work.read(|database| {
+            let mut find = database.prepare_cached(
+                "SELECT agent, session, project FROM clowns WHERE project IS NOT NULL AND session IS NOT NULL
+                 UNION ALL
+                 SELECT runs.agent, runs.session, project FROM runs JOIN routines ON routines.id = runs.routine
+                 JOIN clowns ON clowns.id = routines.clown WHERE project IS NOT NULL AND runs.session IS NOT NULL",
+            )?;
+            let homes =
+                find.query_map([], |row| Ok((Chat { agent: row.get(0)?, session: row.get(1)? }, row.get(2)?)))?;
+            Ok(homes.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
     pub fn create(&self, wanted: Wanted) -> Result<Clown> {
         self.make(wanted, None)
     }
@@ -182,14 +218,19 @@ impl Clowns {
     }
 
     fn make(&self, wanted: Wanted, built_in: Option<&str>) -> Result<Clown> {
-        let Wanted { name, task, agent, model, level, icon, color } = wanted;
+        let Wanted { name, task, agent, model, level, icon, color, project, works_in, session } = wanted;
         let name = name_of(&name)?;
+        if project.is_some() != works_in.is_some() {
+            bail!("A clown in a project needs the project and its folder");
+        }
+        let works_in = works_in
+            .map(|folder| from_home(folder.as_ref(), &env::home_dir().unwrap_or_default()).display().to_string());
         let folder = self.make_home(&name, |home| write_home(home, &name, task.trim()))?;
         let path = folder.to_str().context("the path of the home is not UTF-8")?.to_owned();
         let about = About {
             name,
             agent,
-            session: None,
+            session,
             model,
             level,
             icon,
@@ -198,6 +239,7 @@ impl Clowns {
             archived: false,
             closed_projects: Vec::new(),
             personal_memory: true,
+            project,
         };
         let created = self.work.change(&CLOWNS, |change| {
             // Another window can be faster.
@@ -208,8 +250,8 @@ impl Clowns {
             }
             let New { id, version } = change.add();
             change.execute(
-                "INSERT INTO clowns (id, version, name, folder, built_in, agent, model, level, icon, color)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO clowns (id, version, name, folder, built_in, agent, model, level, icon, color, session, project,
+                 works_in) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 params![
                     id,
                     version,
@@ -220,10 +262,13 @@ impl Clowns {
                     about.model,
                     about.level,
                     about.icon,
-                    about.color
+                    about.color,
+                    about.session,
+                    about.project,
+                    works_in
                 ],
             )?;
-            Ok(Clown { id, version, folder: path.clone(), built_in: built_in.map(str::to_owned), about })
+            Ok(Clown { id, version, folder: path.clone(), works_in, built_in: built_in.map(str::to_owned), about })
         });
         if !created.as_ref().is_ok_and(|clown| clown.folder == path) {
             // Nobody knows this home, and it has only what is from here.
@@ -241,6 +286,9 @@ impl Clowns {
             about.as_object_mut().expect("it is a struct").extend(changes);
             let mut about: About = serde_json::from_value(about)?;
             about.name = name_of(&about.name)?;
+            if about.project.is_some() != clown.works_in.is_some() {
+                bail!("A clown stays in a project or above all projects");
+            }
             let clown = Clown { version, about, ..clown };
             save(change, &clown)?;
             Ok(clown)
@@ -335,8 +383,25 @@ impl Clowns {
 }
 
 impl Clown {
+    /// Where its sessions open.
+    pub fn cwd(&self) -> &str {
+        self.works_in.as_deref().unwrap_or(&self.folder)
+    }
+
     fn instructions(&self) -> String {
-        PROMPT.trim_end().replace("{folder}", &self.folder).replace("{name}", &self.about.name)
+        let place = match &self.works_in {
+            None => IN_HOME.to_owned(),
+            // The agent reads only the AGENTS.md of the folder in which it works.
+            Some(folder) => IN_PROJECT.replace("{project}", folder).replace("{about}", &self.own_words()),
+        };
+        // The words of the clown come last, so that nothing in them is replaced.
+        let prompt = PROMPT.trim_end().replace("{name}", &self.about.name);
+        prompt.replace("{place}", place.trim_end()).replacen("{folder}", &self.folder, 1)
+    }
+
+    fn own_words(&self) -> String {
+        let words = fs::read_to_string(Path::new(&self.folder).join("AGENTS.md")).unwrap_or_default();
+        words.trim().chars().take(MAX_ABOUT_CHARS).collect()
     }
 }
 
@@ -376,6 +441,7 @@ fn read(row: &Row) -> rusqlite::Result<Clown> {
         id: row.get("id")?,
         version: row.get("version")?,
         folder: row.get("folder")?,
+        works_in: row.get("works_in")?,
         built_in: row.get("built_in")?,
         about: About {
             name: row.get("name")?,
@@ -390,6 +456,7 @@ fn read(row: &Row) -> rusqlite::Result<Clown> {
             closed_projects: serde_json::from_str(row.get_ref("closed_projects")?.as_str()?)
                 .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?,
             personal_memory: row.get("personal_memory")?,
+            project: row.get("project")?,
         },
     })
 }
@@ -414,12 +481,24 @@ fn working_in(database: &Connection, agent: &str, session: &str) -> Result<Optio
 }
 
 fn save(database: &Connection, Clown { id, version, about, .. }: &Clown) -> Result<()> {
-    let About { name, agent, session, model, level, icon, color, chosen, archived, closed_projects, personal_memory } =
-        about;
+    let About {
+        name,
+        agent,
+        session,
+        model,
+        level,
+        icon,
+        color,
+        chosen,
+        archived,
+        closed_projects,
+        personal_memory,
+        project,
+    } = about;
     let closed_projects = serde_json::to_string(closed_projects)?;
     database.execute(
         "UPDATE clowns SET version = ?, name = ?, agent = ?, session = ?, model = ?, level = ?, icon = ?, color = ?,
-         chosen = ?, archived = ?, closed_projects = ?, personal_memory = ? WHERE id = ?",
+         chosen = ?, archived = ?, closed_projects = ?, personal_memory = ?, project = ? WHERE id = ?",
         params![
             version,
             name,
@@ -433,6 +512,7 @@ fn save(database: &Connection, Clown { id, version, about, .. }: &Clown) -> Resu
             archived,
             closed_projects,
             personal_memory,
+            project,
             id
         ],
     )?;

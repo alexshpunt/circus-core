@@ -255,6 +255,20 @@ fn an_older_host_can_use_the_same_file() {
     assert_eq!(core.outsider_reads("in-secret"), Private);
 }
 
+#[test]
+fn new_work_begins_in_the_folder_of_the_nearest_project() {
+    let core = Core::new("folder");
+    let set = |id: &str, fields: Value| core.change(json!({ "op": "set", "id": id, "fields": fields }));
+    let folder = |id: &str| core.list.folder_of(id).unwrap();
+    assert_eq!(folder("plans"), ListFolder::Unknown);
+    set("secret", json!({ "folder": "/work/secret" }));
+    assert_eq!(folder("plans"), ListFolder::Here("/work/secret".to_owned()));
+    set("plans", json!({ "folder": "", "lastLaunch": { "folder": "/work/plans" } }));
+    assert_eq!(folder("plans"), ListFolder::Here("/work/plans".to_owned()));
+    set("plans", json!({ "lastLaunch": { "folder": "/work/plans", "machine": "studio" } }));
+    assert_eq!(folder("plans"), ListFolder::Elsewhere);
+}
+
 #[tokio::test]
 async fn the_core_knows_an_agent_by_its_terminal_and_a_helper_by_its_owner() {
     let hosts = Hosts::new("access", Protocol::PiRpc, "fake-pi.mjs");

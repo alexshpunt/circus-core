@@ -107,7 +107,7 @@ pub const TASKS: Topic = Topic {
 };
 
 /// The project of a task that is in none.
-const NO_PROJECT: &str = "";
+pub(crate) const NO_PROJECT: &str = "";
 /// Stands in place of a name that the reader must not see.
 const PRIVATE_CHAT: &str = "A chat of a private project";
 
@@ -226,7 +226,7 @@ impl Reader {
     }
 
     /// The row of the project with this name or this Linear project, or of the one around the caller.
-    fn project(&self, name: Option<&str>) -> Result<String> {
+    pub(crate) fn project(&self, name: Option<&str>) -> Result<String> {
         let Some(name) = name else {
             let own = self.chat().and_then(|chat| self.view.project_of(chat));
             return Ok(own.map_or(NO_PROJECT, |(id, _)| id).to_owned());
@@ -287,7 +287,7 @@ impl Tasks {
             own.and_then(|helper| helper.owner.as_ref())
                 .map(|owner| Chat { agent: owner.agent.clone(), session: owner.session.clone() })
         });
-        let view = self.list.view(helpers, self.store.closed_chats()?)?;
+        let view = self.list.view(helpers, self.store.closed_chats()?)?.with_homes(self.clowns.homes()?);
         let linear = self.work.read(linear::projects)?;
         Ok(Reader { caller, view, owner, linear })
     }

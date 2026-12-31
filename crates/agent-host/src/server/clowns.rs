@@ -1,4 +1,4 @@
-//! The clowns for the windows, and the icon that a clown gives itself with `hc clowns icon`.
+//! The clowns for the windows, and what agents do with `hc clowns`.
 
 use std::sync::Arc;
 
@@ -15,6 +15,8 @@ use super::{Failure, runs::Runner};
 use crate::{
     clowns::{Clown, Clowns, Wanted},
     keeper::Keepers,
+    list::{Folder, List},
+    tasks::{NO_PROJECT, Tasks},
     waiting::waiting,
 };
 
@@ -49,6 +51,64 @@ async fn create_built_in(
     Json(wanted): Json<Wanted>,
 ) -> Result<Json<Clown>, Failure> {
     Ok(Json(waiting(move || shared.clowns.create_built_in(&name, wanted)).await?))
+}
+
+/// What an agent wants with `hc clowns new`.
+#[derive(Deserialize)]
+struct Asked {
+    /// The terminal of the agent.
+    terminal: Option<String>,
+    name: String,
+    #[serde(default)]
+    task: String,
+    /// The one of the caller, if there is none.
+    project: Option<String>,
+    agent: Option<String>,
+    model: Option<String>,
+    level: Option<String>,
+}
+
+struct Makers {
+    tasks: Arc<Tasks>,
+    list: Arc<List>,
+    keepers: Keepers,
+    runner: Arc<Runner>,
+}
+
+/// An agent makes a clown in a project.
+pub fn makers(tasks: Arc<Tasks>, list: Arc<List>, keepers: Keepers, runner: Arc<Runner>) -> Router {
+    Router::new().route("/clowns/new", post(make)).with_state(Arc::new(Makers { tasks, list, keepers, runner }))
+}
+
+async fn make(State(shared): State<Arc<Makers>>, Json(asked): Json<Asked>) -> Result<Json<Clown>, Failure> {
+    let makers = shared.clone();
+    let wanted = waiting(move || makers.wanted(asked)).await?;
+    Ok(Json(shared.runner.make_clown(wanted).await?))
+}
+
+impl Makers {
+    fn wanted(&self, asked: Asked) -> Result<Wanted, Failure> {
+        let Asked { terminal, name, task, project, agent, model, level } = asked;
+        let caller = terminal.as_deref().and_then(|terminal| self.keepers.session_in(terminal));
+        let reader = self.tasks.agent(terminal.as_deref())?;
+        let is_own = project.is_none();
+        let project = reader.project(project.as_deref())?;
+        if project == NO_PROJECT {
+            return Err(Failure::refused("A clown needs a project: name one with --project"));
+        }
+        let folder = match self.list.folder_of(&project)? {
+            Folder::Here(folder) => folder,
+            Folder::Elsewhere => return Err(Failure::refused("The project is on another computer")),
+            Folder::Unknown => {
+                let own = caller.as_ref().filter(|_| is_own).map(|chat| chat.folder.clone());
+                own.ok_or_else(|| Failure::refused("The project has no folder yet"))?
+            }
+        };
+        let agent = agent.or(caller.map(|chat| chat.agent));
+        let agent = agent.ok_or_else(|| Failure::refused("Name the agent: you are not in a chat of Circus"))?;
+        let (project, works_in) = (Some(project), Some(folder));
+        Ok(Wanted { name, task, agent, model, level, project, works_in, ..Wanted::default() })
+    }
 }
 
 #[derive(Deserialize)]
