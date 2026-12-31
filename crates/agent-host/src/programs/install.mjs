@@ -26,7 +26,7 @@ export const PROGRAMS = {
   "claude-agent-acp": { folder: "claude-agent-acp-0.120.1", install: installAdapter },
   codemode: { folder: "codemode-0.11.0", install: installCodemode },
   "codex-acp": { folder: "codex-acp-2.18.0", install: installAdapter },
-  desktop: { folder: "desktop-axi-0.1.4", install: installDesktop },
+  desktop: { folder: "desktop-axi-0.1.5", install: installDesktop },
   github: { folder: "gh-axi-0.4.0", install: installGitHub },
   linear: { folder: "linear-axi-0.4.6", install: installLinear },
   websearch: { folder: "websearch-axi-0.2.2", install: installWebsearch },
@@ -50,8 +50,8 @@ const FILES = {
     sha256: "d3f64fb77d7bf67a0bf002ea5acc35dd2e3d12a646d604fae9a77218dca225bc",
   },
   desktop: {
-    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.4/hc-desktop.tgz",
-    sha256: "742df89d42c6dd50acf1be08856d73009d8c905331e1f768475e86877266c1fa",
+    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.1.5/hc-desktop.tgz",
+    sha256: "a198e08f9d3ec03bf828c498af58b94514211a91e882538efb13592bebb7606d",
   },
   github: {
     url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.0/hc-github.tgz",
