@@ -35,6 +35,13 @@ async fn a_program_of_npm_gets_every_argument_as_it_is() {
     remove(&tool);
 }
 
+#[test]
+fn the_folders_of_the_agents_are_written_as_windows_writes_them() {
+    let folders = crate::platform::folders_of_agents();
+    assert!(folders.iter().any(|folder| folder.ends_with(r".pi\agent\bin")), "{folders:?}");
+    assert!(folders.iter().all(|folder| !folder.to_string_lossy().contains('/')), "{folders:?}");
+}
+
 #[tokio::test]
 async fn another_script_runs_in_cmd() {
     let tool = installed("cmd", "@node \"%~dp0node_modules\\tool\\cli.js\" --mine %*\r\n");
