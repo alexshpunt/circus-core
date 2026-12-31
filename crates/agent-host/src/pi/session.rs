@@ -54,6 +54,7 @@ pub struct Session {
     /// Know the terminals of Pi. Without them the session tells nothing about its background work.
     keepers: Option<Keepers>,
     was_running: bool,
+    has_record_hook: bool,
     /// Locked while the session asks for the usage, so an older answer never comes after a newer one.
     archive: AsyncMutex<Archive>,
     state: Mutex<State>,
@@ -119,7 +120,7 @@ impl Session {
         limits: Arc<Limits>,
         keepers: Option<Keepers>,
     ) -> Arc<Self> {
-        let StartedPi { rpc, output, past } = started;
+        let StartedPi { rpc, output, past, has_record_hook } = started;
         let was_running = past.is_some();
         let printed = past.as_ref().map_or(0, Past::output_lines);
         let state = State {
@@ -150,7 +151,8 @@ impl Session {
         };
         let archive = AsyncMutex::default();
         let state = Mutex::new(state);
-        let session = Arc::new(Self { id, rpc, sink, switches, limits, keepers, was_running, archive, state });
+        let session =
+            Arc::new(Self { id, rpc, sink, switches, limits, keepers, was_running, has_record_hook, archive, state });
         tokio::spawn(session.clone().read(output));
         if let Some(keepers) = &session.keepers {
             tokio::spawn(follow_background(Arc::downgrade(&session), keepers.terminals().follow()));
@@ -161,6 +163,10 @@ impl Session {
     /// Whether Pi worked before this host found it.
     pub fn was_running(&self) -> bool {
         self.was_running
+    }
+
+    pub fn has_record_hook(&self) -> bool {
+        self.has_record_hook
     }
 
     pub fn takes_audio(&self) -> bool {

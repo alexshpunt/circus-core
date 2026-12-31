@@ -125,6 +125,11 @@ impl AcpAgent {
         Ok(report.map(serde_json::to_value).transpose()?)
     }
 
+    /// Nothing if the session has no process.
+    pub fn has_record_hook(&self, session: &str) -> Option<bool> {
+        Some(self.shared.members.of_session(session)?.has_record_hook())
+    }
+
     pub async fn stop(&self) {
         self.alive.store(false, Ordering::Release);
         self.shared.logins.stop();
@@ -346,8 +351,8 @@ impl Shared {
         {
             self.log.note(format!("{} gets no records after its tools: {error:#}", self.agent.name));
         }
-        let program = Program { toolset, ..self.agent.program(&[], folder) };
-        self.trust_hook(&program).await;
+        let mut program = Program { toolset, ..self.agent.program(&[], folder) };
+        self.trust_hook(&mut program).await;
         let member = self.add(Some(name), agent_process::start(keepers, name, &program, &self.log).await?);
         if let Some(failure) = failure {
             let title = format!("{} works with its own tools", self.agent.name);
@@ -357,11 +362,12 @@ impl Shared {
     }
 
     /// Codex reads this when it starts. The user agreed with the choice of a decision model.
-    async fn trust_hook(&self, program: &Program) {
+    async fn trust_hook(&self, program: &mut Program) {
         let is_wanted = self.agent.id == "codex" && self.agent.recall.as_ref().is_some_and(|recall| recall.is_on());
         let Some(hooks) = self.agent.hooks.as_ref().filter(|_| is_wanted) else { return };
-        if let Err(error) = hooks.codex.give(program, &hooks.codex_command()).await {
-            self.log.note(format!("Codex does not run the hook for the records: {error:#}"));
+        match hooks.codex.give(program, &hooks.codex_command()).await {
+            Ok(()) => program.toolset.has_record_hook = true,
+            Err(error) => self.log.note(format!("Codex does not run the hook for the records: {error:#}")),
         }
     }
 
