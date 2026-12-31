@@ -1050,8 +1050,8 @@ async fn a_clown_gets_records_of_a_private_project_until_the_user_closes_it() {
     assert!(core.learn("“What about the shop?”").await.contains("has a secret"));
     core.set(&mut clown, json!({ "closed_projects": ["diary"] }));
     core.say("And the shop now?").await;
-    core.searched("And the shop now?").await;
-    assert_eq!(core.later().await, None);
+    assert_eq!(core.prompts(2).await[1], "And the shop now?");
+    core.nothing_comes().await;
     core.stop().await;
 }
 

@@ -207,7 +207,8 @@ mod tests {
             agent: "codex".to_owned(),
             protocol: Protocol::AcpV2,
             command,
-            folder: folder.clone(),
+            // Windows removes no folder that a process still works in.
+            folder: std::env::temp_dir(),
             toolset: Toolset::default(),
         };
         trust.give(&program, "hc later").await.unwrap();
