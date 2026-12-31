@@ -48,7 +48,7 @@ powershell -c "irm https://github.com/alexshpunt/circus-core/releases/latest/dow
 
 The installer pins the checksum and archive to the same release. It stages and checks the binary before updating; an unchanged binary is not replaced. An update uses the installed core's `update --from`, preserving running terminals. `HC_INSTALL_DIR` sets a custom install directory; with that override the installer does not modify the user PATH. `HC_FORK_RELEASE_BASE` selects a pinned release mirror for testing.
 
-`hc update` uses the fork's releases, not upstream. Each build has a version such as `0.1.21-fork.18.2`; its run and attempt number distinguish builds made from the same upstream version. The latest manifest names the archive at one immutable release tag. `HERDR_RELEASES_URL` remains available for test mirrors using the upstream manifest layout.
+`hc update` uses the fork's releases, not upstream. Each build has a version such as `0.1.21-fork.18.2`; its run and attempt number distinguish builds made from the same upstream version. The release takes this number from the built programs, and refuses when those of Windows and Linux have different numbers. Always repeat a release run with all jobs, never with only the failed ones: `gh run rerun <id>` without `--failed`. The latest manifest names the archive at one immutable release tag. `HERDR_RELEASES_URL` remains available for test mirrors using the upstream manifest layout.
 
 The repository had the names `herdr-core` and `circus-herdr-core` before. The manifest and the core keep the first address, because older cores accept no other and GitHub redirects it. Never create another repository with one of these names: the redirect would end, and the installed cores would lose their updates.
 

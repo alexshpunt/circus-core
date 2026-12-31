@@ -12,7 +12,7 @@ use serde_json::json;
 use super::{
     Account, Link, connect,
     issue::{FEW, FIELDS, Issue, MANY, Page},
-    links,
+    links, milestones,
 };
 use crate::{
     tasks::{
@@ -40,8 +40,11 @@ pub struct Imported {
     pub project: String,
     pub linear: String,
     pub added: usize,
-    /// They were here before and stay as they are.
+    /// They were here before and stay as they are, but get the parent that they had in Linear.
     pub known: usize,
+    pub milestones: usize,
+    /// How many tasks, also of those from before, got their parent.
+    pub parents: usize,
     /// The tasks of Circus that got a new number, because Linear has a task with theirs: the old one and the new one.
     pub renumbered: Vec<(String, String)>,
 }
@@ -49,11 +52,12 @@ pub struct Imported {
 #[derive(Default)]
 struct Stored {
     added: usize,
+    parents: usize,
     renumbered: Vec<(String, String)>,
 }
 
 impl Tasks {
-    /// Brings all tasks of a Linear project that are not here yet.
+    /// Brings all tasks and milestones of a Linear project that are not here yet.
     pub async fn import(
         self: Arc<Self>,
         terminal: Option<String>,
@@ -67,6 +71,7 @@ impl Tasks {
         let filter = json!({ "project": { "id": { "eq": found.id } } });
         let started = Timestamp::now();
         let issues = self.issues(&account, filter).await?;
+        let there = self.milestones_there(&account, &found.id).await?;
         let count = issues.len();
         waiting(move || {
             let reader = self.user()?;
@@ -75,9 +80,12 @@ impl Tasks {
                 // The import has everything that the receiver made until now.
                 let look = "INSERT OR IGNORE INTO task_linear_looks (workspace, seen) VALUES (?, ?)";
                 change.execute(look, params![workspace, format!("{:.3}", started - LATE)])?;
+                let milestones = milestones::bring(change, &reader, &place.project, there)?;
                 let issues = issues.iter().map(|issue| (issue, place.project.as_str())).collect();
-                let Stored { added, renumbered } = store(change, &reader, issues)?;
-                Ok(Imported { project: place.name, linear: found.name, added, known: count - added, renumbered })
+                let Stored { added, parents, renumbered } = store(change, &reader, issues)?;
+                let known = count - added;
+                let (project, linear) = (place.name, found.name);
+                Ok(Imported { project, linear, added, known, milestones, parents, renumbered })
             })
         })
         .await
@@ -181,12 +189,12 @@ fn store(change: &mut Change, reader: &Reader, mut issues: Vec<(&Issue, &str)>) 
     issues.sort_by_key(|(issue, _)| issue.created_at);
     let mut stored = Stored::default();
     let mut new = Vec::new();
-    for (issue, project) in issues {
+    for &(issue, project) in &issues {
         if task_of(change, &issue.id)?.is_some() {
             continue;
         }
         let number = free_number(change, reader, project, &issue.identifier, &mut stored.renumbered)?;
-        new.push((issue, add(change, issue, project, &number)?));
+        new.push((issue, add(change, reader, issue, project, &number)?));
     }
     stored.added = new.len();
     let added: HashSet<_> = new.iter().map(|(_, task)| task.clone()).collect();
@@ -207,10 +215,14 @@ fn store(change: &mut Change, reader: &Reader, mut issues: Vec<(&Issue, &str)>) 
             }
         }
     }
+    for (issue, _) in issues {
+        let task = task_of(change, &issue.id)?.expect("all of them are here now");
+        stored.parents += usize::from(milestones::place(change, reader, issue, &task)?);
+    }
     Ok(stored)
 }
 
-fn task_of(database: &Connection, issue: &str) -> Result<Option<String>> {
+pub(super) fn task_of(database: &Connection, issue: &str) -> Result<Option<String>> {
     let mut find = database.prepare_cached("SELECT id FROM task_linear WHERE issue = ?")?;
     Ok(find.query_row([issue], |row| row.get(0)).optional()?)
 }
@@ -245,7 +257,11 @@ fn free_number(
     }
 }
 
-fn add(change: &mut Change, issue: &Issue, project: &str, number: &str) -> Result<String> {
+fn add(change: &mut Change, reader: &Reader, issue: &Issue, project: &str, number: &str) -> Result<String> {
+    let milestone = match &issue.project_milestone {
+        Some(there) => milestones::join(change, reader, project, there)?,
+        None => String::new(),
+    };
     let new = change.add();
     let time = |time: Timestamp| format!("{time:.3}");
     let (status, priority) = (text_of(issue.status()), text_of(issue.priority()));
@@ -266,7 +282,7 @@ fn add(change: &mut Change, issue: &Issue, project: &str, number: &str) -> Resul
             issue.title,
             status,
             priority,
-            issue.milestone(),
+            milestone,
             labels,
             description,
             time(issue.created_at),

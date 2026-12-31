@@ -9,8 +9,10 @@ use serde::{Deserialize, Serialize};
 use super::{
     NO_PROJECT, Priority, Reader, Status, Tasks, head,
     linear::{self, Copied},
+    milestones::{MilestoneBrief, NONE},
     record_of,
     steps::{self, Step, StepState},
+    tree::{Place, Tree, is_same_name},
     word,
 };
 use crate::list::{Chat, LEFT_OUT};
@@ -20,7 +22,7 @@ const LIMIT: usize = 50;
 const KEPT_HERE: &str = "The tasks of this project are here and not in Linear.";
 const FIND: &str = "
     SELECT tasks.id, number, project, title, status, priority, reason, milestone, labels, changed,
-        task_chats.agent, task_chats.session
+        task_chats.agent, task_chats.session, parent
     FROM tasks LEFT JOIN task_chats ON task_chats.id = tasks.chat";
 /// The names of the texts, in the order of the columns.
 const TEXTS: [&str; 5] = ["description", "state", "findings", "deviations", "verification"];
@@ -35,8 +37,20 @@ pub struct Brief {
     pub priority: Priority,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// The one that the task counts for, its own or that of a task above.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub milestone: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub milestone_id: Option<String>,
+    /// The number of the task above that has the milestone, if the task has none of its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub milestone_from: Option<String>,
+    /// The task that this one is a part of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Linked>,
+    /// How many of its direct parts are done, and all of them without the canceled ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts: Option<(usize, usize)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
     /// The name. Nothing for a task that is in none.
@@ -65,7 +79,7 @@ pub struct Holder {
     pub session: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Linked {
     pub number: String,
     pub title: String,
@@ -94,6 +108,8 @@ pub struct Full {
     /// Of the texts above.
     pub version: i64,
     pub todo: Vec<Step>,
+    /// Its direct parts.
+    pub children: Vec<Linked>,
     pub blocks: Vec<Linked>,
     pub blocked_by: Vec<Linked>,
     pub related: Vec<Linked>,
@@ -123,7 +139,10 @@ pub struct Filter {
     /// Without one, all open ones, or any for a search.
     status: Vec<Status>,
     label: Vec<String>,
+    /// The name or the ID, or `none`.
     milestone: Option<String>,
+    /// The number of the task whose parts are wanted, or `none`.
+    parent: Option<String>,
     /// The name or the ID. Without it, the project of the reader.
     project: Option<String>,
     /// The tasks of all projects.
@@ -139,6 +158,13 @@ pub struct Found {
     /// The tasks of the project came from Linear, so Linear is not their place any more.
     pub kept_here: bool,
     pub notes: Vec<String>,
+}
+
+/// For a window, also what is finished.
+#[derive(Debug, Serialize)]
+pub struct All {
+    pub tasks: Vec<Brief>,
+    pub milestones: Vec<MilestoneBrief>,
 }
 
 #[derive(Debug, Serialize)]
@@ -200,25 +226,32 @@ impl Tasks {
                 [] => !words.is_empty() || brief.status.is_open(),
                 wanted => wanted.contains(&brief.status),
             };
-            let same = |one: &str, other: &str| one.to_lowercase() == other.to_lowercase();
-            let labels = filter.label.iter().all(|label| brief.labels.iter().any(|own| same(own, label)));
-            let milestone = filter.milestone.as_ref().is_none_or(|milestone| same(milestone, &brief.milestone));
-            status && labels && milestone
+            let labels = filter.label.iter().all(|label| brief.labels.iter().any(|own| is_same_name(own, label)));
+            let milestone = filter.milestone.as_deref().is_none_or(|milestone| {
+                let name = if milestone == NONE { "" } else { milestone };
+                is_same_name(name, &brief.milestone) || brief.milestone_id.as_deref() == Some(milestone)
+            });
+            let parent = filter.parent.as_deref().is_none_or(|parent| match &brief.parent {
+                None => parent == NONE,
+                Some(own) => own.number.eq_ignore_ascii_case(parent.trim()),
+            });
+            status && labels && milestone && parent
         };
         let project = if filter.all { NO_PROJECT.to_owned() } else { reader.project(filter.project.as_deref())? };
         let (mut hits, count, kept_here) = self.work.read(|database| {
             let mut find = database.prepare_cached(FIND)?;
             let found = find.query_map([], Stored::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let tree = Tree::seen_by(reader, database)?;
             let mut access = HashMap::new();
             let mut hits = Vec::new();
             for stored in found {
-                let sees = access.entry(stored.project.clone()).or_insert_with_key(|project| {
+                let sees = access.entry(stored.place.project.clone()).or_insert_with_key(|project| {
                     whole.as_ref().is_none_or(|whole| reader.view.is_part_of(project, whole)) && reader.can_see(project)
                 });
                 if !*sees {
                     continue;
                 }
-                let brief = stored.brief(database, reader)?;
+                let brief = stored.brief(database, reader, &tree)?;
                 if !is_wanted(&brief) {
                     continue;
                 }
@@ -251,14 +284,20 @@ impl Tasks {
         Ok(Found { tasks: hits, count, kept_here, notes })
     }
 
-    /// All tasks for a window, also the finished ones.
-    pub fn list(&self) -> Result<Vec<Brief>> {
+    pub fn list(&self) -> Result<All> {
         let reader = self.user()?;
         self.work.read(|database| {
-            let mut find = database.prepare_cached(&format!("{FIND} ORDER BY tasks.id"))?;
-            let found = find.query_map([], Stored::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
-            found.into_iter().map(|stored| stored.brief(database, &reader)).collect()
+            let tree = Tree::seen_by(&reader, database)?;
+            Ok(All { tasks: self.briefs(database, &reader, &tree)?, milestones: tree.briefs(&reader) })
         })
+    }
+
+    /// All tasks that the reader sees, the oldest one first.
+    pub(super) fn briefs(&self, database: &Connection, reader: &Reader, tree: &Tree) -> Result<Vec<Brief>> {
+        let mut find = database.prepare_cached(&format!("{FIND} ORDER BY tasks.id"))?;
+        let found = find.query_map([], Stored::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let seen = found.into_iter().filter(|stored| reader.can_see(&stored.place.project));
+        seen.map(|stored| stored.brief(database, reader, tree)).collect()
     }
 
     /// The steps of a chat for a window. The task has them, if the chat has one.
@@ -278,12 +317,11 @@ impl Tasks {
 struct Stored {
     id: String,
     number: String,
-    project: String,
+    place: Place,
     title: String,
     status: Status,
     priority: Priority,
     reason: String,
-    milestone: String,
     labels: String,
     changed: String,
     chat: Option<Chat>,
@@ -296,34 +334,39 @@ impl Stored {
         Ok(Self {
             id: row.get(0)?,
             number: row.get(1)?,
-            project: row.get(2)?,
+            place: Place { project: row.get(2)?, parent: row.get(12)?, milestone: row.get(7)? },
             title: row.get(3)?,
             status: word(row, 4)?,
             priority: word(row, 5)?,
             reason: row.get(6)?,
-            milestone: row.get(7)?,
             labels: row.get(8)?,
             changed: row.get(9)?,
             chat: agent.zip(session).map(|(agent, session)| Chat { agent, session }),
         })
     }
 
-    fn brief(self, database: &Connection, reader: &Reader) -> Result<Brief> {
+    fn brief(self, database: &Connection, reader: &Reader, tree: &Tree) -> Result<Brief> {
+        let milestone = tree.milestone(reader, &self.place);
+        let project = self.place.project.as_str();
         let steps = steps::list(database, &self.id)?;
         let done = steps.iter().filter(|step| step.state == StepState::Done).count();
         let waits_for = linked(database, &self.id, "kind = 'blocks' AND other = ?1", "task", reader)?;
-        let name = reader.view.projects().find(|(id, _)| *id == self.project).map(|(_, name)| name.to_owned());
+        let name = reader.view.projects().find(|(id, _)| *id == project).map(|(_, name)| name.to_owned());
         Ok(Brief {
             number: self.number,
             title: self.title,
             status: self.status,
             priority: self.priority,
             reason: self.reason,
-            milestone: self.milestone,
+            milestone: milestone.name,
+            milestone_id: milestone.id,
+            milestone_from: milestone.from,
+            parent: tree.parent(&self.place),
+            parts: tree.parts(&self.id).map(|parts| (parts.done, parts.all)),
             labels: serde_json::from_str(&self.labels)?,
             project: name,
-            shared_in: Some(reader.view.whole_of(&self.project)).filter(|id| *id != NO_PROJECT).map(ToOwned::to_owned),
-            project_id: Some(self.project).filter(|project| project != NO_PROJECT),
+            shared_in: Some(reader.view.whole_of(project)).filter(|id| *id != NO_PROJECT).map(ToOwned::to_owned),
+            project_id: Some(project).filter(|id| *id != NO_PROJECT).map(ToOwned::to_owned),
             chat: self.chat.map(|chat| Holder {
                 name: reader.name_of(&chat),
                 agent: chat.agent,
@@ -341,7 +384,8 @@ impl Stored {
 /// Nothing if the reader cannot see it.
 fn brief(database: &Connection, reader: &Reader, id: &str) -> Result<Option<Brief>> {
     let stored = database.query_row(&format!("{FIND} WHERE tasks.id = ?"), [id], Stored::read)?;
-    if reader.can_see(&stored.project) { stored.brief(database, reader).map(Some) } else { Ok(None) }
+    let is_seen = reader.can_see(&stored.place.project);
+    is_seen.then(|| stored.brief(database, reader, &Tree::seen_by(reader, database)?)).transpose()
 }
 
 /// An agent always sees the task that it works on.
@@ -354,11 +398,14 @@ fn task_of(database: &Connection, reader: &Reader, chat: &Chat) -> Result<Option
 
 /// Without a check, for a task that the reader has or had in this moment.
 pub fn full(database: &Connection, reader: &Reader, id: &str) -> Result<Full> {
-    let brief =
-        database.query_row(&format!("{FIND} WHERE tasks.id = ?"), [id], Stored::read)?.brief(database, reader)?;
+    let tree = Tree::seen_by(reader, database)?;
+    let stored = database.query_row(&format!("{FIND} WHERE tasks.id = ?"), [id], Stored::read)?;
+    let brief = stored.brief(database, reader, &tree)?;
     let mut log = database.prepare_cached("SELECT time, author, text FROM task_log WHERE task = ? ORDER BY id")?;
     let log = log.query_map([id], |row| Ok(Entry { time: row.get(0)?, by: row.get(1)?, text: row.get(2)? }))?;
     let log = log.collect::<rusqlite::Result<_>>()?;
+    let children =
+        seen(database, id, "SELECT number, title, status, project FROM tasks WHERE parent = ?1 ORDER BY id", reader)?;
     let blocks = linked(database, id, "kind = 'blocks' AND task = ?1", "other", reader)?;
     let blocked_by = linked(database, id, "kind = 'blocks' AND other = ?1", "task", reader)?;
     let mut related = linked(database, id, "kind = 'related' AND task = ?1", "other", reader)?;
@@ -380,6 +427,7 @@ pub fn full(database: &Connection, reader: &Reader, id: &str) -> Result<Full> {
             verification: row.get(4)?,
             version: row.get(5)?,
             todo,
+            children,
             blocks,
             blocked_by,
             related,
@@ -396,7 +444,12 @@ fn linked(database: &Connection, id: &str, which: &str, end: &str, reader: &Read
     let find = format!(
         "SELECT number, title, status, project FROM task_links JOIN tasks ON tasks.id = {end} WHERE {which} ORDER BY tasks.id"
     );
-    let mut find = database.prepare_cached(&find)?;
+    seen(database, id, &find, reader)
+}
+
+/// The tasks of the query that the reader sees. It has one value, the ID.
+fn seen(database: &Connection, id: &str, find: &str, reader: &Reader) -> Result<Vec<Linked>> {
+    let mut find = database.prepare_cached(find)?;
     let found = find.query_map([id], |row| {
         Ok((Linked { number: row.get(0)?, title: row.get(1)?, status: word(row, 2)? }, row.get::<_, String>(3)?))
     })?;
