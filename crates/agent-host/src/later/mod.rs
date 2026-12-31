@@ -71,18 +71,22 @@ impl Hooks {
                 });
                 let settings = json!({ "hooks": { EVENT: [{ "hooks": [hook] }] } });
                 toolset.add_to_opening(&json!({ "_meta": { "claudeCode": { "options": { "settings": settings } } } }));
-                Ok(())
             }
             "codex" => {
                 let hook =
                     json!({ "type": "command", "command": self.codex_command(), "timeout": COMMAND_LIMIT_SECONDS });
-                toolset.add_settings("CODEX_CONFIG", &json!({ "hooks": { EVENT: [{ "hooks": [hook] }] } }))
+                toolset.add_settings("CODEX_CONFIG", &json!({ "hooks": { EVENT: [{ "hooks": [hook] }] } }))?;
+                // It does not run the hook before it has the trust.
+                return Ok(());
             }
             "opencode" => {
-                toolset.add_settings("OPENCODE_CONFIG_CONTENT", &json!({ "plugins": [text(&self.opencode_plugin)?] }))
+                toolset
+                    .add_settings("OPENCODE_CONFIG_CONTENT", &json!({ "plugins": [text(&self.opencode_plugin)?] }))?;
             }
-            _ => Ok(()),
+            _ => return Ok(()),
         }
+        toolset.has_record_hook = true;
+        Ok(())
     }
 
     /// Codex gives it to the shell of the chat. It takes the trust for exactly this text.

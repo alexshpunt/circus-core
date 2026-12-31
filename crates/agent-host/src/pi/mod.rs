@@ -111,6 +111,12 @@ impl PiAgent {
         session.context().await
     }
 
+    /// Nothing if the session has no process.
+    pub fn has_record_hook(&self, session: &str) -> Option<bool> {
+        let sessions = self.shared.sessions();
+        Some(sessions.get(session).filter(|session| session.is_alive())?.has_record_hook())
+    }
+
     pub async fn stop(&self) {
         let sessions = self.end();
         future::join_all(sessions.iter().map(|session| session.close(None))).await;
@@ -419,9 +425,10 @@ impl Shared {
 
     async fn start(&self, id: String, arguments: &[&str], params: &Value) -> Result<Arc<Session>, Failure> {
         let folder = folder_of(params)?;
-        let started =
-            open_pi(self.agent.keepers.as_ref(), &self.agent.program(arguments, &folder), &id, self.log.clone())
-                .await?;
+        let mut program = self.agent.program(arguments, &folder);
+        // The bridge has the hook.
+        program.toolset.has_record_hook = self.agent.hooks.is_some();
+        let started = open_pi(self.agent.keepers.as_ref(), &program, &id, self.log.clone()).await?;
         let clown = self.agent.clown_instructions(Some(&id), params).await;
         if let Some((clowns, text)) = self.agent.clowns.clone().zip(clown.as_deref()) {
             // Pi takes new instructions each time.

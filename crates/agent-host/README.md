@@ -312,7 +312,7 @@ A hook of the agent asks the host after each tool with `POST /memory/later`. The
 - Only one of several tools that end together gets the records. A subagent and a fork get none.
 - A hook waits 0.3 seconds for the host, and Claude Code and Codex end the command after 2 seconds. A hook without an answer leaves the result as it is.
 - The hooks of the user and of a project run too, because the host only adds one.
-- An agent has its hook from its start. A process from before an update of the host has none until it starts again.
+- An agent has its hook from its start, and the start file of the session keeps this for the next host. A process from before that has none until it starts again. The host then searches only for a message that waits behind the work, because its records can still go with it. For the others nothing goes to a model, and the chat shows nothing. After the first question of a hook, such as after a reload of Pi, the host searches for each message.
 - **Codex runs a hook only after somebody trusts it.** The host [gives this trust](./src/later/codex.rs) only for its own command, and only when a chat of Codex starts while the user has a decision model. A chat that ran before the choice gets no records until its process starts again. Codex writes the trust to its `config.toml` as one entry in `hooks.state`. The host removes the entry when no chat gets records any more, and changes no other line.
 - Pi and OpenCode have the text in the result of the tool, so the host takes it out before a window sees it.
 

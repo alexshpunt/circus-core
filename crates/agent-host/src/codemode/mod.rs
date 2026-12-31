@@ -104,6 +104,9 @@ pub struct Toolset {
     pub environment: BTreeMap<String, String>,
     /// For the parameters of each request that opens the session.
     opening: Value,
+    /// The process asks for the records after each tool, see [crate::later]. One from before the hook does not.
+    #[serde(default)]
+    pub has_record_hook: bool,
 }
 
 impl Codemode {
@@ -195,7 +198,7 @@ impl Codemode {
                 Value::Null
             }
         };
-        Ok(Toolset { environment: own, opening })
+        Ok(Toolset { environment: own, opening, has_record_hook: false })
     }
 }
 
