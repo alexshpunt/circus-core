@@ -16,8 +16,8 @@ use tokio::{
 
 use crate::{agents::Program, platform, stored};
 
-/// The user waits for the chat meanwhile, but only once.
-const LIMIT: Duration = Duration::from_secs(10);
+/// The user waits for the chat meanwhile, but only once. A busy Windows needs 10 seconds only to start Node.js.
+const LIMIT: Duration = Duration::from_secs(30);
 
 /// The entry that this host made.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
