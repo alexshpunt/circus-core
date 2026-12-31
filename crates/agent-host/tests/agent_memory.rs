@@ -50,7 +50,7 @@ const MODELS: &str = "
       });
       core.answer('judge', ({ message, reply, records }, signal) => {
         log(message);
-        if (message.includes('slow')) return until(signal);
+        if (message.includes('slow')) return until(signal).finally(() => log(`stopped: ${message}`));
         if (message.includes('broken')) throw Object.assign(new Error('the service is down'), { kind: 'service_failed' });
         const wanted = message.includes('animal') ? /cat/ : message.includes('reply') ? new RegExp(reply) : /shop/;
         return { records: records.filter(({ summary }) => wanted.test(summary)).map(({ id }) => id) };
@@ -902,6 +902,13 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
     core.nothing_comes().await;
     core.recall_here(None);
     assert_eq!(core.shows(4).await.len(), 4, "a stop shows nothing: {:?}", core.recalls());
+
+    // A stop also ends the search of a message that waits.
+    core.work().await;
+    core.queue("The slow shop waits").await;
+    core.searched("The slow shop waits").await;
+    core.send("session/cancel", None, json!({})).await;
+    core.searched("stopped: The slow shop waits").await;
 
     core.say("The slow shop").await;
     core.searched("The slow shop").await;
