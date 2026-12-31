@@ -410,7 +410,9 @@ async fn tell_settings(State(host): State<Arc<Host>>) -> Json<Value> {
 }
 
 async fn change_settings(State(host): State<Arc<Host>>, Json(settings): Json<Settings>) -> Result<StatusCode, Failure> {
-    host.settings.set(settings)?;
+    // A window sends all settings as it read them, and the user can have chosen another model since then.
+    let memory_model = host.settings.get().memory_model;
+    host.settings.set(Settings { memory_model, ..settings })?;
     Ok(StatusCode::NO_CONTENT)
 }
 

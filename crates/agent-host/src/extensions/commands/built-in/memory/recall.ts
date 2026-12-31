@@ -14,6 +14,7 @@ export type Needs = {
   createLineProcess(script: string, options: { args: string[] }): LineProcess;
   decisions: {
     list(): Promise<Listed[]>;
+    modelOf(id: string): string;
     setKey(service: string, key?: string): Promise<void>;
     decide(model: string, task: Task, signal: AbortSignal): Promise<Record<string, number>>;
   };
@@ -32,8 +33,7 @@ export function addRecall({ answer, createLineProcess, decisions }: Needs) {
   const startLocal = ({ engine, model }: Installed) => createLineProcess(LOCAL_MODEL, { args: [engine, model] });
 
   async function pick(model: string, asked: Asked, signal: AbortSignal) {
-    // The host has only the ID, and the limit belongs to the model.
-    const limit = measured(model) ?? measured((await decisions.list()).find(({ id }) => id === model)?.model ?? "");
+    const limit = measured(decisions.modelOf(model));
     if (!limit) throw new Error(`${model} is no decision model that the memory can use`);
     return judge((task, signal) => decisions.decide(model, task, signal), limit, asked, signal);
   }

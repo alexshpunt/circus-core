@@ -2,7 +2,8 @@
 // number of records in a request and the limit belong together. Both are measured with 30 messages and 70 records.
 import { createHash } from "node:crypto";
 
-export type Candidate = { id: string; summary: string };
+/** The host has numbers as IDs. */
+export type Candidate = { id: number | string; summary: string };
 export type Asked = { message: string; reply: string; records: Candidate[] };
 type Question = { instructions: string; criteria: { true: string; false: string } };
 type Task = { state: object; questions: Record<string, Question> };

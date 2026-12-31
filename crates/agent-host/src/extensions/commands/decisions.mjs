@@ -68,6 +68,14 @@ export const decisions = {
   },
 
   /**
+   * The name of the model that a service or Pi gets for this ID. It asks nobody, so Pi does not start for it.
+   * @param {string} id
+   */
+  modelOf(id) {
+    return SERVICES.find((service) => service.id === id)?.model ?? id;
+  },
+
+  /**
    * Saves a key only if it works, so a wrong one does not replace the one that is there. Without a key it forgets that one.
    * @param {string} service
    * @param {string | undefined} key

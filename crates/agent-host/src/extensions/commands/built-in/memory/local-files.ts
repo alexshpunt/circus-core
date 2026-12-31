@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import type { ReadableStream } from "node:stream/web";
 import { promisify } from "node:util";
 
 export type File = { url: string; sha256: string; bytes: number };
@@ -114,7 +115,7 @@ async function download(file: File, path: string, tell: (file: File, bytes: numb
           yield chunk;
         }
       };
-      await pipeline(Readable.fromWeb(answer.body as any), count, createWriteStream(part, { flags: start ? "a" : "w" }));
+      await pipeline(Readable.fromWeb(answer.body as ReadableStream), count, createWriteStream(part, { flags: start ? "a" : "w" }));
     } finally {
       clearTimeout(watch);
     }

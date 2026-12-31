@@ -36,6 +36,12 @@ export function createLineProcess(script, { args = [], restMs = REST_MS } = {}) 
     return started;
   }
 
+  // A question that comes while the old process ends goes to a new one.
+  function rest(started) {
+    if (current === started) current = undefined;
+    started.child.stdin.end();
+  }
+
   return {
     /**
      * @param {object} question
@@ -61,13 +67,12 @@ export function createLineProcess(script, { args = [], restMs = REST_MS } = {}) 
       } finally {
         signal?.removeEventListener("abort", stop);
         open.delete(id);
-        if (!open.size && current === process) process.rest = setTimeout(() => child.stdin.end(), restMs);
+        if (!open.size && current === process) process.rest = setTimeout(rest, restMs, process);
       }
     },
     /** The next question starts it again. */
     end() {
-      current?.child.stdin.end();
-      current = undefined;
+      if (current) rest(current);
     },
   };
 }

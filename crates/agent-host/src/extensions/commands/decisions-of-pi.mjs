@@ -18,7 +18,11 @@ const start = async () => {
 };
 
 answerLines(async ({ list, model, state, questions }, signal) => {
-  runtime ??= start();
+  runtime ??= start().catch((error) => {
+    // The next question tries it again.
+    runtime = undefined;
+    throw error;
+  });
   const models = await runtime;
   const known = await models.getAvailableOfType("classifier");
   if (list) return known.map(({ provider, id, name }) => ({ provider, id, name }));

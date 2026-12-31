@@ -10,10 +10,11 @@ import { answerLines } from "../../line-process.mjs";
 const [engine, model] = process.argv.slice(2);
 // More threads do not help a short text, and the user works meanwhile.
 const THREADS = 4;
-/** No text has more tokens than letters. */
 const TOKENS = 2048;
 /** A long text takes a second, and its beginning tells what it is about. */
 const MOST_LETTERS = 1200;
+/** No text has more tokens than bytes. The rest of the tokens is for the task. */
+const MOST_BYTES = 1900;
 const START_MS = 30_000;
 /** The model is trained with a task before each question. A record has none. */
 const TASK = "Instruct: Given a message of a user, retrieve notes that help to answer it\nQuery: ";
@@ -44,7 +45,7 @@ started.catch(() => {});
 
 answerLines(async ({ texts, isMessage }, signal) => {
   await started;
-  const input = texts.map((text) => (isMessage ? TASK : "") + text.slice(0, MOST_LETTERS));
+  const input = texts.map((text) => (isMessage ? TASK : "") + startOf(text));
   const answer = await fetch(`${address}/v1/embeddings`, {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
@@ -55,6 +56,11 @@ answerLines(async ({ texts, isMessage }, signal) => {
   const { data } = await answer.json();
   return { vectors: data.sort((a, b) => a.index - b.index).map(({ embedding }) => embedding) };
 });
+
+/** One text that the engine refuses would keep all records behind it out of the search. So half a letter must not stay either. */
+function startOf(text) {
+  return Buffer.from(text.slice(0, MOST_LETTERS)).subarray(0, MOST_BYTES).toString();
+}
 
 async function start() {
   const last = Date.now() + START_MS;

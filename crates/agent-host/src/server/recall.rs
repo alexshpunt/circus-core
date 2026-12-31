@@ -29,6 +29,7 @@ use crate::{
     waiting::waiting,
 };
 
+const EXTENSION: &str = "memory";
 /// The type of the entry in a chat that its agent got records, or why it got none.
 const ENTRY: &str = "memory_recall";
 /// The user waits for the answer meanwhile.
@@ -143,8 +144,10 @@ impl Recaller {
         self.shared.get()?.upgrade()
     }
 
+    /// The chosen model, unless the user turned the memory off.
     fn model(&self) -> Option<String> {
-        self.shared()?.settings().get().memory_model
+        let settings = self.shared()?.settings().get();
+        settings.memory_model.filter(|_| !settings.extensions_off.iter().any(|name| name == EXTENSION))
     }
 
     async fn find(&self, Asked { chat, message, reply }: Asked) -> Result<Vec<Record>> {

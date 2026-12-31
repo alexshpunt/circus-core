@@ -683,6 +683,20 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     let got = core.prompts(count).await.pop().unwrap();
     assert!(got.contains("The work is Done"), "the model knows the last answer of the agent: {got}");
 
+    let mut settings = json!(core.settings.get());
+    settings["memory_model"] = Value::Null;
+    ask(core.address, "PUT", "/settings", &settings.to_string()).await;
+    assert_eq!(core.settings.get().memory_model.as_deref(), Some("good"), "a window with old settings");
+    settings["extensions_off"] = json!(["memory"]);
+    ask(core.address, "PUT", "/settings", &settings.to_string()).await;
+    let shown = core.recalls().len();
+    core.say("What about the shop without a memory?").await;
+    count += 1;
+    assert_eq!(core.prompts(count).await.pop().unwrap(), "What about the shop without a memory?");
+    assert_eq!(core.recalls().len(), shown);
+    settings["extensions_off"] = json!([]);
+    ask(core.address, "PUT", "/settings", &settings.to_string()).await;
+
     core.say("/help").await;
     assert_eq!(core.prompts(count + 1).await.pop().unwrap(), "/help");
     let shown: Vec<_> = records(&core.journal)
