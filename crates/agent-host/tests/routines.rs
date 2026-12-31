@@ -130,6 +130,13 @@ impl Circus {
         list.as_array().unwrap().iter().find(|routine| routine["id"] == id).cloned().unwrap_or_default()
     }
 
+    /// All records that changed together with this one, the last time.
+    fn last_change(&self, id: &Value) -> Vec<Value> {
+        let changes = records(&self.running.journal).into_iter().rev();
+        let mut changed = changes.filter_map(|record| record["message"]["params"]["ids"].as_array().cloned());
+        changed.find(|ids| ids.contains(id)).unwrap()
+    }
+
     async fn run(&self, id: &str) {
         self.ask("POST", &format!("/routines/{id}/run"), Value::Null).await;
     }
@@ -298,7 +305,8 @@ async fn three_failures_in_a_row_pause_a_routine() {
     fs::write(&broken, "").unwrap();
     for number in 2..=4 {
         circus.pass(24).await;
-        circus.until(&id, number, "failed").await;
+        let run = circus.until(&id, number, "failed").await;
+        assert!(circus.last_change(&run["id"]).contains(&json!(id)), "the end of a run also counts its failure");
     }
     let routine = circus.routine(&id).await;
     assert_eq!((&routine["paused"], &routine["next"]), (&json!("failures"), &Value::Null));
