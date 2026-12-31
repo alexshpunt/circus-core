@@ -76,6 +76,14 @@ export const decisions = {
   },
 
   /**
+   * Starts what the model needs, because Pi takes a moment after a rest. A failure comes with the next question.
+   * @param {string} id
+   */
+  wake(id) {
+    if (id.startsWith(OF_PI)) pi.ask({ list: true }).catch(() => {});
+  },
+
+  /**
    * Saves a key only if it works, so a wrong one does not replace the one that is there. Without a key it forgets that one.
    * @param {string} service
    * @param {string | undefined} key

@@ -15,6 +15,7 @@ export type Needs = {
   decisions: {
     list(): Promise<Listed[]>;
     modelOf(id: string): string;
+    wake(id: string): void;
     setKey(service: string, key?: string): Promise<void>;
     decide(model: string, task: Task, signal: AbortSignal): Promise<Record<string, number>>;
   };
@@ -44,6 +45,7 @@ export function addRecall({ answer, createLineProcess, decisions }: Needs) {
     local ??= startLocal(installed);
     return local.ask(texts, signal);
   });
+  answer("wake", ({ model }) => decisions.wake(model));
   answer("judge", async ({ model, ...asked }, signal) => ({ records: await pick(model, asked, signal) }));
   answer("try", ({ model }, signal) => pick(model, SAMPLE, signal).then(() => undefined));
   answer("models", async () => {

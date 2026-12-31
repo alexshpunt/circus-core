@@ -38,6 +38,7 @@ const MODELS: &str = "
       core.answer('try', ({ model }) => { if (model !== 'good') throw new Error('no such model'); });
       core.answer('models', () => ({ models: [] }));
       core.answer('prepare', () => {});
+      core.answer('wake', () => {});
       core.answer('meanings', ({ texts }) => ({ vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) }));
       core.answer('judge', ({ message, reply, records }, signal) => {
         if (message.includes('slow')) return until(signal);
@@ -776,6 +777,11 @@ async fn a_message_reaches_the_agent_in_its_turn_also_when_the_search_fails_or_t
     assert!(last.starts_with("The last shop\n") && last.contains("<hc from=\"Memory\">"), "{got:?}");
     let failed = core.recalls().into_iter().filter(|recall| !recall["failed"].is_null()).count();
     assert_eq!(failed, 1, "the message waited for the time limit of the search and not for the stop");
+
+    core.say("The slow shop without a stop").await;
+    let count = got.len() + 1;
+    assert_eq!(core.prompts(count).await.pop().unwrap(), "The slow shop without a stop");
+    assert!(core.recalls().contains(&json!({ "failed": "the search took longer than 5 s" })));
     core.stop().await;
 }
 
