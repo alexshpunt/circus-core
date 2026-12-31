@@ -231,6 +231,10 @@ fn fold(text: &str) -> String {
         .map(|letter| match letter {
             // SQLite reads no text behind it.
             '\0' => '\u{1}',
+            // Their capital letters have several signs, and these are the same letters once more.
+            '\u{1fd3}' => '\u{390}',
+            '\u{1fe3}' => '\u{3b0}',
+            '\u{fb05}' => '\u{fb06}',
             _ if letter.is_ascii() => letter.to_ascii_lowercase(),
             _ => {
                 let capital = only(letter, letter.to_uppercase());
@@ -250,7 +254,7 @@ fn only(letter: char, mut other: impl Iterator<Item = char>) -> char {
 
 #[cfg(test)]
 mod tests {
-    use std::{path::Path, sync::atomic::AtomicBool};
+    use std::{fs, path::PathBuf, sync::atomic::AtomicBool};
 
     use regex::RegexBuilder;
     use serde_json::{Value, json};
@@ -273,7 +277,7 @@ mod tests {
         (folder, store)
     }
 
-    fn file_in(folder: &TempDir) -> std::path::PathBuf {
+    fn file_in(folder: &TempDir) -> PathBuf {
         folder.path().join("history.sqlite")
     }
 
@@ -338,10 +342,9 @@ mod tests {
     }
 
     /// Whether the index still has the three letters somewhere, also in a part that is marked as deleted.
-    fn has_letters(path: &Path, letters: &str) -> bool {
-        let database = Connection::open(path).unwrap();
-        database.execute_batch("CREATE VIRTUAL TABLE temp.terms USING fts5vocab(main, search_words, row)").unwrap();
-        database.prepare("SELECT 1 FROM temp.terms WHERE term = ?").unwrap().exists([letters]).unwrap()
+    fn has_letters(store: &Store, letters: &str) -> bool {
+        let query = "SELECT 1 FROM search_words_data WHERE instr(block, CAST(? AS BLOB)) > 0";
+        store.database().prepare(query).unwrap().exists([letters]).unwrap()
     }
 
     #[test]
@@ -416,7 +419,7 @@ mod tests {
         let items: Vec<_> = (0..400).map(|number| message(&number.to_string(), &"some words ".repeat(300))).collect();
         store.save(CHAT, &items).unwrap();
         store.save(CHAT, &[message("last", "a lamp")]).unwrap();
-        let remove = "SELECT group_concat(format('DROP %s %s;', type, name), ' ') FROM sqlite_schema
+        let remove = "SELECT group_concat(format('DROP %s IF EXISTS %s;', type, name), ' ') FROM sqlite_schema
             WHERE name LIKE 'searchable%' AND type = 'trigger' OR name LIKE 'terminal_%'
                 OR name IN ('searchable', 'searched_terminals', 'search_words')";
         let remove: String = store.database().query_row(remove, [], |row| row.get(0)).unwrap();
@@ -448,12 +451,14 @@ mod tests {
         assert_eq!(find(&store, &["zxqvbn"]), ["gone"]);
         store.close(gone, &About::default()).unwrap();
         store.delete(gone, &[], None).unwrap();
-        assert!(has_letters(&file_in(&folder), "xqv"), "SQLite removes them itself, so this test shows nothing");
+        assert!(has_letters(&store, "xqv"), "SQLite removes them itself, so this test shows nothing");
 
         store.clear_unused().unwrap();
 
-        assert!(!has_letters(&file_in(&folder), "xqv"));
-        assert!(has_letters(&file_in(&folder), "lam"));
+        assert!(!has_letters(&store, "xqv"));
+        let bytes = fs::read(file_in(&folder)).unwrap();
+        assert!(!bytes.windows(3).any(|letters| letters == b"xqv"));
+        assert!(has_letters(&store, "lam"));
         assert_eq!(find(&store, &["lamp"]), ["stays"]);
     }
 
