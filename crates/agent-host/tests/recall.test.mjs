@@ -189,11 +189,17 @@ const FAKE_PI = `
     }),
   };`;
 
-test("the decision models of the installed Pi answer with its login", async (t) => {
+/** The small file starts faster. A Pi without it has only the whole package. */
+const FILES_OF_PI = {
+  "the small file": { "dist/core/model-runtime.js": FAKE_PI, "dist/index.js": 'throw new Error("the whole Pi is slow")' },
+  "the whole package": { "dist/index.js": FAKE_PI },
+};
+
+for (const [name, files] of Object.entries(FILES_OF_PI)) test(`the decision models of the installed Pi answer with its login, through ${name}`, async (t) => {
   const folder = makeFolder(t);
-  mkdirSync(join(folder, "dist"));
+  mkdirSync(join(folder, "dist/core"), { recursive: true });
   writeFileSync(join(folder, "package.json"), '{ "type": "module" }');
-  writeFileSync(join(folder, "dist/index.js"), FAKE_PI);
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(folder, file), text);
   writeFileSync(join(folder, "cli.js"), "");
   writeFileSync(join(folder, "pi"), "");
   writeFileSync(join(folder, "pi.cmd"), '"%~dp0\\cli.js" %*');

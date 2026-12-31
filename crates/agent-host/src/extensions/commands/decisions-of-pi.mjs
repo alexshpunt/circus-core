@@ -1,5 +1,5 @@
 // Asks the decision models of the installed Pi, with the logins that the user has there. Pi has no command for this, so
-// the script uses its package. A process of its own, because Pi takes 170 MB.
+// the script uses its package. A process of its own, because Pi takes over 100 MB.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,7 +13,10 @@ const REFUSED = /refused to answer (\w+)$/u;
 
 let runtime;
 const start = async () => {
-  const { ModelRuntime } = await import(pathToFileURL(join(findPackage(), "dist/index.js")).href);
+  const folder = join(findPackage(), "dist");
+  // The whole package has the interface of Pi too, and takes twice the time and 50 MB more.
+  const alone = join(folder, "core/model-runtime.js");
+  const { ModelRuntime } = await import(pathToFileURL(existsSync(alone) ? alone : join(folder, "index.js")).href);
   return ModelRuntime.create();
 };
 
