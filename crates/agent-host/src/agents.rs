@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::{
-    clowns::Clowns,
+    clowns::{Clowns, Outfit},
     codemode::{Codemode, Places, Toolset},
     connection::Recall,
     context,
@@ -207,9 +207,9 @@ impl AgentSpec {
         Self { tasks: Some(tasks), ..self }
     }
 
-    /// What the agent has to know if this session is one of a clown, see [`Clowns::instructions`].
-    pub async fn clown_instructions(&self, session: Option<&str>, params: &Value) -> Option<String> {
-        self.clowns.as_ref()?.instructions(&self.id, session, params).await
+    /// What the agent has to get if this session is one of a clown, see [`Clowns::outfit`].
+    pub async fn outfit_of_clown(&self, session: Option<&str>, params: &Value) -> Option<Outfit> {
+        self.clowns.as_ref()?.outfit(&self.id, session, params).await
     }
 
     /// The same agent with a command that is on this machine. It can wait for an install.

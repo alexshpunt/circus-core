@@ -205,6 +205,18 @@ async fn an_acp_agent_learns_at_each_start_that_it_is_a_clown() {
     assert!(instructions.contains("Your name is Ada."), "{instructions}");
     assert!(instructions.contains(ada["folder"].as_str().unwrap()), "{instructions}");
 
+    // In a project it works in the folder of the project and reaches its home too.
+    let shop = circus.folder.0.join("shop");
+    fs::create_dir(&shop).unwrap();
+    let place = json!({ "name": "Coco", "agent": "fake", "project": "shop", "works_in": shop });
+    let coco = circus.ask("POST", "/clowns", place).await;
+    let opening = json!({ "cwd": shop, "mcpServers": [], "_meta": { CLOWN: coco["id"] } });
+    first.request(3, "session/new", opening).await;
+    let got: Value = serde_json::from_str(text(shop.join("openings")).lines().last().unwrap()).unwrap();
+    assert_eq!(got["params"]["additionalDirectories"], json!([coco["folder"]]));
+    let got: Value = serde_json::from_str(text(home(&ada).join("openings")).lines().last().unwrap()).unwrap();
+    assert_eq!(got["params"]["additionalDirectories"], Value::Null);
+
     // A helper in the same folder is no clown.
     first.request(2, "session/new", json!({ "cwd": home(&ada), "mcpServers": [] })).await;
     assert_eq!(told(), Value::Null);

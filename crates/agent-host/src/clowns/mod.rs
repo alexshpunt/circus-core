@@ -301,9 +301,9 @@ impl Clowns {
         })
     }
 
-    /// What the agent of a session has to know if it is a clown. `params` are the ones of the request that opens the
+    /// What the agent of a session has to get if it is a clown. `params` are the ones of the request that opens the
     /// session, and a new session has no ID yet.
-    pub async fn instructions(self: &Arc<Self>, agent: &str, session: Option<&str>, params: &Value) -> Option<String> {
+    pub async fn outfit(self: &Arc<Self>, agent: &str, session: Option<&str>, params: &Value) -> Option<Outfit> {
         let named = params["_meta"][CLOWN].as_str().map(str::to_owned);
         let (clowns, agent, session) = (self.clone(), agent.to_owned(), session.map(str::to_owned));
         let found = waiting(move || {
@@ -314,7 +314,10 @@ impl Clowns {
             })
         });
         match found.await {
-            Ok(clown) => clown.map(|clown| clown.instructions()),
+            Ok(clown) => clown.map(|clown| Outfit {
+                instructions: clown.instructions(),
+                far_home: clown.works_in.is_some().then_some(clown.folder),
+            }),
             Err(error) => {
                 // The agent can work without it, and its home tells it the most.
                 println!("A clown does not learn that it is one: {error:#}");
@@ -369,6 +372,13 @@ impl Clown {
         let words = fs::read_to_string(Path::new(&self.folder).join("AGENTS.md")).unwrap_or_default();
         words.trim().chars().take(MAX_ABOUT_CHARS).collect()
     }
+}
+
+/// What the agent of a clown gets when its session opens.
+pub struct Outfit {
+    pub instructions: String,
+    /// Its home, if it works in another folder. Claude Code asks the user before it reads a file outside of its folders.
+    pub far_home: Option<String>,
 }
 
 /// An agent of the host has the clowns.

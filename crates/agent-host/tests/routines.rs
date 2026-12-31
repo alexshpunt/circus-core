@@ -399,7 +399,7 @@ async fn a_run_goes_on_in_the_next_host() {
     circus.restart().await;
     // The window opens the chat again too.
     circus.open(&run["session"]).await;
-    let known = circus.running.clowns.instructions("fake", run["session"].as_str(), &json!({})).await;
+    let known = circus.running.clowns.outfit("fake", run["session"].as_str(), &json!({})).await;
     assert!(known.is_some(), "the agent of a run does not learn again that it is a clown");
     circus.say(&run["session"], "say<<Tea it is.>>").await;
     assert_eq!(circus.until(&id, 1, "done").await["text"], "Tea it is.");

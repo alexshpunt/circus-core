@@ -49,6 +49,8 @@ struct State {
     is_initialized: bool,
     /// The process started here and can add to the instructions of its agent.
     takes_instructions: bool,
+    /// It can work in more folders than its own.
+    takes_folders: bool,
     /// The session was open here at least once.
     is_open: bool,
     has_ended: bool,
@@ -122,6 +124,7 @@ impl Member {
             name: name.map(str::to_owned),
             is_initialized,
             takes_instructions: false,
+            takes_folders: false,
             is_open: is_initialized,
             has_ended: false,
             is_left: false,
@@ -178,13 +181,19 @@ impl Member {
         if let Some(error) = answer.get("error") {
             return Err(Failure::from_error(error));
         }
-        let ability = &answer["result"]["capabilities"]["session"]["systemPrompt"];
-        self.state().takes_instructions = ability.is_object();
+        let abilities = &answer["result"]["capabilities"]["session"];
+        let mut state = self.state();
+        state.takes_instructions = abilities["systemPrompt"].is_object();
+        state.takes_folders = abilities["additionalDirectories"].is_object();
         Ok(())
     }
 
     pub fn takes_instructions(&self) -> bool {
         self.state().takes_instructions
+    }
+
+    pub fn takes_folders(&self) -> bool {
+        self.state().takes_folders
     }
 
     /// Tells the user something in the chat as soon as the session is open.
