@@ -60,6 +60,7 @@ impl Store {
             let database = self.database();
             deletions(&database)?
         } {
+            self.forget_words()?;
             Pages::open(self)?.clear()?;
             ensure!(self.empty_log()?, "the log is in use");
             self.database().execute("DELETE FROM unused_to_clear WHERE deletions = ?", [before])?;

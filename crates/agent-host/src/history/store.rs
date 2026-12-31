@@ -16,6 +16,7 @@ use serde_json::Value;
 use super::{
     delete,
     forks::{self, FORKS_TABLES, Last, Part, Spot},
+    index,
     item::{Item, Role, is_cursor},
     merge::{Place, merge, tell_again},
     pictures::{self, PICTURES_TABLES},
@@ -647,7 +648,7 @@ pub(super) fn core_messages(database: &Connection, of: Conversation) -> Result<H
 }
 
 fn open_database(path: &Path) -> Result<Connection> {
-    let database = Connection::open(path)?;
+    let mut database = Connection::open(path)?;
     database.busy_timeout(WAIT_FOR_LOCK)?;
     database.pragma_update(None, "journal_mode", "WAL")?;
     // A crash of the machine can lose the last moments, and the agent tells them again.
@@ -673,6 +674,7 @@ fn open_database(path: &Path) -> Result<Connection> {
     database.execute_batch(prompts::TABLES)?;
     database.execute_batch(FORKS_TABLES)?;
     database.execute_batch(PICTURES_TABLES)?;
+    index::prepare(&mut database)?;
     delete::prepare(&database)?;
     unused::prepare(&database)?;
     Ok(database)
