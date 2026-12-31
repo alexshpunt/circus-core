@@ -6,10 +6,12 @@ mod holder;
 mod linear;
 mod numbers;
 mod read;
+mod restore;
 mod steps;
 mod words;
 
 use std::{
+    collections::HashMap,
     error::Error,
     fmt::{self, Display, Formatter},
     sync::Arc,
@@ -26,6 +28,7 @@ pub use self::{
     change::{Edit, End},
     linear::{CopyChange, CopyState, Imported, Linear},
     read::{Filter, Found, Full, Own},
+    restore::{Earlier, Restored},
     steps::StepsChange,
     words::extension,
 };
@@ -96,7 +99,7 @@ pub const TASKS: Topic = Topic {
             UNIQUE (agent, session)
         ) STRICT;
         CREATE TABLE task_prefixes (prefix TEXT PRIMARY KEY, project TEXT NOT NULL UNIQUE, next INTEGER NOT NULL) STRICT;
-    ", linear::TABLES],
+    ", linear::TABLES, linear::ROUNDS_TABLE],
 };
 
 /// The project of a task that is in none.
@@ -176,6 +179,8 @@ pub struct Reader {
     view: View,
     /// The caller works for this chat.
     owner: Option<Chat>,
+    /// The projects by the ID of their Linear project.
+    linear: HashMap<String, String>,
 }
 
 impl Reader {
@@ -220,7 +225,7 @@ impl Reader {
         project == whole || self.view.shared_projects(project).contains(&whole)
     }
 
-    /// The row of the project with this name, or of the one around the caller.
+    /// The row of the project with this name or this Linear project, or of the one around the caller.
     fn project(&self, name: Option<&str>) -> Result<String> {
         let Some(name) = name else {
             let own = self.chat().and_then(|chat| self.view.project_of(chat));
@@ -230,6 +235,7 @@ impl Reader {
             return Ok(NO_PROJECT.to_owned());
         }
         let seen: Vec<_> = self.view.projects().filter(|(id, _)| self.can_see(id)).collect();
+        let name = self.linear.get(name).map_or(name, String::as_str);
         let same = |other: &str| other.to_lowercase() == name.to_lowercase();
         let mut found = seen.iter().filter(|(id, other)| *id == name || same(other));
         match (found.next(), found.next()) {
@@ -282,7 +288,8 @@ impl Tasks {
                 .map(|owner| Chat { agent: owner.agent.clone(), session: owner.session.clone() })
         });
         let view = self.list.view(helpers, self.store.closed_chats()?)?;
-        Ok(Reader { caller, view, owner })
+        let linear = self.work.read(linear::projects)?;
+        Ok(Reader { caller, view, owner, linear })
     }
 
     /// Makes the record at the first use. It has the row at once, because the chat can get a new session at any time.

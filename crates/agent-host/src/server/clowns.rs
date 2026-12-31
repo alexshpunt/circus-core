@@ -6,7 +6,7 @@ use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
-    routing::{get, patch, post},
+    routing::{get, patch, post, put},
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -30,6 +30,7 @@ pub fn router(clowns: Arc<Clowns>, keepers: Keepers, runner: Arc<Runner>) -> Rou
     Router::new()
         .route("/clowns", get(list).post(create))
         .route("/clowns/icon", post(set_icon))
+        .route("/clowns/built-in/{name}", put(create_built_in))
         .route("/clowns/{id}", patch(change).delete(remove))
         .with_state(Arc::new(Shared { clowns, keepers, runner }))
 }
@@ -40,6 +41,14 @@ async fn list(State(shared): State<Arc<Shared>>) -> Result<Json<Vec<Clown>>, Fai
 
 async fn create(State(shared): State<Arc<Shared>>, Json(wanted): Json<Wanted>) -> Result<Json<Clown>, Failure> {
     Ok(Json(waiting(move || shared.clowns.create(wanted)).await?))
+}
+
+async fn create_built_in(
+    State(shared): State<Arc<Shared>>,
+    Path(name): Path<String>,
+    Json(wanted): Json<Wanted>,
+) -> Result<Json<Clown>, Failure> {
+    Ok(Json(waiting(move || shared.clowns.create_built_in(&name, wanted)).await?))
 }
 
 #[derive(Deserialize)]
@@ -68,7 +77,10 @@ async fn remove(
     Query(Known { version }): Query<Known>,
 ) -> Result<StatusCode, Failure> {
     let (clowns, gone) = (shared.clowns.clone(), id.clone());
-    waiting(move || clowns.remove(&gone, version)).await?;
+    if !waiting(move || clowns.remove(&gone, version)).await? {
+        // It is in the archive, where its routines do not start.
+        return Ok(StatusCode::NO_CONTENT);
+    }
     // The window does not wait for the end of their chats.
     tokio::spawn(async move {
         if let Err(error) = shared.runner.end_clown(&id).await {

@@ -24,8 +24,8 @@ const CLOSED: &str = "closed";
 const DEAD: &str = "dead";
 /// Another chat took the task meanwhile, so it does not come back by itself, also when it is free again.
 const TAKEN: &str = "taken";
-const HELPER: &str = "You are a helper, so the task stays with the agent that you work for. \
-    Read it with `hc tasks show`, and tell its agent what you found";
+const HELPER: &str = "You have no task of your own. The one of the agent that you work for stays with that agent: \
+    tell it what you found. For a task that is only yours, use `hc tasks take NUMBER`";
 
 /// A chat that has a task, had one or has steps of its own.
 struct Record {
@@ -215,9 +215,6 @@ impl Tasks {
 
     /// The agent begins to work on the task.
     pub fn take(&self, reader: &Reader, number: &str) -> Result<Full> {
-        if reader.owner.is_some() {
-            return Err(Refused::wrong(HELPER));
-        }
         let chat = need_chat(reader)?;
         // The former agent can be gone since a moment.
         self.settle()?;

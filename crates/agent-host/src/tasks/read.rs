@@ -17,6 +17,7 @@ use crate::list::{Chat, LEFT_OUT};
 
 const QUOTE_CHARS: usize = 160;
 const LIMIT: usize = 50;
+const KEPT_HERE: &str = "The tasks of this project are here and not in Linear.";
 const FIND: &str = "
     SELECT tasks.id, number, project, title, status, priority, reason, milestone, labels, changed,
         task_chats.agent, task_chats.session
@@ -135,6 +136,8 @@ pub struct Found {
     pub tasks: Vec<Hit>,
     /// Also those over the limit.
     pub count: usize,
+    /// The tasks of the project came from Linear, so Linear is not their place any more.
+    pub kept_here: bool,
     pub notes: Vec<String>,
 }
 
@@ -198,7 +201,8 @@ impl Tasks {
             let milestone = filter.milestone.as_ref().is_none_or(|milestone| same(milestone, &brief.milestone));
             status && labels && milestone
         };
-        let (mut hits, count) = self.work.read(|database| {
+        let project = if filter.all { NO_PROJECT.to_owned() } else { reader.project(filter.project.as_deref())? };
+        let (mut hits, count, kept_here) = self.work.read(|database| {
             let mut find = database.prepare_cached(FIND)?;
             let found = find.query_map([], Stored::read)?.collect::<rusqlite::Result<Vec<_>>>()?;
             let mut access = HashMap::new();
@@ -221,7 +225,7 @@ impl Tasks {
                 }
             }
             let count = hits.len();
-            Ok((hits, count))
+            Ok((hits, count, linear::has_link(database, &reader.view.shared_projects(&project))?))
         })?;
         // The tasks in work come first, and the oldest one of the same priority.
         let place = |status| match status {
@@ -233,8 +237,14 @@ impl Tasks {
         };
         hits.sort_by_cached_key(|Hit { brief, .. }| (place(brief.status), brief.priority, brief.id.clone()));
         hits.truncate(filter.limit.unwrap_or(LIMIT));
-        let is_left_out = reader.view.has_closed_to(&reader.caller);
-        Ok(Found { tasks: hits, count, notes: is_left_out.then(|| LEFT_OUT.to_owned()).into_iter().collect() })
+        let mut notes = Vec::new();
+        if kept_here {
+            notes.push(KEPT_HERE.to_owned());
+        }
+        if reader.view.has_closed_to(&reader.caller) {
+            notes.push(LEFT_OUT.to_owned());
+        }
+        Ok(Found { tasks: hits, count, kept_here, notes })
     }
 
     /// All tasks for a window, also the finished ones.

@@ -128,7 +128,7 @@ async function start(core: Core, args: Start, context: Context) {
   };
 }
 
-/** A helper takes no task, but it can read the one that it helps with. */
+/** A helper can read the task that it helps with. */
 async function tellTask(core: Core, owner: string): Promise<string> {
   try {
     type Own = { task: { number: string; title: string } | null };
