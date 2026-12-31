@@ -100,6 +100,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         calls: socket.to_owned(),
         opencode_plugin: codemode::write_opencode_plugin(folder)?,
         codex_models: whole_folder.join("codex-models.json"),
+        codex_launcher: codemode::write_codex_launcher(&whole_folder, &programs.codemode())?,
         servers: servers.clone(),
     };
     let work = Arc::new(Work::new(folder.join("work.sqlite"), TOPICS, journal.clone()));

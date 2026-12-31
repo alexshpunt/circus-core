@@ -3,6 +3,8 @@
 //!
 //! The program is an MCP server. Each agent learns about it in another way and loses its own tools in another way: with
 //! the request that opens the session, or with the environment of its process.
+//!
+//! Codex has a script tool of its own. The program runs the scripts of this tool, so Codex needs no server.
 
 mod codex;
 
@@ -20,7 +22,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
+pub use codex::write_launcher as write_codex_launcher;
+
 use crate::{
+    journal::AgentLog,
     mcp::{self, Own, Servers},
     platform,
     process::{Environment, agent_environment},
@@ -73,6 +78,8 @@ pub struct Places {
     pub opencode_plugin: PathBuf,
     /// The file for the models of Codex, which this module writes.
     pub codex_models: PathBuf,
+    /// The file that starts the program in place of Codex, see [`write_codex_launcher`].
+    pub codex_launcher: PathBuf,
     /// The MCP servers for the scripts.
     pub servers: Arc<Servers>,
 }
@@ -80,7 +87,10 @@ pub struct Places {
 #[derive(Clone, Copy, Debug)]
 enum Way {
     Claude,
+    /// The program runs the scripts of Codex.
     Codex,
+    /// Codex has its own script tool and also the server. It works in each version of Codex.
+    CodexWithServer,
     OpenCode,
 }
 
@@ -112,19 +122,23 @@ impl Codemode {
 
     /// An agent without tools cannot work, so this fails if the program does not run a script now. The agent starts in
     /// `folder`.
-    pub async fn toolset(&self, folder: &Path) -> Result<Toolset> {
+    pub async fn toolset(&self, folder: &Path, log: &AgentLog) -> Result<Toolset> {
         let environment = agent_environment();
         self.places.check(&environment).await?;
-        if let Way::Codex = self.way {
+        let copies = self.places.servers.copies(&self.id, folder);
+        if let Way::Codex = self.way
+            && let Err(error) = codex::check(&self.places.program, &self.agent, &environment).await
+        {
+            log.note(format!("codemode cannot run the scripts of Codex, so Codex gets it as a server: {error:#}"));
             let write = codex::write_models(&self.agent, &environment, &self.places.codex_models);
             timeout(CHECK_LIMIT, write).await.context("Codex did not tell its models in time")??;
+            return self.toolset_in(Way::CodexWithServer, &environment, &copies);
         }
-        let copies = self.places.servers.copies(&self.id, folder);
-        self.toolset_in(&environment, &copies)
+        self.toolset_in(self.way, &environment, &copies)
     }
 
     /// `copies` are servers in the settings of the agent that scripts have already. The agent works without them.
-    fn toolset_in(&self, environment: &Environment, copies: &[Own]) -> Result<Toolset> {
+    fn toolset_in(&self, way: Way, environment: &Environment, copies: &[Own]) -> Result<Toolset> {
         let program = text(&self.places.program)?;
         let mut own = BTreeMap::from([
             (CALLS_SOCKET.to_owned(), text(&self.places.calls)?.to_owned()),
@@ -135,7 +149,7 @@ impl Codemode {
             Ok(())
         };
         let servers = json!([{ "type": "stdio", "name": SERVER, "command": program, "args": ["mcp"], "env": [] }]);
-        let opening = match self.way {
+        let opening = match way {
             Way::Claude => {
                 let copies = copies.iter().map(|own| format!("mcp__{}", name_in_tools(&own.name)));
                 let hidden: Vec<_> = CLAUDE_TOOLS.map(str::to_owned).into_iter().chain(copies).collect();
@@ -146,7 +160,14 @@ impl Codemode {
                 json!({ "mcpServers": servers, "_meta": { "claudeCode": { "options": options } } })
             }
             Way::Codex => {
-                add_settings("CODEX_CONFIG", codex::settings(text(&self.places.codex_models)?, copies))?;
+                add_settings("CODEX_CONFIG", codex::without_copies(copies))?;
+                own.insert(codex::PROGRAM.to_owned(), text(&self.places.codex_launcher)?.to_owned());
+                own.insert(codex::REAL_CODEX.to_owned(), json!(codex::command(&self.agent, environment)).to_string());
+                Value::Null
+            }
+            Way::CodexWithServer => {
+                let models = text(&self.places.codex_models)?;
+                add_settings("CODEX_CONFIG", codex::settings_with_server(models, copies))?;
                 json!({ "mcpServers": servers })
             }
             Way::OpenCode => {
@@ -256,11 +277,11 @@ mod tests {
     use super::*;
     use crate::{journal::Journal, mcp::Homes};
 
-    fn toolset(agent: &str, environment: &[(&str, &str)]) -> Result<Toolset> {
-        toolset_without(agent, environment, &[])
+    fn toolset(way: Way, environment: &[(&str, &str)]) -> Result<Toolset> {
+        toolset_without(way, environment, &[])
     }
 
-    fn toolset_without(agent: &str, environment: &[(&str, &str)], copies: &[Own]) -> Result<Toolset> {
+    fn toolset_without(way: Way, environment: &[(&str, &str)], copies: &[Own]) -> Result<Toolset> {
         let folder = tempfile::tempdir().unwrap();
         let journal = Arc::new(Journal::create(folder.path()).unwrap());
         let homes = Homes::in_home(folder.path());
@@ -270,9 +291,11 @@ mod tests {
             calls: "/calls".into(),
             opencode_plugin: "/plugin".into(),
             codex_models: "/models.json".into(),
+            codex_launcher: "/launcher".into(),
         };
         let environment = environment.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned()));
-        Codemode::for_agent(agent, &[], &places).unwrap().toolset_in(&environment.collect(), copies)
+        let codemode = Codemode { id: "agent".to_owned(), way, agent: vec!["/bin/adapter".to_owned()], places };
+        codemode.toolset_in(way, &environment.collect(), copies)
     }
 
     #[test]
@@ -281,7 +304,7 @@ mod tests {
         let options = json!({ "model": "small" });
         let params = json!({ "cwd": "/", "mcpServers": [own], "_meta": { "claudeCode": { "options": options } } });
         let mut request = json!({ "method": "session/new", "params": params });
-        toolset("claude", &[]).unwrap().add_to(&mut request);
+        toolset(Way::Claude, &[]).unwrap().add_to(&mut request);
 
         let params = &request["params"];
         assert_eq!(params["cwd"], "/");
@@ -302,7 +325,7 @@ mod tests {
     #[test]
     fn settings_of_the_user_in_the_environment_stay() {
         let own = r#"{ "model": "small", "features": { "web": true } }"#;
-        let toolset = toolset("codex", &[("CODEX_CONFIG", own)]).unwrap();
+        let toolset = toolset(Way::CodexWithServer, &[("CODEX_CONFIG", own)]).unwrap();
         let settings: Value = serde_json::from_str(&toolset.environment["CODEX_CONFIG"]).unwrap();
         assert_eq!(settings["model"], "small");
         assert_eq!(settings["features"]["web"], true);
@@ -317,19 +340,37 @@ mod tests {
         fs::write(home.path().join(".codex/config.toml"), config).unwrap();
         let copies = Homes::in_home(home.path()).of_user();
 
-        let codex = toolset_without("codex", &[], &copies).unwrap().environment;
+        let codex = toolset_without(Way::Codex, &[], &copies).unwrap().environment;
         assert_eq!(codex[mcp::SERVERS_FILE], "/host/mcp/servers.json");
         let settings: Value = serde_json::from_str(&codex["CODEX_CONFIG"]).unwrap();
+        assert_eq!(settings["mcp_servers"]["docs"], json!({ "enabled": false, "command": "docs" }));
+
+        let with_server = toolset_without(Way::CodexWithServer, &[], &copies).unwrap().environment;
+        let settings: Value = serde_json::from_str(&with_server["CODEX_CONFIG"]).unwrap();
         assert_eq!(settings["mcp_servers"]["docs"], json!({ "enabled": false, "command": "docs" }));
         let named = settings["mcp_servers"][SERVER]["env_vars"].as_array().unwrap();
         assert!(named.contains(&mcp::SERVERS_FILE.into()));
 
-        let opencode = toolset_without("opencode", &[], &copies).unwrap().environment;
+        let opencode = toolset_without(Way::OpenCode, &[], &copies).unwrap().environment;
         assert_eq!(opencode[HIDDEN_SERVERS], r#"["docs"]"#);
     }
 
     #[test]
+    fn the_program_starts_in_place_of_codex_and_knows_the_real_one() {
+        let toolset = toolset(Way::Codex, &[]).unwrap();
+        assert_eq!(toolset.environment[codex::PROGRAM], "/launcher");
+        assert_eq!(toolset.environment[codex::REAL_CODEX], r#"["/bin/adapter","cli"]"#);
+        assert_eq!(toolset.opening, Value::Null);
+    }
+
+    #[test]
+    fn the_codex_that_the_user_chose_stays() {
+        let toolset = toolset(Way::Codex, &[(codex::PROGRAM, "/own/codex")]).unwrap();
+        assert_eq!(toolset.environment[codex::REAL_CODEX], r#"["/own/codex"]"#);
+    }
+
+    #[test]
     fn settings_that_nobody_can_read_are_not_replaced() {
-        assert!(toolset("opencode", &[("OPENCODE_CONFIG_CONTENT", "{ // mine")]).is_err());
+        assert!(toolset(Way::OpenCode, &[("OPENCODE_CONFIG_CONTENT", "{ // mine")]).is_err());
     }
 }

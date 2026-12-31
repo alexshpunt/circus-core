@@ -161,6 +161,11 @@ pub fn is_program(file: &Path) -> bool {
 
 /// Finds a program as cmd does, also one that npm installed. The host has no console: without the flag each program would
 /// open a window.
+/// The name of a file tells Windows whether it is a program.
+pub fn make_program(_: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 pub fn command(program: impl AsRef<OsStr>) -> Command {
     let program = program.as_ref();
     let found = program.to_str().and_then(find).unwrap_or_else(|| program.into());
