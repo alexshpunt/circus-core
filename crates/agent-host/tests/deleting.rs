@@ -13,7 +13,7 @@ use std::{
 use agent_host::{
     agents::Protocol,
     extensions::Extensions,
-    history::{Conversation, Recorder, Store},
+    history::{Conversation, Item, Recorder, Store},
     journal::{AgentLog, Journal},
     schema::Schema,
     server::Host,
@@ -216,9 +216,17 @@ async fn nothing_of_a_deleted_chat_is_left() {
     let search = || async { ask(chats.address, "POST", "/search", &search.to_string()).await };
     assert_ne!(search().await, "[]");
     chats.close(&["gone", "gone fork", "other", "other fork"]).await;
-    for session in ["gone", "other"] {
+    for (session, word) in [("gone", "secretword"), ("other", "otherword")] {
         chats.store.mark_done(of(session)).unwrap();
+        let call = json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": word,
+            "status": "completed",
+            "content": [{ "type": "terminal", "terminalId": word }],
+        });
+        chats.store.save(of(session), &[Item::new(format!("toolCallId/{word}"), &call, None)]).unwrap();
     }
+    chats.store.index_waiting().unwrap();
     // The close also started it in the background, and the tables must not change any more.
     chats.store.empty_pictures().unwrap();
 

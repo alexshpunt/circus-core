@@ -18,8 +18,9 @@ use super::{
     history::{self, Reader, page_of},
 };
 use crate::{
+    clowns::{Clowns, Named},
     history::Conversation,
-    list::{Caller, Chat, Home, LEFT_OUT, List},
+    list::{Access, Caller, Chat, Home, LEFT_OUT, List},
     memory::{
         Catalog, Correction, Draft, Links, Memory, PERSONAL_CLOSED, Place, Record, Refused, Rights, Step, Target,
     },
@@ -34,6 +35,8 @@ const MAX_HITS: usize = 100;
 const STEPS: u32 = 100;
 const MAX_STEPS: u32 = 1000;
 const PERSONAL: &str = "personal";
+/// How a clown sees its own part of the memory.
+const OWN: &str = "own";
 const NO_OWN_CATALOG: &str = "You have no catalog of your own yet. `hc memory add` makes one from the name in --catalog and \
      the description in --about.";
 
@@ -42,7 +45,7 @@ struct Shared {
     memory: Memory,
 }
 
-pub fn router(host: Arc<Host>, list: Arc<List>, memory: Memory) -> Router {
+pub fn router(host: Arc<Host>, list: Arc<List>, clowns: Arc<Clowns>, memory: Memory) -> Router {
     Router::new()
         .route("/memory", get(tell_all))
         .route("/memory/steps", get(tell_steps))
@@ -55,7 +58,7 @@ pub fn router(host: Arc<Host>, list: Arc<List>, memory: Memory) -> Router {
         .route("/memory/undo", post(undo))
         .route("/memory/catalog", post(change_catalog))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
-        .with_state(Arc::new(Shared { chats: history::Shared { host, list }, memory }))
+        .with_state(Arc::new(Shared { chats: history::Shared { host, list, clowns }, memory }))
 }
 
 /// Who asks.
@@ -73,7 +76,7 @@ struct By {
 #[serde(rename_all = "snake_case")]
 enum Part {
     Personal,
-    /// The own project of the agent.
+    /// The own project of the agent. A clown without a project has a part of its own.
     Own,
     /// A project by its name.
     Project(String),
@@ -82,14 +85,50 @@ enum Part {
 /// Everything for the window of the user.
 #[derive(Serialize)]
 struct All {
-    catalogs: Vec<Catalog>,
-    records: Vec<Record>,
+    catalogs: Vec<Placed<Catalog>>,
+    records: Vec<Placed<Record>>,
+}
+
+#[derive(Serialize)]
+struct Placed<T> {
+    #[serde(flatten)]
+    place: ToldPlace,
+    #[serde(flatten)]
+    of: T,
+}
+
+/// The personal part has neither of them.
+#[derive(Serialize)]
+struct ToldPlace {
+    /// Its row in the list.
+    project: Option<String>,
+    clown: Option<Named>,
+}
+
+#[derive(Serialize)]
+struct ToldStep {
+    #[serde(flatten)]
+    step: Step,
+    /// Where the record is after this change.
+    place: CatalogPlace,
+}
+
+#[derive(Serialize)]
+struct CatalogPlace {
+    #[serde(flatten)]
+    place: ToldPlace,
+    /// Its name.
+    catalog: String,
 }
 
 async fn tell_all(State(shared): State<Arc<Shared>>) -> Result<Json<All>, Failure> {
     let all = waiting(move || {
-        let catalogs = shared.memory.catalogs()?.into_iter().map(|(catalog, _)| catalog).collect();
-        anyhow::Ok(All { catalogs, records: shared.memory.records()? })
+        let clowns = shared.chats.clowns.names()?;
+        let catalogs = shared.memory.catalogs()?.into_iter();
+        let catalogs = catalogs.map(|(catalog, _)| Placed { place: tell_place(&catalog.place, &clowns), of: catalog });
+        let records = shared.memory.records()?.into_iter();
+        let records = records.map(|record| Placed { place: tell_place(&record.place, &clowns), of: record });
+        anyhow::Ok(All { catalogs: catalogs.collect(), records: records.collect() })
     });
     Ok(Json(all.await?))
 }
@@ -105,9 +144,17 @@ struct WantedSteps {
 async fn tell_steps(
     State(shared): State<Arc<Shared>>,
     Query(WantedSteps { number, limit }): Query<WantedSteps>,
-) -> Result<Json<Vec<Step>>, Failure> {
+) -> Result<Json<Vec<ToldStep>>, Failure> {
     let limit = limit.unwrap_or(STEPS).min(MAX_STEPS);
-    Ok(Json(waiting(move || shared.memory.steps(number, limit)).await?))
+    let steps = waiting(move || {
+        let clowns = shared.chats.clowns.names()?;
+        let steps = shared.memory.steps(number, limit)?.into_iter().map(|step| {
+            let Catalog { place, name, .. } = shared.memory.catalog(&step.now.catalog)?;
+            Ok(ToldStep { step, place: CatalogPlace { place: tell_place(&place, &clowns), catalog: name } })
+        });
+        steps.collect::<Result<_>>()
+    });
+    Ok(Json(steps.await?))
 }
 
 #[derive(Deserialize)]
@@ -278,52 +325,55 @@ impl Shared {
         let Reader { caller, view, reads, .. } = reader;
         let without_project = self.chats.host.settings.get().personal_memory_without_project;
         let has_personal = view.uses_personal_memory(caller, without_project);
-        let own = match caller {
-            Caller::Agent(chat) => match view.home_of(chat) {
-                Home::Project(id) => Some(id),
-                Home::Alone | Home::Unknown => None,
-            },
-            _ => None,
+        let own = match home_of(reader) {
+            Home::Project(id) => Some(id),
+            Home::Alone | Home::Unknown => None,
+        };
+        let has_clown = move |id: &str| match caller {
+            Caller::User => true,
+            Caller::Clown { id: own, .. } => own == id,
+            Caller::Agent(_) | Caller::Unknown => false,
         };
         Owned {
             reads: Box::new(move |place| match place {
-                None => has_personal,
-                Some(id) => view.lets_read_memory(caller, id, *reads),
+                Place::Personal => has_personal,
+                Place::Project(id) => view.lets_read_memory(caller, id, *reads),
+                Place::Clown(id) => has_clown(id),
             }),
             writes: Box::new(move |place| match place {
-                None => has_personal,
-                Some(id) => *caller == Caller::User || own == Some(id.as_str()),
+                Place::Personal => has_personal,
+                Place::Project(id) => *caller == Caller::User || own == Some(id.as_str()),
+                Place::Clown(id) => has_clown(id),
             }),
         }
     }
 
     /// Where a new record goes.
     fn place(&self, reader: &Reader, part: Option<&Part>) -> Result<Place, Failure> {
-        let home = match &reader.caller {
-            Caller::Agent(chat) => reader.view.home_of(chat),
-            _ => Home::Unknown,
-        };
-        match (part, home) {
-            (Some(Part::Personal), _) | (None, Home::Alone) => Ok(None),
-            (None | Some(Part::Own), Home::Project(id)) => Ok(Some(id.to_owned())),
-            (Some(Part::Own), Home::Alone) => Err(Failure::refused("Your chat is in no project")),
-            (None | Some(Part::Own), Home::Unknown) => {
-                Err(Failure::refused("Circus does not know the project of your chat, so nothing is stored"))
-            }
-            (Some(Part::Project(_)), _) => {
-                Err(Failure::refused("You can write only to the memory of your own project"))
-            }
+        let only_own = "You can write only to the memory of your own project";
+        match (part, home_of(reader), &reader.caller) {
+            (Some(Part::Project(_)), ..) => Err(Failure::refused(only_own)),
+            (None | Some(Part::Own), Home::Project(id), _) => Ok(Place::Project(id.to_owned())),
+            (Some(Part::Personal), _, Caller::Clown { personal_memory: false, .. }) => Err(Failure::refused(format!(
+                "{PERSONAL_CLOSED} Without --personal it goes into a part of your own, which only you and your user read"
+            ))),
+            (Some(Part::Personal), ..) | (None, _, Caller::Clown { personal_memory: true, .. }) => Ok(Place::Personal),
+            (_, _, Caller::Clown { id, .. }) => Ok(Place::Clown(id.clone())),
+            (None, Home::Alone, _) => Ok(Place::Personal),
+            (Some(Part::Own), Home::Alone, _) => Err(Failure::refused("Your chat is in no project")),
+            _ => Err(Failure::refused("Circus does not know the project of your chat, so nothing is stored")),
         }
     }
 
     /// The places that the caller asks for and can read.
     fn is_wanted(&self, reader: &Reader, part: Option<&Part>, place: &Place) -> bool {
         match (part, place) {
-            (None, _) | (Some(Part::Personal), None) => true,
-            (Some(Part::Own), Some(_)) => self.place(reader, part).is_ok_and(|own| own == *place),
-            (Some(Part::Project(wanted)), Some(id)) => {
+            (None, _) | (Some(Part::Personal), Place::Personal) => true,
+            (Some(Part::Own), _) => self.place(reader, part).is_ok_and(|own| own == *place),
+            (Some(Part::Project(wanted)), Place::Project(id)) => {
                 reader.view.name_of_project(id).is_some_and(|name| name.to_lowercase() == wanted.to_lowercase())
             }
+            (Some(Part::Project(wanted)), Place::Clown(_)) => wanted == OWN,
             _ => false,
         }
     }
@@ -334,13 +384,10 @@ impl Shared {
         change: impl FnOnce(&Self, &Reader, Option<&Chat>) -> Result<Record, Failure>,
     ) -> Result<Value, Failure> {
         let reader = self.reader(by)?;
-        let chat = match &reader.caller {
-            Caller::User => None,
-            Caller::Agent(chat) => Some(chat),
-            Caller::Clown { .. } | Caller::Unknown => {
-                return Err(Failure::refused("You are not in a chat of Circus, so nothing is stored"));
-            }
-        };
+        let chat = reader.caller.chat();
+        if reader.caller == Caller::Unknown {
+            return Err(Failure::refused("You are not in a chat of Circus, so nothing is stored"));
+        }
         let record = change(self, &reader, chat)?;
         if let Some(chat) = chat {
             self.note(chat, &record);
@@ -361,9 +408,11 @@ impl Shared {
 
     fn name_of(&self, reader: &Reader, place: &Place) -> String {
         match place {
-            None => PERSONAL.to_owned(),
-            Some(id) => reader.view.name_of_project(id).unwrap_or("a deleted project").to_owned(),
+            Place::Personal => PERSONAL,
+            Place::Project(id) => reader.view.name_of_project(id).unwrap_or("a deleted project"),
+            Place::Clown(_) => OWN,
         }
+        .to_owned()
     }
 
     /// The record in one line, without its text.
@@ -371,7 +420,7 @@ impl Shared {
         let catalog = self.memory.catalog(&record.content.catalog)?;
         Ok(json!({
             "id": format!("m{}", record.number),
-            "project": self.name_of(reader, &record.project),
+            "project": self.name_of(reader, &record.place),
             "catalog": catalog.name,
             "name": record.content.name,
             "summary": record.content.summary,
@@ -386,7 +435,7 @@ impl Shared {
         let part = wanted.part.as_ref();
         let is_open = |place: &Place| (rights.reads)(place) && self.is_wanted(&reader, part, place);
         let catalogs: Vec<_> =
-            self.memory.catalogs()?.into_iter().filter(|(catalog, _)| is_open(&catalog.project)).collect();
+            self.memory.catalogs()?.into_iter().filter(|(catalog, _)| is_open(&catalog.place)).collect();
 
         let mut answer = json!({ "notes": self.notes(&reader, &rights, part) });
         if let Some(name) = &wanted.catalog {
@@ -405,15 +454,17 @@ impl Shared {
         let own = self.place(&reader, Some(&Part::Own)).ok();
         let told = catalogs.iter().map(|(catalog, count)| {
             json!({
-                "project": self.name_of(&reader, &catalog.project),
-                "is_own": own.as_ref() == Some(&catalog.project),
+                "project": self.name_of(&reader, &catalog.place),
+                "is_own": own.as_ref() == Some(&catalog.place),
                 "name": catalog.name,
                 "description": catalog.description,
                 "records": count,
             })
         });
-        let has_own = catalogs.iter().any(|(catalog, _)| own.as_ref() == Some(&catalog.project));
-        if own.is_some() && !has_own && matches!(part, None | Some(Part::Own)) {
+        let has_own = catalogs.iter().any(|(catalog, _)| own.as_ref() == Some(&catalog.place));
+        // A clown stores into the personal memory while it is open.
+        let needs_own = own.is_some() && self.place(&reader, None).ok() == own;
+        if needs_own && !has_own && matches!(part, None | Some(Part::Own)) {
             answer["notes"].as_array_mut().expect("the notes are a list").push(json!(NO_OWN_CATALOG));
         }
         answer["catalogs"] = told.collect();
@@ -423,7 +474,7 @@ impl Shared {
     /// Agents took the note about the personal memory for a ban on the whole memory, so it comes only when it matters.
     fn notes(&self, reader: &Reader, rights: &Owned, part: Option<&Part>) -> Vec<&'static str> {
         let needs_personal = matches!(part, Some(Part::Personal)) || self.place(reader, Some(&Part::Own)).is_err();
-        let personal = (needs_personal && !(rights.reads)(&None)).then_some(PERSONAL_CLOSED);
+        let personal = (needs_personal && !(rights.reads)(&Place::Personal)).then_some(PERSONAL_CLOSED);
         personal.into_iter().chain(reader.view.has_closed_to(&reader.caller).then_some(LEFT_OUT)).collect()
     }
 
@@ -441,14 +492,14 @@ impl Shared {
     fn show(&self, wanted: &WantedRecord) -> Result<Value, Failure> {
         let reader = self.reader(&wanted.by)?;
         let rights = self.rights(&reader);
-        let found = self.memory.record(wanted.number)?.filter(|record| (rights.reads)(&record.project));
+        let found = self.memory.record(wanted.number)?.filter(|record| (rights.reads)(&record.place));
         let mut record = found.ok_or_else(|| Failure::from(anyhow::Error::from(Refused::missing(wanted.number))))?;
         let current = record.version;
         if let Some(version) = wanted.version {
             let steps = self.memory.steps(Some(wanted.number), MAX_STEPS)?;
             let old = steps.into_iter().find(|step| step.version == version && self.can_read(&rights, step));
             let old = old.ok_or_else(|| Failure::refused(format!("m{} has no version {version}", wanted.number)))?;
-            record.project = self.memory.catalog(&old.now.catalog)?.project;
+            record.place = self.memory.catalog(&old.now.catalog)?.place;
             (record.version, record.content) = (old.version, old.now);
         }
 
@@ -470,7 +521,7 @@ impl Shared {
         // Only the links of the current version are stored.
         let links = if record.version == current { self.memory.links(&record)? } else { Links::default() };
         for (name, records) in [("links", links.to), ("linked_from", links.from)] {
-            let open = records.iter().filter(|record| (rights.reads)(&record.project));
+            let open = records.iter().filter(|record| (rights.reads)(&record.place));
             told[name] = open
                 .map(|record| {
                     let id = format!("m{}", record.number);
@@ -492,7 +543,7 @@ impl Shared {
 
     /// A record that was moved keeps versions from its former place, and that one can be closed.
     fn can_read(&self, rights: &Owned, step: &Step) -> bool {
-        self.memory.catalog(&step.now.catalog).is_ok_and(|catalog| (rights.reads)(&catalog.project))
+        self.memory.catalog(&step.now.catalog).is_ok_and(|catalog| (rights.reads)(&catalog.place))
     }
 
     /// The chat, with an ID that `hc history` takes. A private chat is only an agent.
@@ -505,6 +556,29 @@ impl Shared {
         let mut told = serde_json::to_value(told)?;
         told["chat"] = json!(format!("{}/{}", chat.agent, chat.session));
         Ok(told)
+    }
+}
+
+/// A clown stores nothing in a project that the user closed for it, as if it was not in there.
+fn home_of(reader: &Reader) -> Home<'_> {
+    let Some(chat) = reader.caller.chat() else { return Home::Unknown };
+    match (&reader.caller, reader.view.home_of(chat)) {
+        (Caller::Clown { .. }, Home::Project(id)) if reader.view.project(&reader.caller, id) != Access::Open => {
+            Home::Alone
+        }
+        (_, home) => home,
+    }
+}
+
+fn tell_place(place: &Place, clowns: &[Named]) -> ToldPlace {
+    match place {
+        Place::Personal => ToldPlace { project: None, clown: None },
+        Place::Project(id) => ToldPlace { project: Some(id.clone()), clown: None },
+        Place::Clown(id) => {
+            let known = clowns.iter().find(|clown| clown.id == *id).cloned();
+            let unknown = || Named { id: id.clone(), name: "A clown".to_owned(), is_deleted: true };
+            ToldPlace { project: None, clown: Some(known.unwrap_or_else(unknown)) }
+        }
     }
 }
 

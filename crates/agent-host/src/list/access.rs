@@ -10,6 +10,7 @@ use serde_json::json;
 
 use super::List;
 use crate::{
+    clowns::{Clown, Clowns},
     history::{ClosedChat, Owner},
     keeper::{Helper, Keepers, Knock},
 };
@@ -44,8 +45,14 @@ pub enum Caller {
     User,
     /// Reads what an agent of its project can read, and always itself.
     Agent(Chat),
-    /// Reads the usual projects, and the private ones that the user named for it.
-    Clown { private: HashSet<String> },
+    /// A clown, in its own chat or in one of its routines. Reads all but the private projects that the user closed for it.
+    Clown {
+        chat: Chat,
+        id: String,
+        /// The rows of these projects. One of them that is not private any more is open, as for every agent.
+        closed: HashSet<String>,
+        personal_memory: bool,
+    },
     /// Counts as an agent of another project.
     Unknown,
 }
@@ -122,9 +129,29 @@ impl Chat {
 
 impl Caller {
     /// The agent that calls from this terminal.
-    pub fn in_terminal(keepers: &Keepers, terminal: Option<&str>) -> Self {
+    pub fn in_terminal(keepers: &Keepers, clowns: &Clowns, terminal: Option<&str>) -> Result<Self> {
         let chat = terminal.and_then(|terminal| keepers.session_in(terminal));
-        chat.map_or(Self::Unknown, |chat| Self::Agent(chat.into()))
+        chat.map_or(Ok(Self::Unknown), |chat| Self::in_chat(clowns, chat.into()))
+    }
+
+    /// The agent of this chat.
+    pub fn in_chat(clowns: &Clowns, chat: Chat) -> Result<Self> {
+        Ok(match clowns.working_in(&chat.agent, &chat.session)? {
+            None => Self::Agent(chat),
+            Some(Clown { id, about, .. }) => Self::Clown {
+                chat,
+                id,
+                closed: about.closed_projects.into_iter().collect(),
+                personal_memory: about.personal_memory,
+            },
+        })
+    }
+
+    pub fn chat(&self) -> Option<&Chat> {
+        match self {
+            Self::Agent(chat) | Self::Clown { chat, .. } => Some(chat),
+            Self::User | Self::Unknown => None,
+        }
     }
 }
 
@@ -175,17 +202,14 @@ impl View {
     }
 
     pub fn chat(&self, caller: &Caller, chat: &Chat) -> Access {
-        if matches!(caller, Caller::Agent(own) if own == chat) {
-            Access::Open
-        } else {
-            self.access(caller, self.way_to(chat))
-        }
+        if caller.chat() == Some(chat) { Access::Open } else { self.access(caller, self.way_to(chat)) }
     }
 
-    /// Whether the caller can read the chat when the user lets the agents read only so much.
+    /// Whether the caller can read the chat when the user lets the agents read only so much. This does not limit a clown,
+    /// because the user closes and opens the projects of each one.
     pub fn lets_read(&self, caller: &Caller, chat: &Chat, reads: Reads) -> bool {
         let is_within = match (reads, caller) {
-            (Reads::All, _) | (_, Caller::User) => true,
+            (Reads::All, _) | (_, Caller::User | Caller::Clown { .. }) => true,
             (_, Caller::Agent(own)) if own == chat => true,
             (Reads::Project, Caller::Agent(own)) => self
                 .project_of(own)
@@ -227,8 +251,8 @@ impl View {
     }
 
     /// Whether the caller can read what the agents know about the project. A narrow `reads` leaves the own project and
-    /// those inside of it, because the memory is there for all chats of a project. It does not limit a clown, which has
-    /// projects of its own that the user closes or opens.
+    /// those inside of it, because the memory is there for all chats of a project. It does not limit a clown, as in
+    /// [Self::lets_read].
     pub fn lets_read_memory(&self, caller: &Caller, id: &str, reads: Reads) -> bool {
         let is_within = match (reads, caller) {
             (Reads::All, _) | (_, Caller::User | Caller::Clown { .. }) => true,
@@ -243,7 +267,8 @@ impl View {
     /// Whether the caller uses the personal memory. `without_project` is the switch for the chats in no project.
     pub fn uses_personal_memory(&self, caller: &Caller, without_project: bool) -> bool {
         match caller {
-            Caller::User | Caller::Clown { .. } => true,
+            Caller::User => true,
+            Caller::Clown { personal_memory, .. } => *personal_memory,
             Caller::Unknown => false,
             Caller::Agent(chat) => match self.home_of(chat) {
                 Home::Unknown => false,
@@ -296,7 +321,7 @@ impl View {
                 let around = self.way_to(chat).unwrap_or_default();
                 Box::new(move |id| around.contains(&id))
             }
-            Caller::Clown { private } => Box::new(|id| private.contains(id)),
+            Caller::Clown { closed, .. } => Box::new(|id| !closed.contains(id)),
             Caller::Unknown => Box::new(|_| false),
         };
         let Some(way) = way else { return Access::Unknown };

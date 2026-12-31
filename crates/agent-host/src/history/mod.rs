@@ -4,6 +4,7 @@
 mod around;
 mod delete;
 mod forks;
+mod index;
 mod item;
 mod merge;
 mod page;

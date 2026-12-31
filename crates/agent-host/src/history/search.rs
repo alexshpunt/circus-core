@@ -1,7 +1,9 @@
-//! Finds words in the stored conversations. It reads the texts themselves, so it also finds a part of a word.
+//! Finds words in the stored conversations. It reads the texts themselves, so it also finds a part of a word. The index
+//! tells which texts can have the words, if they are not in too many of them.
 
 use std::{
-    collections::HashSet,
+    cmp::Reverse,
+    collections::{HashMap, HashSet},
     sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
     thread,
 };
@@ -17,6 +19,7 @@ use serde_json::Value;
 use super::{
     Conversation, Store,
     forks::{self, Part, Spot},
+    index::{self, Candidate},
     item::{Item, Role},
     store::{core_messages, read},
 };
@@ -26,6 +29,8 @@ use crate::convert::meta::TIME;
 const MAX_READERS: usize = 4;
 /// So many items take about a tenth of a second. Smaller pieces only cost more queries.
 const PIECE_ITEMS: i64 = 1000;
+/// These stand in different places of the file, so each one takes longer.
+const PIECE_CANDIDATES: usize = 50;
 /// A quote fills two lines of a list, and its first word stands near its start.
 const QUOTE_CHARS: usize = 160;
 const LEAD_CHARS: usize = 34;
@@ -206,14 +211,26 @@ struct Piece {
     from: i64,
     /// The first position behind it.
     end: i64,
+    /// Only these, the newest one first. Without them, all items.
+    keys: Option<Vec<String>>,
 }
 
 impl Store {
     /// The conversations that have the words, in the order of the search. Ends early after a cancellation.
     pub fn search(&self, search: &Search, is_cancelled: &AtomicBool) -> Result<Vec<Found>> {
+        self.search_in(search, index::candidates(&self.reader()?, &search.words, search.steps)?, is_cancelled)
+    }
+
+    /// Without candidates, it looks at everything.
+    pub(super) fn search_in(
+        &self,
+        search: &Search,
+        candidates: Option<Vec<Candidate>>,
+        is_cancelled: &AtomicBool,
+    ) -> Result<Vec<Found>> {
         let words = Words::new(&search.words, search.failed)?;
         self.database().execute_batch(MESSAGES_INDEX)?;
-        let pieces = pieces_of(&self.reader()?, search)?;
+        let pieces = pieces_of(&self.reader()?, search, candidates)?;
         let readers = thread::available_parallelism().map_or(1, usize::from).min(MAX_READERS).min(pieces.len());
         let next = AtomicUsize::new(0);
         // Each reader has a connection of its own, so nobody waits with a message for the search.
@@ -257,7 +274,16 @@ impl Store {
     }
 }
 
-fn pieces_of(database: &Connection, search: &Search) -> Result<Vec<Piece>> {
+fn pieces_of(database: &Connection, search: &Search, candidates: Option<Vec<Candidate>>) -> Result<Vec<Piece>> {
+    let by_session = candidates.map(|candidates| {
+        let mut by_session: HashMap<_, Vec<_>> = HashMap::new();
+        for Candidate { agent, session, key } in candidates {
+            by_session.entry((agent, session)).or_default().push(key);
+        }
+        by_session
+    });
+    let mut place_of =
+        database.prepare("SELECT position FROM items WHERE agent = ? AND session = ? AND key = ? AND position < ?")?;
     let mut borders = database.prepare(
         "SELECT position FROM (
             SELECT position, row_number() OVER (ORDER BY position DESC) AS number FROM items
@@ -282,10 +308,29 @@ fn pieces_of(database: &Connection, search: &Search) -> Result<Vec<Piece>> {
                 break;
             }
             let mut end = end.end_in(index).min(until.saturating_add(1));
+            if let Some(by_session) = &by_session {
+                // Several forks can read the same source.
+                let mut keys = Vec::new();
+                for key in by_session.get(&(agent.clone(), session.clone())).into_iter().flatten() {
+                    let position =
+                        place_of.query_row(params![agent, session, key, end], |row| row.get(0)).optional()?;
+                    keys.extend(position.map(|position: i64| (Reverse(position), key.clone())));
+                }
+                keys.sort();
+                let keys: Vec<_> = keys.into_iter().map(|(_, key)| key).collect();
+                pieces.extend(keys.chunks(PIECE_CANDIDATES).map(|keys| Piece {
+                    place,
+                    session: session.clone(),
+                    from: i64::MIN,
+                    end,
+                    keys: Some(keys.to_vec()),
+                }));
+                continue;
+            }
             let froms = borders.query_map(params![agent, session, until, end, PIECE_ITEMS], |row| row.get(0))?;
             for from in froms.chain([Ok(i64::MIN)]) {
                 let from = from?;
-                pieces.push(Piece { place, session: session.clone(), from, end });
+                pieces.push(Piece { place, session: session.clone(), from, end, keys: None });
                 end = from;
             }
         }
@@ -302,38 +347,20 @@ fn look_in(
 ) -> Result<Found> {
     let Place { agent, session, .. } = &search.sessions[piece.place];
     let mut found = Found { agent: agent.clone(), session: session.clone(), count: 0, places: 0, hits: Vec::new() };
-    // SQLite takes the index only for a query with the same condition.
-    let only = if search.steps { "" } else { ONLY_MESSAGES };
-    let mut query = database.prepare_cached(&format!(
-        "SELECT key, item FROM items
-        WHERE agent = ?1 AND session = ?2 AND position >= ?3 AND position < ?4 {only}
-        ORDER BY position DESC"
-    ))?;
     let part = Conversation { agent, session: &piece.session };
     let from_core = core_messages(database, part)?;
-    let mut rows = query.query(params![agent, piece.session, piece.from, piece.end])?;
-    while let Some(row) = rows.next()? {
-        if is_cancelled.load(Relaxed) {
-            return Ok(found);
-        }
-        let (key, json) = (row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
+    let mut look_at = |key: &str, json: &str| -> Result<()> {
         if !search.can_be(key, json, words) {
-            continue;
+            return Ok(());
         }
         let item = read(key.to_owned(), json)?;
-        let Some((from, mut text)) = text_of(&item, &from_core) else {
-            continue;
-        };
+        let from = writer_of(&item, &from_core);
         if !search.wants(&item, from) {
-            continue;
+            return Ok(());
         }
-        for terminal in item.terminals() {
-            text.push('\n');
-            text.push_str(&output_of(database, part, &terminal)?);
-        }
-        if !words.are_in(&text) {
-            continue;
-        }
+        let Some(text) = searched_text(database, part, &item)?.filter(|text| words.are_in(text)) else {
+            return Ok(());
+        };
         found.count += 1;
         found.places += words.any.find_iter(&text).count();
         if found.hits.len() < search.limit {
@@ -347,6 +374,36 @@ fn look_in(
                 failed: item.has_failed(),
             });
         }
+        Ok(())
+    };
+
+    if let Some(keys) = &piece.keys {
+        let mut query =
+            database.prepare_cached("SELECT item FROM items WHERE agent = ? AND session = ? AND key = ?")?;
+        for key in keys {
+            if is_cancelled.load(Relaxed) {
+                break;
+            }
+            let mut rows = query.query(params![agent, piece.session, key])?;
+            if let Some(row) = rows.next()? {
+                look_at(key, row.get_ref(0)?.as_str()?)?;
+            }
+        }
+        return Ok(found);
+    }
+    // SQLite takes the index only for a query with the same condition.
+    let only = if search.steps { "" } else { ONLY_MESSAGES };
+    let mut query = database.prepare_cached(&format!(
+        "SELECT key, item FROM items
+        WHERE agent = ?1 AND session = ?2 AND position >= ?3 AND position < ?4 {only}
+        ORDER BY position DESC"
+    ))?;
+    let mut rows = query.query(params![agent, piece.session, piece.from, piece.end])?;
+    while let Some(row) = rows.next()? {
+        if is_cancelled.load(Relaxed) {
+            break;
+        }
+        look_at(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?)?;
     }
     Ok(found)
 }
@@ -369,18 +426,22 @@ pub(super) fn writer_of(item: &Item, from_core: &HashSet<String>) -> Writer {
 }
 
 /// What the screen shows of the item. Nothing if it is no message and no step.
-fn text_of(item: &Item, from_core: &HashSet<String>) -> Option<(Writer, String)> {
-    match item.role() {
-        Role::Request | Role::Reply => Some((writer_of(item, from_core), plain(&item.text()))),
+pub(super) fn searched_text(database: &Connection, of: Conversation, item: &Item) -> Result<Option<String>> {
+    let mut text = match item.role() {
+        Role::Detail => return Ok(None),
         Role::Step if item.is_call() => {
             let mut parts = vec![item.title().unwrap_or_default().to_owned()];
             add_texts(&item.update["rawInput"], &mut parts);
             parts.push(item.text());
-            Some((Writer::Step, parts.join("\n")))
+            parts.join("\n")
         }
-        Role::Step => Some((Writer::Step, plain(&item.text()))),
-        Role::Detail => None,
+        Role::Request | Role::Reply | Role::Step => plain(&item.text()),
+    };
+    for terminal in item.terminals() {
+        text.push('\n');
+        text.push_str(&output_of(database, of, &terminal)?);
     }
+    Ok(Some(text))
 }
 
 fn add_texts(value: &Value, texts: &mut Vec<String>) {
