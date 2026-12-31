@@ -626,8 +626,10 @@ async fn each_agent_reads_the_global_memory_and_the_one_of_its_projects() {
         Clown(Option<&'static str>),
     }
     use Who::{Agent, Clown};
-    let shop: &[&str] = &["global", "shop", "web"];
-    let cases: [(&str, Who, Reads, &[&str], Option<&str>); 13] = [
+    /// What the agent reads, and its own place.
+    type Case = (&'static str, Who, Reads, &'static [&'static str], Option<&'static str>);
+    let shop: &'static [&'static str] = &["global", "shop", "web"];
+    let cases: [Case; 13] = [
         ("a project", Agent(Some("shop")), Reads::All, shop, Some("shop")),
         ("an inner project", Agent(Some("web")), Reads::All, shop, Some("web")),
         ("an unrelated project", Agent(Some("garden")), Reads::All, &["garden", "global"], Some("garden")),

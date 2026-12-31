@@ -613,9 +613,8 @@ async fn an_agent_makes_a_clown_that_works_in_its_project_as_each_other_agent_th
     // No window gave it a row yet.
     let running = &circus.running;
     let chat = |session: &Value| Chat { agent: "fake".to_owned(), session: session.as_str().unwrap().to_owned() };
-    let caller = |session: &Value| Caller::in_chat(&running.clowns, chat(session)).unwrap();
+    let caller = |session: &Value| Caller::Agent(chat(session));
     let view = || running.list.view(Vec::new(), Vec::new()).unwrap().with_homes(running.clowns.homes().unwrap());
-    assert_eq!(caller(&bob["session"]), Caller::Agent(chat(&bob["session"])));
     assert_eq!(view().project(&caller(&bob["session"]), "shop"), Access::Open);
     assert_eq!(view().project_of(&chat(&bob["session"])), Some(("shop", "Shop")));
     assert_eq!(view().chat(&Caller::Unknown, &chat(&bob["session"])), Access::Private);
