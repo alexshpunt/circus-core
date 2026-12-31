@@ -47,7 +47,12 @@ const BUILT_IN: [(&str, &str); 9] = [
     ("websearch", include_str!("built-in/websearch/core.ts")),
 ];
 /// More files of a built-in extension.
-const BESIDE: [(&str, &str, &str); 1] = [("memory", "judge.ts", include_str!("built-in/memory/judge.ts"))];
+const BESIDE: [(&str, &str, &str); 4] = [
+    ("memory", "judge.ts", include_str!("built-in/memory/judge.ts")),
+    ("memory", "local-files.ts", include_str!("built-in/memory/local-files.ts")),
+    ("memory", "local-model.mjs", include_str!("built-in/memory/local-model.mjs")),
+    ("memory", "recall.ts", include_str!("built-in/memory/recall.ts")),
+];
 const NEEDS_NO_COMMAND: [&str; 2] = ["--help", "-h"];
 
 /// A command as people and agents see it.

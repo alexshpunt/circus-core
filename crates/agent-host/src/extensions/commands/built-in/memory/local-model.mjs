@@ -12,7 +12,8 @@ const [engine, model] = process.argv.slice(2);
 const THREADS = 4;
 /** No text has more tokens than letters. */
 const TOKENS = 2048;
-const MOST_LETTERS = 2000;
+/** A long text takes a second, and its beginning tells what it is about. */
+const MOST_LETTERS = 1200;
 const START_MS = 30_000;
 /** The model is trained with a task before each question. A record has none. */
 const TASK = "Instruct: Given a message of a user, retrieve notes that help to answer it\nQuery: ";
