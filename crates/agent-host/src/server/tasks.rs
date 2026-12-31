@@ -15,7 +15,10 @@ use serde_json::{Value, json};
 use super::{Failure, MAX_MESSAGE_BYTES, SessionName};
 use crate::{
     list::Chat,
-    tasks::{CopyChange, CopyState, Edit, End, Filter, Found, Full, Imported, Own, Reader, StepsChange, Tasks},
+    tasks::{
+        CopyChange, CopyState, Earlier, Edit, End, Filter, Found, Full, Imported, Own, Reader, Restored, StepsChange,
+        Tasks,
+    },
     waiting::waiting,
 };
 
@@ -34,7 +37,8 @@ pub fn router(tasks: Arc<Tasks>) -> Router {
         .route("/tasks/leave", post(leave))
         .route("/tasks/end", post(end))
         .route("/tasks/import", post(import))
-        .route("/tasks/copy", post(change_copy))
+        .route("/tasks/restore", post(restore))
+        .route("/tasks/copy", get(copies).post(change_copy))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
         .with_state(tasks)
 }
@@ -149,6 +153,15 @@ async fn end(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<End>>) -> 
 
 async fn import(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Import>>) -> Answer<Imported> {
     Ok(Json(tasks.import(asked.terminal, asked.wanted.linear, asked.wanted.project).await?))
+}
+
+async fn restore(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Wanted<Earlier>>>) -> Answer<Restored> {
+    answer(tasks, asked.terminal, move |tasks, reader| tasks.restore(reader, &asked.wanted.wanted)).await
+}
+
+async fn copies(State(tasks): State<Arc<Tasks>>) -> Answer<Value> {
+    let copies = waiting(move || tasks.copies()).await?;
+    Ok(Json(json!({ "copies": copies })))
 }
 
 async fn change_copy(

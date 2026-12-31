@@ -1290,7 +1290,7 @@ Options:
 ## hc tasks copy
 
 ```text
-Show whether Linear gets a copy of the tasks of a project, or turn the copy on or off. Do it only when the user asks for it. `on` first shows what would go to Linear
+Show the copy of the tasks that Linear gets and its last round, or turn it on or off. Do it only when the user asks for it. `on` first shows what would go to Linear, and `now` does not wait for the next round
 
 Usage: hc tasks copy [OPTIONS] [state]
 
@@ -1298,6 +1298,7 @@ Options:
   --project <NAME>   The project of Circus (default: the project of your chat)
   --to <PROJECT>     The Linear project, for a project without an import
   --confirm <COUNT>  Start the copy, after the user saw what it sends and agreed
+  --every <MINUTES>  The pause between two rounds, for all projects (default: 30)
   --json             JSON output even in a terminal
   --help             Print help
 ```
@@ -1336,7 +1337,7 @@ Options:
   --description <TEXT>   The problem, the wanted result and the decisions
   --unlabel <LABEL>      Take a label away
   --unlink <NUMBER>      Take all links to this task away
-  --state <TEXT>         Where the work is now, for you after a compaction or for the next agent
+  --state <TEXT>         Where the work is now, for you after a compaction or for the next agent. Facts only: the steps are in `hc todo`
   --findings <TEXT>      What you learned that others need
   --deviations <TEXT>    Where the work differs from the description, and why
   --verification <TEXT>  How you checked the result
@@ -1424,6 +1425,18 @@ Options:
   --help  Print help
 ```
 
+## hc tasks restore
+
+```text
+Give tasks the texts and the log that they had in an earlier tool, from a JSON file. A text that a task has here already stays. Do it only when the user asks for it
+
+Usage: hc tasks restore [OPTIONS] <file>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
 ## hc tasks search
 
 ```text
@@ -1494,7 +1507,7 @@ Options:
 ## hc todo add
 
 ```text
-Add steps, one for each text
+Add steps, one for each text. If all steps are done, the new ones replace them
 
 Usage: hc todo add [OPTIONS] <texts...>
 
@@ -1502,6 +1515,18 @@ Options:
   --after <STEP>  Put them behind this step, or behind 0 (default: at the end)
   --json          JSON output even in a terminal
   --help          Print help
+```
+
+## hc todo clear
+
+```text
+Remove all finished steps. The log of your task keeps their texts
+
+Usage: hc todo clear [OPTIONS]
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
 ```
 
 ## hc todo done

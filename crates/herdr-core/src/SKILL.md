@@ -122,7 +122,7 @@ Circus keeps the tasks of each project and the steps of your work. They outlive 
 ```sh
 hc tasks ls                                  # the open tasks of your project
 hc tasks new "Fix the login" --priority high --description "..." --take
-hc tasks show                                # your task: its texts, steps and log. Run it after a compaction
+hc tasks show                                # your task: its texts, steps and log. After a compaction Circus sends it to you
 hc todo add "Find the cause" "Fix it" "Test"
 hc todo start 1
 hc todo done 1
@@ -133,11 +133,18 @@ hc tasks done --verification "All tests pass"
 - You have one task at most, and a task has one chat at most. If the chat of a task is closed or its agent crashes, the
   task is free again with its State and steps, and `hc tasks take` lets another agent go on.
 - Without a task the steps belong to your chat. They move into the task that you take.
+- `hc todo clear` removes the finished steps. They also go when all are done and you add new ones. The log of the task
+  keeps their texts.
 - `hc tasks edit` replaces a text only with the version that you read, so nobody loses what another one wrote. With
   `--append` it adds to the text and needs no version.
+- State holds only facts, such as the branch, what runs and what to clean up. It takes no line with `[ ]` or `[x]`: the
+  steps are in `hc todo`.
 - `hc tasks import <project>` brings the tasks of a Linear project once, when the user asks for it. Work with them only
-  here from then on. `hc tasks copy on` gives Linear a copy. Turn it on only when the user wants it.
-- A helper takes no task. It reads the one of its owner with `hc tasks show`.
+  here from then on. `hc tasks copy on` gives Linear a copy, every 30 minutes. Turn it on only when the user wants it.
+  `hc tasks copy now` sends the changes at once, and `hc tasks copy` shows the last round.
+- `--project` also takes the ID of a Linear project that was brought here.
+- A helper without a task reads the one of its owner with `hc tasks show`. It takes a task only if you give it one: write
+  "take SHO-7" into its message.
 
 ### An agent without a chat
 
@@ -325,8 +332,8 @@ it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a t
 | `hc tasks ls`, `hc tasks search <words>`, `hc tasks show [number]` | Finds and reads tasks |
 | `hc tasks new <title>`, `hc tasks edit <number>`, `hc tasks note <number> <text>` | Makes and changes tasks |
 | `hc tasks take <number>`, `hc tasks leave`, `hc tasks done`, `hc tasks cancel <reason>` | Begins and ends the work on a task |
-| `hc tasks import <project>`, `hc tasks copy [on\|off]` | Brings the tasks of a Linear project, or gives Linear a copy of yours |
-| `hc todo`, `hc todo add <texts>`, `hc todo start <step>`, `hc todo done <steps>`, `hc todo edit <step> <text>`, `hc todo rm <steps>` | Shows and changes the steps of your work |
+| `hc tasks import <project>`, `hc tasks restore <file>`, `hc tasks copy [on\|off\|now]` | Brings the tasks of a Linear project, or their texts from an earlier tool, or gives Linear a copy of yours |
+| `hc todo`, `hc todo add <texts>`, `hc todo start <step>`, `hc todo done <steps>`, `hc todo edit <step> <text>`, `hc todo rm <steps>`, `hc todo clear` | Shows and changes the steps of your work |
 | `hc browser <args>` | Uses web pages in a browser of your own. `hc browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
 | `hc codemode [args]` | Runs JavaScript that reads and changes files, runs commands and asks language servers. `hc codemode` is its guide |
 | `hc desktop <args>` | Uses the windows of programs on the Windows desktop of your user, see `hc desktop --help` |

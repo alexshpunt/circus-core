@@ -12,7 +12,7 @@ use std::{
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use tokio::time::timeout;
+use tokio::{sync::Mutex, time::timeout};
 
 use crate::{platform, process::agent_environment};
 
@@ -23,6 +23,8 @@ const RATE_LIMITED: &str = "RATELIMITED";
 pub struct Linear {
     /// The program behind `hc linear`.
     command: PathBuf,
+    /// One round at a time.
+    pub(super) round: Mutex<()>,
 }
 
 /// Whose Linear it is.
@@ -77,7 +79,7 @@ struct Problem {
 
 impl Linear {
     pub fn new(command: PathBuf) -> Self {
-        Self { command }
+        Self { command, round: Mutex::new(()) }
     }
 
     pub async fn ask<T: DeserializeOwned>(

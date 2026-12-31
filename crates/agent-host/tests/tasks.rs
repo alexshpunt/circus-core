@@ -83,6 +83,7 @@ impl Core {
         ));
         tokio::spawn(tasks.clone().follow());
         let schema = Arc::new(Schema::pinned());
+        let agent = agent.with_tasks(tasks.clone());
         let host = Arc::new(Host::new(vec![agent], Extensions::default(), journal.clone(), schema, store, settings));
         let router = server::router(host.clone()).merge(server::tasks::router(tasks));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -183,12 +184,65 @@ impl Core {
     async fn resume(&self, agent: &Agent) {
         let params = json!({ "sessionId": agent.session, "cwd": self.folder.0, "mcpServers": [] });
         self.message(json!({ "jsonrpc": "2.0", "id": "resume", "method": "session/resume", "params": params })).await;
+        let is_answer = |record: &Value| {
+            record["direction"] == "from_agent"
+                && record["message"]["id"] == "resume"
+                && record["message"]["result"].is_object()
+        };
+        until("the open session", || records(&self.now().journal).iter().any(is_answer)).await;
+    }
+
+    async fn prompt(&self, agent: &Agent, text: &str) {
+        let params = json!({ "sessionId": agent.session, "prompt": [{ "type": "text", "text": text }] });
+        self.message(json!({ "jsonrpc": "2.0", "id": text, "method": "session/prompt", "params": params })).await;
+    }
+
+    /// Says a text without work, and returns the message as a window gets it.
+    async fn say(&self, agent: &Agent, text: &str) -> Value {
+        self.prompt(agent, text).await;
+        let said = || {
+            let updates = self.updates(agent).into_iter();
+            updates.filter(|update| update["sessionUpdate"] == "user_message").find(|update| {
+                let said = update["content"][0]["text"].as_str();
+                said.is_some_and(|said| said.starts_with(text))
+            })
+        };
+        until("the message", || said().is_some()).await;
+        self.until_state(agent, "idle").await;
+        said().unwrap()
+    }
+
+    async fn compact(&self, agent: &Agent, command: &str, status: &str) {
+        let is_end = |update: &Value| update["sessionUpdate"] == "compaction_update" && update["status"] == status;
+        let count = || self.updates(agent).iter().filter(|update| is_end(update)).count();
+        let before = count();
+        self.prompt(agent, command).await;
+        until(command, || count() > before).await;
+        self.until_state(agent, "idle").await;
+    }
+
+    async fn until_state(&self, agent: &Agent, state: &str) {
+        let last = || self.updates(agent).into_iter().rfind(|update| update["sessionUpdate"] == "state_update");
+        until(state, || last().is_some_and(|update| update["state"] == state)).await;
+    }
+
+    /// What the agent told in this host.
+    fn updates(&self, agent: &Agent) -> Vec<Value> {
+        let messages = records(&self.now().journal).into_iter().map(|record| record["message"].clone());
+        let own = messages.filter(|message| message["params"]["sessionId"] == agent.session.as_str());
+        own.map(|message| message["params"]["update"].clone()).filter(|update| !update.is_null()).collect()
+    }
+
+    /// The messages that the program of the agent got from this host with its task.
+    fn given_tasks(&self) -> Vec<String> {
+        let sent = records(&self.now().journal).into_iter().filter(|record| record["direction"] == "to_agent");
+        let texts = sent.filter_map(|record| record["native"]["message"].as_str().map(str::to_owned));
+        texts.filter(|text| text.contains("<hc from=\"Task\">")).collect()
     }
 
     /// The agent ends by itself with an error, in the middle of its work.
     async fn crash(&self, agent: &Agent) {
-        let params = json!({ "sessionId": agent.session, "prompt": [{ "type": "text", "text": "Go" }] });
-        self.message(json!({ "jsonrpc": "2.0", "id": "go", "method": "session/prompt", "params": params })).await;
+        self.prompt(agent, "Go").await;
         let question = || {
             let of_chat = |message: &Value| {
                 message["method"] == "elicitation/create" && message["params"]["sessionId"] == agent.session.as_str()
@@ -294,6 +348,33 @@ async fn a_text_changes_only_with_the_version_that_the_agent_read() {
 }
 
 #[tokio::test]
+async fn state_takes_no_steps() {
+    const OLD: &str = "Current: tests\n[x] Build\n[ ] Test";
+    let core = Core::start("tasks-state-steps").await;
+    let pay = core.chat("Pay", "shop").await;
+    core.ask(&pay, "/tasks/new", json!({ "wanted": { "title": "Refunds", "state": OLD } })).await.unwrap_err();
+    core.add(&pay, json!({ "title": "Card numbers", "state": "Begun" })).await;
+    core.take(&pay, "SHO-1").await.unwrap();
+
+    let steps = json!({ "state": OLD, "append": true });
+    let (status, message) = core.edit(&pay, "SHO-1", steps.clone()).await.unwrap_err();
+    assert_eq!(status, 400);
+    assert!(message.contains("[x] Build") && message.contains("hc todo add"), "{message}");
+    let facts = json!({ "state": "Clean up:\n- /tmp/shop", "findings": "[ ] is a box", "append": true });
+    let task = core.edit(&pay, "SHO-1", facts).await.unwrap();
+    assert_eq!(task["state"], "Begun\nClean up:\n- /tmp/shop");
+
+    // A finished task keeps its form, and an old State does not stop a change of the rest.
+    core.ask(&pay, "/tasks/end", json!({ "as": "done", "verification": "I saw it" })).await.unwrap();
+    core.edit(&pay, "SHO-1", steps).await.unwrap();
+    core.edit(&pay, "SHO-1", json!({ "status": "next" })).await.unwrap();
+    core.edit(&pay, "SHO-1", json!({ "findings": "Slow", "append": true })).await.unwrap();
+    let task = core.edit(&pay, "SHO-1", json!({ "state": "Next: the bank", "append": true })).await.unwrap();
+    assert!(task["state"].as_str().unwrap().ends_with("[ ] Test\nNext: the bank"), "{task}");
+    core.stop().await;
+}
+
+#[tokio::test]
 async fn the_steps_of_a_chat_move_into_the_task_that_it_takes() {
     let core = Core::start("tasks-steps").await;
     let (pay, cart) = (core.chat("Pay", "shop").await, core.chat("Cart", "shop").await);
@@ -326,6 +407,35 @@ async fn the_steps_of_a_chat_move_into_the_task_that_it_takes() {
 
     let window = core.send("GET", &format!("/todo?agent=fake&session={}", pay.session), "").await.unwrap();
     assert_eq!(steps(&window["task"]["todo"]).len(), 3);
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn finished_steps_go_when_new_work_begins_and_the_log_keeps_them() {
+    let core = Core::start("tasks-clear").await;
+    let pay = core.chat("Pay", "shop").await;
+    let add = async |text: &str| core.todo(&pay, json!({ "do": "add", "texts": [text] })).await;
+    let all_done = async || core.todo(&pay, json!({ "do": "done_all" })).await;
+    let cleared = async || {
+        let task = core.ask(&pay, "/tasks/read", json!({ "number": "SHO-1" })).await.unwrap();
+        let log = task["log"].as_array().unwrap().iter().map(|line| line["text"].as_str().unwrap().to_owned());
+        log.filter(|text| text.contains("steps")).collect::<Vec<_>>()
+    };
+    add("Plan").await;
+    all_done().await;
+    assert_eq!(add("Look").await, ["Look next"]);
+
+    core.add(&pay, json!({ "title": "Card numbers" })).await;
+    core.take(&pay, "SHO-1").await.unwrap();
+    add("Build").await;
+    core.todo(&pay, json!({ "do": "done", "steps": [1] })).await;
+    assert_eq!(add("Test").await, ["Look done", "Build next", "Test next"], "open steps keep the finished ones");
+    assert_eq!(core.todo(&pay, json!({ "do": "clear" })).await, ["Build next", "Test next"]);
+    core.todo(&pay, json!({ "do": "clear" })).await;
+    all_done().await;
+    core.ask(&pay, "/todo", json!({ "wanted": { "do": "add", "texts": [" "] } })).await.unwrap_err();
+    assert_eq!(core.todo(&pay, json!({ "do": "add", "texts": ["Ship"], "after": 1 })).await, ["Ship next"]);
+    assert_eq!(cleared().await, ["Cleared finished steps: Look", "Cleared finished steps: Build; Test"]);
     core.stop().await;
 }
 
@@ -452,13 +562,13 @@ async fn a_running_agent_knows_its_task_after_a_restart_of_the_host() {
 }
 
 #[tokio::test]
-async fn a_helper_reads_the_task_of_its_owner_and_takes_none() {
+async fn a_helper_reads_the_task_of_its_owner_and_can_take_another_one() {
     let core = Core::start("tasks-helper").await;
     let pay = core.chat("Pay", "shop").await;
     let helper = core.open(Some(&pay)).await;
     core.add(&pay, json!({ "title": "Card numbers" })).await;
-    core.take(&helper, "SHO-1").await.unwrap_err();
     core.take(&pay, "SHO-1").await.unwrap();
+    core.take(&helper, "SHO-1").await.unwrap_err();
 
     let own = core.own(&helper).await;
     assert_eq!((&own["is_helper"], &own["task"]["number"]), (&json!(true), &json!("SHO-1")));
@@ -466,6 +576,13 @@ async fn a_helper_reads_the_task_of_its_owner_and_takes_none() {
     // Its steps are its own.
     core.todo(&helper, json!({ "do": "add", "texts": ["Read"] })).await;
     assert!(core.todo(&pay, Value::Null).await.is_empty());
+
+    core.add(&pay, json!({ "title": "Receipts" })).await;
+    core.take(&helper, "SHO-2").await.unwrap();
+    assert_eq!(core.own(&helper).await["task"]["number"], json!("SHO-2"));
+    assert_eq!(core.own(&pay).await["task"]["number"], json!("SHO-1"));
+    core.ask(&helper, "/tasks/end", json!({ "as": "done", "verification": "It works" })).await.unwrap();
+    assert_eq!(core.own(&helper).await["task"]["number"], json!("SHO-1"), "it reads the one of its owner again");
     core.stop().await;
 }
 
@@ -539,4 +656,49 @@ async fn the_chats_of_all_inner_projects_share_one_list_until_a_project_is_priva
     assert!(core.find(&window, json!({})).await.is_empty());
     assert_eq!(core.find(&door, json!({})).await, [paint], "its own chats still have it");
     assert_eq!(shared_in().await, "door");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_that_compacts_during_its_work_gets_its_task_at_once() {
+    let core = Core::start("tasks-compact-work").await;
+    let ada = core.chat("ada", "shop").await;
+    core.add(&ada, json!({ "title": "Charge once", "description": "Never twice" })).await;
+    core.take(&ada, "SHO-1").await.unwrap();
+    core.todo(&ada, json!({ "do": "add", "texts": ["Send the key"] })).await;
+
+    core.prompt(&ada, "Go and compact").await;
+    until("the task", || !core.given_tasks().is_empty()).await;
+    let given = core.given_tasks();
+    assert_eq!(given.len(), 1, "{given:?}");
+    let parts = ["SHO-1 Charge once", "## Description\nNever twice", "## Open steps\n1. Send the key"];
+    assert!(parts.iter().all(|part| given[0].contains(part)), "{}", given[0]);
+    core.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resting_agent_gets_its_task_with_the_next_message() {
+    let mut core = Core::start("tasks-compact-rest").await;
+    let ada = core.chat("ada", "shop").await;
+    core.todo(&ada, json!({ "do": "add", "texts": ["Send the key"] })).await;
+
+    core.compact(&ada, "/compact fail", "failed").await;
+    let after_failure = core.say(&ada, "just one").await;
+    assert_eq!(after_failure["_meta"]["app.circus/taskAgain"], Value::Null);
+    assert_eq!(core.given_tasks(), [""; 0], "a failed compaction brings nothing");
+
+    core.compact(&ada, "/compact", "completed").await;
+    sleep(Duration::from_millis(300)).await;
+    assert_eq!(core.given_tasks(), [""; 0], "the task starts no work");
+    let said = core.say(&ada, "just two").await;
+    assert_eq!(said["content"], json!([{ "type": "text", "text": "just two" }]));
+    assert_eq!(said["_meta"]["app.circus/taskAgain"], "## Your open steps\n1. Send the key");
+    core.say(&ada, "just three").await;
+    assert_eq!(core.given_tasks().len(), 1);
+
+    core.compact(&ada, "/compact again", "completed").await;
+    core.next_host().await;
+    core.resume(&ada).await;
+    core.say(&ada, "just four").await;
+    assert_eq!(core.given_tasks().len(), 1, "the next host knows the compaction");
+    core.stop().await;
 }
