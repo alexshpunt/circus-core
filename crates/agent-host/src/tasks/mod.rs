@@ -30,6 +30,7 @@ pub use self::{
     words::extension,
 };
 use crate::{
+    clowns::Clowns,
     history::Store,
     keeper::Keepers,
     list::{Access, Caller, Chat, Known, List, Standing, View},
@@ -165,6 +166,7 @@ pub struct Tasks {
     store: Arc<Store>,
     /// Without them, no agent can have a task.
     keepers: Option<Keepers>,
+    clowns: Arc<Clowns>,
     linear: Linear,
 }
 
@@ -178,10 +180,7 @@ pub struct Reader {
 
 impl Reader {
     fn chat(&self) -> Option<&Chat> {
-        match &self.caller {
-            Caller::Agent(chat) => Some(chat),
-            _ => None,
-        }
+        self.caller.chat()
     }
 
     fn can_see(&self, project: &str) -> bool {
@@ -249,13 +248,23 @@ impl Reader {
 }
 
 impl Tasks {
-    pub fn new(work: Arc<Work>, list: Arc<List>, store: Arc<Store>, keepers: Option<Keepers>, linear: Linear) -> Self {
-        Self { work, list, store, keepers, linear }
+    pub fn new(
+        work: Arc<Work>,
+        list: Arc<List>,
+        store: Arc<Store>,
+        keepers: Option<Keepers>,
+        clowns: Arc<Clowns>,
+        linear: Linear,
+    ) -> Self {
+        Self { work, list, store, keepers, clowns, linear }
     }
 
     /// The agent in this terminal, or someone who is no agent.
     pub fn agent(&self, terminal: Option<&str>) -> Result<Reader> {
-        let caller = self.keepers.as_ref().map_or(Caller::Unknown, |keepers| Caller::in_terminal(keepers, terminal));
+        let caller = match &self.keepers {
+            None => Caller::Unknown,
+            Some(keepers) => Caller::in_terminal(keepers, &self.clowns, terminal)?,
+        };
         self.reader(caller)
     }
 
@@ -265,16 +274,13 @@ impl Tasks {
 
     fn reader(&self, caller: Caller) -> Result<Reader> {
         let helpers = self.keepers.as_ref().map(Keepers::helpers).transpose()?.unwrap_or_default();
-        let owner = match &caller {
-            Caller::Agent(chat) => {
-                let own = helpers
-                    .iter()
-                    .find(|helper| helper.session.agent == chat.agent && helper.session.session == chat.session);
-                own.and_then(|helper| helper.owner.as_ref())
-                    .map(|owner| Chat { agent: owner.agent.clone(), session: owner.session.clone() })
-            }
-            _ => None,
-        };
+        let owner = caller.chat().and_then(|chat| {
+            let own = helpers
+                .iter()
+                .find(|helper| helper.session.agent == chat.agent && helper.session.session == chat.session);
+            own.and_then(|helper| helper.owner.as_ref())
+                .map(|owner| Chat { agent: owner.agent.clone(), session: owner.session.clone() })
+        });
         let view = self.list.view(helpers, self.store.closed_chats()?)?;
         Ok(Reader { caller, view, owner })
     }

@@ -27,7 +27,8 @@ const PROMPT: &str = include_str!("prompt.md");
 pub const NAME: &str = "clowns";
 pub const CLOWNS: Topic = Topic {
     name: NAME,
-    steps: &["CREATE TABLE clowns (
+    steps: &[
+        "CREATE TABLE clowns (
         id TEXT PRIMARY KEY,
         version INTEGER NOT NULL,
         name TEXT NOT NULL,
@@ -40,9 +41,16 @@ pub const CLOWNS: Topic = Topic {
         color TEXT,
         chosen INTEGER NOT NULL DEFAULT 0,
         archived INTEGER NOT NULL DEFAULT 0
-    ) STRICT;"],
+    ) STRICT;",
+        "
+        ALTER TABLE clowns ADD COLUMN closed_projects TEXT NOT NULL DEFAULT '[]';
+        ALTER TABLE clowns ADD COLUMN personal_memory INTEGER NOT NULL DEFAULT 1;
+        CREATE TABLE former_clowns (id TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;
+    ",
+    ],
 };
-const COLUMNS: &str = "id, version, name, folder, agent, session, model, level, icon, color, chosen, archived";
+const COLUMNS: &str = "id, version, name, folder, agent, session, model, level, icon, color, chosen, archived,
+    closed_projects, personal_memory";
 /// Every window loads the icon with the list of chats.
 const MAX_ICON_BYTES: usize = 128 * 1024;
 const MAX_FOLDER_CHARS: usize = 60;
@@ -79,6 +87,17 @@ pub struct About {
     /// The user chose the icon, so the clown must not change it.
     pub chosen: bool,
     pub archived: bool,
+    /// The private projects that it must not see, by their rows in the list. A new one is open.
+    pub closed_projects: Vec<String>,
+    pub personal_memory: bool,
+}
+
+/// The name of a clown, also of one that the user deleted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
+    pub is_deleted: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -117,12 +136,42 @@ impl Clowns {
         self.work.read(|database| of_session(database, agent, session))
     }
 
+    /// The clown that works in this chat: its own one, or that of a run of its routines.
+    pub fn working_in(&self, agent: &str, session: &str) -> Result<Option<Clown>> {
+        self.work.read(|database| working_in(database, agent, session))
+    }
+
+    /// Those that are there and those that are gone.
+    pub fn names(&self) -> Result<Vec<Named>> {
+        self.work.read(|database| {
+            let mut find = database.prepare_cached(
+                "SELECT id, name, 0 AS is_deleted FROM clowns UNION ALL SELECT id, name, 1 FROM former_clowns",
+            )?;
+            let names = find.query_map([], |row| {
+                Ok(Named { id: row.get("id")?, name: row.get("name")?, is_deleted: row.get("is_deleted")? })
+            })?;
+            Ok(names.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
     pub fn create(&self, wanted: Wanted) -> Result<Clown> {
         let Wanted { name, task, agent, model, level, icon, color } = wanted;
         let name = name_of(&name)?;
         let folder = self.make_home(&name, task.trim())?;
         let path = folder.to_str().context("the path of the home is not UTF-8")?.to_owned();
-        let about = About { name, agent, session: None, model, level, icon, color, chosen: false, archived: false };
+        let about = About {
+            name,
+            agent,
+            session: None,
+            model,
+            level,
+            icon,
+            color,
+            chosen: false,
+            archived: false,
+            closed_projects: Vec::new(),
+            personal_memory: true,
+        };
         let created = self.work.change(&CLOWNS, |change| {
             let New { id, version } = change.add();
             change.execute(
@@ -154,10 +203,12 @@ impl Clowns {
         })
     }
 
-    /// The home stays: it belongs to the user, and the clown could have work there.
+    /// The home stays: it belongs to the user, and the clown could have work there. Its part of the memory stays too, so
+    /// its name does.
     pub fn remove(&self, id: &str, from: i64) -> Result<()> {
         self.work.change(&CLOWNS, |change| {
             change.replace("clowns", id, from)?;
+            change.execute("INSERT INTO former_clowns (id, name) SELECT id, name FROM clowns WHERE id = ?", [id])?;
             change.execute("DELETE FROM clowns WHERE id = ?", [id])?;
             Ok(())
         })
@@ -193,10 +244,7 @@ impl Clowns {
         let found = waiting(move || {
             clowns.work.read(|database| match (named, session) {
                 (Some(id), _) => find(database, "id = ?", &[&id]),
-                (None, Some(session)) => match of_session(database, &agent, &session)? {
-                    Some(clown) => Ok(Some(clown)),
-                    None => of_run(database, &agent, &session),
-                },
+                (None, Some(session)) => working_in(database, &agent, &session),
                 (None, None) => Ok(None),
             })
         });
@@ -283,6 +331,9 @@ fn read(row: &Row) -> rusqlite::Result<Clown> {
             color: row.get("color")?,
             chosen: row.get("chosen")?,
             archived: row.get("archived")?,
+            closed_projects: serde_json::from_str(row.get_ref("closed_projects")?.as_str()?)
+                .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?,
+            personal_memory: row.get("personal_memory")?,
         },
     })
 }
@@ -296,19 +347,38 @@ fn of_session(database: &Connection, agent: &str, session: &str) -> Result<Optio
     find(database, "agent = ? AND session = ?", &[agent, session])
 }
 
-/// The clown that does its routine in this chat, see [`crate::routines`].
-fn of_run(database: &Connection, agent: &str, session: &str) -> Result<Option<Clown>> {
+fn working_in(database: &Connection, agent: &str, session: &str) -> Result<Option<Clown>> {
+    if let Some(clown) = of_session(database, agent, session)? {
+        return Ok(Some(clown));
+    }
+    // It does a routine in this chat, see [`crate::routines`].
     let of_run = "id = (SELECT clown FROM routines JOIN runs ON runs.routine = routines.id
         WHERE runs.agent = ? AND runs.session = ?)";
     find(database, of_run, &[agent, session])
 }
 
 fn save(database: &Connection, Clown { id, version, about, .. }: &Clown) -> Result<()> {
-    let About { name, agent, session, model, level, icon, color, chosen, archived } = about;
+    let About { name, agent, session, model, level, icon, color, chosen, archived, closed_projects, personal_memory } =
+        about;
+    let closed_projects = serde_json::to_string(closed_projects)?;
     database.execute(
         "UPDATE clowns SET version = ?, name = ?, agent = ?, session = ?, model = ?, level = ?, icon = ?, color = ?,
-         chosen = ?, archived = ? WHERE id = ?",
-        params![version, name, agent, session, model, level, icon, color, chosen, archived, id],
+         chosen = ?, archived = ?, closed_projects = ?, personal_memory = ? WHERE id = ?",
+        params![
+            version,
+            name,
+            agent,
+            session,
+            model,
+            level,
+            icon,
+            color,
+            chosen,
+            archived,
+            closed_projects,
+            personal_memory,
+            id
+        ],
     )?;
     Ok(())
 }

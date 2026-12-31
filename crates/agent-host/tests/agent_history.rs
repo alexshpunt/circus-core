@@ -6,13 +6,16 @@ use std::{net::SocketAddr, sync::Arc};
 
 use agent_host::{
     agents::Protocol,
+    clowns::{CLOWNS, Clowns},
     extensions::Extensions,
     history::{About, Conversation, Item, Store},
     journal::Journal,
     list::{List, Reads},
+    routines::ROUTINES,
     schema::Schema,
     server::{self, Host},
     summaries::{Settings, SettingsFile},
+    work::Work,
 };
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -160,9 +163,11 @@ fn compaction(id: &str, summary: &str, time: &str) -> Item {
 async fn serve(hosts: &Hosts, settings: &Arc<SettingsFile>, store: &Arc<Store>, list: &Arc<List>) -> SocketAddr {
     let journal = Arc::new(Journal::create(&hosts.folder().join("host/journal")).unwrap());
     let schema = Arc::new(Schema::pinned());
+    let work = Work::new(hosts.folder().join("host/work.sqlite"), &[CLOWNS, ROUTINES], journal.clone());
+    let clowns = Arc::new(Clowns::new(Arc::new(work), hosts.folder().join("host/clowns")));
     let host = Host::new(vec![hosts.agent()], Extensions::default(), journal, schema, store.clone(), settings.clone());
     let host = Arc::new(host);
-    let router = server::router(host.clone()).merge(server::history::router(host, list.clone()));
+    let router = server::router(host.clone()).merge(server::history::router(host, list.clone(), clowns));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, server::service(router)).await });

@@ -214,7 +214,7 @@ Only the [pictures in the steps](./src/history/pictures.rs) go away, because the
 
 An agent finds its own former work and that of others with `hc history` ([the command](./src/extensions/commands/built-in/history/core.ts), [the requests](./src/server/history.rs)). It uses the search of the interface and reads all conversations of the file, also those of closed and deleted chats.
 
-- What an agent gets is decided by [the check of private projects](#private-projects) and by `agents_read` in the settings: `all` for all chats, which is the first value, `project` for the chats of its project, or `own` for its own chat. A chat that is closed to the agent answers in the same way as one that is not there.
+- What an agent gets is decided by [the check of private projects](#private-projects) and by `agents_read` in the settings: `all` for all chats, which is the first value, `project` for the chats of its project, or `own` for its own chat. This setting does not limit a [clown](#clowns). A chat that is closed to the agent answers in the same way as one that is not there.
 - A text about the command goes to all agents, as the extension `history` ([extensions](./src/extensions/mod.rs)). `history` in `extensions_off` turns off the command and the text.
 - The ID of a result is `<agent>/<session>/<step>`. The interface opens a link `#step-<ID>` in an answer at this step. A pipe in an ID is `%7C` there, because an agent writes the ID into a command of a shell.
 - A chat without a known project can be private, so no other agent gets it. This is so for the chats that were deleted before the list kept the project of a deleted chat. The answer has their number.
@@ -237,12 +237,13 @@ The history has the system prompt, the tools, the instruction files and the skil
 
 The [memory](./src/memory) has what agents and the user want to keep for all chats, such as a decision and its reason. It is a topic of [`work.sqlite`](./src/work/README.md), so it stays on this machine and has backups. Agents use it with `hc memory` ([the command](./src/extensions/commands/built-in/memory/core.ts), [the requests](./src/server/memory.rs)).
 
-- A record is in a catalog, and a catalog belongs to a project or to the personal memory of the user. A catalog has a description and no catalogs in it. A catalog without records is out of sight.
+- A record is in a catalog, and a catalog belongs to a project, to the personal memory of the user or to a clown. A catalog has a description and no catalogs in it. A catalog without records is out of sight.
 - A record has a name, a summary of one line, a kind (`fact`, `reading`, `episode`, `decision` or `lesson`), the day that it is about, a text and the chat that stored it. Its number, such as `m12`, stays when it moves. A text links to a record with `[[m12]]`.
 - A record stays when the user [deletes the history](#history) of its chat.
 - Each change makes a new version and keeps the old one, with the chat and the time. An undo is a change too. A change needs the version that the caller read, or else it is refused with status 409.
 - An agent reads the memory of the projects that [the check of private projects](#private-projects) and `agents_read` in the settings open to it. With `project` and with `own` these are its own project and those inside of it. This setting does not limit a clown. An agent writes only to its own project.
-- The personal memory is open in a project with the field `personal_memory` in the list, and in the projects inside of it. For chats in no project, `personal_memory_without_project` in the settings decides, which is on at first.
+- The personal memory is open in a project with the field `personal_memory` in the list, and in the projects inside of it. For chats in no project, `personal_memory_without_project` in the settings decides, which is on at first. For a clown, only its own choice `personal_memory` decides.
+- A clown writes to the personal memory. While that is closed to it, it writes to a part of its own, which only this clown and the user read, because it can have seen private projects. The clown keeps this part when the user opens the personal memory again. The part stays when the clown is deleted. `hc memory` shows it as the project `own`.
 - After each change of an agent, its chat gets an entry of the type `memory` with `{number, version}`. The interface finds it with `GET /entries`, shows the change there and offers the undo.
 - A text about the command goes to all agents, as the extension `memory`. `memory` in `extensions_off` turns off the command and the text.
 - The search compares the first five letters of each word, so it finds other forms of a word too. A word of three or four letters also finds longer ones, and one of four or five letters also finds the word without its last letter. A hit in the summary counts more than one in the name, and that more than one in the text.
@@ -265,7 +266,7 @@ The first operation of a day, each import and each restore make a backup. The ne
 A project with the field `private: true` closes itself and all that is in it to every agent outside of it. The memory, the search, the copies and each other thing that gives the data of one chat to another one ask [the same check](./src/list/access.rs). A window asks nothing: it shows everything to the user.
 
 ```rust
-let caller = Caller::in_terminal(keepers, request.terminal.as_deref());
+let caller = Caller::in_terminal(keepers, clowns, request.terminal.as_deref())?;
 let view = list.view(keepers.helpers()?, store.closed_chats()?)?;
 if view.chat(&caller, &chat) == Access::Open { /* it can read this chat */ }
 if view.has_closed_to(&caller) { /* the answer has LEFT_OUT */ }
@@ -275,7 +276,7 @@ if view.has_closed_to(&caller) { /* the answer has LEFT_OUT */ }
 | --- | --- |
 | `User` | Everything. Only a request of a window is one, never a request that names no caller |
 | `Agent` | Itself, all usual projects, and each private project that it is in, with the usual projects inside. A private project inside that one is closed again. An agent of the project around a private one is outside |
-| `Clown` | The usual projects, and the private ones that the user named. A private project inside another one needs both names |
+| `Clown` | Everything, except the private projects that the user closed for it, with all in them. A run of its routine counts as the clown. A helper that it starts is an `Agent` |
 | `Unknown` | The usual projects. It is a caller without a terminal, or with a terminal without a chat. A copy that leaves the computer asks as this one |
 
 - Make a new `View` for each request. A chat that moves then follows its new project at once.
@@ -321,6 +322,7 @@ A clown is a permanent agent of the user with one chat and a home, `~/.circus/cl
 - **The home belongs to the clown.** The host writes `AGENTS.md` with the name and the task, and `CLAUDE.md` that includes it, only when the user makes the clown. The home is no sandbox. It stays after the clown is deleted, and the next clown of that name gets `<name>-2`.
 - **The same text for all clowns** is [prompt.md](./src/clowns/prompt.md). It goes to the instructions of the agent each time a session of a clown opens, so an update changes no file of a clown. Claude Code and Codex keep the text that a conversation began with, so a new name or a new text does not reach a clown there at once. OpenCode takes no instructions for one session, so a clown there has only its `AGENTS.md`.
 - **The session** comes with the first message, because the agents store no session without one. The interface puts the ID of the clown into `_meta["app.circus/clown"]` of `session/new`, and then writes the session into the clown. Later the host knows the clown by its session. A helper in the same folder is no clown.
+- **What it sees** is the choice of the user: `closed_projects` has the private projects that are closed for it, as rows of the list, and `personal_memory` tells if it uses the personal memory. A new clown sees everything, and so does each clown in a project that becomes private later. A change applies to the next request, also in a routine that runs. See [the check of private projects](#private-projects). It limits `hc` and is no sandbox.
 - **The icon** can come from the clown while `chosen` is false. The interface sets `chosen` when the user chooses an icon, and takes it back when the user permits a new one.
 
 ### Routines
@@ -442,8 +444,8 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /agents/{id}/context?session=…` | [What fills the context](./protocol/README.md#what-fills-the-context) of an open session: the parts with their sizes and their text, and what was only in the last request. `null` if the agent tells only the total or does not run. The journal does not have the answer |
 | `GET /agents/{id}/prompts?session=…` | `{versions: [{since, changed: [{kind, name}], missing}]}`: when [the system prompt](#system-prompts) of a chat changed, and which parts. The first version has no changes |
 | `GET /agents/{id}/prompts/changes?session=…&since=…` | `[{kind, name, before, after}]`: the texts that changed in the version from this time. `before` or `after` is `null` for a part that is new or gone |
-| `GET /memory` | The whole [memory](#memory) for the window of the user: `{catalogs: [{id, project, name, description}], records: [{id, number, version, project, catalog, name, summary, kind, date, text, from, added}]}`. `project` is the row in the list, or `null` for the personal memory |
-| `GET /memory/steps?number=…&limit=…` | The changes of one record or of all, the newest first: `[{number, version, time, what, by, now, before}]`. `what` is `added`, `corrected`, `moved`, `deleted` or `undone`, and `by` is `null` for the user |
+| `GET /memory` | The whole [memory](#memory) for the window of the user: `{catalogs: [{id, project, clown, name, description}], records: [{id, number, version, project, clown, catalog, name, summary, kind, date, text, from, added}]}`. `project` is the row in the list. `clown` is `{id, name, is_deleted}` in the part of a clown. Both are `null` in the personal memory |
+| `GET /memory/steps?number=…&limit=…` | The changes of one record or of all, the newest first: `[{number, version, time, what, by, now, before, place}]`. `place` is `{project, clown, catalog}`, as in `GET /memory`. `what` is `added`, `corrected`, `moved`, `deleted` or `undone`, and `by` is `null` for the user |
 | `POST /memory/list`, `/memory/search`, `/memory/show`, `/memory/add`, `/memory/correct`, `/memory/delete`, `/memory/undo`, `/memory/catalog` | What `hc memory` asks for the agent in the `terminal`. With `user: true` a window asks for the user, who can read, correct, delete and undo everything. New records and catalogs of a project come only from its agents |
 | `POST /history/search`, `/history/show`, `/history/prompt` | What `hc history` asks for an agent, see [Search of the agents](#search-of-the-agents) |
 | `GET /branch?path=~/dev/shop` | `{branch}`: the Git branch that is checked out in the folder, or the start of the commit without a branch. `null` outside of a repository |
@@ -452,7 +454,7 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /notices` | The same tool tells the agent what happened after the end of a script, such as a new error in a file or the end of a background command: `{script, text}`, with `script` as in `POST /calls`. The agent gets the text as a message `<hc from="Codemode">…</hc>`: at once if it works, else it starts to work. Status 202 if the agent gets it. Status 409 if no open chat has that call. A chat that sleeps does not wake up |
 | `GET /chats/done` | The chats whose agents finished the task of their user: `[{agent, session, time}]`. A chat leaves the list with the next `session/prompt` from an interface. After each change the journal has the note `_circus/done_changed` |
 | `POST /chats/done` | The agent finished its task: `{terminal}`, with its own terminal. The answer has the chat: `{agent, session}`. Another call gives it a new `time` |
-| `GET /clowns` | The [clowns](#clowns), the oldest first: `[{id, version, folder, name, agent, session, model, level, icon, color, chosen, archived}]`. After each change the journal has the note `_circus/work_changed` with the topic `clowns` |
+| `GET /clowns` | The [clowns](#clowns), the oldest first: `[{id, version, folder, name, agent, session, model, level, icon, color, chosen, archived, closed_projects, personal_memory}]`. After each change the journal has the note `_circus/work_changed` with the topic `clowns` |
 | `POST /clowns` | Makes a clown with its home: `{name, task, agent, model, level, icon, color}`. Only `name` and `agent` are necessary. The answer is the clown |
 | `PATCH /clowns/{id}` | Changes a clown: `{version, changes}`. `changes` has the new values of any fields after `folder` in the list, and the others stay. The answer is the clown. Status 409 if somebody else changed it after this `version` |
 | `DELETE /clowns/{id}?version=…` | Forgets a clown. Its home stays, its routines go, and the interface closes the session. Status 409 as above |
