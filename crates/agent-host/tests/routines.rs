@@ -598,7 +598,7 @@ async fn an_agent_makes_a_clown_that_works_in_its_project_as_each_other_agent_th
 
     let bob = circus.ask("POST", "/clowns/new", make(json!({}))).await;
     assert_eq!((&bob["project"], &bob["works_in"]), (&json!("shop"), &json!(shop)));
-    let home = circus.folder.0.join("clowns/Bob");
+    let home = circus.folder.0.join("clowns").join("Bob");
     assert_eq!(bob["folder"], json!(home));
     assert!(fs::read_to_string(home.join("AGENTS.md")).unwrap().contains("Swept."));
     let begin = async {
