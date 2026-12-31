@@ -59,7 +59,7 @@ type Content = {
   file?: string;
 };
 
-const KINDS = ["fact", "reading", "episode", "decision", "lesson"];
+const KINDS = ["fact", "reading", "interpretation", "episode", "decision", "lesson"];
 const CONTENT: Record<string, Option> = {
   catalog: { value: "NAME", description: "The catalog. `hc memory ls` shows them, and a new name makes a new one" },
   about: { value: "TEXT", description: "What belongs into the catalog, in one line. A new catalog needs it" },
@@ -67,14 +67,14 @@ const CONTENT: Record<string, Option> = {
     value: "TEXT",
     description: "What the record says, in one line. Other agents decide by it if they read the record",
   },
-  kind: { value: "KIND", description: `${KINDS.join(", ")} (default for a new record: fact)` },
+  kind: { value: "KIND", description: `${KINDS.join(", ")} (default for a new record: fact). A reading is what a source says, and an interpretation is how somebody understands the facts` },
   date: {
     value: "DAY",
     description: "The day that the record is about, as 2026-12-24 (default for a new record: today)",
   },
   text: {
     value: "TEXT",
-    description: "The details in Markdown, with the reason and the source. [[m12]] is a link to a record",
+    description: "The details in Markdown, with the reason and the source. [[m12]] or [[catalog/name]] is a link to a record",
   },
   file: { value: "FILE", description: "Take the text from this file" },
 };
@@ -206,6 +206,37 @@ export default function memory(core: Core) {
     },
   });
 
+  core.addCommand<{ personal?: boolean }>("memory export", {
+    description:
+      "Print all records of your project with their texts as JSON, for a program. To read, use `hc memory search`: " +
+      "it needs much less of your context",
+    options: { personal: { description: "The personal memory of your user" } },
+    async run({ personal }, context) {
+      const all = await ask<object>("export", { part: toPart({ personal }) }, context);
+      return { text: JSON.stringify(all), json: all };
+    },
+  });
+
+  core.addCommand<{ file: string; personal?: boolean }>("memory import <file>", {
+    description:
+      "Store many records of another program at once, all or none. The file has the JSON of `hc memory export`; `id` and " +
+      "`version` are not needed. A record with the catalog and the name of an old one corrects it, so you can run it again",
+    options: { personal: { description: "Store them in the personal memory of your user" } },
+    async run({ file, personal }, context) {
+      const content = await contentOf(resolve(context.folder, file), "memory import");
+      let all: object;
+      try {
+        all = JSON.parse(content);
+      } catch {
+        throw refusal(`${file} is no JSON`, "memory import");
+      }
+      const body = { ...all, part: toPart({ personal }) };
+      const counts = await ask<Record<"added" | "corrected" | "unchanged", number>>("import", body, context);
+      const { added, corrected, unchanged } = counts;
+      return { text: `Added ${added}, corrected ${corrected}, unchanged ${unchanged}.`, json: counts };
+    },
+  });
+
   core.addCommand<{ id?: string }>("memory model [id]", {
     description:
       "Show the decision models that can pick the records for each message of your user, or choose one: with it, an " +
@@ -270,10 +301,14 @@ async function toContent({ file, ...content }: Content, { folder }: Context): Pr
   }
   if (file === undefined) return content;
   if (content.text !== undefined) throw refusal("--text and --file exclude each other", "memory add");
+  return { ...content, text: await contentOf(resolve(folder, file), "memory add") };
+}
+
+async function contentOf(file: string, command: string): Promise<string> {
   try {
-    return { ...content, text: await readFile(resolve(folder, file), "utf8") };
+    return await readFile(file, "utf8");
   } catch (error) {
-    throw refusal(`${file} did not open: ${error instanceof Error ? error.message : error}`, "memory add");
+    throw refusal(`${file} did not open: ${error instanceof Error ? error.message : error}`, command);
   }
 }
 

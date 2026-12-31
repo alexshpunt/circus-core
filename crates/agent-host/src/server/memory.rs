@@ -1,7 +1,7 @@
 //! What the agents know, for `hc memory` and for the windows. The memory itself is in [crate::memory]. Here is who can read
 //! and write what.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use anyhow::{Context, Result};
 use axum::{
@@ -24,8 +24,8 @@ use crate::{
     later,
     list::{Access, Caller, Chat, Home, LEFT_OUT, List},
     memory::{
-        Catalog, Correction, Draft, Links, Meaning, Memory, PERSONAL_CLOSED, Place, Record, Refused, Rights, Step,
-        Target,
+        Catalog, Correction, Counts, Draft, Import, Links, Meaning, Memory, PERSONAL_CLOSED, Place, Record, Refused,
+        Rights, Step, Target,
     },
     summaries::SettingsFile,
     waiting::waiting,
@@ -70,6 +70,8 @@ pub fn router(
         .route("/memory/delete", post(delete))
         .route("/memory/undo", post(undo))
         .route("/memory/catalog", post(change_catalog))
+        .route("/memory/import", post(import))
+        .route("/memory/export", post(export))
         .route("/memory/models", get(tell_models))
         .route("/memory/model", post(choose_model))
         .route("/memory/key", post(set_key))
@@ -329,6 +331,39 @@ async fn change_catalog(
     .await
 }
 
+#[derive(Deserialize)]
+struct WantedImport {
+    #[serde(flatten)]
+    by: By,
+    part: Option<Part>,
+    #[serde(flatten)]
+    import: Import,
+}
+
+/// The chat gets no entry for it: hundreds of them would hide the talk.
+async fn import(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedImport>) -> Result<Json<Counts>, Failure> {
+    waiting(move || {
+        let reader = shared.known_reader(&wanted.by)?;
+        let place = shared.place(&reader, wanted.part.as_ref())?;
+        let rights = shared.rights(&reader);
+        let counts = shared.memory.import(reader.caller.chat(), &rights.as_ref(), &place, wanted.import)?;
+        shared.recaller.look();
+        Ok(Json(counts))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct WantedExport {
+    #[serde(flatten)]
+    by: By,
+    part: Option<Part>,
+}
+
+async fn export(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedExport>) -> Result<Json<Value>, Failure> {
+    waiting(move || shared.export(&wanted)).await.map(Json)
+}
+
 /// The decision models that can choose the records for a message, for the settings and for `hc memory model`.
 async fn tell_models(State(shared): State<Arc<Shared>>) -> Result<Json<Value>, Failure> {
     shared.recaller.tell().await.map(Json).map_err(refused)
@@ -443,6 +478,15 @@ impl Shared {
         Ok(reader)
     }
 
+    /// For a change: the memory keeps who made it.
+    fn known_reader(&self, by: &By) -> Result<Reader, Failure> {
+        let reader = self.reader(by)?;
+        if reader.caller == Caller::Unknown {
+            return Err(Failure::refused("You are not in a chat of Circus, so nothing is stored"));
+        }
+        Ok(reader)
+    }
+
     fn rights<'a>(&self, reader: &'a Reader) -> Owned<'a> {
         let Reader { caller, view, reads, .. } = reader;
         let without_project = self.chats.host.settings.get().personal_memory_without_project;
@@ -505,11 +549,8 @@ impl Shared {
         by: &By,
         change: impl FnOnce(&Self, &Reader, Option<&Chat>) -> Result<Record, Failure>,
     ) -> Result<Value, Failure> {
-        let reader = self.reader(by)?;
+        let reader = self.known_reader(by)?;
         let chat = reader.caller.chat();
-        if reader.caller == Caller::Unknown {
-            return Err(Failure::refused("You are not in a chat of Circus, so nothing is stored"));
-        }
         let record = change(self, &reader, chat)?;
         self.recaller.look();
         if let Some(chat) = chat {
@@ -592,6 +633,37 @@ impl Shared {
         }
         answer["catalogs"] = told.collect();
         Ok(answer)
+    }
+
+    /// One part of the memory in the form that an import takes, with the versions that a change needs.
+    fn export(&self, wanted: &WantedExport) -> Result<Value, Failure> {
+        let reader = self.reader(&wanted.by)?;
+        let place = self.place(&reader, wanted.part.as_ref())?;
+        if !(self.rights(&reader).reads)(&place) {
+            return Err(Failure::refused(PERSONAL_CLOSED));
+        }
+        let catalogs = self.memory.catalogs()?.into_iter().map(|(catalog, _)| catalog);
+        let catalogs: Vec<_> = catalogs.filter(|catalog| catalog.place == place).collect();
+        let names: HashMap<_, _> = catalogs.iter().map(|catalog| (&*catalog.id, &*catalog.name)).collect();
+        let records = self.memory.export(&place)?.into_iter().map(|record| {
+            let content = &record.content;
+            let from = record.from.as_ref();
+            json!({
+                "id": format!("m{}", record.number),
+                "version": record.version,
+                "catalog": names.get(&*content.catalog),
+                "name": content.name,
+                "summary": content.summary,
+                "kind": content.kind,
+                "date": content.date,
+                "text": content.text,
+                "from": from.filter(|chat| reader.caller == Caller::User || reader.can_read(chat)),
+            })
+        });
+        let records: Vec<_> = records.collect();
+        let catalogs =
+            catalogs.iter().map(|catalog| json!({ "name": catalog.name, "description": catalog.description }));
+        Ok(json!({ "catalogs": catalogs.collect::<Vec<_>>(), "records": records }))
     }
 
     /// Agents took the note about the personal memory for a ban on the whole memory, so it comes only when it matters.
