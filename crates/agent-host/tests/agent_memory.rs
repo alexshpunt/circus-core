@@ -408,6 +408,11 @@ async fn a_record_keeps_all_that_its_agent_told_and_the_chat_shows_the_change() 
 #[tokio::test]
 async fn an_import_keeps_dates_and_sources_and_a_second_one_brings_only_changes() {
     let core = Core::start("memory-import").await;
+    // An export tells only the chats that the reader can see.
+    core.change(&json!({
+        "op": "add", "id": "before", "kind": "chat", "parent": "shop", "fields": { "name": "Before" },
+        "identity": json!(["", "pi", "before"]).to_string(),
+    }));
     let old = core.add("Old", json!({ "text": "See [[notes/New]]" })).await;
     let record = |name: &str, text: &str| {
         json!({
