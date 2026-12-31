@@ -1424,6 +1424,18 @@ Options:
   --help  Print help
 ```
 
+## hc tasks restore
+
+```text
+Give tasks the texts and the log that they had in an earlier tool, from a JSON file. A text that a task has here already stays. Do it only when the user asks for it
+
+Usage: hc tasks restore [OPTIONS] <file>
+
+Options:
+  --json  JSON output even in a terminal
+  --help  Print help
+```
+
 ## hc tasks search
 
 ```text
