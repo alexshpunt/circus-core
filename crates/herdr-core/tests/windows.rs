@@ -1003,7 +1003,8 @@ fn the_folder_a_shell_moves_to_is_seen_and_a_lost_kept_shell_returns_there() {
     // PowerShell keeps its location to itself: hc's own shell tells Windows.
     let shell = s.bg(&["--keep"]);
     s.out(&["send", &shell, &format!("Set-Location '{dir}'")]);
-    wait_until("PowerShell's folder", || cwd(&shell).as_ref() == Some(&expected));
+    // The first PowerShell 7 of a machine comes from the disk: 20 s on a busy CI runner, and 1 s after that.
+    wait_until_for("PowerShell's folder", Duration::from_secs(60), || cwd(&shell).as_ref() == Some(&expected));
 
     let old = s.json(&["get", &shell])["pid"].as_u64().unwrap();
     let holder = s.json(&["server", "status"])["holder"]["pid"].as_u64().unwrap();
@@ -1108,7 +1109,8 @@ fn a_lost_kept_terminal_shows_what_its_program_left_above_the_new_shell() {
     let s = Session::new();
     let config = s.root.join("config/herdr-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-    std::fs::write(&config, "restore_screen = true\n").unwrap();
+    // Any shell will do here, and cmd is there at once also when the disk is slow.
+    std::fs::write(&config, "restore_screen = true\nshell = [\"cmd.exe\"]\n").unwrap();
     let t = s.bg(&["--keep", "cmd.exe", "/c", "echo left-on-screen& ping -n 120 127.0.0.1 >nul"]);
     let text = |t: &str| s.out(&["read", t, "--lines", "200"]).1;
     wait_until("output", || text(&t).contains("left-on-screen"));
@@ -1116,7 +1118,7 @@ fn a_lost_kept_terminal_shows_what_its_program_left_above_the_new_shell() {
     let holder = s.json(&["server", "status"])["holder"]["pid"].as_u64().unwrap();
     Command::new("taskkill").args(["/F", "/PID", &holder.to_string()]).output().unwrap();
     wait_until("new shell", || s.json(&["get", &t])["pid"].as_u64().is_some_and(|p| p != old));
-    s.out(&["send", &t, "echo ('after-' + 2)"]);
+    s.out(&["send", &t, "echo after^-2"]);
     wait_until("new shell answers", || text(&t).contains("after-2"));
     let text = text(&t);
     let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle:?} missing: {text:?}"));
