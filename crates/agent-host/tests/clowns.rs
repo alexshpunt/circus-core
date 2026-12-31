@@ -375,5 +375,10 @@ async fn a_new_agent_of_a_clown_gets_the_conversation_and_no_window_shows_it() {
     assert!(!shown, "a window shows the conversation as words of the user");
     let opened = text(home(&ada).join("openings"));
     assert!(!opened.contains(FOLLOWS) && !opened.contains(CLOWN), "{opened}");
+
+    // A window can take the session away from a clown before the new agent has one. Its former chats stay its own.
+    let cleared = circus.change(&changed, json!({ "session": null, "former": [former] })).await;
+    assert_eq!((&cleared["session"], &cleared["former"]), (&Value::Null, &json!([former])));
+    assert!(circus.clowns.homes().unwrap().iter().any(|home| home.chat.session == "old"));
     run.agent.stop().await;
 }
