@@ -90,8 +90,8 @@ const LETTERS: usize = 3;
 /// More letters of a very long word do not make the candidates fewer.
 const MOST_PARTS: usize = 64;
 /// With a larger share of the texts, it is faster to read everything in its order. In a short history nothing is slow.
-const SHARE_OF_CANDIDATES: usize = 8;
-const FEW_CANDIDATES: usize = 1000;
+const SHARE_OF_CANDIDATES: i64 = 8;
+const FEW_CANDIDATES: i64 = 1000;
 /// From this length on, the repeated parts of a text cost more than the look for them.
 const LONG_TEXT: usize = 50_000;
 /// So many of the last parts of a long text are known.
@@ -235,7 +235,7 @@ pub(super) fn prepare(database: &mut Connection) -> Result<()> {
 /// Everything that can have all the words. Nothing if the index does not help with them.
 pub(super) fn candidates(database: &Connection, words: &[String], with_steps: bool) -> Result<Option<Vec<Candidate>>> {
     let Some(parts) = parts_of(words) else { return Ok(None) };
-    let count: usize = database.query_row("SELECT count(*) FROM searchable", [], |row| row.get(0))?;
+    let count: i64 = database.query_row("SELECT count(*) FROM searchable", [], |row| row.get(0))?;
     let most = FEW_CANDIDATES.max(count / SHARE_OF_CANDIDATES);
     // One query, so that no text goes from one part of it to the other meanwhile.
     let mut query = database.prepare_cached(
@@ -250,7 +250,7 @@ pub(super) fn candidates(database: &Connection, words: &[String], with_steps: bo
         Ok(Candidate { agent: row.get(0)?, session: row.get(1)?, key: row.get(2)? })
     })?;
     let candidates = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok((candidates.len() <= most).then_some(candidates))
+    Ok((candidates.len() <= usize::try_from(most)?).then_some(candidates))
 }
 
 /// The query for all three letters that follow each other in the words. Nothing if all words are too short.
