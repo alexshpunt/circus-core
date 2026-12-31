@@ -1,9 +1,10 @@
 //! The records of the memory that help with a message. The message never waits for them: it takes them along if they are
 //! ready in time, for example while it waits behind the work. Else they follow with the result of the next tool, when the
-//! hook of the agent asks for them, see [crate::later]. What comes after the last tool of the turn is dropped.
+//! hook of the agent asks for them, see [crate::later]. What comes after the last tool of the turn is dropped. A process
+//! without the hook gets only what is ready in time, and nothing searches for a message that it has already.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt::Debug,
     mem,
     sync::{Mutex, MutexGuard},
@@ -52,9 +53,13 @@ pub struct Recalled {
     pub entry: Value,
 }
 
-/// The searches of each session, by its ID.
 #[derive(Default)]
-pub struct Searches(Mutex<HashMap<String, Turn>>);
+pub struct Searches {
+    /// By the ID of the session.
+    turns: Mutex<HashMap<String, Turn>>,
+    /// The sessions whose hook asked already. A process can get the hook after its start, such as with a reload of Pi.
+    asked: Mutex<HashSet<String>>,
+}
 
 #[derive(Default)]
 struct Turn {
@@ -76,11 +81,16 @@ struct Search {
 
 impl Searches {
     fn all(&self) -> MutexGuard<'_, HashMap<String, Turn>> {
-        self.0.lock().expect("no code panics while it holds the searches")
+        self.turns.lock().expect("no code panics while it holds the searches")
+    }
+
+    fn asked(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.asked.lock().expect("no code panics while it holds the sessions")
     }
 
     /// The process of the session is gone.
     pub(super) fn forget(&self, session: &str) {
+        self.asked().remove(session);
         if let Some(mut turn) = self.all().remove(session) {
             turn.stop(|_| true);
         }
@@ -145,7 +155,10 @@ impl Connection {
     pub(super) fn prepare_records(&self, message: &Value) {
         let session = message["params"]["sessionId"].as_str().unwrap_or_default();
         match message["method"].as_str() {
-            Some("session/prompt") => self.search(message, false),
+            // A message for an agent at work can wait, so its records can still be in time.
+            Some("session/prompt") if self.gets_later_records(session) || self.is_working(session) => {
+                self.search(message, false);
+            }
             // The outbox drops the messages that wait. Those that the agent has are a matter of [Self::give].
             Some("session/cancel") if message["params"]["_meta"][super::KEEP_WAITING] != true => {
                 if let Some(turn) = self.searches.all().get_mut(session) {
@@ -178,6 +191,7 @@ impl Connection {
 
     fn add_records(&self, session: &str, message: &mut Value) {
         let words = words_of(message);
+        let gets_later = self.gets_later_records(session);
         let mut turns = self.searches.all();
         if let Some(turn) = turns.get_mut(session) {
             let request = &message["id"];
@@ -187,14 +201,29 @@ impl Connection {
                 drop(turns);
                 return self.add_found(session, message, found);
             }
+            if !gets_later {
+                turn.stop(|search| search.request == *request);
+            }
             if let Some(search) = turn.searches.iter_mut().find(|search| search.request == *request) {
                 search.is_given = true;
                 return;
             }
         }
         drop(turns);
+        if !gets_later {
+            return;
+        }
         // The message waited in a former host, or the user changed it.
         self.search(message, true);
+    }
+
+    /// A session without a process gets one for this message, and a new process has the hook.
+    fn gets_later_records(&self, session: &str) -> bool {
+        self.has_record_hook(session) != Some(false) || self.searches.asked().contains(session)
+    }
+
+    fn is_working(&self, session: &str) -> bool {
+        self.searches.all().get(session).is_some_and(|turn| turn.is_working)
     }
 
     fn add_found(&self, session: &str, message: &mut Value, search: Search) {
@@ -219,6 +248,7 @@ impl Connection {
 
     /// The records for the message that the agent works on. Its hook asks after each tool, and only one of them gets them.
     pub fn later_records(&self, session: &str) -> Option<String> {
+        self.searches.asked().insert(session.to_owned());
         let search = self.searches.all().get_mut(session)?.take(|search| search.is_given && search.found.is_some())?;
         let Recalled { text, entry } = search.found?;
         self.show(session, entry);

@@ -89,6 +89,10 @@ struct Core {
 
 impl Core {
     async fn start(name: &'static str) -> Self {
+        Self::start_with(name, true).await
+    }
+
+    async fn start_with(name: &'static str, has_hook: bool) -> Self {
         let hosts = Hosts::new(name, Protocol::PiRpc, "fake-pi.mjs");
         let folder = hosts.folder().join("host");
         let _ = std::fs::remove_dir_all(&folder);
@@ -105,8 +109,9 @@ impl Core {
         let commands = Commands::open_in(folder.join("extensions"), &folder, settings.clone(), reach).unwrap();
         let memory = Memory::new(work.clone());
         let hooks = Arc::new(Hooks::open("hc", &folder.join("host.sock"), &folder).unwrap());
-        let recaller = Arc::new(Recaller::new(Arc::new(commands), memory.clone(), hooks));
-        let agents = vec![hosts.agent().with_recall(recaller.clone())];
+        let recaller = Arc::new(Recaller::new(Arc::new(commands), memory.clone(), hooks.clone()));
+        let agent = hosts.agent().with_recall(recaller.clone());
+        let agents = vec![if has_hook { agent.with_hooks(hooks) } else { agent }];
         let host = Host::new(agents, Extensions::default(), journal.clone(), schema, store.clone(), settings.clone());
         let host = Arc::new(host);
         let clowns = Arc::new(Clowns::new(work.clone(), folder.join("clowns")));
@@ -1012,6 +1017,34 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
     core.stop().await;
     let failed = json!({ "failed": "the agent ended before it could get the records" });
     assert_eq!(core.shows(5).await[4], failed);
+}
+
+#[tokio::test]
+async fn an_agent_without_the_hook_gets_only_records_that_are_ready_in_time() {
+    let core = Core::start_with("memory-recall-no-hook", false).await;
+    core.add("Opening", json!({ "summary": "The shop opens at nine" })).await;
+    core.choose(Some("good")).await;
+
+    // It has the message at once, so nothing goes to a model.
+    core.say("The first shop").await;
+    sleep(MOMENT).await;
+    assert!(!core.asked().contains("The first shop"), "{}", core.asked());
+    assert_eq!(core.recalls(), Vec::<Value>::new());
+
+    // This message waits behind the work.
+    core.work().await;
+    core.prompts(2).await;
+    core.queue("The waiting shop").await;
+    core.searched("The waiting shop").await;
+    let given = core.prompts(3).await;
+    assert!(given[2].contains("The shop opens at nine"), "{given:?}");
+    assert_eq!(core.shows(1).await[0]["isLate"], Value::Null);
+
+    // Its hook asks, for example after a reload of Pi.
+    assert_eq!(core.later().await, None);
+    core.say("The second shop").await;
+    assert!(core.learn("“The second shop”").await.contains("The shop opens at nine"));
+    core.stop().await;
 }
 
 #[tokio::test]
