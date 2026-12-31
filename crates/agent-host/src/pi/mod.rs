@@ -41,7 +41,7 @@ use self::{
 };
 use crate::{
     agents::AgentSpec,
-    clowns,
+    clowns::{self, Opening},
     convert::{
         DELIVERY, LETTER, WITHDRAW, folder_of,
         opening::OpeningLocks,
@@ -52,6 +52,7 @@ use crate::{
     json_line,
     process::Output,
     summaries::SettingsFile,
+    waiting::waiting,
 };
 
 /// How long an answer waits for the limits. A provider has 10 seconds.
@@ -422,6 +423,13 @@ impl Shared {
             open_pi(self.agent.keepers.as_ref(), &self.agent.program(arguments, &folder), &id, self.log.clone())
                 .await?;
         let clown = self.agent.clown_instructions(Some(&id), params).await;
+        if let Some((clowns, text)) = self.agent.clowns.clone().zip(clown.as_deref()) {
+            // Pi takes new instructions each time.
+            let (opening, agent, session) = (Opening::new(params, Some(text)), self.agent.id.clone(), id.clone());
+            if let Err(error) = waiting(move || clowns.opened(&agent, &session, &opening)).await {
+                self.log.note(format!("A clown gets its instructions again: {error:#}"));
+            }
+        }
         let keepers = self.agent.keepers.clone();
         let session = Session::new(
             id.clone(),

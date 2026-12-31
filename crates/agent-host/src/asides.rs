@@ -9,7 +9,7 @@ use crate::convert::meta::{TASK_AGAIN, add_meta};
 
 const CLOSE: &str = "</hc>";
 const PAUSE: &str = "\n\n";
-const ALL: [Aside; 3] = [MEMORY, ROUTINES, TASK];
+const ALL: [Aside; 4] = [MEMORY, ROUTINES, CLOWN, TASK];
 
 pub const MEMORY: Aside = Aside {
     from: "Memory",
@@ -24,6 +24,12 @@ pub const LATER: Aside = Aside {
 pub const ROUTINES: Aside = Aside {
     from: "Routines",
     about: "Your routines had these results since the last message. Your user sees them in this chat already.",
+};
+/// The instructions of a clown whose conversation began with others or without any.
+pub const CLOWN: Aside = Aside {
+    from: "Circus",
+    about: "This is what Circus tells you about yourself now. It replaces each earlier text about it, also another name of \
+         you. This is no new request, so do not answer it.",
 };
 /// The window gets its text in [TASK_AGAIN]. It comes after all others, so that its end is the end of the message.
 pub const TASK: Aside = Aside {
@@ -165,7 +171,7 @@ mod tests {
 
     #[test]
     fn the_window_never_sees_an_aside() {
-        let blocks = sent(&[&MEMORY, &ROUTINES, &TASK]);
+        let blocks = sent(&[&MEMORY, &ROUTINES, &CLOWN, &TASK]);
         let joined: String = blocks.iter().filter_map(|block| block["text"].as_str()).collect();
         assert_eq!(shown(json!(blocks)), json!([text("Hello")]));
         assert_eq!(shown(json!([text(&joined)])), json!([text("Hello")]));
