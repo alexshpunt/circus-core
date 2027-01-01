@@ -424,6 +424,7 @@ async fn change_settings(
     let now = host.settings.get();
     // A window from before this switch does not send it, and must not turn it on again.
     wanted.entry("memory_recall").or_insert(json!(now.memory_recall));
+    wanted.entry("instructions").or_insert_with(|| json!(now.instructions));
     let settings: Settings =
         serde_json::from_value(Value::Object(wanted)).map_err(|error| Failure::refused(error.to_string()))?;
     // A window sends all settings as it read them, and the user can have chosen another model since then.

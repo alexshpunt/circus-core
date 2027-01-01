@@ -26,6 +26,8 @@ const FIRST_EFFORT: &str = "low";
 #[serde(default)]
 pub struct Settings {
     pub summaries: Summaries,
+    /// The user's instructions for all agents on this host.
+    pub instructions: String,
     /// The names of the extensions that the user turned off.
     pub extensions_off: Vec<String>,
     /// In the order of the user.
@@ -51,6 +53,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             summaries: Summaries::default(),
+            instructions: String::new(),
             extensions_off: Vec::new(),
             profiles: Vec::new(),
             provider_limits: true,

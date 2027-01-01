@@ -109,7 +109,8 @@ async fn data_reaches_pi_and_only_the_wanted_entries_come_back_and_stay() {
     run.agent.stop().await;
     let entries = run.agent.page(&session, None).unwrap().entries;
     let kinds: Vec<_> = entries.iter().map(|entry| &entry["customType"]).collect();
-    assert_eq!(kinds, ["test:got", "test:got"], "{entries:#?}");
+    // The common instructions switch, the board switch and the data.
+    assert_eq!(kinds, ["test:got", "test:got", "test:got"], "{entries:#?}");
 }
 
 /// A home with a package of Pi, which the settings of Pi do not name yet, and a host with a Pi that works.
@@ -155,6 +156,30 @@ impl Machine {
     async fn stop(self) {
         ask(self.address, "POST", "/agents/fake/stop", "").await;
     }
+}
+
+#[tokio::test]
+async fn common_instructions_reach_a_working_pi_and_can_be_cleared() {
+    let machine = Machine::start("common-instructions").await;
+    let read = async || {
+        let body = ask(machine.address, "GET", "/settings", "").await;
+        serde_json::from_str::<Value>(&body).unwrap()["settings"]["instructions"].clone()
+    };
+    assert_eq!(read().await, "");
+    let change = async |text: &str| {
+        let settings = json!({ "instructions": text });
+        ask(machine.address, "PUT", "/settings", &settings.to_string()).await;
+        let switch = json!({ "name": "user_instructions", "on": !text.trim().is_empty(), "instructions": text });
+        until("Pi learns the instructions", || machine.pi_knows(&switch)).await;
+    };
+    change("One\n  two").await;
+    // A window from before this setting must not clear it.
+    ask(machine.address, "PUT", "/settings", "{}").await;
+    assert_eq!(read().await, "One\n  two");
+    change("Revised").await;
+    change(" ").await;
+    assert_eq!(Switches::new(machine.extensions.clone(), machine.settings.clone()).instructions(), None);
+    machine.stop().await;
 }
 
 /// The user installs an extension while the host works, and opens Circus again.
@@ -392,12 +417,13 @@ async fn open_code_reads_the_instructions_from_a_file() {
     let folder = Folder::new("instructions-file");
     let agent = AgentSpec { id: "opencode".to_owned(), ..fake_agent(Protocol::AcpV1, "fake-opencode.mjs") };
     let run = Run::start_agent("instructions-file", extended(agent).instructed_in(&folder.0)).await;
+    run.settings.set(Settings { instructions: "Shared".into(), ..run.settings.get() }).unwrap();
     let settings =
         || -> Value { serde_json::from_str(&fs::read_to_string(folder.0.join("settings")).unwrap()).unwrap() };
     let opened = run.request(1, "session/new", json!({ "cwd": folder.0 })).await;
     let file = folder.0.join("opencode-instructions.md");
     assert_eq!(settings()["instructions"], json!([file]));
-    assert_eq!(fs::read_to_string(&file).unwrap(), "Move\nthe cards");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "Shared\n\nMove\nthe cards");
     assert_eq!(instructions(&folder), Value::Null);
 
     // The sessions that run read the file again, so it must not keep what the user turned off.
@@ -415,12 +441,14 @@ async fn an_acp_agent_gets_the_instructions_when_its_process_opens_a_session() {
     let folder = Folder::new("instructions");
     let start = async |number| {
         let name = format!("instructions-{number}");
-        Run::start_agent(&name, extended(hosts.agent())).await
+        let run = Run::start_agent(&name, extended(hosts.agent())).await;
+        run.settings.set(Settings { instructions: "Shared".into(), ..run.settings.get() }).unwrap();
+        run
     };
     let first = start(1).await;
     let cwd = json!({ "cwd": folder.0 });
     let opened = first.request(1, "session/new", cwd.clone()).await;
-    let text = json!([{ "type": "text", "text": "Move\nthe cards" }]);
+    let text = json!([{ "type": "text", "text": "Shared\n\nMove\nthe cards" }]);
     let expected = json!({ "mode": "append", "content": text });
     assert_eq!(instructions(&folder), expected);
 
@@ -440,6 +468,7 @@ async fn an_acp_agent_gets_the_instructions_when_its_process_opens_a_session() {
     assert_eq!(instructions(&folder), expected);
 
     turn(&second, false);
+    second.settings.set(Settings { instructions: String::new(), ..second.settings.get() }).unwrap();
     second.request(3, "session/new", cwd).await;
     assert_eq!(instructions(&folder), Value::Null);
     second.agent.stop().await;
