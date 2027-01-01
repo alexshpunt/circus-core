@@ -437,7 +437,7 @@ impl Shared {
             let opening = Opening::new(params, clown.as_deref());
             let (agent, session) = (self.agent.id.clone(), id.clone());
             if let Err(error) = waiting(move || clowns.opened(&agent, &session, &opening)).await {
-                self.log.note(format!("{id} gets its instructions again, or not its past: {error:#}"));
+                self.log.note(format!("The instructions and the past of {id} are not stored: {error:#}"));
             }
         }
         let keepers = self.agent.keepers.clone();

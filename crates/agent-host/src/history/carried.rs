@@ -53,12 +53,12 @@ struct Stay<'a> {
 }
 
 fn stays(former: &[Former]) -> Vec<Stay<'_>> {
-    let stay = |(number, Former { chat, until }): (usize, &'_ Former)| {
+    let numbered = former.iter().enumerate();
+    let stays = numbered.map(|(number, Former { chat, until })| {
         let earlier = former[..number].iter().filter(|earlier| earlier.chat == *chat);
-        (earlier.filter_map(|earlier| earlier.until).max(), *until)
-    };
-    let times: Vec<_> = former.iter().enumerate().map(stay).collect();
-    former.iter().zip(times).map(|(Former { chat, .. }, (after, until))| Stay { chat, after, until }).collect()
+        Stay { chat, after: earlier.filter_map(|earlier| earlier.until).max(), until: *until }
+    });
+    stays.collect()
 }
 
 impl Stay<'_> {

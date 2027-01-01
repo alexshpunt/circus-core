@@ -70,9 +70,9 @@ pub async fn hand_over(core: Ctx<'_>, p: HandOverParams) -> Result<Public, RpcEr
     let (from, to) = (resolve(core, &p.terminal)?, resolve(core, &p.to)?);
     {
         let mut st = core.lock();
-        if is_below(&st, to, from) {
-            let hint = "name an agent outside the helpers of the first one";
-            return Err(RpcError::new("invalid_params", format!("{} works for {}", p.to, p.terminal), hint));
+        if is_below(&st, to, from) || is_below(&st, from, to) {
+            let hint = "name an agent that is neither a helper nor an owner of the first one";
+            return Err(RpcError::new("invalid_params", format!("{} and {} work together", p.terminal, p.to), hint));
         }
         let (old, new) = (address(from), address(to));
         let mut moved: Vec<u32> = Vec::new();

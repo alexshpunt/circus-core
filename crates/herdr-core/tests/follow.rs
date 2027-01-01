@@ -405,8 +405,10 @@ fn the_next_agent_gets_the_helpers_the_programs_and_the_owner_of_the_first() {
     program("watch", &["--no-notify", "--label", &format!("pi.shell={of_pi}")]);
 
     let hand_over = |from: &str, to: &str| call(&s, "terminal.hand_over", json!({"terminal": from, "to": to}));
-    let circle = hand_over(&first, &helper);
-    assert_eq!(circle["error"]["data"]["kind"], "invalid_params", "{circle}");
+    for to in [&helper, &owner] {
+        let circle = hand_over(&first, to);
+        assert_eq!(circle["error"]["data"]["kind"], "invalid_params", "{circle}");
+    }
     let reply = hand_over(&first, &next);
     assert_eq!(reply["result"]["parent"], owner.as_str(), "{reply}");
     assert!(get(&s, &first)["parent"].is_null());

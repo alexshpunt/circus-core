@@ -21,8 +21,8 @@ pub const UNKNOWN_SIZE: u64 = 128_000;
 /// Codex refuses a message with more than 2^20 characters, and the user wrote a part of it.
 const MAX_CHARS: usize = 900_000;
 
-/// `clown_follows` has the sessions that still need the conversation, of all chats. `context_sizes` has the last size that an agent
-/// told for each model.
+/// `clown_follows` has the sessions that still need the conversation, of all chats. `context_sizes` has the last size
+/// that an agent told for each model.
 pub(super) const TABLE: &str = "CREATE TABLE clown_follows (
         agent TEXT NOT NULL,
         session TEXT NOT NULL,
