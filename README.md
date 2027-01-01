@@ -1,9 +1,19 @@
-# Circus Core (`circus`)
+# Circus Core
 
-Circus Core is the core of Circus, a desktop app for coding agents.
-It is a fork of [Herdr Core](https://github.com/herdrdev/herdr-core) and follows it.
-Most of the code comes from there. The fork keeps the licence, the notices and the names `herdr-core` and `circus` of the program.
-[The fork](docs/FORK.md) lists what it adds.
+Circus Core is the core of Circus, a desktop app for coding agents. Its command is `circus`.
+
+It began as a fork of [Herdr Core](https://github.com/herdrdev/herdr-core) and still takes its updates.
+
+| From Herdr Core | Made for Circus |
+| --- | --- |
+| Terminals that stay alive, and their screens | Chats with Pi, Codex, Claude Code and OpenCode ([agent host](crates/agent-host/README.md)) |
+| Work on other machines | Helpers, tasks, memory and the history of the chats |
+| The protocol between the core and its clients | [Extensions](docs/extensions.md) that add commands |
+| Notes between agents | The manual for agents, and recovery commands for kept terminals |
+
+More than half of the Rust code is from Circus. [The fork](docs/FORK.md) describes each difference.
+The program file is still `herdr-core`, and the variables still begin with `HC_`: running cores and the updates of Herdr Core need these names.
+The licence and the notices of Herdr Core stay in force.
 
 `circus` runs programs and coding agents in terminals that stay alive after you leave.
 Agents can start other agents, send them work, and hear back; you can attach to any terminal and take over.
