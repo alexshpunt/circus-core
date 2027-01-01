@@ -75,7 +75,10 @@ fn answer(login: u64, value: &str) -> Value {
 }
 
 async fn providers(run: &Run, id: u64) -> Value {
-    run.request(id, LIST, json!({})).await["result"]["providers"].clone()
+    run.send(id, LIST, json!({}));
+    let answer = run.answer_to(id).await;
+    assert!(answer["error"].is_null(), "{answer}");
+    answer["result"]["providers"].clone()
 }
 
 #[tokio::test]
@@ -95,7 +98,7 @@ async fn pi_logs_in_with_a_key_and_out_again() {
     run.wait_for(|record| record["message"]["method"] == "auth/status_update").await;
     assert_eq!(providers(&run, 4).await[0]["connection"], json!({ "kind": "key" }));
 
-    assert_eq!(run.request(5, LOGOUT, json!({ "provider": "anthropic" })).await["result"], json!({}));
+    assert_eq!(run.request(5, LOGOUT, json!({ "provider": "anthropic" })).await, json!({}));
     assert!(providers(&run, 6).await[0]["connection"].is_null());
     assert!(!json!(run.records()).to_string().contains("sk-very-secret"));
 }
@@ -112,7 +115,8 @@ async fn pi_logs_in_with_the_browser_after_a_new_login_and_a_cancelled_one() {
     let cancel = json!({ "jsonrpc": "2.0", "method": "$/cancel_request", "params": { "requestId": 2 } });
     run.agent.send(cancel).unwrap();
     assert_eq!(run.answer_to(2).await["error"]["code"], -32800);
-    assert_eq!(run.request(3, ANSWER, answer(2, "late")).await["error"]["code"], -32602);
+    run.send(3, ANSWER, answer(2, "late"));
+    assert_eq!(run.answer_to(3).await["error"]["code"], -32602);
 
     run.send(4, LOGIN, login("anthropic", "browser"));
     let pasted = |record: &Value| record["message"]["params"]["question"]["isPasted"] == true;
@@ -224,7 +228,7 @@ else process.stdin.on('data', data => {{
     assert_eq!(run.answer_to(1).await["result"], json!({}));
     assert_eq!(*service.keys.lock().unwrap(), [json!("sk-very-secret")]);
     assert_eq!(providers(&run, 3).await[0]["connection"], json!({ "kind": "key" }));
-    assert_eq!(run.request(4, LOGOUT, json!({ "provider": "openai" })).await["result"], json!({}));
+    assert_eq!(run.request(4, LOGOUT, json!({ "provider": "openai" })).await, json!({}));
     assert!(service.keys.lock().unwrap().is_empty());
 
     run.send(5, LOGIN, login("openai", "browser"));
