@@ -268,6 +268,31 @@ async fn closed_and_deleted_chats_stay_in_the_history_also_after_a_restart() {
     assert_eq!((&chats[3]["session"], &chats[3]["gone"]), (&json!("payments"), &json!("deleted")));
 }
 
+/// It came out of the private project, so its row stands above the projects.
+#[tokio::test]
+async fn a_private_clown_and_what_is_under_it_stay_closed_to_other_agents() {
+    let core = Core::start("private-clown").await;
+    core.let_read(Reads::All);
+    let step = |session: &str, id: &str| json!({ "id": format!("fake/{session}/{id}") });
+    core.add_chat("aide", "row-secrets", "Aide");
+    core.save("aide", &[message("user_message", "h1", "My code is 5432", "2026-12-16T10:00:00.000Z")]);
+    // The same files as those of the server, which made none.
+    let folder = core.hosts.folder().join("host");
+    let journal = Arc::new(Journal::create(&folder.join("clown-journal")).unwrap());
+    let work = Work::new(folder.join("work.sqlite"), &[CLOWNS, ROUTINES], journal);
+    let clowns = Clowns::new(Arc::new(work), folder.join("clowns"));
+    for (name, session, private) in [("Coco", "secrets", true), ("Bob", "roses", false)] {
+        let wanted = json!({ "name": name, "agent": "fake", "session": session, "private": private });
+        clowns.create(serde_json::from_value(wanted).unwrap()).unwrap();
+    }
+    for row in ["row-secrets", "row-roses"] {
+        core.change(&json!({ "op": "move", "id": row, "parent": null }));
+    }
+    core.post("/history/show", step("roses", "r1")).await.unwrap();
+    core.post("/history/show", step("secrets", "s1")).await.unwrap_err();
+    core.post("/history/show", step("aide", "h1")).await.unwrap_err();
+}
+
 #[tokio::test]
 async fn the_user_limits_what_agents_read_and_a_private_project_stays_closed() {
     let core = Core::start("agent-limits").await;
