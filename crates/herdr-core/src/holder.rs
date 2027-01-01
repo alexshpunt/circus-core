@@ -521,6 +521,45 @@ impl Holder {
     }
 
     /// The exit code comes from here, after the last output has been forwarded.
+    fn reap(&self, id: u32, serial: u64, mut child: Process) {
+        let ended = platform::wait(&mut child, || {
+            if let Some(t) = self.lock().terms.get_mut(&id).filter(|t| t.serial == serial) {
+                t.root_exited = true;
+            }
+        });
+        let (code, signal) = match ended {
+            Ok(ended) => ended,
+            Err(e) => {
+                let _ = writeln!(io::stderr(), "holder: wait {}: {e}", crate::terminals::address(id));
+                return;
+            }
+        };
+        let exit = Exit { code, signal };
+        let exited = Instant::now();
+        let mut st = self.lock();
+        while let Some(t) = st.terms.get(&id).filter(|t| t.serial == serial && !t.reader_done) {
+            // Its output goes first: time a slow core holds the reader back doesn't count.
+            let Some(since) = t.drains_since else {
+                st = self.changed.wait(st).unwrap_or_else(|p| p.into_inner());
+                continue;
+            };
+            let deadline = since.max(exited) + EXIT_DRAIN;
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            st = self.changed.wait_timeout(st, left).unwrap_or_else(|p| p.into_inner()).0;
+        }
+        if let Some(t) = st.terms.get_mut(&id).filter(|t| t.serial == serial) {
+            // A descendant can still hold the PTY after the drain deadline.
+            // Setting exit seals this terminal against any further output.
+            t.exit = Some(exit);
+            t.processes.clear();
+            if let Some(core) = &st.core {
+                core.output.exited(id, proto::json_frame(proto::EXITED, id, &exit));
+            }
+        }
+    }
 
     /// Starts a core when the last one crashed and none came back in time.
     fn supervise(&self) {

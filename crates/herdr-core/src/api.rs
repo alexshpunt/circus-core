@@ -58,7 +58,7 @@ use put::*;
 pub use put::{begin_read, forget_puts};
 mod waiting;
 use run::*;
-pub(crate) use run::{RUN_MARK, child_env, child_env_with_policy, not_stopping, tail, terminal_env, terminal_identity};
+pub(crate) use run::{RUN_MARK, child_env, not_stopping, tail, terminal_env, terminal_identity};
 use terminal_replies::{GetParams, GetResult, LabelResult, terminal_get, terminal_label};
 pub use types::*;
 use waiting::*;

@@ -437,7 +437,7 @@ impl Core {
             // The record's own overrides win over what the launcher sent.
             let mut overrides = t.restart_env.clone();
             overrides.extend(recovery.env.clone());
-            let env = crate::api::child_env_with_policy(base, overrides, t.restart_env_replace);
+            let env = crate::api::child_env(base, overrides, t.restart_env_replace);
             let resume = crate::resume::Resume::new(&self.paths.state);
             let (env, scope) = crate::api::terminal_env(self, id, &cwd, env, resume.as_ref());
             let argv = recovery.command;

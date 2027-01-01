@@ -176,7 +176,7 @@ impl Core {
         if let Some(r) = &recovery {
             overrides.extend(r.env.clone());
         }
-        let env = crate::api::child_env_with_policy(pass.base_env.clone(), overrides, t.restart_env_replace);
+        let env = crate::api::child_env(pass.base_env.clone(), overrides, t.restart_env_replace);
         t.identity = crate::api::terminal_identity(&env);
         let cwd = recovery
             .as_ref()

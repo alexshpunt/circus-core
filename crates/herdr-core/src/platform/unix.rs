@@ -1135,7 +1135,7 @@ mod process_identity_tests {
     #[test]
     fn a_shell_wrapper_and_its_child_share_the_foreground_group() {
         let args = vec!["/bin/sh".to_owned(), "-c".to_owned(), "/bin/sleep 30 & echo $!; wait".to_owned()];
-        let (pty, mut shell, _) = spawn_pty(&args, &Default::default(), "/", 80, 24, false).unwrap();
+        let (pty, mut shell) = spawn_pty(&args, &Default::default(), "/", 80, 24).unwrap();
         let mut output = [0u8; 64];
         let size = pty.reader().unwrap().read(&mut output).unwrap();
         let child_pid: i32 = std::str::from_utf8(&output[..size]).unwrap().trim().parse().unwrap();
@@ -1150,7 +1150,7 @@ mod process_identity_tests {
     #[test]
     fn tracks_a_real_process_lifetime_and_its_foreground_terminal() {
         let args = vec!["/bin/sh".to_owned(), "-c".to_owned(), "exec sleep 30".to_owned()];
-        let (pty, mut child, _) = spawn_pty(&args, &Default::default(), "/", 80, 24, false).unwrap();
+        let (pty, mut child) = spawn_pty(&args, &Default::default(), "/", 80, 24).unwrap();
         let pid = child.id() as i32;
         let identity = ProcessIdentity::open(pid).expect("observe live process");
         let mut outsider = Command::new("sleep").arg("30").spawn().unwrap();

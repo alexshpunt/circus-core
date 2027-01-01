@@ -247,7 +247,7 @@ async fn start<'a>(
     let from_afar = p.caller.as_deref().is_some_and(|c| c.contains('/'));
     let cwd = crate::exec::folder(p.cwd.as_deref(), from_afar);
     let base = crate::platform::program_env().await;
-    let env = child_env_with_policy(base, p.env.clone(), p.env_replace);
+    let env = child_env(base, p.env.clone(), p.env_replace);
     let identity = terminal_identity(&env);
     // Set once, at start: an explicit parent, else the calling terminal.
     let parent = match (&p.parent, &p.caller) {
@@ -421,13 +421,8 @@ pub(crate) fn terminal_identity(env: &BTreeMap<String, String>) -> String {
     .to_string()
 }
 
-/// The core environment with its terminal identity and explicit client overrides.
-pub(crate) fn child_env(base: BTreeMap<String, String>, extra: BTreeMap<String, String>) -> BTreeMap<String, String> {
-    child_env_with_policy(base, extra, false)
-}
-
-/// A replacement environment never draws inherited values or a system locale.
-pub(crate) fn child_env_with_policy(
+/// The core environment with its terminal identity and explicit client overrides. A replacement environment never draws inherited values or a system locale.
+pub(crate) fn child_env(
     base: BTreeMap<String, String>,
     extra: BTreeMap<String, String>,
     replace: bool,
@@ -470,14 +465,14 @@ mod tests {
     fn replacement_environment_excludes_core_variables_but_keeps_requested_ones() {
         let base = [("INHERITED_ONLY".into(), "secret".into()), ("SHARED".into(), "core".into())].into();
         let requested = [("SHARED".into(), "requested".into()), ("REQUEST_ONLY".into(), "value".into())].into();
-        let env = super::child_env_with_policy(base, requested, true);
+        let env = super::child_env(base, requested, true);
         assert!(!env.contains_key("INHERITED_ONLY"));
         assert_eq!(env["SHARED"], "requested");
         assert_eq!(env["REQUEST_ONLY"], "value");
         assert!(env.contains_key("TERM"), "core-managed terminal identity remains");
 
         let base = [("INHERITED_ONLY".into(), "ordinary".into())].into();
-        let env = super::child_env_with_policy(base, Default::default(), false);
+        let env = super::child_env(base, Default::default(), false);
         assert_eq!(env["INHERITED_ONLY"], "ordinary");
     }
     #[test]
@@ -489,7 +484,7 @@ mod tests {
         };
         for (name, requested, expected) in [("herdr", "0.9.3", ghostty_vt::VERSION), ("ghostty", "", "")] {
             let overrides = [(program.into(), name.into()), (version.into(), requested.into())].into();
-            let env = super::child_env(Default::default(), overrides);
+            let env = super::child_env(Default::default(), overrides, false);
             assert_eq!(env["TERM_PROGRAM"], "ghostty");
             assert_eq!(env["TERM_PROGRAM_VERSION"], expected);
         }
@@ -501,7 +496,7 @@ mod tests {
         if cfg!(windows) {
             overrides.insert("osc7577_token".into(), "client".into());
         }
-        let env = super::child_env(Default::default(), overrides);
+        let env = super::child_env(Default::default(), overrides, false);
         assert!(!env.keys().any(|key| key.eq_ignore_ascii_case(crate::resume::TOKEN)));
     }
 
