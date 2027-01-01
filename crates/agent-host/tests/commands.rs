@@ -574,3 +574,19 @@ async fn a_clown_gives_its_file_to_the_host_as_an_icon() {
     let text = home.folder.join("me.txt");
     assert!(!matches!(home.run(&format!("clowns icon {}", text.display())).await, Outcome::Done { .. }));
 }
+
+#[tokio::test]
+async fn an_extension_hears_that_an_agent_rests_and_one_that_fails_does_not_stop_the_others() {
+    let home = Home::new("hears");
+    home.write("broken", "export default (core: any) => core.on('rest', () => { throw new Error('no') });");
+    home.write(
+        "notes",
+        "export default (core: any) => {
+           core.on('rest', ({ byUser, session }: any) => (byUser ? { from: 'Notes', text: session } : undefined));
+         };",
+    );
+    let rest = |by_user| json!({ "agent": "pi", "session": "one", "byUser": by_user });
+    let said = home.commands.ask("on/rest", &rest(true)).await.unwrap();
+    assert_eq!(said, json!([{ "from": "Notes", "text": "one" }]));
+    assert_eq!(home.commands.ask("on/rest", &rest(false)).await.unwrap(), json!([]));
+}

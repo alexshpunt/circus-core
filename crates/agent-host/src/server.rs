@@ -13,6 +13,7 @@ mod helpers;
 pub mod history;
 mod installs;
 pub mod list;
+pub mod listeners;
 pub mod mcp;
 pub mod memory;
 pub mod recall;

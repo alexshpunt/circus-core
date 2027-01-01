@@ -28,6 +28,8 @@ const running = new AsyncLocalStorage();
 const commands = [];
 /** What the host can ask, by the name of the extension and of the question. No command of hc shows it. */
 const answers = new Map();
+/** Who hears what happens in a chat, in the order of the extensions. */
+const listeners = [];
 /** What the host can stop, by the ID of its question. */
 const stops = new Map();
 let extensions = [];
@@ -236,6 +238,7 @@ async function load({ name, main }, reach) {
         ownAgent: ({ terminal }) => ownAgent(program, terminal),
         ownChat: ({ terminal }) => ownChat(reach, terminal),
         answer: (question, run) => answers.set(`${name}/${question}`, run),
+        on: (event, hear) => listeners.push({ extension: name, event, hear }),
         keys: keysOf(name),
         decisions,
         createLineProcess,
@@ -244,6 +247,9 @@ async function load({ name, main }, reach) {
   } catch (error) {
     for (let at = commands.length - 1; at >= 0; at -= 1) {
       if (commands[at].extension === name) commands.splice(at, 1);
+    }
+    for (let at = listeners.length - 1; at >= 0; at -= 1) {
+      if (listeners[at].extension === name) listeners.splice(at, 1);
     }
     console.error(error);
     const isOld = error?.code === "ERR_UNKNOWN_FILE_EXTENSION" && !process.features.typescript;
@@ -266,6 +272,7 @@ async function start({ extensions: wanted, ...reach }) {
 /** A line with a command runs it. One without only asks whether this process still works. */
 async function answer({ id, command: words, argv, context, question, params, stop }) {
   if (stop) return stops.get(id)?.abort();
+  if (question?.startsWith("on/")) return tellListeners(id, question.slice("on/".length), params);
   if (question) return answerHost(id, question, params);
   if (!words) return tell({ answer: { id, done: { text: "", json: null } } });
   const command = commands.find((known) => known.words.join(" ") === words.join(" "));
@@ -274,6 +281,20 @@ async function answer({ id, command: words, argv, context, question, params, sto
       ? { program: readProgram(await command.run(context)) }
       : { done: readResult(await command.run(readArguments(command, argv), context)) },
   );
+}
+
+/** Each listener can answer with what the agent should read. One that fails does not stop the others. */
+async function tellListeners(id, event, params) {
+  const said = [];
+  for (const { extension, hear } of listeners.filter((listener) => listener.event === event)) {
+    try {
+      const answer = await running.run(extension, () => hear(params));
+      if (answer) said.push({ from: answer.from ?? extension, text: answer.text });
+    } catch (error) {
+      console.error(`the extension ${extension} failed at ${event}:`, error);
+    }
+  }
+  tell({ answer: { id, done: { text: "", json: said } } });
 }
 
 async function answerHost(id, question, params) {

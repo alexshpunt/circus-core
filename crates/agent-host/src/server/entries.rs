@@ -18,6 +18,7 @@ use crate::{
     extensions::ENTRIES,
     history::Conversation,
     journal::{Direction, Entry},
+    list::Chat,
     waiting::waiting,
 };
 
@@ -34,6 +35,10 @@ pub struct New {
     #[serde(flatten)]
     to: Wanted,
     data: Value,
+    /// What the agent has to know again after a compaction. The last one of a type counts, and an empty one takes it back.
+    context: Option<String>,
+    /// What the agent gets with its next message. It does not start a turn.
+    note: Option<String>,
 }
 
 pub async fn list(
@@ -49,26 +54,44 @@ pub async fn list(
 /// Tells all windows about the new entry. It has the form of the entries of Pi, so an extension reads both in one way.
 pub async fn add(
     State(host): State<Arc<Host>>,
-    Json(New { to: Wanted { of, kind }, data }): Json<New>,
+    Json(New { to: Wanted { of, kind }, data, context, note }): Json<New>,
 ) -> Result<Json<Value>, Failure> {
-    host.slot(&of.agent)?;
-    let kept = waiting(move || host.keep_entry(of.conversation(), &kind, &data)).await?;
-    kept.map(Json).ok_or_else(|| Failure::refused("The chat is closed"))
+    let listeners = host.slot(&of.agent)?.spec.listeners.clone();
+    let chat = Chat { agent: of.agent.clone(), session: of.session.clone() };
+    let kept = waiting(move || host.keep_entry_with(of.conversation(), &kind, &data, context.as_deref())).await?;
+    let kept = kept.ok_or_else(|| Failure::refused("The chat is closed"))?;
+    if let (Some(listeners), Some(note)) = (listeners, note) {
+        listeners.note(chat, note);
+    }
+    Ok(Json(kept))
 }
 
 impl Host {
     /// Nothing if the chat is closed. Waits for the disk.
     pub(super) fn keep_entry(&self, of: Conversation, kind: &str, data: &Value) -> Result<Option<Value>> {
+        self.keep_entry_with(of, kind, data, None)
+    }
+
+    fn keep_entry_with(
+        &self,
+        of: Conversation,
+        kind: &str,
+        data: &Value,
+        context: Option<&str>,
+    ) -> Result<Option<Value>> {
         if self.store.is_closed(of)? {
             return Ok(None);
         }
-        let entry = json!({
+        let mut entry = json!({
             "type": "custom",
             "customType": kind,
             "id": Uuid::now_v7(),
             "timestamp": format!("{:.3}", Timestamp::now()),
             "data": data,
         });
+        if let Some(context) = context {
+            entry["context"] = context.into();
+        }
         self.store.keep_entries(of, std::slice::from_ref(&entry))?;
         let params = json!({ "sessionId": of.session, "entries": [entry] });
         let message = json!({ "jsonrpc": "2.0", "method": ENTRIES, "params": params });

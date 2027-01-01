@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::{
     clowns::{Clowns, Outfit},
     codemode::{Codemode, Places, Toolset},
-    connection::Recall,
+    connection::{Listeners, Recall},
     context,
     extensions::Extensions,
     keeper::Keepers,
@@ -100,6 +100,8 @@ pub struct AgentSpec {
     /// Finds what the memory has for each message.
     #[serde(skip)]
     pub recall: Option<Arc<dyn Recall>>,
+    /// The extensions that hear of the sessions.
+    pub listeners: Option<Arc<dyn Listeners>>,
     /// Bring the records that come later than their message.
     #[serde(skip)]
     pub hooks: Option<Arc<Hooks>>,
@@ -132,6 +134,7 @@ impl AgentSpec {
             clowns: None,
             routines: None,
             recall: None,
+            listeners: None,
             hooks: None,
             tasks: None,
             codemode: None,
@@ -197,6 +200,10 @@ impl AgentSpec {
 
     pub fn with_recall(self, recall: Arc<dyn Recall>) -> Self {
         Self { recall: Some(recall), ..self }
+    }
+
+    pub fn with_listeners(self, listeners: Arc<dyn Listeners>) -> Self {
+        Self { listeners: Some(listeners), ..self }
     }
 
     pub fn with_hooks(self, hooks: Arc<Hooks>) -> Self {

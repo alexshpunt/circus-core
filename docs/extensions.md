@@ -66,6 +66,21 @@ The name of the folder is the name of the extension. It has only small letters, 
 
 `core.decisions` asks a decision model, which does not chat: it answers each question with the probability of a yes. `await core.decisions.list()` gives the models, `[{ id, name, by, isReady, … }]`, and `await core.decisions.decide(id, { state: { text }, questions: { late: { instructions: "Is the order late?", criteria: { true: "It is late", false: "It is in time" } } } })` gives `{ late: 0.93 }`. All extensions share the keys of these services, and the models of the installed Pi use its login. The state goes to the service of the model, so let your user choose it.
 
+## Hear what happens in a chat
+
+`core.on("rest", hear)` calls `hear` when an agent of any kind comes to the end of its work in a chat of Circus. The host does not call it after a stop of the user or a failure.
+
+```ts
+core.on("rest", async ({ agent, session, byUser }) => {
+  if (byUser) return { from: "Notes", text: "Write down what you learned." };
+});
+```
+
+- `byUser`: a message of the user came since the last rest.
+- An answer `{ from, text }` goes to the agent as a message of `from` and starts its next turn. Without an answer nothing happens.
+- The host drops the answer if another message comes first, or if one waits.
+- An older core has no `core.on`, so check it before the call.
+
 ## Data in a chat
 
 An extension can store data in the history of a chat, such as a vote on a message. It works for all agents, and all windows of Circus get it at once:
@@ -76,6 +91,8 @@ await core.host("POST", "/entries", { ...chat, type: "vote", data: { message: id
 const votes = await core.host("GET", `/entries?${new URLSearchParams({ ...chat, type: "vote" })}`);
 ```
 
+- `context` is a text that the agent gets again after a compaction of its context. The last one of a type counts, and an empty text takes it back.
+- `note` is a text that goes with the next message to the agent, once. It starts no turn.
 - Each entry is `{ type: "custom", customType: "vote", id, timestamp, data }`, and the list has the order in which they came.
 - Nobody can change or delete an entry. To take one back, add another one that says so, and let the last one count.
 - They stay with the history of the chat, also after it is closed. A closed chat takes no new ones.
