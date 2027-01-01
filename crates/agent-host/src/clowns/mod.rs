@@ -35,6 +35,7 @@ pub const CLOWN: &str = "app.circus/clown";
 const PROMPT: &str = include_str!("prompt.md");
 const IN_HOME: &str = include_str!("in-home.md");
 const IN_PROJECT: &str = include_str!("in-project.md");
+const IN_FOLDER: &str = include_str!("in-folder.md");
 /// Names the topic, and the instructions in Pi.
 pub const NAME: &str = "clowns";
 pub const CLOWNS: Topic = Topic {
@@ -136,11 +137,11 @@ pub struct Wanted {
     pub(crate) level: Option<String>,
     pub(crate) icon: Option<String>,
     pub(crate) color: Option<String>,
-    /// Both or none, see [`About::project`] and [`Clown::works_in`].
+    /// A clown in a project needs both, see [`About::project`] and [`Clown::works_in`]. Above the projects, `works_in`
+    /// alone is the folder of a chat that becomes a clown.
     pub(crate) project: Option<String>,
     pub(crate) works_in: Option<String>,
     /// Its chat, if it began before the clown.
-    #[serde(skip)]
     pub(crate) session: Option<String>,
 }
 
@@ -213,7 +214,7 @@ impl Clowns {
     fn make(&self, wanted: Wanted, built_in: Option<&str>) -> Result<Clown> {
         let Wanted { name, task, agent, model, level, icon, color, project, works_in, session } = wanted;
         let name = name_of(&name)?;
-        if project.is_some() != works_in.is_some() {
+        if project.is_some() && works_in.is_none() {
             bail!("A clown in a project needs the project and its folder");
         }
         let works_in = works_in
@@ -239,6 +240,11 @@ impl Clowns {
                 && let Some(clown) = find(change, "built_in = ?", &[built_in])?
             {
                 return Ok(clown);
+            }
+            if let Some(session) = &about.session
+                && of_session(change, &about.agent, session)?.is_some()
+            {
+                bail!("This chat is a clown already");
             }
             let New { id, version } = change.add();
             change.execute(
@@ -274,11 +280,12 @@ impl Clowns {
         self.work.change(&CLOWNS, |change| {
             let version = change.replace("clowns", id, from)?;
             let clown = find(change, "id = ?", &[id])?.context("the clown is gone")?;
+            let is_in_project = clown.about.project.is_some();
             let mut about = serde_json::to_value(clown.about)?;
             about.as_object_mut().expect("it is a struct").extend(changes);
             let mut about: About = serde_json::from_value(about)?;
             about.name = name_of(&about.name)?;
-            if about.project.is_some() != clown.works_in.is_some() {
+            if about.project.is_some() != is_in_project {
                 bail!("A clown stays in a project or above all projects");
             }
             let clown = Clown { version, about, ..clown };
@@ -386,8 +393,11 @@ impl Clown {
     fn instructions(&self) -> String {
         let place = match &self.works_in {
             None => IN_HOME.to_owned(),
-            // The agent reads only the AGENTS.md of the folder in which it works.
-            Some(folder) => IN_PROJECT.replace("{project}", folder).replace("{about}", &self.own_words()),
+            Some(folder) => {
+                let text = if self.about.project.is_some() { IN_PROJECT } else { IN_FOLDER };
+                // The agent reads only the AGENTS.md of the folder in which it works.
+                text.replace("{work}", folder).replace("{about}", &self.own_words())
+            }
         };
         // The words of the clown come last, so that nothing in them is replaced.
         let prompt = PROMPT.trim_end().replace("{name}", &self.about.name);
