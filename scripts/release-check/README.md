@@ -12,7 +12,7 @@ It takes about 15 seconds. The core runs for a user of its own in a new folder i
 | --- | --- |
 | Install | The installer installs the last release from GitHub, and it starts |
 | Work | Pi, Codex, Claude Code and OpenCode each start a turn in a chat |
-| Update | After the update to the candidate, the same terminal and the same agents still run, and the agents go on with their turns |
+| Update | After the update to the candidate, the same terminal and the same agents still run, and the agents go on with their turns. The command is `circus`, and no other one is left |
 | Message | A chat gets a message of `circus send` and answers |
 | Helper | An agent starts another one with `circus agents start`, hears of its end and reads its answer |
 | Files | A window reads a folder, all names in it, and a file |

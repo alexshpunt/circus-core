@@ -127,6 +127,7 @@ function update() {
   stand.hc("update", "--from", candidate, ...force);
   assert.equal(stand.version(), next);
   assert.notEqual(stand.corePid(), core);
+  assert.deepEqual(stand.commands(), ["circus"]);
 }
 
 const buildNumber = (version) => Number(version.match(/-fork\.(\d+)/)[1]);

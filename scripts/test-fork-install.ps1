@@ -83,6 +83,38 @@ try {
     while (-not (Test-Path $probe) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
     if (-not (Test-Path $probe)) { throw 'environment probe did not finish' }
     if ([IO.File]::ReadAllText($probe) -ne '') { throw 'core inherited installer agent environment' }
+
+    # The last release updates to this build. Its terminal goes on, and the command is circus, whatever it was before.
+    & $old server stop | Out-Null
+    if ($LASTEXITCODE) { throw 'isolated core did not stop' }
+    $started = $false
+    $env:HC_INSTALL_DIR = $dir = Join-Path $root 'released'
+    $old = Join-Path $dir 'herdr-core.exe'
+    $env:HC_FORK_RELEASE_BASE = $null
+    & $installer
+    # This installer makes circus.exe. The one of the release made the link with the name that its core had.
+    Remove-Item (Join-Path $dir 'circus.exe')
+    $former = Join-Path $dir 'hc.exe' # fork-rename: keep
+    New-Item -ItemType HardLink -Path $former -Target $old | Out-Null
+    & $old server start | Out-Null
+    if ($LASTEXITCODE) { throw 'released core did not start' }
+    $started = $true
+    $version = & $old --version
+    $terminal = (& $old --json run --bg -- cmd.exe /d /k | ConvertFrom-Json).address
+    if ($LASTEXITCODE -or -not $terminal) { throw 'terminal of the released core did not start' }
+    $env:HC_FORK_RELEASE_BASE = ([Uri]::new($assets)).AbsoluteUri.TrimEnd('/')
+    & $installer
+    if ((Get-FileHash $old).Hash -ne $before) { throw 'the released core did not update' }
+    & $old send $terminal 'echo still-%COMSPEC%' | Out-Null
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while (-not ((& $old read $terminal | Out-String) -match 'still-C:') -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    if (-not ((& $old read $terminal | Out-String) -match 'still-C:')) { throw 'the update stopped the terminal of the released core' }
+    if (Test-Path $former) { throw 'the former command is still there' }
+    $command = Join-Path $dir 'circus.exe'
+    if (-not (Test-Path $command) -or (Get-FileHash $command).Hash -ne $before) { throw 'the update made no circus.exe' }
+    & $command server status | Out-Null
+    if ($LASTEXITCODE) { throw 'circus does not reach the core' }
+    Write-Host "$version updated to $(& $command --version)."
 } finally {
     $env:HC_INSTALL_DIR = $oldInstall
     if ($started) { & $old server stop | Out-Null }
