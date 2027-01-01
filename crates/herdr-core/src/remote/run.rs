@@ -93,9 +93,9 @@ pub(super) async fn forward_once(core: &Core, m: &Machine, method: &str, mut par
         params["die_with_parent"] = json!(params["outlive_parent"] != true);
     }
     let deadline = if method == "terminal.send" { Duration::MAX } else { deadline_for(core, method, &params) };
-    let line = line(core, m).await?;
-    check_compatibility(&line, m, method, &params)?;
-    let grant = RunGrant::start(core, m, method, &params);
+    let (m, line) = route::connected(core, m).await?;
+    check_compatibility(&line, &m, method, &params)?;
+    let grant = RunGrant::start(core, &m, method, &params);
     let result = line.call(&m.name, method, params, deadline).await;
     if let Some(grant) = grant {
         grant.answered(&result);
@@ -139,7 +139,7 @@ fn check_compatibility(line: &Line, m: &Machine, method: &str, params: &Value) -
 
 /// Start and attach on the destination in one call, relaying its viewer from the first byte.
 pub async fn run_attach(core: &Core, conn: &Arc<Conn>, m: &Machine, mut params: Value) -> Result<Value, RpcError> {
-    let line = line(core, m).await?;
+    let (m, line) = route::connected(core, m).await?;
     if !line.features.iter().any(|f| f == "run_attach") {
         return Err(RpcError::new(
             "needs_update",
@@ -147,7 +147,7 @@ pub async fn run_attach(core: &Core, conn: &Arc<Conn>, m: &Machine, mut params: 
             crate::machines::update_hint(&m.name, m.is_network()),
         ));
     }
-    check_compatibility(&line, m, "terminal.run", &params)?;
+    check_compatibility(&line, &m, "terminal.run", &params)?;
     params["die_with_parent"] = json!(params["outlive_parent"] != true);
     if params["attach"].is_object() {
         viewers::negotiate_stream(&line, &mut params["attach"]);
@@ -155,7 +155,7 @@ pub async fn run_attach(core: &Core, conn: &Arc<Conn>, m: &Machine, mut params: 
     let deadline = deadline_for(core, "terminal.run", &params);
     let here = conn.new_channel();
     conn.with(|out| out.open_paused(here));
-    let grant = RunGrant::start(core, m, "terminal.run", &params);
+    let grant = RunGrant::start(core, &m, "terminal.run", &params);
     let result = line
         .call_into(&m.name, "terminal.run", params.clone(), Some(((conn.clone(), here), Vec::new())), deadline)
         .await;

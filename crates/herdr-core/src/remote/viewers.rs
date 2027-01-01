@@ -207,7 +207,7 @@ pub(super) fn negotiate_size(line: &Line, params: &mut Value) {
 /// Opens a viewer here on a terminal there: the stream channel there is
 /// relayed to a new channel on this connection, both ways.
 pub async fn attach(core: &Core, conn: &Arc<Conn>, m: &Machine, mut params: Value) -> Result<Value, RpcError> {
-    let line = line(core, m).await?;
+    let (m, line) = route::connected(core, m).await?;
     negotiate_stream(&line, &mut params);
     let here = conn.new_channel();
     conn.with(|out| out.open_paused(here));
@@ -260,11 +260,11 @@ pub async fn attach(core: &Core, conn: &Arc<Conn>, m: &Machine, mut params: Valu
 /// Starts an exec stream on a machine: its channel there is relayed to a new one on this
 /// connection, both ways (data, credit, close).
 pub async fn exec_stream(core: &Arc<Core>, conn: &Arc<Conn>, m: &Machine, params: Value) -> Result<Value, RpcError> {
-    let line = line(core, m).await?;
+    let (m, line) = route::connected(core, m).await?;
     if !line.features.iter().any(|f| f == "exec_stream") || std::env::var_os("HC_EXEC_STREAM_VIA_TRANSPORT").is_some() {
         // Its core is older: run the program through the way in there instead.
         let p = serde_json::from_value(params).map_err(|e| RpcError::invalid_params(e.to_string()))?;
-        let r = crate::exec_stream::through_transport(core, conn, m, p).await?;
+        let r = crate::exec_stream::through_transport(core, conn, &m, p).await?;
         return Ok(json!({"channel": r.channel}));
     }
     let here = conn.new_channel();

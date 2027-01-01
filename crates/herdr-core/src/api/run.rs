@@ -328,6 +328,7 @@ async fn start<'a>(
         let (channel, resize_notifications) = if let Some((conn, req)) = attach.as_ref() {
             let resize = req.observe && req.resize_notifications;
             let request = crate::viewers::AttachRequest {
+                caller: p.caller.as_deref().and_then(crate::terminals::parse_id),
                 observe: req.observe,
                 observer_input: req.observer_input,
                 input_notifications: req.input_notifications,
