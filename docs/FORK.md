@@ -25,7 +25,7 @@ The program file `herdr-core`, the variables `HC_*`, the crates, the protocol an
 
 - A core that starts gives its installed command the new name ([former_command.rs](../crates/herdr-core/src/former_command.rs)). An older core cannot do this in its update, because it knows only the former name.
 - `herdr-core --version` answers with the former name, because older cores install only a program that does. `circus --version` answers `circus`.
-- [fork-rename.py](../scripts/fork-rename.py) renames the command in the files of the repository. CI runs it with `--check`. A line that needs the former name has the words "fork-rename: keep".
+- [fork-rename.py](../scripts/fork-rename.py) renames the command in the files of the repository. CI runs it in its check mode. A line that needs the former name has the words "fork-rename: keep".
 
 ## Agent host
 

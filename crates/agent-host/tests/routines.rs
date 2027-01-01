@@ -638,7 +638,6 @@ async fn an_agent_makes_a_clown_that_works_in_its_project_as_each_other_agent_th
 
     let path = format!("/clowns/{}", bob["id"].as_str().unwrap());
     let change = |project: Value| json!({ "version": bob["version"], "changes": { "project": project } });
-    assert_ne!(circus.status("PATCH", &path, change(Value::Null)).await, "200", "it has no work above the projects");
     let moved = circus.ask("PATCH", &path, change(json!("other"))).await;
     assert_eq!((&moved["project"], &moved["works_in"]), (&json!("other"), &json!(shop)));
     assert_eq!(view().project_of(&chat(&bob["session"])), Some(("other", "Other")));

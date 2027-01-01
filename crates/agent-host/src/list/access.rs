@@ -32,6 +32,12 @@ const PLACES: &str = "
 
 /// The project of all clowns that are in no other one. It has no row in the list, and an older host shows it to no agent.
 pub const CLOWNS: &str = "clowns";
+const PRIVATE_CLOWN: &str = "private-clown:";
+
+/// The private place of the clown with this ID, above its chat. It is in [CLOWNS], and only what is in it can read it.
+pub fn private_clown(id: &str) -> String {
+    format!("{PRIVATE_CLOWN}{id}")
+}
 
 /// A chat of this computer.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -44,7 +50,7 @@ pub struct Chat {
 #[derive(Clone, Debug)]
 pub struct ClownChat {
     pub chat: Chat,
-    /// The row of the project of the clown, or [CLOWNS].
+    /// The row of the project of the clown, [CLOWNS], or [private_clown] of a clown that keeps its chat closed.
     pub project: String,
     /// For a former chat of the clown, its present one.
     pub present: Option<Chat>,
@@ -195,6 +201,22 @@ impl View {
         for ClownChat { chat, project, present } in homes {
             if let Some(present) = present {
                 self.present.insert(chat.clone(), present);
+            }
+            if project.starts_with(PRIVATE_CLOWN) {
+                // A private place of its own, above its chat and so above its helpers too.
+                let closed = Place {
+                    parent: Some(CLOWNS.to_owned()),
+                    is_private: Some(true),
+                    is_there: false,
+                    is_project: false,
+                    name: None,
+                    recall: None,
+                };
+                self.places.insert(project.clone(), closed);
+                let row = self.chats.get(&chat.identity()).and_then(|row| self.places.get_mut(row));
+                if let Some(row) = row {
+                    row.parent = Some(project.clone());
+                }
             }
             self.homes.insert(chat, project);
         }

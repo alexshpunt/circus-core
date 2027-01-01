@@ -71,11 +71,12 @@ pub const CLOWNS: Topic = Topic {
     ",
         "ALTER TABLE clowns ADD COLUMN former TEXT NOT NULL DEFAULT '[]';",
         follows::TABLE,
+        "ALTER TABLE clowns ADD COLUMN private INTEGER NOT NULL DEFAULT 0;",
     ],
 };
 const COLUMNS: &str =
     "id, version, name, folder, built_in, agent, session, model, level, icon, color, chosen, archived,
-    project, works_in, former";
+    project, works_in, former, private";
 /// Every window loads the icon with the list of chats.
 const MAX_ICON_BYTES: usize = 128 * 1024;
 const MAX_FOLDER_CHARS: usize = 60;
@@ -124,6 +125,9 @@ pub struct About {
     /// The chats that the clown had with its former agents, the oldest first. It reads them as its present one.
     #[serde(default)]
     pub former: Vec<Chat>,
+    /// It came out of a private project: above the projects, its chat and the chats under it stay closed to other agents.
+    #[serde(default)]
+    pub private: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -143,6 +147,9 @@ pub struct Wanted {
     pub(crate) works_in: Option<String>,
     /// Its chat, if it began before the clown.
     pub(crate) session: Option<String>,
+    /// See [`About::private`].
+    #[serde(default)]
+    pub(crate) private: bool,
 }
 
 impl Clowns {
@@ -178,21 +185,27 @@ impl Clowns {
     pub fn homes(&self) -> Result<Vec<ClownChat>> {
         self.work.read(|database| {
             let mut find = database.prepare_cached(
-                "SELECT agent, session, project, NULL, NULL FROM clowns WHERE session IS NOT NULL
+                "SELECT agent, session, project, NULL, NULL, private, id FROM clowns WHERE session IS NOT NULL
                  UNION ALL
-                 SELECT former.value ->> 'agent', former.value ->> 'session', project, clowns.agent, clowns.session
+                 SELECT former.value ->> 'agent', former.value ->> 'session', project, clowns.agent, clowns.session,
+                     private, clowns.id
                  FROM clowns, json_each(clowns.former) AS former
                  UNION ALL
-                 SELECT runs.agent, runs.session, project, NULL, NULL FROM runs JOIN routines ON routines.id = runs.routine
+                 SELECT runs.agent, runs.session, project, NULL, NULL, private, clowns.id FROM runs
+                 JOIN routines ON routines.id = runs.routine
                  JOIN clowns ON clowns.id = routines.clown WHERE runs.session IS NOT NULL",
             )?;
             let homes = find.query_map([], |row| {
                 let project: Option<String> = row.get(2)?;
                 let chat = Chat { agent: row.get(0)?, session: row.get(1)? };
-                let present: Option<(String, Option<String>)> =
-                    row.get::<_, Option<String>>(3)?.map(|agent| Ok::<_, rusqlite::Error>((agent, row.get(4)?))).transpose()?;
+                let present: Option<(String, Option<String>)> = row
+                    .get::<_, Option<String>>(3)?
+                    .map(|agent| Ok::<_, rusqlite::Error>((agent, row.get(4)?)))
+                    .transpose()?;
                 let present = present.and_then(|(agent, session)| Some(Chat { agent, session: session? }));
-                Ok(ClownChat { chat, project: project.unwrap_or_else(|| list::CLOWNS.to_owned()), present })
+                let (private, id): (bool, String) = (row.get(5)?, row.get(6)?);
+                let above = || if private { list::private_clown(&id) } else { list::CLOWNS.to_owned() };
+                Ok(ClownChat { chat, project: project.unwrap_or_else(above), present })
             })?;
             Ok(homes.collect::<rusqlite::Result<_>>()?)
         })
@@ -212,7 +225,7 @@ impl Clowns {
     }
 
     fn make(&self, wanted: Wanted, built_in: Option<&str>) -> Result<Clown> {
-        let Wanted { name, task, agent, model, level, icon, color, project, works_in, session } = wanted;
+        let Wanted { name, task, agent, model, level, icon, color, project, works_in, session, private } = wanted;
         let name = name_of(&name)?;
         if project.is_some() && works_in.is_none() {
             bail!("A clown in a project needs the project and its folder");
@@ -233,6 +246,7 @@ impl Clowns {
             archived: false,
             project,
             former: Vec::new(),
+            private,
         };
         let created = self.work.change(&CLOWNS, |change| {
             // Another window can be faster.
@@ -249,7 +263,7 @@ impl Clowns {
             let New { id, version } = change.add();
             change.execute(
                 "INSERT INTO clowns (id, version, name, folder, built_in, agent, model, level, icon, color, session, project,
-                 works_in) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 works_in, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 params![
                     id,
                     version,
@@ -263,7 +277,8 @@ impl Clowns {
                     about.color,
                     about.session,
                     about.project,
-                    works_in
+                    works_in,
+                    about.private
                 ],
             )?;
             Ok(Clown { id, version, folder: path.clone(), works_in, built_in: built_in.map(str::to_owned), about })
@@ -285,8 +300,8 @@ impl Clowns {
             about.as_object_mut().expect("it is a struct").extend(changes);
             let mut about: About = serde_json::from_value(about)?;
             about.name = name_of(&about.name)?;
-            if about.project.is_some() != is_in_project {
-                bail!("A clown stays in a project or above all projects");
+            if about.project.is_some() && !is_in_project {
+                bail!("A clown above all projects stays there");
             }
             let clown = Clown { version, about, ..clown };
             save(change, &clown)?;
@@ -468,6 +483,7 @@ fn read(row: &Row) -> rusqlite::Result<Clown> {
             project: row.get("project")?,
             former: serde_json::from_str(&row.get::<_, String>("former")?)
                 .map_err(|error| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(error)))?,
+            private: row.get("private")?,
         },
     })
 }
@@ -492,12 +508,14 @@ fn working_in(database: &Connection, agent: &str, session: &str) -> Result<Optio
 }
 
 fn save(database: &Connection, Clown { id, version, about, .. }: &Clown) -> Result<()> {
-    let About { name, agent, session, model, level, icon, color, chosen, archived, project, former } = about;
+    let About { name, agent, session, model, level, icon, color, chosen, archived, project, former, private } = about;
     let former = serde_json::to_string(former)?;
     database.execute(
         "UPDATE clowns SET version = ?, name = ?, agent = ?, session = ?, model = ?, level = ?, icon = ?, color = ?,
-         chosen = ?, archived = ?, project = ?, former = ? WHERE id = ?",
-        params![version, name, agent, session, model, level, icon, color, chosen, archived, project, former, id],
+         chosen = ?, archived = ?, project = ?, former = ?, private = ? WHERE id = ?",
+        params![
+            version, name, agent, session, model, level, icon, color, chosen, archived, project, former, private, id
+        ],
     )?;
     Ok(())
 }
