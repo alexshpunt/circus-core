@@ -279,24 +279,21 @@ export default function tasks(core: Core) {
     options: {},
     run: async (args, context) => changed(await ask<Full>(context, "/tasks/note", args), "Noted in"),
   });
-  core.addCommand<{ number: string }>("tasks take <number>", {
-    description: "Begin to work on a task. Your chat has one task at most, and a task has one chat at most",
-    options: {},
-    async run({ number }, context) {
-      const task = await ask<Full>(context, "/tasks/take", { number });
-      return { text: describe(task, false), json: withLog(task, false) };
-    },
-  });
   core.addCommand("tasks leave", {
     description: "Let your task go, unfinished. Its State and steps stay for the next agent",
     options: {},
     run: async (_, context) => changed(await ask<Full>(context, "/tasks/leave"), "You left"),
   });
   core.addCommand<{ number?: string; verification?: string }>("tasks done [number]", {
-    description: "Finish your task. It needs a Verification",
+    description: "Finish your task, named by its number. It needs a Verification. `circus work done` does it without the number and also tells your user",
     options: { verification: { value: "TEXT", description: "How you checked the result. It replaces the old one" } },
-    run: async ({ number, verification }, context) =>
-      changed(await ask<Full>(context, "/tasks/end", { as: "done", number, verification }), "Finished"),
+    async run({ number, verification }, context) {
+      if (!number) {
+        const hint = "use `circus work done --verification TEXT`";
+        throw Object.assign(new Error("`circus tasks done` without a number is gone"), { kind: "usage", hint });
+      }
+      return changed(await ask<Full>(context, "/tasks/end", { as: "done", number, verification }), "Finished");
+    },
   });
   core.addCommand<{ reason: string }>("tasks cancel <reason>", {
     description: "End your task without a result",
@@ -539,7 +536,7 @@ function noteOf({ task, is_helper, former }: Own): string {
   if (is_helper) return "The agent that you work for has no task";
   if (!former) return "You have no task. `circus tasks ls` lists the open ones";
   if (!former.chat && (former.status === "next" || former.status === "backlog")) {
-    return `You had ${former.number} ${former.title}, and it is free now. To go on with it, run \`circus tasks take ${former.number}\``;
+    return `You had ${former.number} ${former.title}, and it is free now. To go on with it, run \`circus work --task ${former.number}\``;
   }
   const now = former.chat ? `“${former.chat.name}” works on it now` : `it is ${former.status} now`;
   return `You had ${former.number} ${former.title}, and ${now}. Do not go on with it`;

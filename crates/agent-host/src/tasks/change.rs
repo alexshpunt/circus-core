@@ -180,7 +180,7 @@ impl Tasks {
                     }
                     let find = "SELECT trim(verification) = '' FROM tasks WHERE id = ?";
                     if change.query_row(find, [&id], |row| row.get(0))? {
-                        let way = "Write how you checked the work: `circus tasks done --verification TEXT`";
+                        let way = "Write how you checked the work: `circus work done --verification TEXT`";
                         return Err(Refused::wrong(format!("The Verification of {number} is empty. {way}")));
                     }
                     (Status::Done, "Finished the task".to_owned())
@@ -338,10 +338,10 @@ fn change_status(change: &Change, reader: &Reader, task: &Head, status: Option<S
     let Some(status) = status.filter(|status| *status != task.status) else { return Ok(None) };
     let number = &task.number;
     match status {
-        Status::Working => return Err(Refused::wrong(format!("Take it with `circus tasks take {number}`"))),
+        Status::Working => return Err(Refused::wrong(format!("Take it with `circus work --task {number}`"))),
         Status::Done | Status::Canceled => {
             let way = format!(
-                "Take it with `circus tasks take {number}`, then use `circus tasks done` or `circus tasks cancel`"
+                "Take it with `circus work --task {number}`, then use `circus work done` or `circus tasks cancel`"
             );
             return Err(Refused::wrong(format!("Only the agent of a task ends it. {way}")));
         }

@@ -162,6 +162,33 @@ async fn help_shows_one_command_or_all_that_begin_with_the_words() {
 }
 
 #[tokio::test]
+async fn a_replaced_command_names_the_new_one() {
+    let home = Home::new("replaced");
+    for (old, new) in [
+        ("agents done", "circus work done"),
+        ("agents rename Login", "circus work TITLE"),
+        ("tasks take CIR-1", "circus work --task NUMBER"),
+        ("tasks done --verification Seen", "circus work done --verification TEXT"),
+    ] {
+        let Outcome::Failed { kind, hint, .. } = home.run(old).await else { panic!("{old} works") };
+        assert_eq!(kind, "usage", "{old}");
+        assert!(hint.contains(new), "{old}: {hint}");
+    }
+}
+
+#[tokio::test]
+async fn an_extension_runs_the_command_of_another_one() {
+    let home = Home::new("run");
+    home.write("board", BOARD);
+    home.add("twice", "return core.run(['board', 'add', 'Milk', '--urgent'], context);");
+    home.add("nobody", "return core.run(['card'], context);");
+    let Outcome::Done { text, json } = home.run("twice").await else { panic!("the command failed") };
+    assert_eq!((text.as_str(), &json["args"]["urgent"]), ("Added Milk", &json!(true)));
+    assert_eq!(json["context"]["folder"], json!(home.folder));
+    assert_eq!(home.failure("nobody").await.0, "not_found");
+}
+
+#[tokio::test]
 async fn a_change_works_in_the_next_call_while_the_old_code_finishes() {
     let home = Home::new("change");
     let old = "
