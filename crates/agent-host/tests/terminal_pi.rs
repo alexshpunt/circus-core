@@ -176,7 +176,7 @@ async fn message_without_a_host_waits_for_the_next_one() {
 
     hosts.type_keys(GO);
     until("the message is in a file", || hosts.files() == 4).await;
-    until("nobody works on the message", || hosts.states().last().unwrap() == "idle").await;
+    until("nobody works on the message", || hosts.states().last().is_some_and(|state| state == "idle")).await;
 
     let mut door = Door::open(hosts.folder()).unwrap();
     let knock = timeout(PATIENCE, door.next()).await.unwrap();
@@ -231,7 +231,7 @@ async fn message_calls_a_host_that_did_not_open_the_session() {
     let knock = timeout(PATIENCE, door.next()).await.unwrap();
     assert_eq!(knock.session, session);
     // `circus send --wait` must not take the old state for the end of the turn.
-    until("the message is on its way", || hosts.states().last().unwrap() == "working").await;
+    until("the message is on its way", || hosts.states().last().is_some_and(|state| state == "working")).await;
 }
 
 #[tokio::test]
@@ -279,13 +279,13 @@ async fn escape_stops_the_turn_and_keeps_the_agent() {
     let session = open(&run).await;
     hosts.type_keys(ESCAPE);
     hosts.type_keys(GO);
-    until("Pi asks", || hosts.states().last().unwrap() == "blocked").await;
+    until("Pi asks", || hosts.states().last().is_some_and(|state| state == "blocked")).await;
     assert!(commands(&run, "abort").is_empty(), "nothing to stop yet");
 
     hosts.type_keys(ESCAPE);
     let stopped = run.wait_until_idle().await;
     assert_eq!(stopped["stopReason"], "cancelled");
-    until("the core knows the end", || hosts.states().last().unwrap() == "idle").await;
+    until("the core knows the end", || hosts.states().last().is_some_and(|state| state == "idle")).await;
 
     // The next message works.
     hosts.type_keys(GO);

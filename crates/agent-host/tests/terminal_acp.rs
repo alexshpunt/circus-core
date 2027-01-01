@@ -94,7 +94,7 @@ async fn escape_stops_the_turn_and_keeps_the_agent() {
     hosts.type_keys(ESCAPE);
     let stopped = run.wait_until_idle().await;
     assert_eq!(stopped["stopReason"], "cancelled");
-    until("the core knows the end", || hosts.states().last().unwrap() == "idle").await;
+    until("the core knows the end", || hosts.states().last().is_some_and(|state| state == "idle")).await;
     hosts.type_keys(&typed("finish"));
     run.wait_for(|_| messages(&run, "finish") == 1).await;
     close(&run, &session).await;
