@@ -128,13 +128,15 @@ pub fn settle() {
     // The command works at the former place too, so the user needs no message.
     let problem = root.join("move-problem.txt");
     let _ = match move_all(&homes) {
-        Ok(()) => fs::remove_file(problem),
+        Ok(true) => fs::remove_file(problem),
+        Ok(false) => Ok(()),
         Err(error) => fs::write(problem, error.to_string()),
     };
 }
 
-/// The program goes last, so a move that was cut short goes on at the next command.
-fn move_all(homes: &Homes) -> io::Result<()> {
+/// The program goes last, so a move that was cut short goes on at the next command. The config goes first, because only
+/// the sessions at the former place tell that it is ours. Returns false if something of Circus Core runs.
+fn move_all(homes: &Homes) -> io::Result<bool> {
     let program = former_program();
     let sessions = homes.sessions_to_move(program.is_some());
     let mut locks = Vec::new();
@@ -142,7 +144,7 @@ fn move_all(homes: &Homes) -> io::Result<()> {
     for (name, session) in sessions.iter().map(|session| (FORMER, session)).chain(here.iter().map(|s| (OWN, s))) {
         match lock_idle(&homes.session(name, session), name, session)? {
             Some(lock) => locks.extend(lock),
-            None => return Ok(()),
+            None => return Ok(false),
         }
     }
     // Windows renames no folder with an open file in it.
@@ -161,7 +163,7 @@ fn move_all(homes: &Homes) -> io::Result<()> {
     for session in homes.sessions_moved() {
         leave_links(&homes.session(FORMER, &session), &homes.session(OWN, &session))?;
     }
-    let Some((former, own)) = program else { return Ok(()) };
+    let Some((former, own)) = program else { return Ok(true) };
     let keepers = folders_in(&homes.state.join(OWN));
     let keepers = keepers.iter().map(|session| homes.session(OWN, session).join("agents/sessions"));
     for folder in keepers.filter(|folder| folder.is_dir()) {
@@ -172,7 +174,8 @@ fn move_all(homes: &Homes) -> io::Result<()> {
             agent_host::platform::point_to_program(&own, &link)?;
         }
     }
-    platform::move_program(&former, &own)
+    platform::move_program(&former, &own)?;
+    Ok(true)
 }
 
 /// An empty file in a session that came from the former folder and has no links there yet.
@@ -396,10 +399,28 @@ mod tests {
         fs::create_dir_all(former.join("agents")).unwrap();
         let lock = File::create(former.join("core.lock")).unwrap();
         assert!(platform::try_lock(&lock));
-        move_all(&homes).unwrap();
+        assert!(!move_all(&homes).unwrap());
         assert!(former.join("agents").is_dir() && !homes.session(OWN, &folder.session()).exists());
         drop(lock);
-        move_all(&homes).unwrap();
+        assert!(move_all(&homes).unwrap());
         assert!(homes.session(OWN, &folder.session()).exists());
+    }
+
+    /// Such as the server of `circus desktop`, which lives on for 30 minutes.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_in_use_moves_later() {
+        let folder = Folder::new();
+        let homes = folder.homes();
+        let (former, own) = (homes.session(FORMER, &folder.session()), homes.session(OWN, &folder.session()));
+        fs::create_dir_all(former.join("agents")).unwrap();
+        fs::create_dir_all(homes.config.join(FORMER)).unwrap();
+        let in_use = File::create(former.join("agents/program")).unwrap();
+        move_all(&homes).unwrap_err();
+        assert_eq!(homes.name_with(&folder.session(), false), FORMER);
+        assert!(homes.config_folder().ends_with(OWN));
+        drop(in_use);
+        assert!(move_all(&homes).unwrap());
+        assert!(own.join("agents/program").exists() && former.join("agents/program").exists());
     }
 }
