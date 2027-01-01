@@ -156,7 +156,7 @@ impl Connection {
                 Peer::Pi(PiAgent::new(&agent, log.clone(), sender, settings))
             }
         };
-        let providers = Providers::of(&agent, weak_sender.clone());
+        let providers = Providers::of(&agent, weak_sender.clone(), settings.clone());
         let outbox = Outbox::new(saved);
         // The former host got these requests, and this one answers them.
         let kept = outbox.requests().map(|id| (id.to_string(), "session/prompt".to_owned()));

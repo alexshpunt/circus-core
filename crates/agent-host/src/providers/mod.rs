@@ -4,8 +4,12 @@
 //! `_app.circus/providers/login` works as long as the login does. Its questions come as notifications
 //! `_app.circus/providers/question`, and the answers go to `_app.circus/providers/answer`. One login runs at a time:
 //! a new one ends the one before.
+//!
+//! OpenCode tells no limits, so `quota/status` also ends here for it: a script asks its providers with its logins, as
+//! the bridge of Pi does.
 
 use std::{
+    path::PathBuf,
     process::Stdio,
     sync::{Arc, Mutex, MutexGuard},
     time::Duration,
@@ -25,6 +29,7 @@ use crate::{
     convert::sink::{Failure, Outcome, Sink, Told},
     platform,
     process::agent_environment,
+    summaries::SettingsFile,
 };
 
 /// In the capabilities of an agent: it has providers.
@@ -38,6 +43,14 @@ const QUESTION: &str = "_app.circus/providers/question";
 const HELPER: &str = include_str!("helper.mjs");
 const PI: &str = concat!(include_str!("../pi/find-pi.mjs"), include_str!("pi.mjs"));
 const OPENCODE: &str = include_str!("opencode.mjs");
+const OPENCODE_LIMITS: &str = concat!(
+    include_str!("../extensions/circus-limits.js"),
+    include_str!("opencode-limits.mjs"),
+    "const { homedir } = await import('node:os');\n\
+     const data = process.env.XDG_DATA_HOME || join(homedir(), '.local/share');\n\
+     const database = join(data, 'opencode', 'opencode.db');\n\
+     console.log(JSON.stringify(await openCodeLimits({ createLimits, folder: process.argv[1], database })));\n"
+);
 /// A list or a logout that takes longer hangs. A login takes as long as the user does.
 const HELPER_LIMIT: Duration = Duration::from_secs(60);
 /// A cancelled helper has this long to end the login at the agent.
@@ -62,18 +75,26 @@ pub struct Providers {
     /// Weak, because the connection ends when the agent lets go of it.
     told: mpsc::WeakUnboundedSender<Told>,
     running: Mutex<Option<Running>>,
+    /// See [`AgentSpec::limits`].
+    limits: Option<PathBuf>,
+    settings: Arc<SettingsFile>,
 }
 
 impl Providers {
     /// `None` for an agent with one login of its own.
-    pub fn of(agent: &AgentSpec, told: mpsc::WeakUnboundedSender<Told>) -> Option<Arc<Self>> {
+    pub fn of(
+        agent: &AgentSpec,
+        told: mpsc::WeakUnboundedSender<Told>,
+        settings: Arc<SettingsFile>,
+    ) -> Option<Arc<Self>> {
         let kind = match (agent.protocol, agent.id.as_str()) {
             (Protocol::PiRpc, _) => Kind::Pi,
             (_, "opencode") => Kind::OpenCode,
             _ => return None,
         };
         let program = agent.command.first()?.clone();
-        Some(Arc::new(Self { kind, program, told, running: Mutex::default() }))
+        let limits = agent.limits.clone();
+        Some(Arc::new(Self { kind, program, told, running: Mutex::default(), limits, settings }))
     }
 
     /// Takes a message of the interface that is for the providers, and answers it later. `cause` is the journal line
@@ -89,6 +110,7 @@ impl Providers {
                 None => self.refuse(&id, "The provider is missing"),
             },
             ANSWER => self.answer(id, params, cause),
+            "quota/status" if self.limits.is_some() => self.tell_limits(id, cause),
             "$/cancel_request" => {
                 let running = self.running().take_if(|running| running.request == params["requestId"]);
                 return running.is_some_and(|running| running.cancel.send(()).is_ok());
@@ -103,6 +125,34 @@ impl Providers {
         if let Some(running) = self.running().take() {
             let _ = running.cancel.send(());
         }
+    }
+
+    /// Asks the providers of OpenCode, if the user wants it, and tells all chats what they answered.
+    fn tell_limits(self: &Arc<Self>, request: Value, cause: Option<usize>) {
+        let providers = self.clone();
+        tokio::spawn(async move {
+            let told = match providers.ask_limits().await {
+                Ok(told) => told,
+                Err(error) => return providers.reply(&request, Err(Failure::internal(format!("{error:#}")))),
+            };
+            let news = json!({ "jsonrpc": "2.0", "method": "quota/status_update", "params": told });
+            providers.reply(&request, Ok(Outcome { result: told, cause }));
+            providers.send(news, cause);
+        });
+    }
+
+    async fn ask_limits(&self) -> Result<Value> {
+        let Some(folder) = self.limits.as_ref().filter(|_| self.settings.get().provider_limits) else {
+            return Ok(json!({ "pools": [] }));
+        };
+        let mut command = platform::command("node");
+        command.env_clear().envs(agent_environment()).env("NODE_USE_ENV_PROXY", "1");
+        command.args(["--input-type=module", "--eval", OPENCODE_LIMITS, "--"]).arg(folder).kill_on_drop(true);
+        let output = timeout(HELPER_LIMIT, command.output()).await.context("the providers did not answer in time")?;
+        let output = output.context("run Node.js, which the limits need")?;
+        // The error output can name a login, so nobody gets it.
+        ensure!(output.status.success(), "the question for the limits failed");
+        serde_json::from_slice(&output.stdout).context("read the limits")
     }
 
     fn spawn(self: &Arc<Self>, request: Value, cause: Option<usize>, arguments: Vec<String>) {

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import bridge from "../src/extensions/bridge.js";
 import { createLimits } from "../src/extensions/circus-limits.js";
+import { openCodeLimits } from "../src/providers/opencode-limits.mjs";
 
 const MINUTE = 60_000, NOW = Date.parse("2026-01-07T15:00:00Z");
 const RESET = "2026-01-07T18:40:00.000Z", EPOCH = Date.parse(RESET) / 1000;
@@ -182,4 +183,47 @@ test("Pi asks only while the host wants it, and tells the limits of the new mode
   await want(false, "two");
   await change("one");
   assert.deepEqual([looks.length, told.length], [2, 2]);
+});
+
+/** OpenCode with one login to the provider, as its database keeps it. id: the name that OpenCode has for it. */
+const openCodeProvider = (provider) => provider === "openai-codex" ? "openai" : provider;
+const openCodeLogin = (provider, more) => provider === "opencode-go" ? { type: "key", key: TOKEN, ...more }
+  : { type: "oauth", access: TOKEN, refresh: "secret-github", expires: provider === "github-copilot" ? 0 : NOW + 60 * MINUTE, ...more };
+async function askOpenCode(t, logins) {
+  const folder = mkdtempSync(join(tmpdir(), "circus-limits-")), asked = [];
+  t.after(() => rmSync(folder, { recursive: true }));
+  const told = await openCodeLimits({
+    createLimits, folder, database: "opencode.db", now: () => NOW, stored: async () => logins,
+    async fetch(url, options) {
+      asked.push({ url, ...options });
+      return Response.json(Object.values(PROVIDERS).find(({ asks }) => asks === url).answer);
+    },
+  });
+  return { told, asked };
+}
+
+for (const [provider, { asks, expected }] of Object.entries(PROVIDERS)) {
+  test(`OpenCode tells the limits of ${provider} through its login`, async (t) => {
+    const id = openCodeProvider(provider);
+    const { told, asked } = await askOpenCode(t, [[id, openCodeLogin(provider)]]);
+    assert.deepEqual(seen(told), expected.map(([pool, ...meter]) => [`${id}/${pool}`, ...meter]));
+    assert.deepEqual(told.pools.map(({ _meta }) => _meta["app.circus/provider"].id), told.pools.map(() => id));
+    assert.deepEqual([asked.length, asked[0].url], [1, asks]);
+    for (const secret of SECRETS) assert.ok(!JSON.stringify(told).includes(secret), secret);
+  });
+}
+
+test("OpenCode keeps the refresh of its logins to itself", async (t) => {
+  const { told, asked } = await askOpenCode(t, [
+    ["openai", openCodeLogin("openai-codex", { expires: NOW - MINUTE })],
+    ["anthropic", { type: "key", key: "secret-access" }],
+    ["github-copilot", openCodeLogin("github-copilot", { metadata: { enterpriseUrl: "github.example.com" } })],
+    ["deepseek", { type: "key", key: "secret-access" }],
+  ]);
+  assert.deepEqual([told, asked.length], [{ pools: [] }, 0]);
+});
+
+test("OpenCode without a database that can be read has no limits", async () => {
+  const told = await openCodeLimits({ createLimits, folder: "unused", database: join(tmpdir(), "circus-no-such-folder", "opencode.db") });
+  assert.deepEqual(told, { pools: [] });
 });
