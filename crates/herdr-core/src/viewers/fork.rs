@@ -111,21 +111,11 @@ impl Core {
         true
     }
 
-    /// Sends input of a viewer to the program. Input of a `person` is announced to the other viewers.
-    pub(super) fn forward_input(
-        &self,
-        st: &mut State,
-        id: u32,
-        (conn, channel): (&Arc<Conn>, u32),
-        bytes: &[u8],
-        person: bool,
-    ) {
-        let held = person && st.gates.entry(id).or_default().note_human_input(conn, channel);
-        if let Some(link) = st.link(id)
-            && link.try_input(id, bytes)
-            && person
-            && !held
-        {
+    /// The other viewers hear that a person typed, if it `went` to the program. While an agent types,
+    /// the gate holds it, and they hear of it when it goes.
+    pub(super) fn person_typed(&self, st: &mut State, id: u32, conn: &Arc<Conn>, channel: u32, went: bool) {
+        let held = st.gates.entry(id).or_default().note_human_input(conn, channel);
+        if went && !held && st.link(id).is_some() {
             self.notify_input_elsewhere(st, id, &Arc::downgrade(conn), channel);
         }
     }

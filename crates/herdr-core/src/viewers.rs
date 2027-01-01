@@ -36,6 +36,7 @@ pub struct Viewer {
     /// The terminal here that this viewer runs in, which shows what it receives.
     caller: Option<u32>,
     pub observe: bool,
+    extra: fork::ViewerExtra,
     resize_notifications: bool,
     size_control: bool,
     leads: bool,
@@ -45,7 +46,6 @@ pub struct Viewer {
     /// An unfinished sequence exceeded continuation tracking; skip its tail.
     pub(crate) recovering: bool,
     answers: crate::relay::Answers,
-    extra: fork::ViewerExtra,
 }
 
 #[derive(Deserialize)]
@@ -92,13 +92,13 @@ fn rgb(hex: &Option<String>) -> Option<Rgb> {
 pub struct AttachRequest {
     pub caller: Option<u32>,
     pub observe: bool,
+    pub extra: fork::AttachExtra,
     pub resize_notifications: bool,
     pub size_control: bool,
     pub history: usize,
     pub size: (u16, u16),
     pub display: Display,
     pub resumed: bool,
-    pub extra: fork::AttachExtra,
 }
 
 /// Refuses to show `id` in `caller` if `id` already shows `caller`, itself or through others.
@@ -167,6 +167,7 @@ impl Core {
             channel,
             caller: req.caller,
             observe: req.observe,
+            extra,
             resize_notifications: req.observe && req.resize_notifications && !req.size_control,
             size_control: req.size_control,
             leads: false,
@@ -175,7 +176,6 @@ impl Core {
             display: req.display,
             recovering,
             answers: Default::default(),
-            extra,
         });
         // A sleeping terminal keeps its grid until it wakes.
         let awake = !fork::asleep(st, id);
@@ -418,7 +418,7 @@ impl Core {
         if viewer.only_watches() || bytes.is_empty() {
             return;
         }
-        let (observe, negotiated) = (viewer.observe, viewer.size_control);
+        let negotiated = viewer.size_control;
         let (bytes, answered) = if automatic {
             let filtered;
             let bytes = if negotiated || owns_size_reports(st.viewers.get(&id)) {
@@ -433,9 +433,7 @@ impl Core {
             st.viewers.get_mut(&id).unwrap()[index].answers.input(bytes, true)
         } else {
             let input = viewer.answers.input(bytes, false);
-            if !observe {
-                self.apply_size(&mut st, id, index);
-            }
+            self.apply_size(&mut st, id, index);
             input
         };
         if !Self::takes_input(&mut st, id, automatic) {
@@ -453,7 +451,12 @@ impl Core {
             from = end;
         }
         now.extend(st.gates.entry(id).or_default().viewer_from(&bytes[from..], !automatic, viewer));
-        self.forward_input(&mut st, id, (conn, channel), &now, !automatic && !bytes.is_empty());
+        if let Some(link) = st.link(id) {
+            link.input(id, &now);
+        }
+        if !automatic && !bytes.is_empty() {
+            self.person_typed(&mut st, id, conn, channel, !now.is_empty());
+        }
     }
 
     pub fn viewer_resize(&self, conn: &Arc<Conn>, channel: u32, cols: u16, rows: u16) {
@@ -522,8 +525,11 @@ impl Core {
 
     /// Apply the claiming viewer's grid and display facts.
     fn apply_size(&self, st: &mut State, id: u32, leader: usize) {
-        let size = st.viewers[&id][leader].size;
-        self.apply_grid(st, id, Some(leader), size);
+        let Viewer { observe, size, .. } = st.viewers[&id][leader];
+        // An observer can type, but it never takes the size.
+        if !observe {
+            self.apply_grid(st, id, Some(leader), size);
+        }
     }
 
     fn apply_grid(&self, st: &mut State, id: u32, leader: Option<usize>, (cols, rows): (u16, u16)) {
