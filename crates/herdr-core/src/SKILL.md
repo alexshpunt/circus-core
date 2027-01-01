@@ -328,7 +328,7 @@ it goes to a pipe, and `--json` asks for it. `circus` alone lets a person choose
 | `circus agents claim <t>`, `circus agents release <t>`, `circus agents give-back <t>` | Take a helper, let it go, give it back after a person talked with it |
 | `circus agents close <t>` | Ends a helper with its own helpers, and takes their chats away |
 | `circus work [title]`, `circus work done`, `circus work wait <reason>` | Tells what your chat works on, that you finished, or why you wait. The app Circus adds them |
-| `circus clowns new <name> <task>` | Makes a clown in your project, a permanent agent with a chat and a name of its own. Only if your user asks for one |
+| `circus clowns new <name> <task>` | Makes a clown that is bound to your project, a permanent agent with a chat and a name of its own. Only if your user asks for one |
 | `circus clowns icon <file>` | Gives you an icon of your own, if you are a clown, a permanent agent of your user |
 | `circus routines ls` | Your routines, if you are a clown: work that you do at set times, each run in a chat of its own |
 | `circus routines new <name> <task>` | Makes one, such as with `--at 08:30 --days weekdays` or `--every 2h` |

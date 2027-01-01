@@ -236,7 +236,7 @@ Options:
 ## circus clowns new
 
 ```text
-Make a clown in your project: a permanent agent with a chat, a name and a home of its own. It works in the folder of the project and begins with its task at once. Make one only if your user asks for it
+Make a clown that is bound to your project: a permanent agent with a chat, a name and a home of its own. It works in the folder of the project and begins with its task at once. Make one only if your user asks for it
 
 Usage: circus clowns new [OPTIONS] <name> <task>
 
