@@ -28,7 +28,7 @@ export const PROGRAMS = {
   "codex-acp": { folder: "codex-acp-2.18.0", install: installAdapter },
   desktop: { folder: "desktop-axi-0.2.1", install: installDesktop },
   github: { folder: "gh-axi-0.4.1", install: installGitHub },
-  linear: { folder: "linear-axi-0.4.6", install: installLinear },
+  linear: { folder: "linear-axi-0.4.8", install: installLinear },
   websearch: { folder: "websearch-axi-0.2.2", install: installWebsearch },
 };
 const FILES = {
@@ -67,8 +67,8 @@ const FILES = {
         sha256: "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
       },
   linear: {
-    url: "https://github.com/alexshpunt/linear-axi/releases/download/v0.4.6/hc-linear.tgz",
-    sha256: "6fd83dd5940c199d7da316081e8607a79cc612399b51b754e80953b04290de7f",
+    url: "https://github.com/alexshpunt/linear-axi/releases/download/v0.4.8/circus-linear.tgz",
+    sha256: "f2d6cbd6bf80b2248eeac0a8038e43a0ef45e1d55508297964cab39f60b7a246",
   },
   websearch: {
     url: "https://github.com/alexshpunt/websearch-axi/releases/download/v0.2.2/websearch-axi.tgz",
