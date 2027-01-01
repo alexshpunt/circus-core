@@ -134,7 +134,7 @@ fn late_entry(Recalled { mut entry, .. }: Recalled) -> Value {
 
 /// The words of a message of the user. An agent searches the memory itself for the rest: Circus writes only notices, and a
 /// parent writes to its helper without the mark of Core, but with a tag.
-fn words_of(message: &Value) -> Option<String> {
+pub(super) fn words_of(message: &Value) -> Option<String> {
     if message["params"]["_meta"][FROM_CORE] == true {
         return None;
     }
@@ -175,6 +175,7 @@ impl Connection {
 
     /// Whoever calls this holds the lock of the outbox.
     pub(super) fn give(&self, mut message: Value, cause: Option<usize>) {
+        self.rests.given(&message);
         let session = message["params"]["sessionId"].as_str().unwrap_or_default().to_owned();
         match message["method"].as_str() {
             // The turn is over, and its records must not come with the next one.

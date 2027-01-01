@@ -35,7 +35,7 @@ use crate::{
     programs::{self, Programs, System},
     routines::{ROUTINES, Routines},
     schema::Schema,
-    server::{self, Host, recall::Recaller, runs::Runner},
+    server::{self, Host, listeners, recall::Recaller, runs::Runner},
     summaries::SettingsFile,
     tasks::{Linear, TASKS, Tasks},
     waiting::waiting,
@@ -121,6 +121,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     tokio::spawn(async move { former.clean().await });
     let reach = Reach { core: core.to_owned(), host: socket.to_owned() };
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
+    let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
+    let listeners = Arc::new(listeners::Extensions::new(commands.clone(), store.clone()));
     let memory = Memory::new(work.clone());
     let changes = settings.follow();
     let recaller = Arc::new(Recaller::new(commands.clone(), memory.clone(), hooks.clone()));
@@ -134,9 +136,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
             .with_routines(routines.clone())
             .with_recall(recaller.clone())
             .with_hooks(hooks.clone())
+            .with_listeners(listeners.clone())
     };
-
-    let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
     let list = Arc::new(List::new(folder.join("list.sqlite")));
     let linear = Linear::new(programs.linear());
     let tasks =

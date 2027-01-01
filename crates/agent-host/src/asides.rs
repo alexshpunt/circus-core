@@ -9,7 +9,7 @@ use crate::convert::meta::{TASK_AGAIN, add_meta};
 
 const CLOSE: &str = "</hc>";
 const PAUSE: &str = "\n\n";
-const ALL: [Aside; 5] = [MEMORY, ROUTINES, HISTORY, CLOWN, TASK];
+const ALL: [Aside; 6] = [MEMORY, ROUTINES, HISTORY, CLOWN, EXTENSION, TASK];
 
 pub const MEMORY: Aside = Aside {
     from: "Memory",
@@ -36,6 +36,11 @@ pub const CLOWN: Aside = Aside {
     from: "Circus",
     about: "This is what Circus tells you about yourself now. It replaces each earlier text about it, also another name of \
          you. This is no new request, so do not answer it.",
+};
+/// What an extension keeps for the model, such as the goal of the session.
+pub const EXTENSION: Aside = Aside {
+    from: "Extension",
+    about: "An extension of Circus tells you this. It is no message of your user, so do not answer it.",
 };
 /// The window gets its text in [TASK_AGAIN]. It comes after all others, so that its end is the end of the message.
 pub const TASK: Aside = Aside {

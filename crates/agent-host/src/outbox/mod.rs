@@ -74,6 +74,11 @@ impl Outbox {
         self.sessions.values().flat_map(Session::requests)
     }
 
+    /// Whether a message of this session waits here.
+    pub fn waits(&self, session: &str) -> bool {
+        self.sessions.get(session).is_some_and(|known| known.content(session).is_some())
+    }
+
     pub fn set_gives_back(&mut self, gives_back: bool) {
         self.gives_back = gives_back;
     }

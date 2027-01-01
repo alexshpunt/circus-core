@@ -1,6 +1,7 @@
 //! The file with the conversations. It belongs to the machine with the project, as the agents do.
 
 use std::{
+    collections::BTreeMap,
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
@@ -373,6 +374,18 @@ impl Store {
         let mut entries = entries_of(&self.database(), of)?;
         entries.retain(|entry| entry["customType"] == kind);
         Ok(entries)
+    }
+
+    /// What the agent has to know again after a compaction: the `context` of the last entry of each type that has one.
+    pub fn context(&self, of: Conversation) -> Result<Option<String>> {
+        let mut by_type = BTreeMap::new();
+        for entry in entries_of(&self.database(), of)? {
+            if let (Some(kind), Some(context)) = (entry["customType"].as_str(), entry["context"].as_str()) {
+                by_type.insert(kind.to_owned(), context.to_owned());
+            }
+        }
+        let texts: Vec<_> = by_type.into_values().filter(|text| !text.is_empty()).collect();
+        Ok((!texts.is_empty()).then(|| texts.join("\n\n")))
     }
 
     /// Remembers that the conversation is closed, so that no window shows its chat. Its history stays without the pictures
