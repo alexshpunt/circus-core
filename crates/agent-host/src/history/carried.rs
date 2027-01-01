@@ -55,8 +55,11 @@ struct Stay<'a> {
 fn stays(former: &[Former]) -> Vec<Stay<'_>> {
     let numbered = former.iter().enumerate();
     let stays = numbered.map(|(number, Former { chat, until })| {
-        let earlier = former[..number].iter().filter(|earlier| earlier.chat == *chat);
-        Stay { chat, after: earlier.filter_map(|earlier| earlier.until).max(), until: *until }
+        let is_same = |other: &&Former| other.chat == *chat;
+        let after = former[..number].iter().filter(is_same).filter_map(|earlier| earlier.until).max();
+        // Without a time, the whole session belongs to its last stay, as in the window.
+        let comes_back = former[number + 1..].iter().any(|later| is_same(&later));
+        Stay { chat, after, until: until.or_else(|| comes_back.then_some(Timestamp::MIN)) }
     });
     stays.collect()
 }

@@ -184,6 +184,17 @@ fn an_agent_that_comes_back_gets_only_what_came_while_it_was_away() {
 }
 
 #[test]
+fn a_session_that_was_left_without_a_time_comes_only_once() {
+    let (store, pi, codex) = (store(), chat("pi", "one"), chat("codex", "two"));
+    keep(&store, &pi, &[at(1, message("user", "u1", "first of pi")), at(11, message("user", "u3", "third of pi"))]);
+    keep(&store, &codex, &[at(6, message("user", "u2", "second of codex"))]);
+    let text = store.carried(&[whole(&pi), whole(&codex), left(&pi, 20)], 0, 10_000).unwrap().unwrap();
+    for words in ["first of pi", "second of codex", "third of pi"] {
+        assert_eq!(text.matches(words).count(), 1, "{words}: {text}");
+    }
+}
+
+#[test]
 fn a_summary_that_keeps_messages_from_an_earlier_time_does_not_hide_what_others_said() {
     let (store, pi, codex) = (store(), chat("pi", "one"), chat("codex", "two"));
     let summary = at(13, compaction("x", "We talked about lamps.", Some("u1")));
