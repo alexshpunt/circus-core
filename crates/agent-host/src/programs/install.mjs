@@ -19,7 +19,10 @@ const run = promisify(execFile);
 const MINUTE = 60_000;
 const IS_WINDOWS = process.platform === "win32";
 
-/** For a new version, change the address, the checksum and the name of the folder. */
+/**
+ * For a new version, change the address, the checksum and the name of the folder. A change of the command that an install
+ * writes needs a new folder too, because a complete install stays as it is.
+ */
 export const PROGRAMS = {
   browser: { folder: "agent-browser-0.45.1", install: installBrowser },
   // For a new version, change also the lists of the packages in `adapters`.
@@ -29,7 +32,8 @@ export const PROGRAMS = {
   desktop: { folder: "desktop-axi-0.2.1", install: installDesktop },
   github: { folder: "gh-axi-0.4.1", install: installGitHub },
   linear: { folder: "linear-axi-0.4.8", install: installLinear },
-  websearch: { folder: "websearch-axi-0.2.2", install: installWebsearch },
+  // The installs in `websearch-axi-0.2.2` have the former name of the command of Circus in their texts.
+  websearch: { folder: "websearch-axi-0.2.2.1", install: installWebsearch },
 };
 const FILES = {
   browser: IS_WINDOWS
