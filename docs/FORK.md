@@ -10,7 +10,7 @@ A core can refuse input, for example while a program in the terminal is replaced
 
 `circus --skill` prints the only manual, [SKILL.md](../crates/herdr-core/src/SKILL.md). The fork wrote it again, and `circus --help` only leads to it: upstream has a second list of the commands there, and it became old. A test refuses a command that the manual does not name. After a merge from upstream, take what is new in its `SKILL.md` and `help.txt` into the manual, and leave `help.txt` deleted. More details are in [the circus reference](circus-reference.md).
 
-A change of these texts needs no new build. A file in `~/.local/share/herdr-core/manual/<version of circus>/` with its path in the repository, such as `crates/herdr-core/src/SKILL.md`, replaces the built-in text. The folder belongs to one version, so a new program uses its own text again.
+A change of these texts needs no new build. A file in `~/.local/share/circus-core/manual/<version of circus>/` with its path in the repository, such as `crates/herdr-core/src/SKILL.md`, replaces the built-in text. The folder belongs to one version, so a new program uses its own text again.
 
 An agent uses the manual when its instructions, such as `AGENTS.md` or `CLAUDE.md`, have this line:
 
