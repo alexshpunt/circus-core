@@ -24,12 +24,13 @@ const IS_WINDOWS = process.platform === "win32";
  * writes needs a new folder too, because a complete install stays as it is.
  */
 export const PROGRAMS = {
-  browser: { folder: "agent-browser-0.45.1", install: installBrowser },
+  // The last number counts the changes of the command.
+  browser: { folder: "agent-browser-0.45.1.1", install: installBrowser },
   // For a new version, change also the lists of the packages in `adapters`.
   "claude-agent-acp": { folder: "claude-agent-acp-0.120.1", install: installAdapter },
   codemode: { folder: "codemode-0.11.1", install: installCodemode },
   "codex-acp": { folder: "codex-acp-2.18.0", install: installAdapter },
-  desktop: { folder: "desktop-axi-0.2.1", install: installDesktop },
+  desktop: { folder: "desktop-axi-0.3.1", install: installDesktop },
   github: { folder: "gh-axi-0.4.1", install: installGitHub },
   linear: { folder: "linear-axi-0.4.8", install: installLinear },
   // The installs in `websearch-axi-0.2.2` have the former name of the command of Circus in their texts.
@@ -49,13 +50,18 @@ const FILES = {
     url: "https://registry.npmjs.org/agent-browser/-/agent-browser-0.45.1.tgz",
     sha256: "a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526",
   },
+  /** Its command `agent-browser` connects to browsers and programs on Windows, also from WSL and on another computer. */
+  browserConnections: {
+    url: "https://registry.npmjs.org/pi-agent-computer-use/-/pi-agent-computer-use-1.0.0.tgz",
+    sha256: "9c50604f929411505438db4b14596e75cccb3b16292327e0bbde9a2dafe6555e",
+  },
   codemode: {
     url: "https://github.com/alexshpunt/pi-agent-ide/releases/download/codemode-v0.11.1/circus-codemode.tgz",
     sha256: "723e30d88127764b24afb17a58f1ca43c88fc282b29cb46e9365eed5a5e63d4a",
   },
   desktop: {
-    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.2.1/circus-desktop.tgz",
-    sha256: "61cdfbc3bf5a4c28cbe114f5c039efe2d6533e46af7d819c1659569c2f8ed7e6",
+    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.3.1/circus-desktop.tgz",
+    sha256: "8ffef83a71feb049bc77cadf2089935f30adb51ac5d9ecdd05e1180f1b1fe825",
   },
   github: {
     url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.1/circus-github.tgz",
@@ -215,21 +221,25 @@ async function installWebsearch(folder, command) {
 }
 
 async function installBrowser(folder, command) {
-  const program = await download(FILES.browser, folder);
+  await unpack(await download(FILES.browserConnections, folder), folder);
+  // The command finds the package and its program there.
+  const browser = path.join(folder, "node_modules/agent-browser");
+  await mkdir(browser, { recursive: true });
+  await unpack(await download(FILES.browserPackage, folder), browser, ["--strip-components", "1"]);
+  const program = await download(FILES.browser, path.join(browser, "bin"));
   await chmod(program, 0o755);
-  await unpack(await download(FILES.browserPackage, folder), folder);
   const chrome = await installChrome(program, folder);
 
   await writeCommand(command, {
     env: {
-      AGENT_BROWSER_SKILLS_DIR: path.join(folder, "package/skill-data"),
+      AGENT_BROWSER_SKILLS_DIR: path.join(browser, "skill-data"),
       // The user cannot update this copy.
       AGENT_BROWSER_NO_VERSION_CHECK: "1",
     },
     // By default all agents share one browser, and it never ends.
     defaults: { AGENT_BROWSER_SESSION: ["$HC_TERMINAL_ID", "default"], AGENT_BROWSER_IDLE_TIMEOUT_MS: ["1800000"] },
     lines: IS_WINDOWS ? [] : await linesForChrome(chrome, path.join(folder, "libraries")),
-    start: program,
+    script: path.join(folder, "package/bin/agent-browser"),
   });
   await tryBrowser(folder, command);
 }
@@ -380,10 +390,10 @@ async function sha256Of(file) {
   return hash.digest("hex");
 }
 
-async function unpack(archive, folder) {
+async function unpack(archive, folder, options = []) {
   // The one of Windows knows zip too. Git can bring another one that takes the drive in a path for a computer.
   const [tar, kind] = IS_WINDOWS ? [systemProgram("tar.exe"), []] : ["tar", ["--gzip"]];
-  await run(tar, ["--extract", ...kind, "--file", archive, "--directory", folder]);
+  await run(tar, ["--extract", ...kind, "--file", archive, "--directory", folder, ...options]);
 }
 
 function systemProgram(name) {
