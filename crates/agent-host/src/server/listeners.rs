@@ -58,7 +58,7 @@ impl Listeners for Extensions {
             match said {
                 Ok(said) => said
                     .into_iter()
-                    .map(|Said { from, text }| format!("<hc from=\"{}\">{text}</hc>", from.replace('"', "")))
+                    .map(|Said { from, text }| format!("<circus from=\"{}\">{text}</circus>", from.replace('"', "")))
                     .collect(),
                 Err(error) => {
                     eprintln!("The extensions did not hear that {} rests: {error:#}", chat.session);

@@ -235,7 +235,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (type === "set_follow_up_mode") return print({ type: "response", id, command: type, success: false, error: "Not now" });
   if (type === "prompt" && compacts) return print({ type: "response", id, command: type, success: false, error: "Pi compacts" });
   if (type === "compact") return compactSlowly(rest.customInstructions === "fail").then(() => respond({ summary: "Went" }));
-  if (type === "prompt" && rest.message.startsWith('<hc from="Task">')) return respond({ disposition: "queued" });
+  if (type === "prompt" && rest.message.startsWith('<circus from="Task">')) return respond({ disposition: "queued" });
   if (type === "prompt" && rest.message === "without login") {
     const error = "No API key found for the selected model.\n\nUse /login to log into a provider via OAuth or API key.";
     return print({ type: "response", id, command: type, success: false, error });
@@ -297,7 +297,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     respond({ disposition: "started" });
     return answer(rest.message, words);
   }
-  if (type === "prompt" && /^(<hc[^>]*>)?just/.test(rest.message)) {
+  if (type === "prompt" && /^(<circus[^>]*>)?just/.test(rest.message)) {
     respond({ disposition: "started" });
     print({ type: "agent_start" });
     const [, count = 0, length] = /^just past (\d+) (\d+)$/.exec(rest.message) ?? [];

@@ -1079,14 +1079,19 @@ async fn tell_peer_frames_each_child_note_separately() {
             Peer { name: "desk".into(), calls_me: "box".into(), outbox: Vec::new(), network: true },
         );
         st.peer_lines.insert("peer-1".into(), (Arc::new(Conn::default()), pline));
-        route::tell_peer(&core, &mut st, "desk/t1", &["<hc>note-1</hc>".into(), "<hc>note-2</hc>".into()]);
+        route::tell_peer(
+            &core,
+            &mut st,
+            "desk/t1",
+            &["<circus>note-1</circus>".into(), "<circus>note-2</circus>".into()],
+        );
     }
     let f1 = prx.try_recv().expect("first child note frame");
     let f2 = prx.try_recv().expect("second child note frame");
     let m1: Value = serde_json::from_slice(&f1[wire::HEADER..]).unwrap();
     let m2: Value = serde_json::from_slice(&f2[wire::HEADER..]).unwrap();
-    assert_eq!(m1["params"]["text"], "<hc>note-1</hc>");
-    assert_eq!(m2["params"]["text"], "<hc>note-2</hc>");
+    assert_eq!(m1["params"]["text"], "<circus>note-1</circus>");
+    assert_eq!(m2["params"]["text"], "<circus>note-2</circus>");
     assert!(prx.try_recv().is_err());
 
     drop(core);

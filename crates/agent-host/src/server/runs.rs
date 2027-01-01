@@ -40,10 +40,10 @@ const LOOK_AT_RUN: Duration = Duration::from_secs(1);
 const REST: Duration = Duration::from_secs(3);
 const DELETED: &str = "The routine was deleted before the clown began";
 /// The first messages for a clown that an agent made.
-const BEGIN: &str = "<hc from=\"Circus\">Another agent of this project made you just now. Your AGENTS.md has your task. Begin \
-    with it. If it has set times, make a routine for it.</hc>";
-const INTRODUCE: &str = "<hc from=\"Circus\">Another agent of this project made you just now. Introduce yourself to your user \
-    in a few words.</hc>";
+const BEGIN: &str = "<circus from=\"Circus\">Another agent of this project made you just now. Your AGENTS.md has your task. \
+    Begin with it. If it has set times, make a routine for it.</circus>";
+const INTRODUCE: &str = "<circus from=\"Circus\">Another agent of this project made you just now. Introduce yourself to \
+    your user in a few words.</circus>";
 const ENDED: &str = "The agent ended before the work was done";
 
 pub struct Runner {
@@ -751,14 +751,14 @@ fn name(routine: &Routine) -> String {
 
 /// The begin of each message for the agent of a run.
 fn sender(routine: &Routine) -> String {
-    format!("<hc from=\"Routine {}\">", name(routine))
+    format!("<circus from=\"Routine {}\">", name(routine))
 }
 
 /// For an agent that lost its work in a restart. The user sees this message in the chat too.
 fn again(routine: &Routine) -> String {
     format!(
         "{}Circus restarted, and your work on this routine stopped before its end. Go on with the task where it \
-         stopped, and do not repeat what is done already. Your last message is the result, also if all was done.</hc>",
+         stopped, and do not repeat what is done already. Your last message is the result, also if all was done.</circus>",
         sender(routine)
     )
 }
@@ -772,7 +772,7 @@ fn task(routine: &Routine) -> String {
          Do the task below. Your last message is the result: Circus puts it into your chat with the user, so make it \
          short and complete. If your user must see it soon, run `circus routines important`. If you cannot do the task, run \
          `circus routines failed \"<reason>\"`. If you need an answer, end with a `question` block, and the run waits.\n\n\
-         {}</hc>",
+         {}</circus>",
         routine.about.task
     )
 }

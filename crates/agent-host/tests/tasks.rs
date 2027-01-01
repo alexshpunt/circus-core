@@ -252,7 +252,7 @@ impl Core {
     fn given_tasks(&self) -> Vec<String> {
         let sent = records(&self.now().journal).into_iter().filter(|record| record["direction"] == "to_agent");
         let texts = sent.filter_map(|record| record["native"]["message"].as_str().map(str::to_owned));
-        texts.filter(|text| text.contains("<hc from=\"Task\">")).collect()
+        texts.filter(|text| text.contains("<circus from=\"Task\">")).collect()
     }
 
     /// The agent ends by itself with an error, in the middle of its work.

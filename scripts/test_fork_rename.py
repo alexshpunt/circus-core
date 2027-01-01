@@ -22,8 +22,18 @@ class ForkRename(unittest.TestCase):
                 self.assertEqual(fork_rename.rename(old, "page.md"), new)
                 self.assertEqual(fork_rename.rename(new, "page.md"), new)
 
+    def test_renames_the_tag_of_messages(self):
+        for old, new in {
+            '<hc from="t7">done</hc>': '<circus from="t7">done</circus>',
+            "<hc>done</hc>": "<circus>done</circus>",
+            'strip_prefix("<hc")': 'strip_prefix("<circus")',
+        }.items():
+            with self.subTest(old):
+                self.assertEqual(fork_rename.rename(old, "a.rs"), new)
+                self.assertEqual(fork_rename.rename(new, "a.rs"), new)
+
     def test_keeps_what_other_versions_read(self):
-        for line in ['<hc from="t7">done</hc>', "<hc>done</hc>", "schema/hc.openrpc.json", '"hc.run"', "--hc-launchd",
+        for line in ["schema/hc.openrpc.json", '"hc.run"', "--hc-launchd",
                      "s.hc(&args)", "fn hc(s: &Session)", "HC_SESSION", '"hc "  // fork-rename: keep']:
             with self.subTest(line):
                 self.assertEqual(fork_rename.rename(line, "a.rs"), line)

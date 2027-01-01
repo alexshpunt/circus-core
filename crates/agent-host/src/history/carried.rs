@@ -144,7 +144,7 @@ fn said(content: &Value) -> String {
 
 /// So that no words of the past look like a text of Circus, neither to the model nor to what hides it from the windows.
 fn quoted(text: &str) -> String {
-    text.replace("<hc ", "<hc-quoted ").replace("</hc>", "</hc-quoted>")
+    text.replace("<circus ", "<circus-quoted ").replace("</circus>", "</circus-quoted>")
 }
 
 fn start_of(text: &str, max: usize) -> String {

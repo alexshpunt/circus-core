@@ -82,7 +82,7 @@ pub struct Notice {
 /// Something happened after the end of a script, such as the end of its background command.
 pub async fn give_notice(State(host): State<Arc<Host>>, Json(notice): Json<Notice>) -> Result<StatusCode, Failure> {
     let Notice { script, text } = notice;
-    let text = format!("<hc from=\"Codemode\">{}</hc>", text.trim());
+    let text = format!("<circus from=\"Codemode\">{}</circus>", text.trim());
     for connection in host.agents.iter().filter_map(Slot::connection_now) {
         if connection.give_notice(script.clone(), text.clone()).await {
             return Ok(StatusCode::ACCEPTED);

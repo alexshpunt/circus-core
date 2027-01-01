@@ -181,7 +181,7 @@ while ($true) { $line = [Console]::In.ReadLine(); [Console]::Out.WriteLine("pare
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         String::from_utf8_lossy(&out.stdout).into_owned()
     };
-    s.wait_until("control exit note", || read_parent().contains(&format!("<hc>{control} exited")));
+    s.wait_until("control exit note", || read_parent().contains(&format!("<circus>{control} exited")));
     let screen = read_parent();
-    assert!(!screen.contains(&format!("<hc>{quiet} ")), "quiet child notified parent: {screen}");
+    assert!(!screen.contains(&format!("<circus>{quiet} ")), "quiet child notified parent: {screen}");
 }

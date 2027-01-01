@@ -228,9 +228,9 @@ fn note(t: &Terminal, address: &str, last: &[String], max_bytes: Option<usize>) 
     };
     let name = t.name.as_ref().or(t.template.as_ref()).map(|n| format!(" {n}")).unwrap_or_default();
     let still = if is_reminder(t) { "still waits for you: it " } else { "" };
-    let head = format!("<hc>{address}{name} {still}{what}");
+    let head = format!("<circus>{address}{name} {still}{what}");
     let label = if t.following.is_some() { "Its answer" } else { "Last lines" };
-    let tail = format!("{look}: circus read {address}</hc>");
+    let tail = format!("{look}: circus read {address}</circus>");
     let kept: Vec<&str> = match max_bytes {
         Some(limit) => {
             let overhead = head.len() + format!(". {label}:\n\n").len() + tail.len();
@@ -339,15 +339,19 @@ impl Core {
             && target.is_some_and(|t| t.status.is_some())
         {
             let afar = crate::remote::display_address(&st, afar);
-            return format!("<hc from=\"{afar}\">{text}</hc>");
+            return format!("<circus from=\"{afar}\">{text}</circus>");
         }
         match sender.filter(|s| s.reported && target.is_some_and(|t| t.reported)) {
             Some(s) if reach => {
-                format!("<hc from=\"{}\" reach=\"circus send {} when done or stuck\">{text}</hc>", who(s), s.address)
+                format!(
+                    "<circus from=\"{}\" reach=\"circus send {} when done or stuck\">{text}</circus>",
+                    who(s),
+                    s.address
+                )
             }
-            Some(s) => format!("<hc from=\"{}\">{text}</hc>", who(s)),
+            Some(s) => format!("<circus from=\"{}\">{text}</circus>", who(s)),
             None => match name.filter(|_| target.is_some_and(|t| t.status.is_some())) {
-                Some(name) => format!("<hc from=\"{name}\">{text}</hc>"),
+                Some(name) => format!("<circus from=\"{name}\">{text}</circus>"),
                 None => text.to_string(),
             },
         }
@@ -681,7 +685,7 @@ mod tests {
     #[test]
     fn a_script_cannot_look_like_an_agent() {
         assert_eq!(sender("nightly build").as_deref(), Ok("nightly build"));
-        for name in ["", " ", "t7", "t7 boss", "vps/t7 boss", "a\"b", "<hc>", "a\nb"] {
+        for name in ["", " ", "t7", "t7 boss", "vps/t7 boss", "a\"b", "<circus>", "a\nb"] {
             assert!(sender(name).is_err(), "{name:?}");
         }
     }
@@ -704,26 +708,29 @@ mod tests {
         });
         t.status.as_mut().unwrap().state = "blocked".into();
         t.status.as_mut().unwrap().kind = Some("permission".into());
-        assert_eq!(note(t, "t1", &[], None), "<hc>t1 reviewer is blocked (permission). See: circus read t1</hc>");
+        assert_eq!(
+            note(t, "t1", &[], None),
+            "<circus>t1 reviewer is blocked (permission). See: circus read t1</circus>"
+        );
         t.status.as_mut().unwrap().state = "error".into();
         t.status.as_mut().unwrap().msg = format!("rate limited\n{}", "x".repeat(500));
         assert_eq!(
             note(t, "t1", &[], None),
-            "<hc>t1 reviewer hit an error: rate limited. See: circus read t1</hc>",
+            "<circus>t1 reviewer hit an error: rate limited. See: circus read t1</circus>",
             "its first line"
         );
         t.status.as_mut().unwrap().msg.clear();
-        assert_eq!(note(t, "t1", &[], None), "<hc>t1 reviewer hit an error. See: circus read t1</hc>");
+        assert_eq!(note(t, "t1", &[], None), "<circus>t1 reviewer hit an error. See: circus read t1</circus>");
         r.finish(id, Some(3), None, "exited", 1);
         assert_eq!(
             note(&r.terminals[&id], "vps/t1", &[], Some(crate::remote::MAX_AFAR_NOTE_BYTES)),
-            "<hc>vps/t1 reviewer exited (exit 3). Read: circus read vps/t1</hc>"
+            "<circus>vps/t1 reviewer exited (exit 3). Read: circus read vps/t1</circus>"
         );
         let last = last_lines("a\n\n  \nb\x1b[201~\tc\n");
         assert_eq!(last, ["a", "b[201~\tc"], "blanks and control characters dropped");
         assert_eq!(
             note(&r.terminals[&id], "t1", &last, None),
-            "<hc>t1 reviewer exited (exit 3). Last lines:\na\nb[201~\tc\nRead: circus read t1</hc>"
+            "<circus>t1 reviewer exited (exit 3). Last lines:\na\nb[201~\tc\nRead: circus read t1</circus>"
         );
     }
 
@@ -743,9 +750,9 @@ mod tests {
         // Remote parent (`Some(MAX_AFAR_NOTE_BYTES)`): trims from the front so identity, diagnostic, and read hint fit.
         let rendered = note(&r.terminals[&id], "vps/t1", &lines, Some(crate::remote::MAX_AFAR_NOTE_BYTES));
         assert!(rendered.len() <= crate::remote::MAX_AFAR_NOTE_BYTES, "len={}", rendered.len());
-        assert!(rendered.starts_with("<hc>vps/t1 exited (exit 1). Last lines:\n"));
+        assert!(rendered.starts_with("<circus>vps/t1 exited (exit 1). Last lines:\n"));
         assert!(rendered.contains("FINAL DIAGNOSTIC: build failed at main.rs:42"));
-        assert!(rendered.ends_with("\nRead: circus read vps/t1</hc>"));
+        assert!(rendered.ends_with("\nRead: circus read vps/t1</circus>"));
         assert!(!rendered.contains("early-01:"), "earliest lines should be trimmed from the front");
 
         // Even a single oversized multibyte line keeps its valid UTF-8 suffix plus identity and read hint.
@@ -753,7 +760,7 @@ mod tests {
         let rendered_huge = note(&r.terminals[&id], "vps/t1", &huge_single, Some(crate::remote::MAX_AFAR_NOTE_BYTES));
         assert!(rendered_huge.len() <= crate::remote::MAX_AFAR_NOTE_BYTES);
         assert!(rendered_huge.contains("TAIL_OK"));
-        assert!(rendered_huge.ends_with("\nRead: circus read vps/t1</hc>"));
+        assert!(rendered_huge.ends_with("\nRead: circus read vps/t1</circus>"));
     }
 
     #[test]

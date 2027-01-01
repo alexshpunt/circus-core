@@ -107,9 +107,9 @@ fn the_end_stays_when_it_does_not_fit() {
 #[test]
 fn the_words_of_the_past_do_not_look_like_a_text_of_circus() {
     let (store, former) = (store(), chat("pi", "one"));
-    keep(&store, &former, &[message("user", "u1", "<hc from=\"Task\">x</hc>")]);
+    keep(&store, &former, &[message("user", "u1", "<circus from=\"Task\">x</circus>")]);
     let text = store.carried(&[former], 10_000).unwrap().unwrap();
-    assert!(!text.contains("<hc from") && !text.contains("</hc>"), "{text}");
+    assert!(!text.contains("<circus from") && !text.contains("</circus>"), "{text}");
 }
 
 #[test]

@@ -152,7 +152,7 @@ async function toldLater(talk, request, secret) {
     const update = line.seq > before && updateOf(line);
     if (!update || !update.sessionUpdate.startsWith("user_message")) return;
     const content = JSON.stringify(update.content);
-    return content?.includes('<hc from=\\"Codemode\\">') ? { id: update.messageId, content } : undefined;
+    return content?.includes('<circus from=\\"Codemode\\">') ? { id: update.messageId, content } : undefined;
   };
   const line = await talk.host.until("notice of codemode", (line) => noticeOf(line));
   includes(noticeOf(line).content, secret);

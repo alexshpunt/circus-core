@@ -147,7 +147,7 @@ mod tests {
     fn a_rest_tells_whether_the_user_wrote() {
         let rests = Rests::default();
         assert_eq!(turn(&rests, &[prompt("Fix it")], "end_turn"), Some(true));
-        assert_eq!(turn(&rests, &[prompt("<hc from=\"Task\">Again</hc>")], "end_turn"), Some(false));
+        assert_eq!(turn(&rests, &[prompt("<circus from=\"Task\">Again</circus>")], "end_turn"), Some(false));
         assert_eq!(turn(&rests, &[], "end_turn"), Some(false));
         assert_eq!(rests.hear(&state("idle", Some("end_turn"))), None, "the agent said it again");
     }
@@ -168,7 +168,7 @@ mod tests {
         rests.hear(&state("running", None));
         let (session, by_user, turn) = rests.hear(&state("idle", Some("end_turn"))).expect("a rest");
         assert!(rests.still_rests(&session, turn, by_user));
-        rests.given(&prompt("<hc from=\"Reaction\">A thumb</hc>"));
+        rests.given(&prompt("<circus from=\"Reaction\">A thumb</circus>"));
         assert!(!rests.still_rests(&session, turn, by_user));
         rests.hear(&state("running", None));
         let told = rests.hear(&state("idle", Some("end_turn")));

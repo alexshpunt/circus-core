@@ -293,8 +293,8 @@ pub fn note(text: &str) {
 
 /// The first message of a helper comes from another agent, in the tag of the core.
 fn without_tag(message: &str) -> &str {
-    let tagged = message.trim().strip_prefix("<hc").and_then(|rest| rest.split_once('>'));
-    tagged.map_or(message, |(_, text)| text.trim_end_matches("</hc>"))
+    let tagged = message.trim().strip_prefix("<circus").and_then(|rest| rest.split_once('>'));
+    tagged.map_or(message, |(_, text)| text.trim_end_matches("</circus>"))
 }
 
 fn shorten(title: impl AsRef<str>) -> String {
@@ -344,9 +344,9 @@ mod tests {
             screen.title().map(str::to_owned)
         };
         assert_eq!(title_after("\nPaint the shop\nand the door").as_deref(), Some("Paint the shop"));
-        let task = "<hc from=\"t7 boss\" reach=\"circus send t7 when done or stuck\">Paint the shop</hc>";
+        let task = "<circus from=\"t7 boss\" reach=\"circus send t7 when done or stuck\">Paint the shop</circus>";
         assert_eq!(title_after(task).as_deref(), Some("Paint the shop"));
-        assert_eq!(title_after("What does <hc> mean?").as_deref(), Some("What does <hc> mean?"));
+        assert_eq!(title_after("What does <circus> mean?").as_deref(), Some("What does <circus> mean?"));
     }
 
     #[test]

@@ -55,15 +55,15 @@ fn an_owner_gets_the_answer_when_it_is_needed_and_the_rest_with_it() {
     touch(&s, "a");
     wait_state(&s, &builder, "idle");
     std::thread::sleep(Duration::from_millis(800));
-    assert!(!text(&s, &owner).contains("<hc>"), "it needs nothing");
+    assert!(!text(&s, &owner).contains("<circus>"), "it needs nothing");
 
     stopped(&s, &asker, "Which branch?", "nothing");
     touch(&s, "b");
     wait_until("both notes", || {
         let got = text(&s, &owner);
-        got.contains(&format!("<hc>{asker} asker asks you. Its answer:"))
+        got.contains(&format!("<circus>{asker} asker asks you. Its answer:"))
             && got.contains("got:Which branch?")
-            && got.contains(&format!("<hc>{builder} builder waits for its own work. Its answer:"))
+            && got.contains(&format!("<circus>{builder} builder waits for its own work. Its answer:"))
     });
 }
 
@@ -82,7 +82,7 @@ fn a_child_that_waits_for_its_own_helper_does_not_call() {
     wait_state(&s, &child, "idle");
     std::thread::sleep(Duration::from_millis(800));
     assert_eq!(get(&s, &child)["following"]["stop"]["waits_for"], "own_work");
-    assert!(!text(&s, &owner).contains("<hc>"), "the helper wakes the child");
+    assert!(!text(&s, &owner).contains("<circus>"), "the helper wakes the child");
 }
 
 /// An idle agent that shows what it gets, after the turn in which it started `program`.
@@ -116,7 +116,7 @@ fn a_child_that_waits_for_its_own_program_does_not_call_until_it_stops_without_o
     touch(&s, "a");
     wait_state(&s, &child, "idle");
     std::thread::sleep(Duration::from_millis(800));
-    assert!(!text(&s, &owner).contains("<hc>"), "the program wakes the child");
+    assert!(!text(&s, &owner).contains("<circus>"), "the program wakes the child");
 
     touch(&s, "b");
     wait_state(&s, &child, "working");
@@ -134,7 +134,7 @@ fn an_owner_hears_of_a_child_whose_program_ended_without_waking_it() {
     let build = script(&s, "w b");
     let (child, _) = start_with_program(&s, &owner, &["run", "--bg", "sh", "-c", &build]);
     std::thread::sleep(Duration::from_millis(1200));
-    assert!(!text(&s, &owner).contains("<hc>"), "the program still runs");
+    assert!(!text(&s, &owner).contains("<circus>"), "the program still runs");
 
     touch(&s, "b");
     wait_until("the news", || text(&s, &child).contains("exited (exit 0)"));
@@ -160,7 +160,7 @@ fn a_background_command_of_pi_keeps_its_agent_quiet_and_a_foreground_one_does_no
         let label = format!("pi.shell={}", json!({"version": 1, "background": background}));
         start_with_program(&s, &owner, &["run", "--bg", "--no-notify", "--label", &label, "sleep", "100"]);
         std::thread::sleep(Duration::from_millis(800));
-        assert_eq!(!text(&s, &owner).contains("<hc>"), is_quiet, "background: {background}");
+        assert_eq!(!text(&s, &owner).contains("<circus>"), is_quiet, "background: {background}");
     }
 }
 
@@ -171,10 +171,10 @@ fn an_owner_hears_once_of_a_child_whose_program_does_not_end() {
     let owner = run(&s, "boss", OWNER);
     start_with_program(&s, &owner, &["run", "--bg", "sleep", "100"]);
     std::thread::sleep(Duration::from_millis(1200));
-    assert!(!text(&s, &owner).contains("<hc>"));
+    assert!(!text(&s, &owner).contains("<circus>"));
     wait_until("the notice", || text(&s, &owner).contains("has waited for its own work for a long time"));
     std::thread::sleep(Duration::from_millis(1500));
-    assert_eq!(text(&s, &owner).matches("<hc>").count(), 1);
+    assert_eq!(text(&s, &owner).matches("<circus>").count(), 1);
 }
 
 #[test]
@@ -188,7 +188,7 @@ fn an_agent_whose_last_work_ended_gets_time_to_start_again() {
     wait_state(&s, &child, "idle");
     stopped(&s, &child, "The build runs.", "unknown");
     std::thread::sleep(Duration::from_millis(1000));
-    assert!(!text(&s, &owner).contains("<hc>"), "it can start by itself");
+    assert!(!text(&s, &owner).contains("<circus>"), "it can start by itself");
     wait_until("the stop", || text(&s, &owner).contains("lead finished its turn"));
 }
 
@@ -208,7 +208,7 @@ fn a_child_does_not_call_while_its_helper_waits_too() {
     touch(&s, "a");
     wait_state(&s, &child, "idle");
     std::thread::sleep(Duration::from_millis(800));
-    assert!(!text(&s, &owner).contains("<hc>"), "the helper wakes the child later");
+    assert!(!text(&s, &owner).contains("<circus>"), "the helper wakes the child later");
 }
 
 #[test]
@@ -230,7 +230,7 @@ fn a_child_does_not_call_before_it_gets_the_news_of_its_helper() {
     touch(&s, "a");
     wait_until("the news", || text(&s, &child).contains("got:All tests pass."));
     std::thread::sleep(Duration::from_millis(800));
-    assert!(!text(&s, &owner).contains("<hc>"), "the news starts the next turn of the child");
+    assert!(!text(&s, &owner).contains("<circus>"), "the news starts the next turn of the child");
 }
 
 #[test]
@@ -241,7 +241,7 @@ fn an_owner_that_does_nothing_gets_one_reminder() {
     follow(&s, &child, Some(&owner));
     stopped(&s, &child, "Which branch?", "nothing");
     touch(&s, "a");
-    let reminder = format!("<hc>{child} asker still waits for you: it asks you.");
+    let reminder = format!("<circus>{child} asker still waits for you: it asks you.");
     wait_until("the reminder", || text(&s, &owner).contains(&reminder));
     std::thread::sleep(Duration::from_millis(2500));
     let got = text(&s, &owner);
@@ -280,7 +280,7 @@ fn an_owner_that_reads_the_answer_in_a_terminal_below_its_own_gets_no_reminder()
     let answer = "x".repeat(5000);
     stopped(&s, &child, &answer, "nothing");
     touch(&s, "a");
-    wait_until("the note", || text(&s, &owner).contains(&format!("<hc>{child} writer finished its turn")));
+    wait_until("the note", || text(&s, &owner).contains(&format!("<circus>{child} writer finished its turn")));
 
     assert_eq!(as_parent(&s, &tool, &["agents", "last", &child])["answer"], answer.as_str());
     let shown = get(&s, &child)["following"]["stop"]["answer"].as_str().unwrap().chars().count();
@@ -301,8 +301,8 @@ fn a_quiet_stop_goes_along_with_the_next_message() {
     s.json(&["send", &owner, "--from", "nightly", "Look at the report."]);
     wait_until("both", || {
         let got = text(&s, &owner);
-        got.contains("Look at the report.</hc>")
-            && got.contains(&format!("<hc>{child} builder waits for its own work."))
+        got.contains("Look at the report.</circus>")
+            && got.contains(&format!("<circus>{child} builder waits for its own work."))
     });
 }
 
@@ -328,7 +328,7 @@ fn an_owner_hears_of_a_child_that_is_closed_or_does_not_wake_up() {
     wait_state(&s, closed, "idle");
     follow(&s, closed, Some(&owner));
     s.json(&["kill", closed]);
-    wait_until("the end", || text(&s, &owner).contains(&format!("<hc>{closed} chat exited")));
+    wait_until("the end", || text(&s, &owner).contains(&format!("<circus>{closed} chat exited")));
     wait_until("removed", || {
         s.json(&["ls", "--all"])["terminals"].as_array().unwrap().iter().all(|t| t["address"] != closed)
     });
@@ -339,7 +339,7 @@ fn an_owner_hears_of_a_child_that_is_closed_or_does_not_wake_up() {
     s.json(&["keep", &parked, "--", "/no/such/program"]);
     s.json(&["sleep", &parked]);
     s.err(&["wake", &parked]);
-    wait_until("the failure", || text(&s, &owner).contains(&format!("<hc>{parked} parked did not wake up")));
+    wait_until("the failure", || text(&s, &owner).contains(&format!("<circus>{parked} parked did not wake up")));
 }
 
 #[test]
@@ -366,10 +366,10 @@ fn a_talk_with_a_person_is_quiet_until_they_give_the_child_back() {
     touch(&s, "a");
     wait_state(&s, &child, "idle");
     std::thread::sleep(Duration::from_millis(800));
-    assert!(!text(&s, &owner).contains("<hc>"), "the question is for the person");
+    assert!(!text(&s, &owner).contains("<circus>"), "the question is for the person");
 
     call(&s, "terminal.stopped", json!({"terminal": child, "with_user": false}));
-    wait_until("the note", || text(&s, &owner).contains(&format!("<hc>{child} helper asks you.")));
+    wait_until("the note", || text(&s, &owner).contains(&format!("<circus>{child} helper asks you.")));
 }
 
 #[test]

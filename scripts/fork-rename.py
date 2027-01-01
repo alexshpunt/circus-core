@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Rename the command `hc` of Herdr Core to `circus`.
+"""Rename the command `hc` of Herdr Core and its tag `<hc from="...">` to `circus`.
 
-Herdr Core keeps its name for the command, so each of its updates brings the old one back. fork-sync.py renames both
+Herdr Core keeps its name for both, so each of its updates brings the old one back. fork-sync.py renames both
 sides of Herdr Core before it compares them with ours. Then a renamed line is no conflict.
 
   fork-rename.py             rename in all files of the repository
@@ -20,9 +20,10 @@ KEEP = "fork-rename: keep"
 # The history, the released API and the two programs that know both names.
 UNTOUCHED = {"CHANGELOG.md", "schema/released.openrpc.json", "scripts/fork-rename.py", "scripts/test_fork_rename.py"}
 
-# These stay, because other versions read them: the tag <hc from="...">, labels such as hc.run, hidden arguments such
-# as --hc-launchd and the name of the schema file. Methods and functions with the name hc stay as in Herdr Core.
+# These stay, because other versions read them: labels such as hc.run, hidden arguments such as --hc-launchd and the
+# name of the schema file. Methods and functions with the name hc stay as in Herdr Core.
 COMMAND = re.compile(r"(?:(?<=\\[nt])|(?<![\w.#<-])(?<!</))hc(?![\w(-])(?!\.(?:openrpc|run)\b)")
+TAG = re.compile(r"(?:(?<=<)|(?<=</))hc(?![\w(])")
 ARTICLE = re.compile(r"\b([Aa])n (`?)(?=hc(?![\w(-]))")
 PAGES = re.compile(r"\bhc-(?=(?:reference|extensions)\b)")
 ANCHOR = re.compile(r"(?<=#)hc(?=-[a-z])")
@@ -31,7 +32,7 @@ ANCHOR = re.compile(r"(?<=#)hc(?=-[a-z])")
 def rename_line(line, markdown):
     if KEEP in line:
         return line
-    line = PAGES.sub("circus-", line)
+    line = TAG.sub("circus", PAGES.sub("circus-", line))
     if markdown:
         line = ANCHOR.sub("circus", line)
     return COMMAND.sub("circus", ARTICLE.sub(r"\1 \2", line))
