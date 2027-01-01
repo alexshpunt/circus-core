@@ -7,7 +7,7 @@ use std::borrow::Cow;
 const FOLDER: &str = ".local/share/circus-core/manual";
 
 pub(super) fn manual() -> Cow<'static, str> {
-    text("crates/herdr-core/src/SKILL.md", include_str!("../SKILL.md"))
+    text("docs/manual.md", include_str!("../../../../docs/manual.md"))
 }
 
 /// How to add a command. It is also a skill that can be installed, so it begins with the header of one.

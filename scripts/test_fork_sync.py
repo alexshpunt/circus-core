@@ -144,8 +144,21 @@ print(json.dumps(result))
         calls = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertEqual([call["method"] for call in calls], ["POST", "GET", "PUT"])
         self.assertEqual(calls[0]["body"]["base"], "develop")
+        self.assertEqual(calls[0]["body"]["body"], "Verified upstream candidate: " + candidate["sha"])
         self.assertEqual(calls[-1]["body"], {"sha": candidate["sha"], "merge_method": "merge"})
         self.assertEqual(self.remote_candidates(), "")
+
+    def test_the_pr_shows_changes_in_the_texts_of_herdr_core(self):
+        (self.upstream / "docs").mkdir()
+        self.commit(self.upstream, "docs/commands.md", "Run `hc nap`.\n")  # fork-rename: keep
+        candidate = self.prepare()
+        self.publish(candidate)
+        self.sync("land", "--branch", candidate["branch"], "--sha", candidate["sha"], "--base-sha", candidate["base_sha"])
+
+        text = git(self.fork, "show", "develop:docs/commands.md")  # fork-rename: keep
+        self.assertEqual(text, "Run `hc nap`.")  # fork-rename: keep
+        pull = json.loads(self.log.read_text().splitlines()[0])["body"]["body"]
+        self.assertIn("\n+Run `hc nap`.\n", pull)  # fork-rename: keep
 
     def test_pr_base_or_head_change_prevents_merge(self):
         self.commit(self.upstream, "upstream.txt", "new upstream")

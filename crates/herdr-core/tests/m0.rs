@@ -298,10 +298,10 @@ fn a_newer_text_replaces_the_built_in_one_only_for_its_version() {
         std::fs::write(file, text).unwrap();
     };
 
-    write("0.0.1", "crates/herdr-core/src/SKILL.md", "# Of another version\n");
+    write("0.0.1", "docs/manual.md", "# Of another version\n");
     assert_eq!(manual(), built_in);
 
-    write(env!("CARGO_PKG_VERSION"), "crates/herdr-core/src/SKILL.md", "# Newer\n");
+    write(env!("CARGO_PKG_VERSION"), "docs/manual.md", "# Newer\n");
     write(env!("CARGO_PKG_VERSION"), "skills/circus-extensions/SKILL.md", "---\nname: x\n---\n\n# Newer steps\n");
     assert_eq!(manual(), "# Newer\n");
     let extensions = String::from_utf8(s.hc(&["--skill", "extensions"]).stdout).unwrap();

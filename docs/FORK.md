@@ -8,9 +8,9 @@ A kept terminal can carry a recovery command: `circus keep <t> -- <argv>`, or `t
 
 A core can refuse input, for example while a program in the terminal is replaced. Its frame has kind 7, which upstream later took for `SIZE_CONTROL`. On a stream that confirmed `size_control`, the fork sends the refusal as kind 11, on every other stream as kind 7 ([frames](../schema/README.md)). Installed clients of the fork and of upstream both keep working. A client of the fork that starts to ask for `size_control` must read kind 11.
 
-`circus --skill` prints the only manual, [SKILL.md](../crates/herdr-core/src/SKILL.md). The fork wrote it again, and `circus --help` only leads to it: upstream has a second list of the commands there, and it became old. A test refuses a command that the manual does not name. After a merge from upstream, take what is new in its `SKILL.md` and `help.txt` into the manual, and leave `help.txt` deleted. More details are in [the circus reference](circus-reference.md).
+`circus --skill` prints the only manual, [manual.md](manual.md). The fork wrote it, and `circus --help` only leads to it: upstream has a second list of the commands there, and it became old. A test refuses a command that the manual does not name. [circus-commands.md](circus-commands.md) is generated from the help. The manual and the reference of Herdr Core stay in the repository without a change, but the fork does not use them: `crates/herdr-core/src/SKILL.md`, `crates/herdr-core/src/help.txt` and `docs/commands.md`. <!-- fork-rename: keep --> So a change of them is no conflict. The PR of a synchronization shows it: take what is new for the fork into the manual. More details are in [the circus reference](circus-reference.md).
 
-A change of these texts needs no new build. A file in `~/.local/share/circus-core/manual/<version of circus>/` with its path in the repository, such as `crates/herdr-core/src/SKILL.md`, replaces the built-in text. The folder belongs to one version, so a new program uses its own text again.
+A change of these texts needs no new build. A file in `~/.local/share/circus-core/manual/<version of circus>/` with its path in the repository, such as `docs/manual.md`, replaces the built-in text. The folder belongs to one version, so a new program uses its own text again.
 
 An agent uses the manual when its instructions, such as `AGENTS.md` or `CLAUDE.md`, have this line:
 
@@ -47,7 +47,7 @@ Circus Core and Herdr Core work on one machine at the same time. Each has its ow
 
 ## Agent host
 
-The fork contains the agent host of Circus, [`crates/agent-host`](../crates/agent-host/README.md). It is a part of the `herdr-core` program, but it runs as a child process of the core: a failure there does not touch the terminals. `circus agents connect` starts it when a client needs it ([commands](commands.md)). It works on Linux, macOS and Windows; on Windows it needs no WSL. A core in WSL and a core on Windows can run side by side, each with its own agents and history. Its code is a crate of its own, so that merges from upstream seldom touch it.
+The fork contains the agent host of Circus, [`crates/agent-host`](../crates/agent-host/README.md). It is a part of the `herdr-core` program, but it runs as a child process of the core: a failure there does not touch the terminals. `circus agents connect` starts it when a client needs it ([commands](circus-commands.md)). It works on Linux, macOS and Windows; on Windows it needs no WSL. A core in WSL and a core on Windows can run side by side, each with its own agents and history. Its code is a crate of its own, so that merges from upstream seldom touch it.
 
 [Extensions](extensions.md) add commands to `circus` in TypeScript. The agent host runs them, and `circus` gives it each command that it does not know itself. `circus --skill extensions` prints how to write one, from [a skill](../skills/circus-extensions/SKILL.md) and that page. `circus agents start` is such a command, so `cli_docs` takes its help from the script and needs Node.js.
 
