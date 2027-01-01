@@ -218,6 +218,7 @@ impl Shared {
             "session/list" => done(json!({ "sessions": self.list(params).await? })),
             "session/close" => {
                 let id = params["sessionId"].as_str().unwrap_or_default();
+                self.agent.hand_over(params).await?;
                 let open = self.sessions().remove(id);
                 // A session without a process is closed already.
                 if let Some(session) = open {

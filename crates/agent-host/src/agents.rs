@@ -25,6 +25,9 @@ use crate::{
     waiting::waiting,
 };
 
+/// An interface names with it in `session/close` the session in which another agent goes on.
+const GOES_ON_IN: &str = "app.circus/goesOnIn";
+
 /// The protocol that the process of the agent speaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -233,6 +236,16 @@ impl AgentSpec {
         let Some(clowns) = self.clowns.clone() else { return Ok(()) };
         let (agent, session, params) = (self.id.clone(), session.to_owned(), params.clone());
         waiting(move || clowns.resumes(&agent, &session, &params)).await
+    }
+
+    /// Before the agent of a session closes: another one goes on with its work, if `params` of the request name it.
+    pub async fn hand_over(&self, params: &Value) -> Result<()> {
+        let next = params["_meta"][GOES_ON_IN].as_str();
+        let session = params["sessionId"].as_str();
+        let Some(((next, session), keepers)) = next.zip(session).zip(self.keepers.as_ref()) else {
+            return Ok(());
+        };
+        keepers.hand_over(session, next).await
     }
 
     /// The same agent with a command that is on this machine. It can wait for an install.

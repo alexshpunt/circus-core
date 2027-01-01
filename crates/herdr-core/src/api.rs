@@ -192,6 +192,8 @@ methods! { Ctx<'_>;
         "Set the terminal sleep timeout override or hold; null resets and an absent field is unchanged.", errors ["not_found", "machine_unknown", "unavailable", "denied"];
     "terminal.follow" => follow::follow, follow::FollowParams => Public,
         "Make an agent the followed child of `owner`: the owner gets a note when the child stops and needs it, hears of its other stops with the next note, and gets one reminder after 5 minutes. A null owner ends that.", errors ["not_found", "invalid_params", "conflict", "unavailable", "denied"];
+    "terminal.hand_over" => follow::hand_over, follow::HandOverParams => Public,
+        "Another agent goes on with the work of this one: the one in `to` gets its children with their news, and its owner if it has none. Children on other machines stay. Returns `to`.", errors ["not_found", "invalid_params", "unavailable", "denied"];
     "terminal.stopped" => follow::stopped, follow::StoppedParams => Public,
         "For the program of a followed child: its last answer and what it waits for, sent before the status that ends the turn, and whether a person talks with it. Changes nothing for other terminals.", errors ["not_found", "unavailable", "denied"];
     "terminal.label" => terminal_label, LabelParams => LabelResult,

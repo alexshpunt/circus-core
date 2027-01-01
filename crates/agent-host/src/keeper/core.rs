@@ -144,6 +144,11 @@ impl Core {
         self.ask("terminal.stopped", &json!({ "terminal": terminal, "with_user": false })).await
     }
 
+    /// The agent in the terminal `to` gets the children and the owner of the other one.
+    pub async fn hand_over(&self, terminal: &str, to: &str) -> Result<()> {
+        self.ask("terminal.hand_over", &json!({ "terminal": terminal, "to": to })).await
+    }
+
     /// Prints all terminals and then each change, one JSON line each, until the core ends.
     pub fn events(&self) -> Result<Child> {
         // A core that ended comes back when somebody needs a terminal, not for a listener.

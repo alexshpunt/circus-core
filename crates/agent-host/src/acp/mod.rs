@@ -277,6 +277,7 @@ impl Shared {
     async fn close(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let session = session_of(message);
         let _opening = self.opening.lock(session).await;
+        self.agent.hand_over(&message["params"]).await?;
         if let Some(member) = self.members.of_session(session) {
             member.close(session, cause).await;
         } else if let Some(keepers) = &self.agent.keepers {

@@ -386,3 +386,41 @@ fn a_child_has_one_owner_that_can_release_it() {
     assert!(free["result"]["parent"].is_null() && free["result"]["following"].is_null(), "{free}");
     assert_eq!(follow(&s, &child, Some(&second))["result"]["parent"], second.as_str());
 }
+
+#[test]
+fn the_next_agent_gets_the_helpers_the_programs_and_the_owner_of_the_first() {
+    let s = session(60_000);
+    let (owner, next) = (run(&s, "boss", OWNER), run(&s, "next", OWNER));
+    let first = run(&s, "first", OWNER);
+    follow(&s, &first, Some(&owner));
+    let helper = run(&s, "helper", "r state=working; w a; r state=idle; sleep 100");
+    call(&s, "terminal.follow", json!({"terminal": helper, "owner": first, "ends_with_owner": true}));
+    let program = |name: &str, label: &[&str]| {
+        let body = script(&s, &format!("w {name}; echo {name} ended"));
+        let args = [&["run", "--bg", "--name", name][..], label, &["sh", "-c", &body]].concat();
+        as_parent(&s, &first, &args)["address"].as_str().unwrap().to_owned()
+    };
+    let build = program("build", &[]);
+    let of_pi = json!({"version": 1, "background": true});
+    program("watch", &["--no-notify", "--label", &format!("pi.shell={of_pi}")]);
+
+    let hand_over = |from: &str, to: &str| call(&s, "terminal.hand_over", json!({"terminal": from, "to": to}));
+    let circle = hand_over(&first, &helper);
+    assert_eq!(circle["error"]["data"]["kind"], "invalid_params", "{circle}");
+    let reply = hand_over(&first, &next);
+    assert_eq!(reply["result"]["parent"], owner.as_str(), "{reply}");
+    assert!(get(&s, &first)["parent"].is_null());
+
+    s.json(&["kill", &first]);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!((&get(&s, &helper)["state"], &get(&s, &build)["state"]), (&json!("live"), &json!("live")));
+    assert!(!text(&s, &owner).contains("<circus>"), "the work goes on");
+    stopped(&s, &helper, "It is done.", "nothing");
+    for file in ["a", "build", "watch"] {
+        touch(&s, file);
+    }
+    wait_until("the news of all three", || {
+        let got = text(&s, &next);
+        ["It is done.", "build ended", "watch ended"].iter().all(|news| got.contains(news))
+    });
+}

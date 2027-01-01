@@ -71,6 +71,8 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   `answer` and `waits_for` (`nothing`, `own_work`, `user` or `unknown`), `with_user` says whether a person talks
   with it. Both facts are in `following` of `terminal.get`, and changes come as the event `follow`. A whole answer
   needs `"fields": ["following"]`.
+- The API: `terminal.hand_over` gives the children of an agent to another one that goes on with its work, with the news
+  that the first one did not get. The other one also gets the owner of the first. Children on other machines stay.
 
 ## Read and wait
 

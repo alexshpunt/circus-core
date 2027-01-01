@@ -60,7 +60,7 @@ pub(crate) fn must_hear_end(st: &State, t: &Terminal) -> bool {
 const PI_COMMAND: &str = "pi.shell";
 
 /// Whether Pi runs the terminal in the background. It starts to work again by itself when such a command ends.
-fn is_background_of_pi(t: &Terminal) -> bool {
+pub(crate) fn is_background_of_pi(t: &Terminal) -> bool {
     let label = t.labels.get(PI_COMMAND).and_then(|label| serde_json::from_str::<serde_json::Value>(label).ok());
     t.is_live() && label.is_some_and(|label| label["background"] == true)
 }
