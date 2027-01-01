@@ -557,7 +557,9 @@ impl Translator {
         }
 
         if !self.is_running() {
-            self.last_stop = if event["aborted"] == true { json!({ "stopReason": "cancelled" }) } else { end_turn() };
+            // A compaction ends no work. With a reason, this rest counts as the end of a turn and extensions remind the
+            // agent, but the one that compacted lets it go on only after this.
+            self.last_stop = if event["aborted"] == true { json!({ "stopReason": "cancelled" }) } else { Value::Null };
             updates.push(self.state());
         }
         updates
@@ -647,6 +649,24 @@ fn text(value: &Value) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rest_after_a_compaction_is_not_the_end_of_a_turn() {
+        let end = json!({ "type": "compaction_end", "result": { "summary": "All", "tokensBefore": 1 } });
+        let (start, settled) = (json!({ "type": "agent_start" }), json!({ "type": "agent_settled" }));
+        let compacts = json!({ "type": "compaction_start", "reason": "manual" });
+        // An extension compacts when the agent settles, and Pi can tell of either first.
+        for events in [[&start, &settled, &compacts, &end], [&start, &compacts, &settled, &end]] {
+            let mut translator = Translator::new(PathBuf::new());
+            let mut last = Value::Null;
+            for event in events {
+                if let Translation::Updates(updates) = translator.translate(event) {
+                    last = updates.last().cloned().unwrap_or(last);
+                }
+            }
+            assert_eq!(last, json!({ "sessionUpdate": "state_update", "state": "idle" }));
+        }
+    }
 
     #[test]
     fn automatic_compaction_tells_its_reason_and_a_manual_one_does_not_name_the_user() {
