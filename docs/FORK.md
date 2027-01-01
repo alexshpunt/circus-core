@@ -18,6 +18,15 @@ An agent uses the manual when its instructions, such as `AGENTS.md` or `CLAUDE.m
 
 The second half of the first sentence is needed: without it, an agent with a subagent tool of its own can take that tool and only pretend to be the other agent.
 
+## The name of the command
+
+The command is `circus`. In Herdr Core it is `hc`, and it was so in the fork until 2027. <!-- fork-rename: keep -->
+The program file `herdr-core`, the variables `HC_*`, the crates, the protocol and the state folder keep their names, because running cores, older cores and the updates of Herdr Core need them.
+
+- A core that starts gives its installed command the new name ([former_command.rs](../crates/herdr-core/src/former_command.rs)). An older core cannot do this in its update, because it knows only the former name.
+- `herdr-core --version` answers with the former name, because older cores install only a program that does. `circus --version` answers `circus`.
+- [fork-rename.py](../scripts/fork-rename.py) renames the command in the files of the repository. CI runs it with `--check`. A line that needs the former name has the words "fork-rename: keep".
+
 ## Agent host
 
 The fork contains the agent host of Circus, [`crates/agent-host`](../crates/agent-host/README.md). It is a part of the `herdr-core` program, but it runs as a child process of the core: a failure there does not touch the terminals. `circus agents connect` starts it when a client needs it ([commands](commands.md)). It works on Linux, macOS and Windows; on Windows it needs no WSL. A core in WSL and a core on Windows can run side by side, each with its own agents and history. Its code is a crate of its own, so that merges from upstream seldom touch it.
@@ -76,6 +85,8 @@ The ruleset `develop PR only` requires a PR, and forbids deletion and pushes tha
 `fork-sync-upstream.yml` runs daily at 04:43 UTC and can be started manually on `develop`. It prepares an upstream `master` merge on an `automation/upstream-*` branch, runs core CI on the exact candidate SHA, then opens and merges a PR into `develop` if its head and the base remain unchanged. The PR merge creates a merge commit; the resulting `develop` commit runs its own CI and branch builds. It never pushes to `master` or force-pushes.
 
 If upstream modifies the root `AGENTS.md` that the fork deleted, `scripts/fork-resolve-conflicts` keeps it deleted. If both sides extend `schema/hc.openrpc.json`, the resolver regenerates it from the merged code (`HC_UPDATE_SCHEMA=1` on the m0 schema test). Any other conflict stops the run and lists the conflicted files; the scheduled workflow runs no paid model. Resolve those conflicts by hand on a branch and review them through a PR.
+
+Each update of Herdr Core brings the former name of the command back. So `scripts/fork-sync.py` renames both sides before it compares them, and a renamed line is no conflict. A plain `git merge` does not do this. For a merge by hand, run `python3 scripts/fork-sync.py prepare --branch automation/upstream-<name>` in a clean checkout of `develop`. If conflicts are left, it stops with the merge open. Resolve them, then commit.
 
 Candidate pushes and PR merges use the `FORK_SYNC_TOKEN` repository secret: a fine-grained personal access token of the owner, limited to this repository and `alexshpunt/herdr-app`, with Contents, Workflows, Actions and Pull requests write access and no expiration. The default `GITHUB_TOKEN` cannot push upstream commits that change `.github/workflows`. The candidate preparation job never holds the token: it hands the candidate to a fresh job as a git bundle.
 
