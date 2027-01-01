@@ -19,6 +19,7 @@ use crate::{
     },
     platform,
     process::agent_environment,
+    providers,
 };
 
 /// The capability of the login: the journal gets no key of the user.
@@ -146,6 +147,7 @@ fn environment(variables: &Value) -> Vec<(String, String)> {
 /// The message as the journal may have it. A login can carry a key of the user.
 pub fn without_secrets(message: &Value) -> Value {
     let mut message = message.clone();
+    providers::hide_answer(&mut message);
     if message["method"] == "auth/login" {
         message["params"] = json!({ "methodId": message["params"]["methodId"] });
     }

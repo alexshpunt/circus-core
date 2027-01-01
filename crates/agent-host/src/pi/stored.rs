@@ -12,7 +12,7 @@ use tokio::{
 
 use crate::platform;
 
-const SCRIPT: &str = include_str!("list-sessions.mjs");
+const SCRIPT: &str = concat!(include_str!("find-pi.mjs"), include_str!("list-sessions.mjs"));
 
 /// The folder of the session in this file. Only its first line has it, and the file can have gigabytes.
 pub async fn folder_of(file: &str) -> Result<PathBuf> {

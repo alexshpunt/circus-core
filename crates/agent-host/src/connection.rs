@@ -38,6 +38,7 @@ use crate::{
     outbox::{KEEP_WAITING, OUTBOX, Outbox, Step},
     pi::PiAgent,
     platform::machine_start,
+    providers::{self, Providers},
     schema::{Handler, Part, Schema},
     summaries::{self, SettingsFile},
     waiting::waiting,
@@ -64,6 +65,8 @@ pub struct Connection {
     log: AgentLog,
     schema: Arc<Schema>,
     peer: Peer,
+    /// Only for an agent with many providers.
+    providers: Option<Arc<Providers>>,
     recorder: Arc<Recorder>,
     settings: Arc<SettingsFile>,
     store: Arc<Store>,
@@ -153,6 +156,7 @@ impl Connection {
                 Peer::Pi(PiAgent::new(&agent, log.clone(), sender, settings))
             }
         };
+        let providers = Providers::of(&agent, weak_sender.clone());
         let outbox = Outbox::new(saved);
         // The former host got these requests, and this one answers them.
         let kept = outbox.requests().map(|id| (id.to_string(), "session/prompt".to_owned()));
@@ -162,6 +166,7 @@ impl Connection {
             log,
             schema,
             peer,
+            providers,
             recorder,
             settings,
             store,
@@ -249,6 +254,11 @@ impl Connection {
             routines.add_results(&self.agent.id, &mut message);
         }
         self.remind(&mut message);
+        if let Some(providers) = &self.providers
+            && providers.receive(&message, cause)
+        {
+            return;
+        }
         match &self.peer {
             Peer::Acp(agent) => agent.receive(message, cause),
             Peer::Pi(pi) => pi.receive(message, cause),
@@ -334,6 +344,7 @@ impl Connection {
     pub async fn stop(&self) {
         self.end_searches().await;
         self.save_all().await;
+        self.end_login();
         match &self.peer {
             Peer::Acp(agent) => agent.stop().await,
             Peer::Pi(pi) => pi.stop().await,
@@ -344,9 +355,16 @@ impl Connection {
     pub async fn leave(&self) {
         self.end_searches().await;
         self.save_all().await;
+        self.end_login();
         match &self.peer {
             Peer::Acp(agent) => agent.leave().await,
             Peer::Pi(pi) => pi.leave().await,
+        }
+    }
+
+    fn end_login(&self) {
+        if let Some(providers) = &self.providers {
+            providers.stop();
         }
     }
 
@@ -537,6 +555,11 @@ impl Connection {
 
     /// The interface learns from the answer to `initialize` that messages can wait here.
     fn offer_outbox(&self, message: &mut Value) {
+        if self.providers.is_some()
+            && let Some(capabilities) = message.pointer_mut("/result/capabilities")
+        {
+            add_meta(capabilities, providers::CAPABILITY, &json!({}));
+        }
         let Some(session) = message.pointer_mut("/result/capabilities/session").filter(|session| session.is_object())
         else {
             return;
