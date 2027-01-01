@@ -557,8 +557,8 @@ impl Translator {
         }
 
         if !self.is_running() {
-            // A compaction ends no work. With a reason, this rest counts as the end of a turn: extensions remind the agent
-            // and an owner hears that its helper stopped, while the one that compacted lets it go on only after this.
+            // A compaction ends no work. With a reason, this rest counts as the end of a turn and extensions remind the
+            // agent, but the one that compacted lets it go on only after this.
             self.last_stop = if event["aborted"] == true { json!({ "stopReason": "cancelled" }) } else { Value::Null };
             updates.push(self.state());
         }
