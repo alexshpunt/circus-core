@@ -67,6 +67,24 @@ def tracked_files():
     return [path for path in listed.split("\0") if path and Path(path).is_file() and not Path(path).is_symlink()]
 
 
+def staged(number, path):
+    content = subprocess.run(["git", "show", f":{number}:{path}"], check=True, capture_output=True).stdout
+    text = rename(content.decode("utf-8", "surrogateescape"), path)
+    return rustfmt(text) if path.endswith(".rs") else text
+
+
+def accept_deletions():
+    """Delete what Herdr Core deleted and we only renamed. Git reports it as a conflict."""
+    listed = subprocess.run(["git", "ls-files", "--unmerged", "-z"], check=True, capture_output=True, text=True).stdout
+    stages = {}
+    for entry in filter(None, listed.split("\0")):
+        about, path = entry.split("\t", 1)
+        stages.setdefault(path, set()).add(about.split()[2])
+    for path, numbers in stages.items():
+        if numbers == {"1", "2"} and staged(1, path) == staged(2, path):
+            subprocess.run(["git", "rm", "--quiet", "--force", "--", path], check=True)
+
+
 def rename_all():
     for path in tracked_files():
         new = renamed_file(Path(path), path)
@@ -100,6 +118,7 @@ def main():
         return merge(*args.merge)
     if args.check:
         return check()
+    accept_deletions()
     rename_all()
     return 0
 
