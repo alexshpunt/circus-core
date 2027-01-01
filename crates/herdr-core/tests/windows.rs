@@ -173,7 +173,7 @@ if ($request.method -ne 'hello') { exit 2 }
     assert_eq!(error["error"]["kind"], "probe", "{error}");
     assert_eq!(std::fs::read_to_string(s.root.join("via dir/console.txt")).unwrap(), "0");
     let line = std::fs::read_to_string(s.root.join("via dir/line.txt")).unwrap();
-    assert!(line.starts_with("sh -c 'p=$(command -v herdr-core)") && line.ends_with("exec \"$p\" connect'"), "{line}");
+    assert!(line.starts_with("sh -c 'p=$(command -v circus-core)") && line.ends_with("exec \"$p\" connect'"), "{line}");
 }
 
 #[test]
@@ -505,7 +505,7 @@ fn only_this_account_may_open_the_cores_pipe() {
     let s = Session::new();
     s.out(&["server", "start"]);
     let user: String = std::env::var("USERNAME").unwrap().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    let pipe = format!(r"\\.\pipe\herdr-core-{user}-{}.sock", s.name);
+    let pipe = format!(r"\\.\pipe\circus-core-{user}-{}.sock", s.name);
     // From Windows itself: Get-Acl sometimes answers for the pipe root instead.
     let sddl = unsafe {
         use windows_sys::Win32::Security::Authorization::*;
@@ -1092,7 +1092,7 @@ fn attach_types_into_the_program_and_detaches_on_its_key() {
 #[test]
 fn configured_shell_uses_argv_and_is_read_live_for_new_and_recovered_terminals() {
     let s = Session::new();
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     let exe = s.root.join("shell with spaces.exe");
     std::fs::copy(std::env::var("COMSPEC").unwrap(), &exe).unwrap();
@@ -1129,7 +1129,7 @@ fn configured_shell_uses_argv_and_is_read_live_for_new_and_recovered_terminals()
 #[test]
 fn a_lost_kept_terminal_shows_what_its_program_left_above_the_new_shell() {
     let s = Session::new();
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     // Any shell will do here, and cmd is there at once also when the disk is slow.
     std::fs::write(&config, "restore_screen = true\nshell = [\"cmd.exe\"]\n").unwrap();

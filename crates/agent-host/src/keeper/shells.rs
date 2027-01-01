@@ -70,7 +70,7 @@ impl Terminal<Shell> {
 }
 
 impl Keepers {
-    /// The shells that run or failed, the oldest first. `None`: Herdr Core did not tell them yet.
+    /// The shells that run or failed, the oldest first. `None`: Circus Core did not tell them yet.
     pub fn shells(&self) -> Option<Vec<ListedShell>> {
         self.knows_terminals().then(|| listed(&self.shells.follow().borrow()))
     }
@@ -115,7 +115,7 @@ impl Keepers {
         // The window attaches at once, so the terminal must be known.
         let mut shells = self.shells.follow();
         let known = timeout(START_LIMIT, shells.wait_for(|known| known.values().any(|one| one.about == shell))).await;
-        let known = known.context("Herdr Core did not tell about the new terminal")?.context("the host ends")?;
+        let known = known.context("Circus Core did not tell about the new terminal")?.context("the host ends")?;
         let started = known.values().find(|one| one.about == shell).expect("the wait found it");
         Ok(started.listed())
     }

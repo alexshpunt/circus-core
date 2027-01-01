@@ -38,7 +38,7 @@ fn invalid_config_keeps_pending_parent_notes_responsive_and_uses_the_default_hol
         wait_until("parent ready", || get(&s, &p)["reported"] == true);
         let mut person = common::framed::Viewer::attach(&s, &p, 80, 24, json!({}));
         let kid = run(&s, &["--parent", &p], "w news");
-        let config = s.root.join("config/herdr-core/config.toml");
+        let config = s.root.join("config/circus-core/config.toml");
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
         std::fs::write(&config, format!("{setting} = inf\n")).unwrap();
         person.typed(b"my draft");
@@ -66,7 +66,7 @@ fn invalid_config_keeps_pending_parent_notes_responsive_and_uses_the_default_hol
         assert!(!text(&s, &p).contains("parent-got:"), "note submitted the draft early");
         wait_until("note with invalid config", || text(&s, &p).contains(&format!("<circus>{kid} exited")));
         assert!(start.elapsed() >= Duration::from_millis(2400), "default draft hold was skipped");
-        let log = std::fs::read_to_string(s.root.join("state/herdr-core/test/core.log")).unwrap();
+        let log = std::fs::read_to_string(s.root.join("state/circus-core/test/core.log")).unwrap();
         assert_eq!(log.matches("using delivery defaults").count(), 1, "{log}");
         assert!(log.contains(setting), "{log}");
     }
@@ -406,7 +406,7 @@ fn a_chat_learns_which_words_are_not_the_users() {
 fn notes_off_means_plain_messages_too() {
     // `notes = false`: nothing circus adds on its own, tags included.
     let s = session();
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(config, "notes = false\n").unwrap();
     let echo = "stty -echo; r state=idle; while read -r l; do echo \"got:$l\"; done";

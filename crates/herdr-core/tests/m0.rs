@@ -293,7 +293,7 @@ fn a_newer_text_replaces_the_built_in_one_only_for_its_version() {
     let manual = || String::from_utf8(s.hc(&["--skill"]).stdout).unwrap();
     let built_in = manual();
     let write = |version: &str, path: &str, text: &str| {
-        let file = s.root.join(".local/share/herdr-core/manual").join(version).join(path);
+        let file = s.root.join(".local/share/circus-core/manual").join(version).join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
     };

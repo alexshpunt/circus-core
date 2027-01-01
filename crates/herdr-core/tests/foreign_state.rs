@@ -35,7 +35,7 @@ impl Scratch {
 
     /// Where circus keeps state when the client's environment names `state`.
     fn state_dir(&self, state: &str, session: &str) -> PathBuf {
-        self.root.join(state).join("herdr-core").join(session)
+        self.root.join(state).join("circus-core").join(session)
     }
 
     /// `circus` as a client whose state moved to `<root>/<state>`; the session, if any, is named.
@@ -80,9 +80,9 @@ impl Scratch {
 
     fn endpoint(&self, session: &str) -> PathBuf {
         #[cfg(unix)]
-        let socket = self.root.join("run/herdr-core").join(format!("{session}.sock"));
+        let socket = self.root.join("run/circus-core").join(format!("{session}.sock"));
         #[cfg(windows)]
-        let socket = PathBuf::from(format!(r"\\.\pipe\herdr-core-{}-{session}.sock", self.user));
+        let socket = PathBuf::from(format!(r"\\.\pipe\circus-core-{}-{session}.sock", self.user));
         socket
     }
 
@@ -194,7 +194,7 @@ fn no_autostart_refuses_each_client_without_creating_a_core() {
 fn no_autostart_does_not_replace_a_stale_socket() {
     let s = Scratch::new();
     s.used.lock().unwrap().push(("moved".into(), Some("stale".into())));
-    let dir = s.root.join("run/herdr-core");
+    let dir = s.root.join("run/circus-core");
     std::fs::create_dir_all(&dir).unwrap();
     let socket = dir.join("stale.sock");
     drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
@@ -362,7 +362,7 @@ fn moved_state_without_a_session_starts_no_core_on_the_default_endpoint() {
     assert_eq!((out.status.code(), err["kind"].as_str()), (Some(2), Some("usage")), "{err}");
     assert!(err["hint"].as_str().unwrap().contains("HC_SESSION"), "{err}");
     assert!(free, "a core listens on the default endpoint");
-    assert!(!s.root.join("moved/herdr-core").exists(), "state was created for a core that must not start");
+    assert!(!s.root.join("moved/circus-core").exists(), "state was created for a core that must not start");
 }
 
 #[test]

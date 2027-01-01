@@ -29,7 +29,7 @@ fn planned_restarts_preserve_the_environment_for_new_terminals() {
         let (code, out) = s.out(&["run", "--timeout", "15", "powershell", "-NoProfile", "-File", &probe]);
         assert_eq!(code, 0, "{out}");
         assert!(out.contains("ENV:|original|"), "{args:?}: {out}");
-        let (directory, prefix) = herdr_core::platform::endpoints(&s.root);
+        let (directory, prefix) = herdr_core::platform::endpoints(&s.root, herdr_core::place::OWN);
         let stream = herdr_core::platform::connect(&directory.join(format!("{prefix}{}.sock", s.name))).unwrap();
         let terminal = herdr_core::client::call(
             &stream,
@@ -88,7 +88,7 @@ fn fresh_restart_uses_the_callers_environment_and_keeps_running_programs() {
 fn a_copied_disks_restart_environment_does_not_replace_the_new_machines() {
     let s = Session::new();
     let machine = herdr_core::platform::machine_id().expect("Windows machine ID");
-    let state = s.root.join("state/herdr-core").join(&s.name);
+    let state = s.root.join("state/circus-core").join(&s.name);
     std::fs::create_dir_all(&state).unwrap();
     let snapshot = json!({
         "machine_id": format!("other-{machine}"),
@@ -135,7 +135,7 @@ fn a_core_started_from_cmd_keeps_its_environment_across_restart() {
 fn a_failed_environment_handoff_still_restarts_the_core() {
     let s = Session::new();
     let before = s.json(&["server", "start"])["pid"].clone();
-    let blocked = s.root.join("state/herdr-core").join(&s.name).join("restart-env.json");
+    let blocked = s.root.join("state/circus-core").join(&s.name).join("restart-env.json");
     std::fs::create_dir(&blocked).unwrap();
     let (code, _) = s.out(&["server", "restart"]);
     assert_eq!(code, 0);
@@ -180,7 +180,7 @@ fn takeover_cancels_an_old_holder_pipe_stalled_under_conpty_output() {
     }
 
     let s = Session::new();
-    let (dir, prefix) = platform::endpoints(&s.root);
+    let (dir, prefix) = platform::endpoints(&s.root, herdr_core::place::OWN);
     let socket = dir.join(format!("{prefix}{}-raw.sock", s.name));
     let holder = cmd(&s.name, &s.root)
         .env("HC_HOLDER_GRACE_MS", "60000")

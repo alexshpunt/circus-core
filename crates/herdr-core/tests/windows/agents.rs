@@ -35,7 +35,7 @@ fn hc(exe: &Path, s: &Session, args: &[&str]) -> Value {
 }
 
 fn log(s: &Session) -> String {
-    let log = s.root.join("state/herdr-core").join(&s.name).join("agents.log");
+    let log = s.root.join("state/circus-core").join(&s.name).join("agents.log");
     std::fs::read_to_string(log).unwrap_or_default()
 }
 

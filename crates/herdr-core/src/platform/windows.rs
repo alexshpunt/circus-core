@@ -373,10 +373,11 @@ pub fn data_dirs() -> (PathBuf, PathBuf) {
 /// Pipe names: up to 256 characters.
 pub const MAX_SOCKET_PATH: usize = 256;
 
-pub fn endpoints(_state: &Path) -> (PathBuf, String) {
+/// `name` is the one of the core.
+pub fn endpoints(_state: &Path, name: &str) -> (PathBuf, String) {
     let user: String =
         std::env::var("USERNAME").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    (PathBuf::from(r"\\.\pipe\"), format!("herdr-core-{user}-"))
+    (PathBuf::from(r"\\.\pipe\"), format!("{name}-{user}-"))
 }
 
 pub(crate) fn open_secret_temp(path: &Path) -> io::Result<File> {
@@ -487,8 +488,10 @@ pub fn make_executable(_: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The files of a release, as they sit beside herdr-core.exe.
-const RELEASE: [&str; 3] = ["herdr-core.exe", r"conpty\conpty.dll", r"conpty\x64\OpenConsole.exe"];
+/// The program in a release. The older cores look for this name.
+const RELEASED_PROGRAM: &str = "herdr-core.exe"; // fork-rename: keep
+/// The files of a release beside the program.
+const BESIDE: [&str; 2] = [r"conpty\conpty.dll", r"conpty\x64\OpenConsole.exe"];
 
 /// The executable path of a running process, when the OS can report it.
 pub fn process_exe(pid: u32) -> Option<PathBuf> {
@@ -513,11 +516,64 @@ pub fn process_exe(pid: u32) -> Option<PathBuf> {
     }
 }
 
-/// Default user-level install locations (never PATH).
-pub fn default_install_candidates() -> Vec<PathBuf> {
-    let Some(local) = std::env::var_os("LOCALAPPDATA") else { return Vec::new() };
-    let dir = PathBuf::from(local).join(r"Programs\herdr-core");
-    vec![dir.join("herdr-core.exe"), dir.join("circus.exe")]
+/// The program where the installers put it, under its own name and the former one.
+pub fn program_places() -> Option<[PathBuf; 2]> {
+    let programs = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Programs");
+    Some(
+        [crate::place::OWN, crate::place::FORMER]
+            .map(|name| programs.join(name).join(crate::place::program_file(name))),
+    )
+}
+
+/// Moves the program and the files beside it to a folder of its own. Windows renames a program that runs, also into
+/// another folder.
+pub fn move_program(former: &Path, own: &Path) -> io::Result<()> {
+    let (from, to) = (former.parent().expect("a file has a folder"), own.parent().expect("a file has a folder"));
+    std::fs::create_dir_all(to)?;
+    let mut steps: Vec<(PathBuf, PathBuf)> =
+        ["conpty", "THIRD-PARTY-NOTICES", COMMAND].map(|name| (from.join(name), to.join(name))).into();
+    // The program goes last: while it is there, the next command goes on with the move.
+    steps.push((former.to_path_buf(), own.to_path_buf()));
+    let mut done: Vec<&(PathBuf, PathBuf)> = Vec::new();
+    for step in &steps {
+        if !step.0.exists() || (step.1.exists() && step.1 != own) {
+            continue;
+        }
+        if let Err(error) = retry(|| std::fs::rename(&step.0, &step.1)) {
+            for (from, to) in done.iter().rev() {
+                let _ = retry(|| std::fs::rename(to, from));
+            }
+            return Err(error);
+        }
+        done.push(step);
+    }
+    // Terminals that open later find the command there.
+    let renamed = super::windows_path::replace(from, to);
+    // What an update put aside goes too. Herdr Core can have files here, and then the folder stays.
+    for leftover in std::fs::read_dir(from).into_iter().flatten().flatten() {
+        if is_leftover(&leftover.file_name().to_string_lossy()) || leftover.file_name() == ".update.lock" {
+            let _ = std::fs::remove_file(leftover.path());
+        }
+    }
+    let _ = std::fs::remove_dir(from);
+    renamed
+}
+
+/// A file that only an update named: <release file>.<old|new|failed>-<pid>-<32 hex>.
+fn is_leftover(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    let tagged = |rest: &str| {
+        rest.split_once('-').is_some_and(|(pid, hex)| {
+            !pid.is_empty()
+                && pid.bytes().all(|b| b.is_ascii_digit())
+                && hex.len() == 32
+                && hex.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+    };
+    ["circus-core.exe", RELEASED_PROGRAM, "conpty.dll", "openconsole.exe", COMMAND, FORMER]
+        .iter()
+        .flat_map(|f| ["old", "new", "failed"].map(|w| format!("{f}.{w}-")))
+        .any(|prefix| name.strip_prefix(&prefix).is_some_and(tagged))
 }
 
 /// Puts the release whose herdr-core.exe is `from` where `dest`'s folder
@@ -542,28 +598,19 @@ pub fn swap_in(from: &Path, dest: &Path, works: impl Fn(&Path) -> bool) -> io::R
         .flatten()
         .flatten()
     {
-        // Only what an update named: <release file>.<old|new|failed>-<pid>-<32 hex>.
-        let name = leftover.file_name().to_string_lossy().to_ascii_lowercase();
-        let tagged = |rest: &str| {
-            rest.split_once('-').is_some_and(|(pid, hex)| {
-                !pid.is_empty()
-                    && pid.bytes().all(|b| b.is_ascii_digit())
-                    && hex.len() == 32
-                    && hex.bytes().all(|b| b.is_ascii_hexdigit())
-            })
-        };
-        let ours = ["herdr-core.exe", "conpty.dll", "openconsole.exe", COMMAND, FORMER]
-            .iter()
-            .flat_map(|f| ["old", "new", "failed"].map(|w| format!("{f}.{w}-")))
-            .any(|prefix| name.strip_prefix(&prefix).is_some_and(tagged));
-        if ours {
+        if is_leftover(&leftover.file_name().to_string_lossy()) {
             let _ = std::fs::remove_file(leftover.path()); // still in use: next time
         }
     }
     let tag = format!("{}-{}", std::process::id(), crate::platform::random_hex());
     let aside = |p: &Path, what: &str| PathBuf::from(format!("{}.{what}-{tag}", p.display()));
-    let exe = dir.join(RELEASE[0]);
+    // `dest` can be the command, a second name of the program beside it.
     let linked = |a: &Path, b: &Path| matches!((std::fs::metadata(a), std::fs::metadata(b)), (Ok(a), Ok(b)) if file_identity(&a) == file_identity(&b));
+    let exe = [crate::place::OWN, crate::place::FORMER]
+        .map(|name| dir.join(crate::place::program_file(name)))
+        .into_iter()
+        .find(|program| linked(program, dest))
+        .unwrap_or_else(|| dest.to_path_buf());
     // The new core renames the former command, so until then it must be the new core too.
     let commands: Vec<PathBuf> =
         [COMMAND, FORMER].map(|name| dir.join(name)).into_iter().filter(|command| linked(command, &exe)).collect();
@@ -572,8 +619,8 @@ pub fn swap_in(from: &Path, dest: &Path, works: impl Fn(&Path) -> bool) -> io::R
     let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
     let stage = || -> io::Result<Vec<(PathBuf, PathBuf)>> {
         let mut done = Vec::new();
-        for rel in RELEASE {
-            let (from, to) = (src.join(rel), dir.join(rel));
+        let program = (from.to_path_buf(), exe.clone());
+        for (from, to) in [program].into_iter().chain(BESIDE.map(|rel| (src.join(rel), dir.join(rel)))) {
             if !from.is_file() {
                 continue; // a bare exe (an app's own build): its ConPTY stays
             }

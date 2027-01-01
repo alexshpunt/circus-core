@@ -7,15 +7,19 @@ cd "$(dirname "$0")/.."
 nice -n 10 cargo build --locked --release
 bin="${HC_INSTALL_DIR:-$HOME/.local/bin}"
 mkdir -p "$bin"
+name=circus-core
 if [ "$(uname -s)" = Darwin ]; then
   app="target/release/Herdr Core.app"
   rm -rf "$app"
   sh scripts/mac-bundle target/release/herdr-core "$app"
   bash scripts/mac-sign "$app"
   "$app/Contents/MacOS/herdr-core" --hc-install-bundle "$app/Contents/MacOS/herdr-core" "$bin/herdr-core"
+  name=herdr-core
 else
-  install -m 755 target/release/herdr-core "$bin/herdr-core.new"
-  mv -f "$bin/herdr-core.new" "$bin/herdr-core"
+  # An installed core from before this name keeps its file. It moves itself when none of its terminals runs.
+  if [ ! -e "$bin/$name" ] && "$bin/herdr-core" --version 2>/dev/null | grep -q -e '-fork\.'; then name=herdr-core; fi
+  install -m 755 target/release/herdr-core "$bin/$name.new"
+  mv -f "$bin/$name.new" "$bin/$name"
 fi
-[ -e "$bin/circus" ] || [ -L "$bin/circus" ] || ln -s herdr-core "$bin/circus"
-sh scripts/restart-core.sh "$bin/herdr-core"
+[ -e "$bin/circus" ] || [ -L "$bin/circus" ] || ln -s "$name" "$bin/circus"
+sh scripts/restart-core.sh "$bin/$name"

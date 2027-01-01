@@ -449,6 +449,8 @@ mod windows_env;
 #[cfg(windows)]
 mod windows_foreground;
 #[cfg(windows)]
+mod windows_path;
+#[cfg(windows)]
 mod windows_session;
 #[cfg(windows)]
 mod windows_state;
@@ -596,6 +598,12 @@ pub fn random_hex() -> String {
     let mut bytes = [0u8; 16];
     random_bytes(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The program and its command where the installers put them (never PATH).
+pub fn default_install_candidates() -> Vec<std::path::PathBuf> {
+    let places = program_places().into_iter().flatten();
+    places.flat_map(|program| [program.clone(), program.with_file_name(crate::former_command::COMMAND)]).collect()
 }
 
 /// Signal numbers as the holder protocol carries them (the Unix ones; the

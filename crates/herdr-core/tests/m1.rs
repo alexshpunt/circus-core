@@ -353,7 +353,7 @@ fn planned_restart_restores_the_exact_screen() {
     assert_eq!(text.matches("one").count(), 1, "replayed twice: {text:?}");
 
     // A service-manager stop must still hand over even when environment saving is impossible.
-    let blocked = s.root.join("state/herdr-core/test/restart-env.json");
+    let blocked = s.root.join("state/circus-core/test/restart-env.json");
     std::fs::create_dir(&blocked).unwrap();
     unsafe { libc::kill(new as i32, libc::SIGTERM) };
     wait_until("core exit", || !pid_alive(new));
@@ -392,7 +392,7 @@ fn restarting_waits_for_the_old_cores_lock_after_its_connection_closes() {
     use std::os::unix::net::UnixListener;
 
     let s = Session::new();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     std::fs::create_dir_all(&state).unwrap();
     std::fs::create_dir_all(s.socket().parent().unwrap()).unwrap();
     let lock = std::fs::File::create(state.join("core.lock")).unwrap();
@@ -445,7 +445,7 @@ fn a_failed_registry_write_does_not_hide_command_results() {
     let pid = get(&s, &terminal)["pid"].as_i64().unwrap();
     let core = status(&s)["pid"].as_i64().unwrap();
     // The final rename fails even when tests run as root.
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     let labels = state.join("labels/1.json");
     std::fs::create_dir_all(&labels).unwrap();
     let (_, label) = s.err(&["--json", "label", &terminal, "disk=failed"]);
@@ -516,7 +516,7 @@ fn losing_the_holder_finishes_everything() {
     assert_eq!(rec["state"], "finished");
     assert_eq!(rec["reason"], "stopped_by_restart");
     assert_eq!((rec["status"].clone(), rec["turn"].as_u64()), (Value::Null, Some(1)), "ended like any exit: {rec}");
-    let log = std::fs::read_to_string(s.root.join("state/herdr-core/test/core.log")).unwrap();
+    let log = std::fs::read_to_string(s.root.join("state/circus-core/test/core.log")).unwrap();
     assert!(
         log.contains(&format!(
             "holder pid={holder} instance={instance}: stopped_by_restart, live terminals lost=1, unexpected"
@@ -567,7 +567,7 @@ fn an_update_rolls_new_terminals_onto_a_new_holder_while_the_old_one_drains() {
     let holder = status(&s)["holder"].clone();
     let old_holder = holder["pid"].as_i64().unwrap();
     let instance = holder["instance"].as_str().unwrap();
-    let log_path = s.root.join("state/herdr-core/test/core.log");
+    let log_path = s.root.join("state/circus-core/test/core.log");
 
     // Install a new build, then restart the planned way.
     let staged = s.root.join("herdr-core.new");
@@ -770,7 +770,7 @@ fn title_changes_are_saved_shortly_after_not_right_away() {
     let s = Session::new();
     let t = run(&s, &["sh", "-c", "for i in 1 2 3 4 5 6 7 8 9; do printf '\\033]2;spin %s\\007' $i; done; sleep 100"]);
     wait_until("last title", || get(&s, &t)["title"] == "spin 9");
-    let registry = s.root.join("state/herdr-core/test/terminals.json");
+    let registry = s.root.join("state/circus-core/test/terminals.json");
     let snapshot = std::fs::read(&registry).unwrap();
     let facts = registry.with_file_name("facts").join("1.json");
     let saved = || {

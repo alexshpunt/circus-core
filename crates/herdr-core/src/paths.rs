@@ -13,22 +13,15 @@ pub struct Paths {
     pub config: PathBuf,
 }
 
-fn xdg(var: &str, fallback: PathBuf) -> PathBuf {
-    std::env::var_os(var).filter(|v| !v.is_empty()).map_or(fallback, PathBuf::from)
-}
-
-pub(crate) fn config_path(config_home: PathBuf) -> PathBuf {
-    xdg("XDG_CONFIG_HOME", config_home).join("herdr-core").join("config.toml")
-}
-
 impl Paths {
     pub fn from_env() -> Result<Paths, RpcError> {
         let session = session(std::env::var("HC_SESSION").ok())?;
-        let (state_home, config_home) = crate::platform::data_dirs();
-        let state = xdg("XDG_STATE_HOME", state_home).join("herdr-core").join(&session);
-        let config = config_path(config_home);
+        let homes = crate::place::Homes::from_env();
+        let name = homes.name_for(&session);
+        let state = homes.state.join(name).join(&session);
+        let config = homes.config_folder().join("config.toml");
         // Where sockets go (Windows: the named pipe namespace), and their name prefix.
-        let (run, prefix) = crate::platform::endpoints(&state);
+        let (run, prefix) = crate::platform::endpoints(&state, name);
         // HC_SOCKET, else `socket` in config, else the runtime dir. The holder sits beside it.
         let chosen = std::env::var_os("HC_SOCKET")
             .filter(|v| !v.is_empty())
@@ -121,6 +114,13 @@ fn write_temp(
     let mut file = open(tmp)?;
     file.write_all(bytes)?;
     if sync { file.sync_all() } else { Ok(()) }
+}
+
+/// Holder sockets are `<session>.holder.<id>.sock`, next to `<session>.holder.sock`
+/// (older holders: a 32-hex id).
+pub(crate) fn holder_prefix(holder_socket: &Path) -> String {
+    let base = holder_socket.display().to_string();
+    format!("{}.", base.strip_suffix(".sock").unwrap_or(&base))
 }
 
 /// Hex digits in a holder's socket name.

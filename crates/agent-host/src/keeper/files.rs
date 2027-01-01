@@ -30,9 +30,9 @@ pub struct SessionFiles {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Start {
     pub program: Program,
-    /// The command of Herdr Core.
+    /// The command of Circus Core.
     pub core: String,
-    /// The keeper itself has the environment of Herdr Core, which can be days old.
+    /// The keeper itself has the environment of Circus Core, which can be days old.
     pub environment: Environment,
     /// The label of the terminal. The session can get another name later.
     pub label: String,

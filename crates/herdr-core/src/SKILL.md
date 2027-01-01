@@ -1,6 +1,6 @@
 # circus: agents and programs that stay alive
 
-The manual of herdr-core and its command `circus`, for agents and for people. It is not about `herdr`, the older
+The manual of Circus Core and its command `circus`, for agents and for people. It is not about `herdr`, the older
 terminal multiplexer.
 
 It runs programs in terminals that keep running on their own: an agent, a build, a dev server. You can start them,
@@ -263,7 +263,7 @@ printf 'text' | circus file write --on vps /srv/app/note.txt
 
 ## Settings
 
-The file is `~/.config/herdr-core/config.toml`. A change applies to the next message or terminal.
+The file is `~/.config/circus-core/config.toml`. A change applies to the next message or terminal.
 
 - `notes = false`: circus types nothing on its own: no news about programs to the agent that started them, and no `<circus>`
   around messages.
@@ -271,7 +271,7 @@ The file is `~/.config/herdr-core/config.toml`. A change applies to the next mes
 - `draft_wait = 60`: how many seconds an unfinished text of a person holds messages back. `0` keeps only a short pause.
 - `wait_timeout = 180`: after how many seconds a wait returns with `timeout`.
 
-Circus keeps its settings in `~/.local/state/herdr-core/default/agents/settings.json`: the lines about finished work,
+Circus keeps its settings in `~/.local/state/circus-core/default/agents/settings.json`: the lines about finished work,
 the extensions that are off, and the kinds of helpers. An edit counts from the next use. A file with a mistake changes
 nothing, and `agents.log` in the folder above tells why.
 

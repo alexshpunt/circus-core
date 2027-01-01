@@ -62,7 +62,7 @@ fn stale_peer_names_are_available_for_add_and_rename() {
     let mut b = named_core("linux");
     b.env.push(fake_ssh(&b, &[("new", &a)]));
     std::fs::write(
-        b.root.join("state/herdr-core/test/peers.json"),
+        b.root.join("state/circus-core/test/peers.json"),
         r#"{"old":{"name":"mac","calls_me":"linux"},"older":{"name":"desk","calls_me":"linux"}}"#,
     )
     .unwrap();

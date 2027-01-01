@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /**
- * An error with a kind and a hint for the caller, as the API of Herdr Core has them.
+ * An error with a kind and a hint for the caller, as the API of Circus Core has them.
  * @param {string} kind
  * @param {string} message
  */

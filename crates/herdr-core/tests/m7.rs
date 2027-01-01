@@ -123,7 +123,7 @@ fn a_command_of_pi_gives_out_the_address_of_its_agent_and_leaves_its_programs_ru
 }
 
 fn template(s: &Session, name: &str, body: &str) {
-    let dir = s.root.join("config/herdr-core/templates");
+    let dir = s.root.join("config/circus-core/templates");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join(format!("{name}.md")), body).unwrap();
 }

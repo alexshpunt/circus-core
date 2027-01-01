@@ -1,4 +1,4 @@
-//! The two programs of this crate: the host, a child of Herdr Core, and the keeper of one session.
+//! The two programs of this crate: the host, a child of Circus Core, and the keeper of one session.
 
 use std::{
     env,
@@ -42,7 +42,7 @@ use crate::{
     work::{Topic, Work},
 };
 
-const USAGE: &str = "usage: host <socket> <folder> <Herdr Core> | keep <folder> <session> | later <socket> <agent>";
+const USAGE: &str = "usage: host <socket> <folder> <Circus Core> | keep <folder> <session> | later <socket> <agent>";
 /// What the file of the work has in it.
 const TOPICS: &[Topic] = &[CLOWNS, MEMORY, ROUTINES, TASKS];
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
@@ -71,8 +71,8 @@ async fn run(arguments: &[&str]) -> Result<()> {
     }
 }
 
-/// Serves `socket` until Herdr Core ends. `folder` has everything that the host remembers. `core` is the program of
-/// Herdr Core.
+/// Serves `socket` until Circus Core ends. `folder` has everything that the host remembers. `core` is the program of
+/// Circus Core.
 async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let mut core_ends = core_ends();
     let _lock = tokio::select! {
@@ -80,7 +80,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         _ = &mut core_ends => return Ok(()),
     };
 
-    let command = core.to_str().context("the path of Herdr Core is not UTF-8")?;
+    let command = core.to_str().context("the path of Circus Core is not UTF-8")?;
     let keepers = Keepers::new(command.to_owned(), core, folder.join("sessions"))?;
     let door = Door::open(keepers.folder())?;
     let journal = Arc::new(Journal::create(&folder.join("journal"))?);
@@ -167,7 +167,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let runner = Runner::new(host.clone(), clowns.clone(), routines.clone(), keepers.clone());
     tokio::spawn(runner.clone().keep_time());
 
-    // Herdr Core takes a connection as the sign that the host is ready, so this comes last.
+    // Circus Core takes a connection as the sign that the host is ready, so this comes last.
     let listener = platform::listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
     let router = server::router(host.clone())
         .merge(server::clowns::router(clowns.clone(), keepers.clone(), runner.clone()))
@@ -196,7 +196,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Two hosts must not share the journal and the sessions. After a restart of Herdr Core, the host of the former core
+/// Two hosts must not share the journal and the sessions. After a restart of Circus Core, the host of the former core
 /// can still say goodbye to its agents, so the next one waits for it.
 async fn own(folder: &Path) -> Result<File> {
     let context = || format!("take {}", folder.display());
@@ -217,7 +217,7 @@ async fn own(folder: &Path) -> Result<File> {
     }
 }
 
-/// Herdr Core holds the other end of the input and never writes to it. The input ends with the core, also when the
+/// Circus Core holds the other end of the input and never writes to it. The input ends with the core, also when the
 /// core is killed.
 fn core_ends() -> oneshot::Receiver<()> {
     let (sender, ends) = oneshot::channel();

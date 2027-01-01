@@ -138,7 +138,7 @@ fn restart_removes_a_saved_finished_rm_terminal() {
     s.json(&["server", "stop"]);
 
     // A core that exited before returning a waited run's result can leave this record behind.
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     let path = state.join("terminals.json");
     let snapshot = state.join("screens/t1.snap");
     let mut registry: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();

@@ -1,4 +1,4 @@
-//! The side of the host: starts keepers in terminals of Herdr Core and talks to them.
+//! The side of the host: starts keepers in terminals of Circus Core and talks to them.
 
 use std::{
     collections::HashSet,

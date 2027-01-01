@@ -7,7 +7,7 @@ use std::time::Instant;
 fn a_retried_first_message_stays_pending_until_the_delivered_task_finishes() {
     let mut s = Session::new();
     s.env = vec![("HC_QUIET_MS".into(), "0".into()), ("HC_STARTED_MS".into(), "100".into())];
-    let dir = s.root.join("config/herdr-core/templates");
+    let dir = s.root.join("config/circus-core/templates");
     std::fs::create_dir_all(&dir).unwrap();
     let finish = s.root.join("finish");
     std::fs::write(
@@ -58,7 +58,7 @@ command: sh -c 'stty -echo; printf "\033]7501;state=done\033\\"; for i in $(seq 
 fn an_unsent_template_message_stays_visible_in_get() {
     let mut s = Session::new();
     s.env.push(("HC_READY_MS".into(), "1200".into()));
-    let dir = s.root.join("config/herdr-core/templates");
+    let dir = s.root.join("config/circus-core/templates");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("ticker.md"),
@@ -86,7 +86,7 @@ task85
 fn a_continuously_ticking_template_uses_sends_existing_startup_age_limit() {
     let mut s = Session::new();
     s.env = vec![("HC_QUIET_MS".into(), "0".into()), ("HC_STARTED_MS".into(), "500".into())];
-    let dir = s.root.join("config/herdr-core/templates");
+    let dir = s.root.join("config/circus-core/templates");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("ticker.md"),

@@ -1,7 +1,7 @@
 // A user of its own for the check: a home folder with an installed core and with agents that need no model. Nothing of it
 // reaches the core of the real user.
-import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -21,7 +21,6 @@ const LOOK_AGAIN_MS = 50;
 export class Stand {
   // Short, because a socket has a path of 108 bytes at most.
   home = mkdtempSync("/tmp/hc-check-");
-  hcPath = join(this.home, ".local/bin/herdr-core");
   environment = {
     HOME: this.home,
     PATH: "/usr/local/bin:/usr/bin:/bin",
@@ -51,10 +50,31 @@ export class Stand {
 
   installRelease() {
     this.run("sh", [join(ROOT, "distribution/fork-install.sh")]);
+    const own = join(this.home, ".local/bin/circus-core");
+    if (spawnSync(own, ["__is-circus-core"], { env: this.environment, timeout: COMMAND_LIMIT_MS }).status === 0) return;
+    // The installer of such a release used the former name.
+    renameSync(own, join(this.home, ".local/bin/herdr-core"));
+    rmSync(join(this.home, ".local/bin/circus"));
+    symlinkSync("herdr-core", join(this.home, ".local/bin/circus"));
   }
 
   run(program, args) {
     return execFileSync(program, args, { env: this.environment, cwd: this.home, encoding: "utf8", timeout: COMMAND_LIMIT_MS });
+  }
+
+  /** A release from before the name circus-core has the former one until a command finds that nothing runs. */
+  get hcPath() {
+    return this.ownOr(".local/bin", "circus-core", "herdr-core");
+  }
+
+  /** The state folder of the core. */
+  get stateFolder() {
+    return join(this.ownOr("state", "circus-core", "herdr-core"), "check");
+  }
+
+  ownOr(folder, own, former) {
+    const path = join(this.home, folder, own);
+    return !existsSync(path) && existsSync(join(this.home, folder, former)) ? join(this.home, folder, former) : path;
   }
 
   hc(...args) {
@@ -131,8 +151,10 @@ export class Stand {
 
   /** Puts another core in the place of the installed one. A program can still run from the old file, so that file is not written. */
   replaceCore(program) {
-    rmSync(this.hcPath);
-    copyFileSync(program, this.hcPath);
+    // Without the file, hcPath is another one.
+    const path = this.hcPath;
+    rmSync(path);
+    copyFileSync(program, path);
   }
 
   /** Kills all processes at once, as a power cut does. */
@@ -144,7 +166,7 @@ export class Stand {
 
   /** What helps to find the cause of a failure. */
   logs() {
-    const folder = join(this.home, "state/herdr-core/check");
+    const folder = this.stateFolder;
     const names = existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".log")) : [];
     return names.map((name) => `--- ${name}\n${readFileSync(join(folder, name), "utf8").slice(-4000)}`).join("\n");
   }

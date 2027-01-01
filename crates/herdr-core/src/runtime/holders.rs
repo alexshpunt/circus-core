@@ -26,11 +26,8 @@ impl Core {
             .map(drop)
     }
 
-    /// Holder sockets are `<session>.holder.<id>.sock`, next to `<session>.holder.sock`
-    /// (older holders: a 32-hex id).
     pub(super) fn holder_prefix(&self) -> String {
-        let base = self.paths.holder_socket.display().to_string();
-        format!("{}.", base.strip_suffix(".sock").unwrap_or(&base))
+        crate::paths::holder_prefix(&self.paths.holder_socket)
     }
 
     /// At startup: adopt from every holder still running. Live records no holder

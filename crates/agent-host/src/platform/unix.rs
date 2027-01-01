@@ -5,8 +5,11 @@ use std::{
     ffi::OsStr,
     fs::{self, DirBuilder, File, OpenOptions},
     io,
-    mem::MaybeUninit,
-    os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt, symlink},
+    mem::{self, MaybeUninit},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt, symlink},
+    },
     path::{Path, PathBuf},
 };
 
@@ -27,12 +30,54 @@ const PROGRAM: u32 = 0o755;
 pub fn listen(socket: &Path) -> io::Result<Listener> {
     match fs::remove_file(socket) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Listener::bind(socket),
+        _ => {
+            let way = Way::to(socket)?;
+            Listener::bind(way.path())
+        }
     }
 }
 
 pub async fn connect(socket: &Path) -> io::Result<Connection> {
-    Connection::connect(socket).await
+    let way = Way::to(socket)?;
+    Connection::connect(way.path()).await
+}
+
+/// The bytes that the system takes for the path of a socket, with a zero at the end.
+const SOCKET_PATH: usize = {
+    // SAFETY: an address of only zeros is valid.
+    let address: libc::sockaddr_un = unsafe { mem::zeroed() };
+    address.sun_path.len()
+};
+
+/// A path of a socket that the system takes.
+enum Way {
+    Whole(PathBuf),
+    /// The path is too long. The short one goes through the open folder, and it is good while the folder is open.
+    Through {
+        path: PathBuf,
+        _folder: File,
+    },
+}
+
+impl Way {
+    fn to(socket: &Path) -> io::Result<Self> {
+        // Only Linux has names for open folders.
+        if !cfg!(target_os = "linux") || socket.as_os_str().len() < SOCKET_PATH {
+            return Ok(Self::Whole(socket.to_owned()));
+        }
+        let (Some(folder), Some(name)) = (socket.parent(), socket.file_name()) else {
+            return Ok(Self::Whole(socket.to_owned()));
+        };
+        let folder = File::open(folder)?;
+        let path = Path::new("/proc/self/fd").join(folder.as_raw_fd().to_string()).join(name);
+        Ok(Self::Through { path, _folder: folder })
+    }
+
+    fn path(&self) -> &Path {
+        match self {
+            Self::Whole(path) | Self::Through { path, .. } => path,
+        }
+    }
 }
 
 pub fn split(connection: Connection) -> (Reader, Writer) {
@@ -78,6 +123,11 @@ pub fn point_to_folder(name: &str, link: &Path) -> io::Result<()> {
     }
     symlink(name, &next)?;
     fs::rename(next, link)
+}
+
+/// Makes a link to a folder that can be anywhere.
+pub fn link_folder(folder: &Path, link: &Path) -> io::Result<()> {
+    symlink(folder, link)
 }
 
 /// The name of the folder that the link points to.
@@ -143,7 +193,7 @@ pub fn machine_start() -> String {
     id.trim().to_owned()
 }
 
-/// Tells when the system or Herdr Core ends this program.
+/// Tells when the system or Circus Core ends this program.
 pub struct Stop {
     terminate: Signal,
     hang_up: Signal,

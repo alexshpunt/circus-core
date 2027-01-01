@@ -1,4 +1,4 @@
-//! The terminals that Herdr Core has for the chats: the commands of the agents, and the [shells](super::shells) of the
+//! The terminals that Circus Core has for the chats: the commands of the agents, and the [shells](super::shells) of the
 //! user. A label of each terminal tells what it is for.
 
 use std::{collections::HashMap, sync::Arc};

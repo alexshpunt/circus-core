@@ -161,11 +161,17 @@ impl Session {
     }
 
     pub fn state(&self) -> PathBuf {
-        self.root.join("state/herdr-core/test")
+        self.root.join("state").join(self.place()).join("test")
+    }
+
+    /// A released core from before the name circus-core has its folders and its socket under the former one.
+    fn place(&self) -> &'static str {
+        let is_former = self.root.join("state/herdr-core/test").is_dir(); // fork-rename: keep
+        if is_former && !self.root.join("state/circus-core/test").exists() { "herdr-core" } else { "circus-core" }
     }
 
     pub fn socket(&self) -> PathBuf {
-        self.root.join("run/herdr-core/test.sock")
+        self.root.join("run").join(self.place()).join("test.sock")
     }
 
     pub fn connect_ok(&self) -> bool {
@@ -339,7 +345,7 @@ pub fn as_parent(s: &Session, parent: &str, args: &[&str]) -> Value {
 
 pub fn named_core(name: &str) -> Session {
     let s = Session::new();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     std::fs::create_dir_all(&state).unwrap();
     let info = serde_json::json!({"id": herdr_core::platform::random_hex(), "name": name});
     std::fs::write(state.join("core.json"), info.to_string()).unwrap();

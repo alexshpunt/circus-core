@@ -35,7 +35,7 @@ const EVENT: &str = "PostToolUse";
 /// What the agents need for their hooks.
 #[derive(Debug)]
 pub struct Hooks {
-    /// The program of Herdr Core and what it needs to be [ask].
+    /// The program of Circus Core and what it needs to be [ask].
     command: Vec<String>,
     opencode_plugin: PathBuf,
     pub codex: Trust,
