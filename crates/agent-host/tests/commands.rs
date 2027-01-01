@@ -168,7 +168,7 @@ async fn a_replaced_command_names_the_new_one() {
         ("agents done", "circus work done"),
         ("agents rename Login", "circus work TITLE"),
         ("tasks take CIR-1", "circus work --task NUMBER"),
-        ("tasks done --verification Seen", "circus work done --verification TEXT"),
+        ("tasks done CIR-1 --verification Seen", "circus work done --verification TEXT"),
     ] {
         let Outcome::Failed { kind, hint, .. } = home.run(old).await else { panic!("{old} works") };
         assert_eq!(kind, "usage", "{old}");

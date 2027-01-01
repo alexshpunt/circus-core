@@ -284,17 +284,6 @@ export default function tasks(core: Core) {
     options: {},
     run: async (_, context) => changed(await ask<Full>(context, "/tasks/leave"), "You left"),
   });
-  core.addCommand<{ number?: string; verification?: string }>("tasks done [number]", {
-    description: "Finish your task, named by its number. It needs a Verification. `circus work done` does it without the number and also tells your user",
-    options: { verification: { value: "TEXT", description: "How you checked the result. It replaces the old one" } },
-    async run({ number, verification }, context) {
-      if (!number) {
-        const hint = "use `circus work done --verification TEXT`";
-        throw Object.assign(new Error("`circus tasks done` without a number is gone"), { kind: "usage", hint });
-      }
-      return changed(await ask<Full>(context, "/tasks/end", { as: "done", number, verification }), "Finished");
-    },
-  });
   core.addCommand<{ reason: string }>("tasks cancel <reason>", {
     description: "End your task without a result",
     options: {},

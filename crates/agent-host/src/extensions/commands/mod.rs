@@ -54,9 +54,10 @@ const BESIDE: [(&str, &str, &str); 4] = [
 ];
 const NEEDS_NO_COMMAND: [&str; 2] = ["--help", "-h"];
 /// Agents that read an earlier manual still use these commands. Each has the one that took its place.
-const REPLACED: [([&str; 2], &str); 3] = [
+const REPLACED: [([&str; 2], &str); 4] = [
     (["agents", "done"], "circus work done"),
     (["agents", "rename"], "circus work TITLE"),
+    (["tasks", "done"], "circus work done --verification TEXT"),
     (["tasks", "take"], "circus work --task NUMBER"),
 ];
 

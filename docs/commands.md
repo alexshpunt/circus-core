@@ -1329,19 +1329,6 @@ Options:
   --help             Print help
 ```
 
-## circus tasks done
-
-```text
-Finish your task, named by its number. It needs a Verification. `circus work done` does it without the number and also tells your user
-
-Usage: circus tasks done [OPTIONS] [number]
-
-Options:
-  --verification <TEXT>  How you checked the result. It replaces the old one
-  --json                 JSON output even in a terminal
-  --help                 Print help
-```
-
 ## circus tasks edit
 
 ```text

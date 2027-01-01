@@ -313,15 +313,16 @@ fn extend_with_work(s: &Session) {
     let folder = s.root.join(".circus/extensions/asks");
     std::fs::create_dir_all(&folder).unwrap();
     let script = "export default (core: any) => {
-        const add = (usage: string, path: string) => core.addCommand(usage, {
+        const add = (usage: string, path: string, more = {}) => core.addCommand(usage, {
             description: 'Asks the host',
             async run(args: object, context: object) {
                 const terminal = (await core.ownAgent(context)) ?? '';
-                return { text: 'Asked', json: await core.host('POST', path, { ...args, terminal }) };
+                return { text: 'Asked', json: await core.host('POST', path, { ...args, ...more, terminal }) };
             },
         });
         add('take <number>', '/tasks/take');
         add('finished', '/chats/done');
+        add('finish [verification]', '/tasks/end', { as: 'done' });
     };";
     std::fs::write(folder.join("core.ts"), script).unwrap();
 }
@@ -494,8 +495,8 @@ async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
     let helper = helper["terminal"].as_str().unwrap();
     wait_until("the helper hears of the task", || text(&s, helper).contains(number));
 
-    refused(&first, &["tasks", "done", number]);
-    let done = as_parent(&s, &first, &["tasks", "done", number, "--verification", "The tests pass"]);
+    refused(&first, &["finish"]);
+    let done = as_parent(&s, &first, &["finish", "The tests pass"]);
     assert_eq!(done["status"], "done");
     assert_eq!(as_parent(&s, &second, &["tasks", "ls"])["count"], 1);
     assert_eq!(as_parent(&s, &second, &["tasks", "search", "login"])["count"], 1);

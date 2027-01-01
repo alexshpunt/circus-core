@@ -44,7 +44,7 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
 - When a person writes to a helper in a window, its stops are for that person. `circus agents give-back <t>` returns it.
 - `circus work` is from the app Circus and not from the core. It names the chat of the agent that runs it, takes and finishes
   its task, and marks the chat as finished. It took the place of four commands of the core: "circus agents rename", "circus
-  agents done", "circus tasks take", and "circus tasks done" without a number. They answer with an error that names the new one.
+  agents done", "circus tasks take" and "circus tasks done". They answer with an error that names the new one.
 - The name works for Claude Code, Codex and Pi, not for OpenCode. A name that the user chose in the window stays.
 - The windows light up a finished chat when the agent stops. The next message of the user removes the mark, a message of an
   agent does not.
