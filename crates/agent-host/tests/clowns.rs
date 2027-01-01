@@ -366,6 +366,8 @@ async fn an_ordinary_chat_goes_on_with_another_agent_and_comes_back_to_the_first
         let store = empty_history();
         let agent = agent.with_clowns(circus.clowns.clone());
         let run = Run::start_with_history(&format!("chat-agents-{number}"), agent, store.clone()).await;
+        // The run before this one can leave its prompts.
+        let _ = fs::remove_file(run.folder.join("prompts"));
         // What the agent got as messages.
         let prompts = || -> Vec<String> {
             if is_pi {
