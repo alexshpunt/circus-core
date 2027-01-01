@@ -40,7 +40,6 @@ struct Pass {
     base_env: BTreeMap<String, String>,
     shell: Vec<String>,
     restore_screen: bool,
-    stable_after_ms: u64,
 }
 
 /// What a relaunch did.
@@ -135,7 +134,6 @@ impl Core {
             base_env: crate::platform::program_env().await,
             shell,
             restore_screen: settings.restore_screen.unwrap_or(false),
-            stable_after_ms: settings.stable_after_ms(),
         };
         let spacing = settings.recovery_stagger();
         for (n, id) in ids.iter().enumerate() {

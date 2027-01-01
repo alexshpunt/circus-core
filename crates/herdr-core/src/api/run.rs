@@ -421,7 +421,8 @@ pub(crate) fn terminal_identity(env: &BTreeMap<String, String>) -> String {
     .to_string()
 }
 
-/// The core environment with its terminal identity and explicit client overrides. A replacement environment never draws inherited values or a system locale.
+/// The core environment with its terminal identity and explicit client overrides.
+/// A replacement environment never draws inherited values or a system locale.
 pub(crate) fn child_env(
     base: BTreeMap<String, String>,
     extra: BTreeMap<String, String>,
