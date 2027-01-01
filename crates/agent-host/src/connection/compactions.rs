@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::Connection;
 use crate::{
-    asides::{TASK, prompt_of},
+    asides::{EXTENSION, TASK, prompt_of},
     clowns::UNKNOWN_SIZE,
     convert::LETTER,
     keeper::{Letter, Typed},
@@ -115,6 +115,10 @@ impl Connection {
             return;
         };
         self.look_for_lost_instructions(&session);
+        if let Some(text) = self.context_of(&session) {
+            let id = Uuid::now_v7().to_string();
+            self.pass_typed(&session, Typed::Message(Letter { id, text: EXTENSION.letter(&text), from_core: true }));
+        }
         let Some(text) = self.task_of(&session) else {
             return;
         };
@@ -125,7 +129,7 @@ impl Connection {
     }
 
     pub(super) fn look_for_compaction(&self, session: &str) {
-        if self.agent.tasks.is_none() {
+        if self.agent.tasks.is_none() && self.agent.listeners.is_none() {
             return;
         }
         match self.recorder.newest(session) {
@@ -156,6 +160,15 @@ impl Connection {
         {
             self.log.note(format!("A clown does not get its new instructions: {error:#}"));
         }
+        if let Some(listeners) = &self.agent.listeners
+            && prompt_of(message).is_some()
+            && let Some(note) = listeners.take_note(&self.chat_of(&session))
+        {
+            EXTENSION.add(message, &note);
+        }
+        if is_after_compaction && let Some(text) = self.context_of(&session) {
+            EXTENSION.add(message, &text);
+        }
         if is_after_compaction && let Some(text) = self.task_of(&session) {
             TASK.add(message, &text);
         }
@@ -169,10 +182,17 @@ impl Connection {
         }
     }
 
+    fn chat_of(&self, session: &str) -> Chat {
+        Chat { agent: self.agent.id.clone(), session: session.to_owned() }
+    }
+
+    fn context_of(&self, session: &str) -> Option<String> {
+        self.agent.listeners.as_ref()?.context(&self.chat_of(session))
+    }
+
     fn task_of(&self, session: &str) -> Option<String> {
         let tasks = self.agent.tasks.as_ref()?;
-        let chat = Chat { agent: self.agent.id.clone(), session: session.to_owned() };
-        tasks.after_compaction(chat).unwrap_or_else(|error| {
+        tasks.after_compaction(self.chat_of(session)).unwrap_or_else(|error| {
             self.log.note(format!("{session} does not get its task again: {error:#}"));
             None
         })

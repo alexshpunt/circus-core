@@ -1,6 +1,7 @@
 //! One running agent as the interface sees it: the ACP v2 handshake and the messages in both directions.
 
 mod compactions;
+mod listeners;
 mod prompts;
 mod recall;
 mod sizes;
@@ -42,6 +43,8 @@ use crate::{
     waiting::waiting,
 };
 use compactions::Compactions;
+pub use listeners::Listeners;
+use listeners::Rests;
 use prompts::Prompts;
 use recall::Searches;
 pub use recall::{Asked, Recall, Recalled};
@@ -78,6 +81,7 @@ pub struct Connection {
     prompts: Prompts,
     searches: Searches,
     compactions: Compactions,
+    rests: Rests,
     sizes: Sizes,
 }
 
@@ -171,6 +175,7 @@ impl Connection {
             prompts: Prompts::default(),
             searches: Searches::default(),
             compactions: Compactions::default(),
+            rests: Rests::default(),
             sizes: Sizes::default(),
         });
         let (reader, runtime) = (connection.clone(), Handle::current());
@@ -417,6 +422,7 @@ impl Connection {
                     if !is_past {
                         // Before the outbox gives the next message.
                         self.hear_turn(&message);
+                        self.hear_rest(&message);
                     }
                     // The outbox hears the message first: the interface can answer it at once.
                     let is_kept = self.outbox().hear(&message);
@@ -436,6 +442,7 @@ impl Connection {
                     self.recorder.session_ended(&session);
                     self.compactions.forget(&session);
                     self.sizes.forget(&session);
+                    self.rests.forget(&session);
                     if let Some(clowns) = &self.agent.clowns {
                         clowns.ended(&self.agent.id, &session);
                     }
