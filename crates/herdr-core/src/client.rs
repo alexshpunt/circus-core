@@ -245,6 +245,10 @@ pub(crate) fn spawn_core(paths: &Paths, explicit: bool) -> Result<Stream, RpcErr
                 return Err(unavailable("cannot start core from its login environment capture".into()));
             }
         }
+        // Another command moved the state before this one had the lock, which stops a move.
+        if crate::place::has_moved(&paths.state) {
+            return spawn_core(&Paths::from_env()?, explicit);
+        }
         // A closing connection does not mean serve has released its lock yet.
         // Starting its replacement early would make that process exit immediately.
         if starting && platform::try_lock(&lock) {
@@ -256,10 +260,6 @@ pub(crate) fn spawn_core(paths: &Paths, explicit: bool) -> Result<Stream, RpcErr
         std::thread::sleep(Duration::from_millis(10));
     }
     drop(lock);
-    // Another command moved the state before this one had the locks.
-    if crate::place::has_moved(&paths.state) {
-        return spawn_core(&Paths::from_env()?, explicit);
-    }
     spawn_with_environment(paths, &["serve"], "core.log", explicit)
         .map_err(|e| unavailable(format!("cannot start core: {e}")))?;
     own_core(paths, wait_for_socket(&paths.socket, "core").map_err(unavailable)?, explicit)
