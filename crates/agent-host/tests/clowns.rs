@@ -292,23 +292,17 @@ async fn a_chat_becomes_a_clown_once() {
     assert_eq!((&coco["session"], &coco["works_in"], &coco["project"]), (&json!("s1"), &json!("/work"), &Value::Null));
     assert_ne!(circus.status("POST", "/clowns", wanted).await, "200", "the chat is a clown already");
     assert_eq!(circus.list().await, json!([coco]));
-    // It can change, and it stays above the projects.
     assert_eq!(coco["private"], json!(false));
-    let named = circus.change(&coco, json!({ "name": "Bob" })).await;
-    let moved = json!({ "version": named["version"], "changes": { "project": "shop" } });
-    let path = format!("/clowns/{}", named["id"].as_str().unwrap());
-    assert_ne!(circus.status("PATCH", &path, moved).await, "200");
 }
 
 #[tokio::test]
-async fn a_clown_leaves_its_project_for_good() {
+async fn a_clown_is_bound_to_a_project_and_unbound_again() {
     let circus = Circus::without_agents("clown-leaves").await;
     let wanted = json!({ "name": "Nina", "agent": "fake", "session": "s1", "project": "shop", "works_in": "/work" });
     let nina = circus.ask("POST", "/clowns", wanted).await;
     let left = circus.change(&nina, json!({ "project": null, "private": true })).await;
     assert_eq!((&left["project"], &left["private"]), (&Value::Null, &json!(true)));
-    let back = json!({ "version": left["version"], "changes": { "project": "shop" } });
-    assert_ne!(circus.status("PATCH", &path(&left), back).await, "200");
+    assert_eq!(circus.change(&left, json!({ "project": "garden" })).await["project"], "garden");
 }
 
 #[tokio::test]

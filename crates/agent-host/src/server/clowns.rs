@@ -75,7 +75,7 @@ struct Makers {
     runner: Arc<Runner>,
 }
 
-/// An agent makes a clown in a project.
+/// An agent makes a clown that is bound to a project.
 pub fn makers(tasks: Arc<Tasks>, list: Arc<List>, keepers: Keepers, runner: Arc<Runner>) -> Router {
     Router::new().route("/clowns/new", post(make)).with_state(Arc::new(Makers { tasks, list, keepers, runner }))
 }
@@ -94,7 +94,7 @@ impl Makers {
         let is_own = project.is_none();
         let project = reader.project(project.as_deref())?;
         if project == NO_PROJECT {
-            return Err(Failure::refused("A clown needs a project: name one with --project"));
+            return Err(Failure::refused("A clown of an agent is bound to a project: name one with --project"));
         }
         let folder = match self.list.folder_of(&project)? {
             Folder::Here(folder) => folder,
