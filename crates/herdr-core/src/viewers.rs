@@ -162,7 +162,7 @@ impl Core {
             return Err(RpcError::new(
                 "finished",
                 format!("{} has finished", crate::terminals::address(id)),
-                format!("read what it left: hc read {}", crate::terminals::address(id)),
+                format!("read what it left: circus read {}", crate::terminals::address(id)),
             ));
         }
         if (!req.observe || req.observer_input) && !req.input_rejections {

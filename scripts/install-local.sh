@@ -17,5 +17,5 @@ else
   install -m 755 target/release/herdr-core "$bin/herdr-core.new"
   mv -f "$bin/herdr-core.new" "$bin/herdr-core"
 fi
-[ -e "$bin/hc" ] || [ -L "$bin/hc" ] || ln -s herdr-core "$bin/hc"
+[ -e "$bin/circus" ] || [ -L "$bin/circus" ] || ln -s herdr-core "$bin/circus"
 sh scripts/restart-core.sh "$bin/herdr-core"

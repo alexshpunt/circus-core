@@ -1,4 +1,4 @@
-//! The chats that an agent starts for its own work. The agent asks for them with `hc agents start`.
+//! The chats that an agent starts for its own work. The agent asks for them with `circus agents start`.
 
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 

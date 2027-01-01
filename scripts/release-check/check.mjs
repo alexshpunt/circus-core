@@ -138,7 +138,7 @@ async function reopen(chats) {
   for (const chat of chats) await window.resume(chat);
 }
 
-/** Types into the terminal of the chat, as `hc send` of another agent does. */
+/** Types into the terminal of the chat, as `circus send` of another agent does. */
 async function tell(chat, text) {
   stand.hc("send", chat.terminal, text);
   await hears(chat, `Read: ${text}`);
@@ -152,7 +152,7 @@ async function hears(chat, text) {
 }
 
 async function helper(owner) {
-  const start = "run: hc agents start --agent pi 'Look around'";
+  const start = "run: circus agents start --agent pi 'Look around'";
   const terminal = await stand.terminalOf(() => window.prompt(owner, start));
   const mine = ({ owner: its }) => its?.session === owner.session;
   const { session } = await until("helper", async () => (await window.get("/helpers")).find(mine));
@@ -160,7 +160,7 @@ async function helper(owner) {
   const answer = `Read: <hc from="${owner.terminal}">Look around</hc>`;
   await hears({ agent: "pi", session }, answer);
   await hears(owner, `Read: <hc>${terminal} finished its turn. Its answer:\n${answer}`);
-  await window.prompt(owner, `run: hc agents last ${terminal}`);
+  await window.prompt(owner, `run: circus agents last ${terminal}`);
   // An agent gets JSON.
   await hears(owner, JSON.stringify(answer));
 }

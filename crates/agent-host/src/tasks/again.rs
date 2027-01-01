@@ -41,9 +41,9 @@ fn describe(own: &Own) -> Option<String> {
     }
     if own.task.is_some() {
         let rest = if is_cut { "This is shortened. " } else { "" };
-        parts.push(format!("{rest}`hc tasks show` shows the whole task, also its findings and its log."));
+        parts.push(format!("{rest}`circus tasks show` shows the whole task, also its findings and its log."));
     } else if is_cut {
-        parts.push("This is shortened. `hc todo` shows all steps.".to_owned());
+        parts.push("This is shortened. `circus todo` shows all steps.".to_owned());
     }
     Some(parts.join("\n\n"))
 }
@@ -140,7 +140,7 @@ mod tests {
         let todo = vec![step(1, StepState::Done), step(2, StepState::Now), step(3, StepState::Next)];
         let expected = "DEV-14 Charge once\n\n## Description\nNever twice\n\n## State\nThe key is sent\n\n\
             ## Open steps\n2. Step 2 (you work on it)\n3. Step 3\n\n\
-            `hc tasks show` shows the whole task, also its findings and its log.";
+            `circus tasks show` shows the whole task, also its findings and its log.";
         assert_eq!(describe(&own(Some(task("Never twice", todo)), Vec::new())).unwrap(), expected);
     }
 
@@ -160,7 +160,9 @@ mod tests {
         assert!(text.contains("größerer Satz.\n…\n\n## State\nThe key is sent"), "{text}");
         assert!(text.contains("30. Step 30") && !text.contains("31. Step 31"), "{text}");
         assert!(
-            text.ends_with("This is shortened. `hc tasks show` shows the whole task, also its findings and its log.")
+            text.ends_with(
+                "This is shortened. `circus tasks show` shows the whole task, also its findings and its log."
+            )
         );
         assert_eq!(json!(shorten("short")), "short");
     }

@@ -1,4 +1,4 @@
-// `hc websearch` and the services behind it: the user chooses one and gives it a key. The page Web search in Settings of
+// `circus websearch` and the services behind it: the user chooses one and gives it a key. The page Web search in Settings of
 // the app uses the same commands.
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -151,7 +151,7 @@ export default function websearch(core: Core) {
     async run({ service: id }) {
       const { name } = serviceOf(id);
       if (!(await core.keys.get(id))) {
-        throw refusal("no_key", `there is no key for ${name}`, `run \`hc search-services connect ${id}\` first`);
+        throw refusal("no_key", `there is no key for ${name}`, `run \`circus search-services connect ${id}\` first`);
       }
       await writeJson(file(), { service: id });
       return show();

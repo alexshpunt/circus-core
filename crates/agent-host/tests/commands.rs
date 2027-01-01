@@ -1,4 +1,4 @@
-//! The commands that extensions add to `hc`, in a real Node.js.
+//! The commands that extensions add to `circus`, in a real Node.js.
 
 mod common;
 
@@ -57,7 +57,7 @@ impl Home {
         let folder = env::temp_dir().join(format!("circus-commands-{name}-{}", std::process::id()));
         fs::create_dir_all(folder.join("extensions")).unwrap();
         let settings = Arc::new(SettingsFile::open(&folder.join("settings.json")).unwrap());
-        let reach = Reach { core: folder.join("hc"), host: host_socket(&folder) };
+        let reach = Reach { core: folder.join("circus"), host: host_socket(&folder) };
         let commands =
             Commands::open_in(folder.join("extensions"), &folder.join("host"), settings.clone(), reach).unwrap();
         Self { folder, settings, commands: Arc::new(commands) }
@@ -157,7 +157,7 @@ async fn help_shows_one_command_or_all_that_begin_with_the_words() {
     let one = home.text("board add --help").await;
     assert!(one.contains("Add a card") && one.contains("--tag <TAG>"), "{one}");
     let group = home.text("board").await;
-    assert!(group.contains("hc board add <title>") && group.contains("hc board ls"), "{group}");
+    assert!(group.contains("circus board add <title>") && group.contains("circus board ls"), "{group}");
     assert!(home.broken("card").await.is_empty());
 }
 
@@ -315,7 +315,7 @@ async fn a_built_in_extension_of_an_older_version_goes_away() {
     let old = host.join("built-in/voice");
     fs::create_dir_all(&old).unwrap();
     fs::write(old.join("core.ts"), "export default () => {};").unwrap();
-    let reach = Reach { core: home.folder.join("hc"), host: home.folder.join("host.sock") };
+    let reach = Reach { core: home.folder.join("circus"), host: home.folder.join("host.sock") };
     Commands::open_in(home.folder.join("extensions"), &host, home.settings.clone(), reach).unwrap();
     assert!(!old.exists());
     assert!(host.join("built-in/helpers/core.ts").exists());
@@ -379,19 +379,19 @@ fn a_file_stays_in_the_folder_of_its_extension() {
     }
 }
 
-/// Makes the script the program `hc` of the folder.
+/// Makes the script the program `circus` of the folder.
 fn write_core(folder: &Path, script: &str) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let program = folder.join("hc");
+        let program = folder.join("circus");
         fs::write(&program, script).unwrap();
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     }
     #[cfg(windows)]
     {
-        fs::write(folder.join("hc.mjs"), script).unwrap();
-        fs::copy(common::hosts::CORE, folder.join("hc.exe")).unwrap();
+        fs::write(folder.join("circus.mjs"), script).unwrap();
+        fs::copy(common::hosts::CORE, folder.join("circus.exe")).unwrap();
     }
 }
 

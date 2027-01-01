@@ -68,7 +68,7 @@ export default function helpers(core: Core) {
       },
       profile: {
         value: "NAME",
-        description: "One of `hc agents profiles`: it sets the agent, the model and the effort. Your own options win",
+        description: "One of `circus agents profiles`: it sets the agent, the model and the effort. Your own options win",
       },
       agent: { value: "AGENT", description: "claude, codex, opencode or pi (default: the same as yours)" },
       fork: { description: "Let the helper start with your whole conversation" },
@@ -80,7 +80,7 @@ export default function helpers(core: Core) {
     run: (args: Start, context: Context) => start(core, args, context),
   });
   core.addCommand("agents profiles", {
-    description: "The kinds of helpers that your user described, for `hc agents start --profile`",
+    description: "The kinds of helpers that your user described, for `circus agents start --profile`",
     options: {},
     run: () => listProfiles(core),
   });
@@ -133,7 +133,7 @@ async function tellTask(core: Core, owner: string): Promise<string> {
   try {
     type Own = { task: { number: string; title: string } | null };
     const { task } = await core.host<Own>("POST", "/tasks/own", { terminal: owner });
-    return task ? `\n\n(This belongs to ${task.number}: ${task.title}. \`hc tasks show ${task.number}\` shows it.)` : "";
+    return task ? `\n\n(This belongs to ${task.number}: ${task.title}. \`circus tasks show ${task.number}\` shows it.)` : "";
   } catch {
     // The helper can do its work without it.
     return "";
@@ -184,7 +184,7 @@ async function findProfile(core: Core, name: string): Promise<Profile> {
   if (found) return found;
   const names = profiles.map((profile) => profile.name).join(", ");
   const others = names ? `Choose one of: ${names}` : "Your user has none";
-  throw refusal("invalid_params", `There is no profile ${name}. ${others}`, "see `hc agents profiles`");
+  throw refusal("invalid_params", `There is no profile ${name}. ${others}`, "see `circus agents profiles`");
 }
 
 async function listProfiles(core: Core) {
@@ -203,7 +203,7 @@ async function startChat(core: Core, wanted: Wanted): Promise<Helper> {
   try {
     return await core.host<Helper>("POST", "/helpers", wanted);
   } catch (error) {
-    if ((error as Refusal).kind === "invalid_params") (error as Refusal).hint = "see `hc agents start --help`";
+    if ((error as Refusal).kind === "invalid_params") (error as Refusal).hint = "see `circus agents start --help`";
     throw error;
   }
 }

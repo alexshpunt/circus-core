@@ -1,17 +1,17 @@
-# Installs herdr-core (hc) on Windows, or updates it:
+# Installs herdr-core (circus) on Windows, or updates it:
 #
 #   powershell -c "irm https://releases.herdr.dev/core/install.ps1 | iex"
 #
 # Into %LOCALAPPDATA%\Programs\herdr-core (herdr-core.exe, Microsoft's
-# ConPTY beside it), added to your PATH, with hc.exe linked to it only if no
-# `hc` exists. An hc that is already there is swapped the planned way (hc
+# ConPTY beside it), added to your PATH, with circus.exe linked to it only if no
+# `circus` exists. A circus that is already there is swapped the planned way (circus
 # update --from): running terminals keep running. No admin needed.
 # HC_VERSION=0.2.0 picks a version; HERDR_RELEASES_URL points elsewhere
 # (tests); HC_INSTALL_DIR installs elsewhere.
 #
 # `-File install.ps1 <release zip> [session]` installs from a zip already
 # here, checked by whoever put it here, and removes both files after
-# (`hc machine add` from another machine does that).
+# (`circus machine add` from another machine does that).
 
 # Its own scope: under `irm | iex` it would otherwise set the caller's variables.
 & {
@@ -21,7 +21,7 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
 # throw, not exit: under `irm | iex`, exit would close the person's window.
-function Fail($why) { throw "hc: $why" }
+function Fail($why) { throw "circus: $why" }
 
 $releases = if ($env:HERDR_RELEASES_URL) { $env:HERDR_RELEASES_URL.TrimEnd("/") } else { "https://releases.herdr.dev" }
 $dir = if ($env:HC_INSTALL_DIR) { $env:HC_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "Programs\herdr-core" }
@@ -38,7 +38,7 @@ $tmp = Join-Path ([IO.Path]::GetTempPath()) "hc-install-$PID"
 New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
   if ($zip) {
-    Copy-Item $zip "$tmp\hc.zip"
+    Copy-Item $zip "$tmp\circus.zip"
   } else {
     $manifest = if ($env:HC_VERSION) { "$releases/core/$($env:HC_VERSION)/manifest.json" } else { "$releases/core/latest.json" }
     curl.exe -fsSL $manifest -o "$tmp\manifest.json"
@@ -54,24 +54,24 @@ try {
     $src = if (Test-Path (Join-Path $dir "herdr-core.exe")) { "update" } else { "install" }
     $plain = $t.url.StartsWith("$releases/", [StringComparison]::Ordinal) -and $t.url.IndexOfAny([char[]]"?#") -lt 0
     $download = if ($plain) { "$($t.url)?src=$src" } else { $t.url }
-    curl.exe -fsSL $download -o "$tmp\hc.zip"
+    curl.exe -fsSL $download -o "$tmp\circus.zip"
     if ($LASTEXITCODE) { Fail "download failed: $($t.url)" }
     # .NET, not Get-FileHash: that one fails when PowerShell 7 starts 5.1.
-    $stream = [IO.File]::OpenRead("$tmp\hc.zip")
+    $stream = [IO.File]::OpenRead("$tmp\circus.zip")
     try { $got = -join ([Security.Cryptography.SHA256]::Create().ComputeHash($stream) | ForEach-Object { $_.ToString("x2") }) } finally { $stream.Close() }
     if ($got -ne $t.sha256) { Fail "the download is damaged (checksum mismatch); try again" }
   }
-    New-Item -ItemType Directory -Force "$tmp\hc" | Out-Null
-    & $tar -xf "$tmp\hc.zip" -C "$tmp\hc"
-    $new = "$tmp\hc\herdr-core.exe"
-    if ($LASTEXITCODE -or -not (Test-Path "$tmp\hc\conpty\conpty.dll")) { Fail "the download holds no complete hc" }
-    $version = (& $new --version) -replace "^hc ", ""
-    if ($LASTEXITCODE) { Fail "the downloaded hc does not run on this machine" }
+    New-Item -ItemType Directory -Force "$tmp\circus" | Out-Null
+    & $tar -xf "$tmp\circus.zip" -C "$tmp\circus"
+    $new = "$tmp\circus\herdr-core.exe"
+    if ($LASTEXITCODE -or -not (Test-Path "$tmp\circus\conpty\conpty.dll")) { Fail "the download holds no complete circus" }
+    $version = (& $new --version) -replace "^circus ", ""
+    if ($LASTEXITCODE) { Fail "the downloaded circus does not run on this machine" }
 
     New-Item -ItemType Directory -Force $dir | Out-Null
     $exe = Join-Path $dir "herdr-core.exe"
     if (Test-Path $exe) {
-        # The new updater can hand the old installed hc to the interactive
+        # The new updater can hand the old installed circus to the interactive
         # session before asking its core to restart, even on the first upgrade.
         try {
             $ErrorActionPreference = "Continue"
@@ -86,14 +86,14 @@ try {
             & $exe update --from $new | Out-Null
         }
         if ($LASTEXITCODE) { Fail "updating $exe failed (see above)" }
-        Write-Host "hc updated to $version."
+        Write-Host "circus updated to $version."
     } else {
-        Copy-Item -Recurse -Force "$tmp\hc\herdr-core.exe", "$tmp\hc\conpty" $dir
-        Write-Host "hc $version installed into $dir."
+        Copy-Item -Recurse -Force "$tmp\circus\herdr-core.exe", "$tmp\circus\conpty" $dir
+        Write-Host "circus $version installed into $dir."
     }
-    Copy-Item -Recurse -Force "$tmp\hc\THIRD-PARTY-NOTICES" $dir -ErrorAction SilentlyContinue
-    if (-not (Get-Command hc -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $dir "hc.exe"))) {
-        New-Item -ItemType HardLink -Path (Join-Path $dir "hc.exe") -Target $exe | Out-Null
+    Copy-Item -Recurse -Force "$tmp\circus\THIRD-PARTY-NOTICES" $dir -ErrorAction SilentlyContinue
+    if (-not (Get-Command circus -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $dir "circus.exe"))) {
+        New-Item -ItemType HardLink -Path (Join-Path $dir "circus.exe") -Target $exe | Out-Null
     }
 
     # The raw user PATH, so %VARIABLES% in it stay unexpanded and keep their type.
@@ -106,11 +106,11 @@ try {
         # Setting any user variable tells running programs the environment changed.
         [Environment]::SetEnvironmentVariable("HC_INSTALLING", "1", "User")
         [Environment]::SetEnvironmentVariable("HC_INSTALLING", $null, "User")
-        Write-Host "Added $dir to your PATH: new terminals have hc."
+        Write-Host "Added $dir to your PATH: new terminals have circus."
     }
     $key.Close()
     if (($env:Path -split ";") -notcontains $dir) { $env:Path += ";$dir" }
-    Write-Host "The manual, for you and your agents: hc --skill"
+    Write-Host "The manual, for you and your agents: circus --skill"
 } finally {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     if ($zip) { Remove-Item -Force $zip, $PSCommandPath -ErrorAction SilentlyContinue }

@@ -34,7 +34,7 @@ pub struct Settings {
     pub provider_limits: bool,
     /// The IDs of the agents that work with [`crate::codemode`] in place of their own tools.
     pub codemode_agents: Vec<String>,
-    /// Which chats an agent finds with `hc history`.
+    /// Which chats an agent finds with `circus history`.
     pub agents_read: Reads,
     /// Whether an agent gets records of the memory with each message of the user, while there is a model for it. A chat
     /// can have its own choice in the list.

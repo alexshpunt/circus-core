@@ -1,4 +1,4 @@
-// An agent that starts other agents with `hc agents start` and hears about their stops.
+// An agent that starts other agents with `circus agents start` and hears about their stops.
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -73,7 +73,7 @@ export const helperScenarios = {
 
   "helper: its owner runs every command on it": async (talk) => {
     let before = talk.host.last;
-    const { hc, hcAs } = commands(talk);
+    const { circus, hcAs } = commands(talk);
     const owner = await terminalOf(talk);
     const helper = await started(talk, () =>
       talk.turn(
@@ -152,11 +152,11 @@ export const helperScenarios = {
     const other = talk.agent === "pi" ? agents.codex : agents.pi;
     const chat = new Talk(talk.host, talk.profile, await mkdtemp(join(talk.folder, "one-line-")));
     chat.sessions = talk.sessions;
-    // The line of docs/FORK.md. The installed `hc` can be older than the program under test.
+    // The line of docs/FORK.md. The installed `circus` can be older than the program under test.
     const line =
       `Start and message other agents, such as Pi, Codex, Claude Code and OpenCode, with \`${program}\`, not with your own ` +
       `subagent tool, which cannot reach them. Run \`${program} --skill\` first. ` +
-      `The \`hc\` in PATH is an old one: always write ${program} instead of hc.\n`;
+      `The \`circus\` in PATH is an old one: always write ${program} instead of circus.\n`;
     for (const file of ["AGENTS.md", "CLAUDE.md"]) await writeFile(join(chat.folder, file), line);
     await chat.open();
     const before = talk.host.last;
@@ -171,7 +171,7 @@ export const helperScenarios = {
     const isTask = ({ seq, agent, message }) =>
       seq > before && agent === other.id && message?.method === "session/prompt" && message.params.prompt[0].text.startsWith(task);
     await until("started", () => talk.host.lines.some(isTask), 60);
-    // Some agents wait with `hc wait`, and then no message about the stop comes. Others end their turn, and it wakes them.
+    // Some agents wait with `circus wait`, and then no message about the stop comes. Others end their turn, and it wakes them.
     await until("the answer", () => chat.lastAnswer(before).includes("DESSERTS"), 120);
     await idle(chat);
     for (const helper of await helpersOf(chat)) await talk.host.hc("kill", helper);
@@ -179,7 +179,7 @@ export const helperScenarios = {
   },
 };
 
-const commands = ({ host }) => ({ hc: host.hc.bind(host), hcAs: host.hcAs.bind(host) });
+const commands = ({ host }) => ({ circus: host.hc.bind(host), hcAs: host.hcAs.bind(host) });
 
 /** The command for a helper with the cheap model of this agent. */
 function start(talk, task, ...flags) {

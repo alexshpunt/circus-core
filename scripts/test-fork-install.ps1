@@ -37,16 +37,16 @@ try {
     $stamp = [IO.File]::GetLastWriteTimeUtc($old)
     & $installer
     if ([IO.File]::GetLastWriteTimeUtc($old) -ne $stamp) { throw 'unchanged binary was replaced' }
-    Remove-Item $old, (Join-Path $dir 'hc.exe') -ErrorAction SilentlyContinue
-    # Another hc in PATH does not take the name from a folder that the user chose.
+    Remove-Item $old, (Join-Path $dir 'circus.exe') -ErrorAction SilentlyContinue
+    # Another circus in PATH does not take the name from a folder that the user chose.
     $other = Join-Path $root 'other'
     New-Item -ItemType Directory -Force $other | Out-Null
-    [IO.File]::WriteAllText((Join-Path $other 'hc.cmd'), '@exit /b 0')
+    [IO.File]::WriteAllText((Join-Path $other 'circus.cmd'), '@exit /b 0')
     $env:PATH = "$other;$oldPath"
     & $installer
     $env:PATH = $oldPath
     if ((Get-FileHash $old).Hash -ne $before) { throw 'fresh installation does not contain the verified binary' }
-    if ((Get-FileHash (Join-Path $dir 'hc.exe')).Hash -ne $before) { throw 'fresh installation has no hc.exe' }
+    if ((Get-FileHash (Join-Path $dir 'circus.exe')).Hash -ne $before) { throw 'fresh installation has no circus.exe' }
 
     # A changed binary must use the planned update path and keep a real terminal alive.
     $env:HC_SESSION = 'forktest-' + [Guid]::NewGuid().ToString('N')

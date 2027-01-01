@@ -1,6 +1,6 @@
 //! `machine.exec_stream`: a program that keeps running, its stdout delivered as it is
 //! written, its stdin fed by the caller, paced by credit both ways, here and across a
-//! machine line. The caller is `hc connect`, as Herdr App's. The programs it runs are
+//! machine line. The caller is `circus connect`, as Herdr App's. The programs it runs are
 //! this very binary (`HC_STREAM_HELPER=<mode>`), so the tests need no other program and
 //! run the same everywhere; that is why it has no libtest harness (its header would
 //! land in the programs' pipes).
@@ -246,7 +246,7 @@ impl Drop for Session {
 
 type Frame = (u32, u8, Vec<u8>);
 
-/// A framed connection as Herdr App holds one: `hc connect`.
+/// A framed connection as Herdr App holds one: `circus connect`.
 struct Client {
     child: Child,
     input: ChildStdin,

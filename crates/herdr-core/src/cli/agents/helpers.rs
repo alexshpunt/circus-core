@@ -13,7 +13,7 @@ pub(in crate::cli) fn last(paths: &Paths, terminal: &str) -> Result<Out, RpcErro
     let wanted = json!({ "terminal": terminal, "caller": caller(), "fields": ["address", "following"] });
     let found = call(paths, "terminal.get", wanted)?;
     let Some(answer) = found["following"]["stop"]["answer"].as_str() else {
-        let hint = format!("see what it does with `hc read {terminal}`");
+        let hint = format!("see what it does with `circus read {terminal}`");
         return Err(RpcError::new("not_found", format!("{terminal} told no answer to its owner yet"), hint));
     };
     Ok(Out { human: answer.to_owned(), json: json!({ "terminal": found["address"], "answer": answer }) })
@@ -111,7 +111,9 @@ pub(in crate::cli) fn ask_host(
     let (head, body) = answer.split_once("\r\n\r\n").ok_or_else(|| lost("it gave no answer"))?;
     match head.split_whitespace().nth(1) {
         Some("200") => serde_json::from_str(body).map_err(lost),
-        Some(status) if status.starts_with('4') => Err(RpcError::new("invalid_params", body, "see `hc agents --help`")),
+        Some(status) if status.starts_with('4') => {
+            Err(RpcError::new("invalid_params", body, "see `circus agents --help`"))
+        }
         _ => Err(RpcError::new("unavailable", body, "")),
     }
 }

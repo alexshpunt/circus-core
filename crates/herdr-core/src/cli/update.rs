@@ -1,4 +1,4 @@
-//! `hc update`: swap this hc for another build, keep the terminals running.
+//! `circus update`: swap this circus for another build, keep the terminals running.
 
 use super::*;
 
@@ -8,17 +8,17 @@ use super::*;
 pub(super) fn update_installed(exe: &std::ffi::OsStr, from: &std::ffi::OsStr) -> Result<i32, RpcError> {
     let dest = std::path::Path::new(exe).canonicalize().map_err(|error| RpcError::internal(error.to_string()))?;
     let was = version_of(&dest)
-        .ok_or_else(|| RpcError::new("refused", format!("{} is not a working hc", dest.display()), ""))?;
+        .ok_or_else(|| RpcError::new("refused", format!("{} is not a working circus", dest.display()), ""))?;
     client::set_update_exe(&dest)?;
     update_to(&Paths::from_env()?, std::path::Path::new(from), false, &dest, was)?;
     Ok(0)
 }
 
-/// What a binary says it is (`hc 0.2.0`), if it is a working hc.
+/// What a binary says it is (`circus 0.2.0`), if it is a working circus.
 pub(super) fn version_of(path: &std::path::Path) -> Option<String> {
     let out = std::process::Command::new(path).arg("--version").stdin(std::process::Stdio::null()).output().ok()?;
     let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && v.starts_with("hc ")).then_some(v)
+    (out.status.success() && v.starts_with("circus ")).then_some(v)
 }
 
 /// A numeric release or one exact fork build.
@@ -30,18 +30,18 @@ pub(super) fn release_version(s: &str) -> Result<String, String> {
 
 /// Fork builds of the same upstream release follow their numeric build number.
 pub(super) fn older(a: &str, b: &str) -> bool {
-    let parts = |v: &str| crate::releases::version_parts(v.strip_prefix("hc ")?);
+    let parts = |v: &str| crate::releases::version_parts(v.strip_prefix("circus ")?);
     matches!((parts(a), parts(b)), (Some(a), Some(b)) if a < b)
 }
 
 /// The installed binary can be current while a core started before it was
 /// replaced is still running. Do not start a core just to check its version.
 pub(super) fn up_to_date(paths: &Paths, release: &str, human: String, hold: bool) -> Result<Out, RpcError> {
-    let this = format!("hc {}", env!("CARGO_PKG_VERSION"));
+    let this = format!("circus {}", env!("CARGO_PKG_VERSION"));
     let mut out = Out { json: json!({"release": release, "now": this, "updated": false}), human };
     if let Some(stream) = client::connect_existing_checked(paths)? {
         let status = client::call(&stream, "server.status", json!({}))?;
-        let running = format!("hc {}", status["version"].as_str().unwrap_or_default());
+        let running = format!("circus {}", status["version"].as_str().unwrap_or_default());
         if older(&running, &this) || (hold && older(&this, &running)) {
             let exe = std::env::current_exe().map_err(|error| RpcError::internal(error.to_string()))?;
             let status = match restart_existing(paths, &stream, json!({}), &exe)? {
@@ -56,7 +56,7 @@ pub(super) fn up_to_date(paths: &Paths, release: &str, human: String, hold: bool
     Ok(out)
 }
 
-/// Finds a working installed `hc` when `--from` is the running binary itself:
+/// Finds a working installed `circus` when `--from` is the running binary itself:
 /// first the binary running this session's core, then the default user install
 /// directory (never grabbing unrelated binaries from PATH).
 fn find_installed_other_than(paths: &Paths, exclude: &std::path::Path) -> Option<(std::path::PathBuf, String)> {
@@ -81,21 +81,21 @@ fn find_installed_other_than(paths: &Paths, exclude: &std::path::Path) -> Option
     None
 }
 
-/// Swaps the binary this hc runs from for `from`, then restarts the core
+/// Swaps the binary this circus runs from for `from`, then restarts the core
 /// the planned way: every terminal keeps running. One swap path, for people
-/// and for apps that bundle hc.
+/// and for apps that bundle circus.
 pub(super) fn update(paths: &Paths, from: &std::path::Path, force: bool) -> Result<Out, RpcError> {
     let exe = std::env::current_exe().and_then(|e| e.canonicalize()).map_err(|e| RpcError::internal(e.to_string()))?;
     let source = crate::platform::update_source(from);
     if source.canonicalize().ok().as_deref() != Some(exe.as_path()) {
-        return update_to(paths, from, force, &exe, format!("hc {}", env!("CARGO_PKG_VERSION")));
+        return update_to(paths, from, force, &exe, format!("circus {}", env!("CARGO_PKG_VERSION")));
     }
     // The new build updates the installed one, never itself.
     let (dest, was) = find_installed_other_than(paths, &exe).ok_or_else(|| {
         RpcError::new(
             "refused",
             format!("{} is the --from source itself; refusing to replace it in place", exe.display()),
-            format!("run your installed hc instead: hc update --from {}", from.display()),
+            format!("run your installed circus instead: circus update --from {}", from.display()),
         )
     })?;
     client::set_update_exe(&dest)?;
@@ -127,11 +127,11 @@ fn update_to(
         };
         return Err(refused(format!("{shown} belongs to {manager}"), how));
     }
-    let now = version_of(from).ok_or_else(|| refused(format!("{} is not a working hc", from.display()), ""))?;
+    let now = version_of(from).ok_or_else(|| refused(format!("{} is not a working circus", from.display()), ""))?;
     if older(&now, &was) && !force {
         return Err(refused(format!("{now} is older than this {was}"), "--force to go back anyway"));
     }
-    // Staged beside it, checked, then swapped in: never a half-written hc.
+    // Staged beside it, checked, then swapped in: never a half-written circus.
     crate::platform::swap_in(from, dest, |staged| version_of(staged).as_deref() == Some(now.as_str())).map_err(
         |e| match (e.kind(), crate::platform::bundle_update_hint()) {
             (std::io::ErrorKind::InvalidData, _) => refused(format!("the copy of {} does not run", from.display()), ""),
@@ -145,7 +145,7 @@ fn update_to(
     };
     let status = match handoff_status {
         Some(status) => {
-            if status["version"].as_str() != now.strip_prefix("hc ") {
+            if status["version"].as_str() != now.strip_prefix("circus ") {
                 return Err(RpcError::new(
                     "unavailable",
                     "the restarted core has an unexpected version",

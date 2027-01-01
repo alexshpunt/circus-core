@@ -497,7 +497,7 @@ impl Core {
                         let address = crate::terminals::address(id);
                         RpcError::new("finished", format!("{address} has finished"), hint)
                     };
-                    let gone = || finished(format!("hc read {}", crate::terminals::address(id)));
+                    let gone = || finished(format!("circus read {}", crate::terminals::address(id)));
                     let t = st.reg.terminals.get(&id).ok_or_else(gone)?;
                     t.check_program()?;
                     if !t.is_live() {
@@ -653,7 +653,7 @@ impl Core {
                             crate::status::active(t).and_then(|s| s.kind.as_deref()).unwrap_or("waiting")
                         ),
                         format!(
-                            "typing would answer its dialog; read its screen first (hc read {}), or --force",
+                            "typing would answer its dialog; read its screen first (circus read {}), or --force",
                             crate::terminals::address(id)
                         ),
                     ));
@@ -721,7 +721,7 @@ impl Core {
                 return Err(RpcError::new(
                     "unavailable",
                     format!("{} is still starting: its output has not settled", crate::terminals::address(id)),
-                    format!("nothing was typed; check hc read {}, then retry", crate::terminals::address(id)),
+                    format!("nothing was typed; check circus read {}, then retry", crate::terminals::address(id)),
                 ));
             }
             tokio::time::sleep(Duration::from_millis(50)).await;

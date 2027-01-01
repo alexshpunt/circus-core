@@ -97,7 +97,7 @@ fn the_end_stays_when_it_does_not_fit() {
     // Then the oldest messages, and the text tells where they are.
     let text = carried(800);
     assert!(!text.contains("old old") && text.contains("done done"), "{text}");
-    assert!(text.contains("hc history show pi/one/c1 --around 30"), "{text}");
+    assert!(text.contains("circus history show pi/one/c1 --around 30"), "{text}");
     assert!(text.chars().count() <= 800, "{}", text.chars().count());
     // The end of one long message is better than none of it.
     let text = carried(400);

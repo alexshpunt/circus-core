@@ -401,7 +401,7 @@ pub fn update_source(path: &std::path::Path) -> std::path::PathBuf {
 
 pub fn bundle_update_hint() -> Option<&'static str> {
     cfg!(target_os = "macos")
-        .then_some("use hc update, or --from 'Herdr Core.app' (its Contents/MacOS/herdr-core also works)")
+        .then_some("use circus update, or --from 'Herdr Core.app' (its Contents/MacOS/herdr-core also works)")
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]

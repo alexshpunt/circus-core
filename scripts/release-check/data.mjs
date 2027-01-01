@@ -87,8 +87,8 @@ async function check() {
     const id = randomUUID();
     await window.text("POST", "/list/changes", { id, name: "check", changes });
     await window.text("POST", "/clowns", { name: "Pierrot", task: "Count the tickets", agent: "pi", color: "#aa3355" });
-    await asAgent("hc memory add Orders --catalog shop --about 'What the shop does' --summary 'Orders leave on Tuesdays'");
-    await asAgent("hc tasks new 'Paint the wagon' --priority low --reason 'It can wait'");
+    await asAgent("circus memory add Orders --catalog shop --about 'What the shop does' --summary 'Orders leave on Tuesdays'");
+    await asAgent("circus tasks new 'Paint the wagon' --priority low --reason 'It can wait'");
     await everythingIsThere();
   });
 
@@ -143,8 +143,8 @@ async function check() {
   });
   await step("new data in the new core", async () => {
     await window.text("PUT", "/clowns/built-in/guide", { name: "Ringmaster", task: "Help", agent: "pi", color: "#112233" });
-    await asAgent("hc memory add Colors --catalog shop --summary 'The wagon is red'");
-    await asAgent("hc tasks new 'Feed the lion' --priority low --reason 'It can wait'");
+    await asAgent("circus memory add Colors --catalog shop --summary 'The wagon is red'");
+    await asAgent("circus tasks new 'Feed the lion' --priority low --reason 'It can wait'");
     assert.equal((await window.get("/clowns")).length, 2);
   });
 
@@ -158,7 +158,7 @@ async function check() {
     assert.match(await window.conversation(pi), /Hello during the index/);
     await window.prompt(pi, "Hello after the way back, giraffe-in-a-hat");
     await until("answer", async () => (await window.conversation(pi)).includes("Read: Hello after the way back"));
-    await asAgent("hc tasks new 'Sweep the ring' --priority low --reason 'It can wait'");
+    await asAgent("circus tasks new 'Sweep the ring' --priority low --reason 'It can wait'");
     assert.ok((await search("giraffe-in-a-hat")) >= 1);
   });
   await step("the new core once more", async () => {

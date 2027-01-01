@@ -180,7 +180,7 @@ impl Tasks {
                     }
                     let find = "SELECT trim(verification) = '' FROM tasks WHERE id = ?";
                     if change.query_row(find, [&id], |row| row.get(0))? {
-                        let way = "Write how you checked the work: `hc tasks done --verification TEXT`";
+                        let way = "Write how you checked the work: `circus tasks done --verification TEXT`";
                         return Err(Refused::wrong(format!("The Verification of {number} is empty. {way}")));
                     }
                     (Status::Done, "Finished the task".to_owned())
@@ -338,9 +338,11 @@ fn change_status(change: &Change, reader: &Reader, task: &Head, status: Option<S
     let Some(status) = status.filter(|status| *status != task.status) else { return Ok(None) };
     let number = &task.number;
     match status {
-        Status::Working => return Err(Refused::wrong(format!("Take it with `hc tasks take {number}`"))),
+        Status::Working => return Err(Refused::wrong(format!("Take it with `circus tasks take {number}`"))),
         Status::Done | Status::Canceled => {
-            let way = format!("Take it with `hc tasks take {number}`, then use `hc tasks done` or `hc tasks cancel`");
+            let way = format!(
+                "Take it with `circus tasks take {number}`, then use `circus tasks done` or `circus tasks cancel`"
+            );
             return Err(Refused::wrong(format!("Only the agent of a task ends it. {way}")));
         }
         Status::Backlog | Status::Next => {}
@@ -352,7 +354,7 @@ fn change_status(change: &Change, reader: &Reader, task: &Head, status: Option<S
         } else {
             format!("“{}” works", reader.name_of(&chat))
         };
-        return Err(Refused::wrong(format!("{who} on {number}. Its agent lets it go with `hc tasks leave`")));
+        return Err(Refused::wrong(format!("{who} on {number}. Its agent lets it go with `circus tasks leave`")));
     }
     let open = "UPDATE tasks SET status = ?, ended = NULL, ended_by = NULL WHERE id = ?";
     change.execute(open, [&text_of(status), &task.id])?;
@@ -429,15 +431,15 @@ fn change_texts(change: &Change, task: &Head, edit: &Edit) -> Result<()> {
     if edit.texts().next().is_none() {
         return Ok(());
     }
-    let again = format!("Read it with `hc tasks show {}`, and give the `version` from there", task.number);
+    let again = format!("Read it with `circus tasks show {}`, and give the `version` from there", task.number);
     if edit.version.is_some_and(|version| version != task.texts) {
         let message = format!("The texts of {} changed after you read them. {again} with your new text", task.number);
         return Err(Refused { why: Why::Stale, message }.into());
     }
     let is_open = !matches!(edit.status.unwrap_or(task.status), Status::Done | Status::Canceled);
     if let Some(step) = edit.state.as_deref().filter(|_| is_open).and_then(first_step) {
-        let rule = "State holds only facts, and the steps are in `hc todo`, where the user sees them";
-        let way = "Add them to your task with `hc todo add \"STEP\" \"STEP\"`, and mark the finished ones with `hc todo done N`";
+        let rule = "State holds only facts, and the steps are in `circus todo`, where the user sees them";
+        let way = "Add them to your task with `circus todo add \"STEP\" \"STEP\"`, and mark the finished ones with `circus todo done N`";
         let list = "Then write State without them. A list of things to clean up starts with `- ` and has no box";
         return Err(Refused::wrong(format!("State has a step: “{step}”. {rule}. {way}. {list}")));
     }

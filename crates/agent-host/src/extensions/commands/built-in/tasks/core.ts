@@ -102,7 +102,7 @@ const RESTORED_AT_ONCE = 10;
 const FIELDS: Record<string, Option> = {
   priority: { value: "PRIORITY", description: "urgent, high, medium or low" },
   reason: { value: "TEXT", description: "Why it has this priority" },
-  milestone: { value: "NAME", description: "The larger goal that it belongs to, by its name in `hc tasks milestone ls`, or none. Without one, the milestone of its parent counts" },
+  milestone: { value: "NAME", description: "The larger goal that it belongs to, by its name in `circus tasks milestone ls`, or none. Without one, the milestone of its parent counts" },
   parent: { value: "NUMBER", description: "The larger task that it is a part of, or none" },
   label: { value: "LABEL", multiple: true, description: "Its kind or area" },
   project: { value: "NAME", description: "Its project, or none (default: the project of your chat)" },
@@ -193,14 +193,14 @@ export default function tasks(core: Core) {
   core.addCommand<Fields & { numbers: string[] }>("tasks edit <numbers...>", {
     description:
       "Change a task, or give several tasks at once the same milestone, parent, priority, labels, links, status or project. " +
-      "A text replaces the old one, and this needs the version from `hc tasks show`",
+      "A text replaces the old one, and this needs the version from `circus tasks show`",
     options: {
       title: { value: "TEXT", description: "A new title" },
       status: { value: "STATUS", description: "next or backlog. This also opens a finished task again" },
       ...FIELDS,
       unlabel: { value: "LABEL", multiple: true, description: "Take a label away" },
       unlink: { value: "NUMBER", multiple: true, description: "Take all links to this task away" },
-      state: { value: "TEXT", description: "Where the work is now, for you after a compaction or for the next agent. Facts only: the steps are in `hc todo`" },
+      state: { value: "TEXT", description: "Where the work is now, for you after a compaction or for the next agent. Facts only: the steps are in `circus todo`" },
       findings: { value: "TEXT", description: "What you learned that others need" },
       deviations: { value: "TEXT", description: "Where the work differs from the description, and why" },
       verification: { value: "TEXT", description: "How you checked the result" },
@@ -236,7 +236,7 @@ export default function tasks(core: Core) {
       const parts = [
         milestoneLine(milestone),
         milestone.description,
-        `## Tasks\n${tasks || "It has no tasks. Give it some with `hc tasks edit NUMBERS --milestone NAME`."}`,
+        `## Tasks\n${tasks || "It has no tasks. Give it some with `circus tasks edit NUMBERS --milestone NAME`."}`,
         `Version: ${milestone.version}`,
       ];
       return { text: parts.filter(Boolean).join("\n\n"), json: { ...milestone, list } };
@@ -250,7 +250,7 @@ export default function tasks(core: Core) {
     },
   });
   core.addCommand<MilestoneFields & { name: string; rename?: string; status?: string; version?: string }>("tasks milestone edit <name>", {
-    description: "Change a milestone. A new description replaces the old one, and this needs the version from `hc tasks milestone show`",
+    description: "Change a milestone. A new description replaces the old one, and this needs the version from `circus tasks milestone show`",
     options: {
       rename: { value: "NAME", description: "A new name. Its tasks stay in it" },
       status: { value: "STATUS", description: "finished or open" },
@@ -353,9 +353,9 @@ export default function tasks(core: Core) {
     },
     async run({ state, project, to, confirm, every }, context) {
       check("state", state, ["on", "off", "now"]);
-      if (to !== undefined && state !== "on") throw refusal("--to needs `hc tasks copy on`");
+      if (to !== undefined && state !== "on") throw refusal("--to needs `circus tasks copy on`");
       if (confirm !== undefined && (state !== "on" || !/^\d+$/.test(confirm)))
-        throw refusal("--confirm needs `hc tasks copy on` and the number that it told");
+        throw refusal("--confirm needs `circus tasks copy on` and the number that it told");
       if (every !== undefined && !/^[1-9]\d{0,4}$/.test(every)) throw refusal("--every needs a number of minutes from 1");
       const result = await ask<CopyState>(context, "/tasks/copy", {
         wanted: {
@@ -378,7 +378,7 @@ export default function tasks(core: Core) {
 
   const todo = async (context: Context, wanted?: object) => {
     const { steps } = await ask<{ steps: Step[] }>(context, "/todo", { wanted: wanted ?? null });
-    return { text: describeSteps(steps) || "You have no steps. Add some with `hc todo add TEXT...`.", json: { steps } };
+    return { text: describeSteps(steps) || "You have no steps. Add some with `circus todo add TEXT...`.", json: { steps } };
   };
   core.addCommand("todo", {
     description: "Show the steps of your work. They belong to your task, or to your chat while it has none",
@@ -537,9 +537,9 @@ function linearLines({ linear }: Full): string[] {
 function noteOf({ task, is_helper, former }: Own): string {
   if (task) return is_helper && !task.is_yours ? "The agent that you work for has this task. You can read it" : "You work on this task";
   if (is_helper) return "The agent that you work for has no task";
-  if (!former) return "You have no task. `hc tasks ls` lists the open ones";
+  if (!former) return "You have no task. `circus tasks ls` lists the open ones";
   if (!former.chat && (former.status === "next" || former.status === "backlog")) {
-    return `You had ${former.number} ${former.title}, and it is free now. To go on with it, run \`hc tasks take ${former.number}\``;
+    return `You had ${former.number} ${former.title}, and it is free now. To go on with it, run \`circus tasks take ${former.number}\``;
   }
   const now = former.chat ? `“${former.chat.name}” works on it now` : `it is ${former.status} now`;
   return `You had ${former.number} ${former.title}, and ${now}. Do not go on with it`;
@@ -551,7 +551,7 @@ function describeOwn(own: Own, allLog: boolean): string {
 }
 
 function refusal(message: string): Error {
-  return Object.assign(new Error(message), { kind: "invalid_params", hint: "see `hc tasks --help` and `hc todo --help`" });
+  return Object.assign(new Error(message), { kind: "invalid_params", hint: "see `circus tasks --help` and `circus todo --help`" });
 }
 
 function describeCopy({ project, linear, copies, rounds, waits, refused }: CopyState) {

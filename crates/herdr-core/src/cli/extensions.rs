@@ -1,4 +1,4 @@
-//! The commands that extensions add to `hc`. The agent host runs them. A command of this program always wins, because
+//! The commands that extensions add to `circus`. The agent host runs them. A command of this program always wins, because
 //! only what it does not know comes here.
 
 use super::agents::ask_host;
@@ -92,7 +92,7 @@ fn ask(argv: &Value, args: &[OsString]) -> Result<Option<Answer>, RpcError> {
     let list = problems.iter().map(|problem| format!("{}: {}", text(problem, "extension"), text(problem, "message")));
     let message =
         format!("no command has this name. These extensions do not work: {}", list.collect::<Vec<_>>().join("; "));
-    Err(RpcError::new("usage", message, "see `hc --skill`"))
+    Err(RpcError::new("usage", message, "see `circus --skill`"))
 }
 
 #[derive(Deserialize)]
@@ -104,7 +104,7 @@ struct Program {
     env: BTreeMap<String, String>,
 }
 
-/// Starts the program in this terminal, in place of `hc` where the system can do that. Gives its exit code.
+/// Starts the program in this terminal, in place of `circus` where the system can do that. Gives its exit code.
 fn start(program: Value, args: &[OsString]) -> Result<i32, RpcError> {
     let failed = |message: String| RpcError::new("unavailable", message, "");
     let Program { words, file, args: first, env } =
@@ -115,14 +115,14 @@ fn start(program: Value, args: &[OsString]) -> Result<i32, RpcError> {
     platform::run_in_place(&mut command).map_err(|error| failed(format!("cannot start {}: {error}", file.display())))
 }
 
-/// What `hc --help` prints.
+/// What `circus --help` prints.
 pub(super) fn help() -> String {
-    let rows = listed().into_iter().map(|(usage, description)| format!("  hc {usage}  {description}\n"));
+    let rows = listed().into_iter().map(|(usage, description)| format!("  circus {usage}  {description}\n"));
     let rows: String = rows.collect();
     if rows.is_empty() { HELP.to_owned() } else { format!("{HELP}\nCommands of extensions:\n{rows}") }
 }
 
-/// What `hc --skill extensions` prints: how to add a command, and the interface for it.
+/// What `circus --skill extensions` prints: how to add a command, and the interface for it.
 pub(super) fn guide() -> String {
     let steps = manual::extension_steps();
     let steps = steps.splitn(3, "---").last().unwrap_or_default().trim_start();
@@ -130,11 +130,11 @@ pub(super) fn guide() -> String {
     format!("{steps}\n{}", manual::extension_interface().replace("](../", &format!("]({REPOSITORY}/")))
 }
 
-/// What `hc --skill` prints.
+/// What `circus --skill` prints.
 pub(super) fn skill() -> String {
     let rows = listed().into_iter().map(|(usage, description)| {
         let description = description.replace('|', "\\|").replace('\n', " ");
-        format!("| `hc {usage}` | {description} |\n")
+        format!("| `circus {usage}` | {description} |\n")
     });
     let rows: String = rows.collect();
     if rows.is_empty() {
@@ -142,7 +142,7 @@ pub(super) fn skill() -> String {
     }
     format!(
         "{}\n## Commands of extensions\n\n\
-        Your user or the interface added these commands. They work like the ones above, and `hc <command> --help` shows the options.\n\n\
+        Your user or the interface added these commands. They work like the ones above, and `circus <command> --help` shows the options.\n\n\
         | Command | What it does |\n| --- | --- |\n{rows}",
         manual::manual()
     )
@@ -160,7 +160,7 @@ fn listed() -> Vec<(String, String)> {
     let manual = manual::manual();
     let is_new = |command: &&Value| {
         let words: Vec<_> = command["words"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-        !manual.split(&format!("`hc {}", words.join(" "))).skip(1).any(|after| after.starts_with(['`', ' ']))
+        !manual.split(&format!("`circus {}", words.join(" "))).skip(1).any(|after| after.starts_with(['`', ' ']))
     };
     let text = |command: &Value, field: &str| command[field].as_str().unwrap_or_default().to_owned();
     commands.iter().filter(is_new).map(|command| (text(command, "usage"), text(command, "description"))).collect()

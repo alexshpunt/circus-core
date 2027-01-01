@@ -1,4 +1,4 @@
-//! The commands that extensions add to `hc`. One Node.js runs all of them. It starts with the first command, and again
+//! The commands that extensions add to `circus`. One Node.js runs all of them. It starts with the first command, and again
 //! after a change of an extension. An extension that ended it stays out until its files change.
 
 mod find;
@@ -34,7 +34,7 @@ const RUNNER: [(&str, &str); 6] = [
 ];
 /// In the home of the user, with a folder for each extension.
 const FOLDER: &str = ".circus/extensions";
-/// They come with `hc`. An extension of the user with the same name stands in place of one.
+/// They come with `circus`. An extension of the user with the same name stands in place of one.
 const BUILT_IN: [(&str, &str); 9] = [
     ("clowns", include_str!("built-in/clowns/core.ts")),
     ("done", include_str!("built-in/done/core.ts")),
@@ -85,7 +85,7 @@ pub struct Context {
     pub caller: String,
 }
 
-/// The words after `hc`.
+/// The words after `circus`.
 #[derive(Debug, Deserialize)]
 pub struct Request {
     pub argv: Vec<String>,
@@ -100,7 +100,7 @@ pub enum Outcome {
         text: String,
         json: Value,
     },
-    /// `hc` starts it in the terminal of the caller, with the words after the `words` of the command.
+    /// `circus` starts it in the terminal of the caller, with the words after the `words` of the command.
     Program {
         #[serde(default)]
         words: usize,
@@ -109,7 +109,7 @@ pub enum Outcome {
         /// What the program finds in its environment if the caller does not set it.
         env: BTreeMap<String, String>,
     },
-    /// Always a text, because `hc` prints its own help so for programs too.
+    /// Always a text, because `circus` prints its own help so for programs too.
     Help(String),
     Failed {
         kind: String,
@@ -330,7 +330,7 @@ fn group(commands: &[Command], argv: &[String]) -> Option<Outcome> {
     let rows: Vec<_> = commands
         .iter()
         .filter(is_in)
-        .map(|command| format!("  hc {}  {}", command.usage, command.description))
+        .map(|command| format!("  circus {}  {}", command.usage, command.description))
         .collect();
     (!words.is_empty() && !rows.is_empty()).then(|| Outcome::Help(format!("Commands:\n{}\n", rows.join("\n"))))
 }

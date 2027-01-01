@@ -1,4 +1,4 @@
-//! The session in the terminal of its keeper, for `hc` and for a person who attaches to it. Herdr Core learns from it
+//! The session in the terminal of its keeper, for `circus` and for a person who attaches to it. Herdr Core learns from it
 //! the title and the state of the agent.
 
 mod answer;
@@ -344,7 +344,7 @@ mod tests {
             screen.title().map(str::to_owned)
         };
         assert_eq!(title_after("\nPaint the shop\nand the door").as_deref(), Some("Paint the shop"));
-        let task = "<hc from=\"t7 boss\" reach=\"hc send t7 when done or stuck\">Paint the shop</hc>";
+        let task = "<hc from=\"t7 boss\" reach=\"circus send t7 when done or stuck\">Paint the shop</hc>";
         assert_eq!(title_after(task).as_deref(), Some("Paint the shop"));
         assert_eq!(title_after("What does <hc> mean?").as_deref(), Some("What does <hc> mean?"));
     }

@@ -1,4 +1,4 @@
-//! Releases: the install script, `hc update` from the release list, and hc
+//! Releases: the install script, `circus update` from the release list, and circus
 //! on a machine of another OS or CPU, all against a fake releases site
 //! (python3's http.server) built from this very binary.
 
@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-/// This build's version: what scripts/manifest writes, what hc says it is.
+/// This build's version: what scripts/manifest writes, what circus says it is.
 const THIS: &str = env!("CARGO_PKG_VERSION");
 /// A release newer than this build (it is this build inside, dressed up).
 const NEWER: &str = "9.9.9";
@@ -146,7 +146,7 @@ fn the_install_script_installs_and_then_updates_without_stopping_anything() {
     let r = Releases::new(&s, THIS, &[&here()]);
     let bin = s.root.join("bin");
     let install = |s: &Session| {
-        // A PATH without the hc this machine already has: else no `hc` link is added.
+        // A PATH without the circus this machine already has: else no `circus` link is added.
         let mut cmd = s.program("sh");
         cmd.arg(format!("{ROOT}/../../distribution/install.sh")).env("PATH", "/usr/bin:/bin");
         let out = cmd.env("HERDR_RELEASES_URL", &r.url).env("HC_INSTALL_DIR", &bin).output().unwrap();
@@ -159,7 +159,7 @@ fn the_install_script_installs_and_then_updates_without_stopping_anything() {
         String::from_utf8(out.stdout).unwrap()
     };
     assert!(install(&s).contains("installed"));
-    assert!(bin.join("herdr-core").is_file() && bin.join("hc").is_symlink());
+    assert!(bin.join("herdr-core").is_file() && bin.join("circus").is_symlink());
     if cfg!(target_os = "macos") {
         let bundle = s.root.join(".local/share/herdr-core/active/Herdr Core.app");
         assert!(bundle.join("Contents/Info.plist").is_file());
@@ -169,13 +169,13 @@ fn the_install_script_installs_and_then_updates_without_stopping_anything() {
         );
     }
 
-    s.bin = bin.join("hc");
+    s.bin = bin.join("circus");
     if cfg!(target_os = "macos") {
         let (_, err) = s.err(&["update", "--from", BIN]);
         assert_eq!(err["error"]["kind"], "refused");
         assert!(err["error"]["hint"].as_str().unwrap().contains("Herdr Core.app"));
         let source = s.root.join("Herdr Core.app");
-        assert_eq!(s.json(&["update", "--from", source.to_str().unwrap()])["now"], format!("hc {THIS}"));
+        assert_eq!(s.json(&["update", "--from", source.to_str().unwrap()])["now"], format!("circus {THIS}"));
     }
     let t = run(&s, &["sh", "-c", "while read l; do echo got-$l; done"]);
     use std::os::unix::fs::MetadataExt;
@@ -345,7 +345,7 @@ fn machine_installs_keep_the_complete_bundle_and_both_aliases() {
             .output()
             .unwrap();
         assert!(out.status.success(), "local bundle install: {out:?}");
-        local.bin = installed.with_file_name("hc");
+        local.bin = installed.with_file_name("circus");
         assert!(local.bin.is_symlink());
         local.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
         local.env.push(fake_ssh(&local, &[("bare", &remote)]));
@@ -364,10 +364,10 @@ fn machine_installs_keep_the_complete_bundle_and_both_aliases() {
         assert_eq!(added["name"], "bare");
         let current = remote.root.join(".local/share/herdr-core/current");
         assert!(current.join("Contents/Info.plist").is_file());
-        let hc = remote.bin.with_file_name("hc");
-        assert_eq!(hc.canonicalize().unwrap(), remote.bin.canonicalize().unwrap());
+        let circus = remote.bin.with_file_name("circus");
+        assert_eq!(circus.canonicalize().unwrap(), remote.bin.canonicalize().unwrap());
         local.json(&["machine", "update", "bare"]);
-        assert_eq!(hc.canonicalize().unwrap(), remote.bin.canonicalize().unwrap());
+        assert_eq!(circus.canonicalize().unwrap(), remote.bin.canonicalize().unwrap());
         if !cross_arch {
             let bundled = remote.bin.canonicalize().unwrap();
             let before = std::fs::read(&bundled).unwrap();
@@ -376,7 +376,7 @@ fn machine_installs_keep_the_complete_bundle_and_both_aliases() {
             assert_eq!(error["error"]["kind"], "install_failed");
             assert!(error["error"]["message"].as_str().unwrap().contains("complete bundle"), "{error}");
             assert_eq!(remote.bin.canonicalize().unwrap(), bundled);
-            assert_eq!(hc.canonicalize().unwrap(), bundled);
+            assert_eq!(circus.canonicalize().unwrap(), bundled);
             assert_eq!(std::fs::read(&bundled).unwrap(), before);
         }
         local.json(&["machine", "rm", "bare"]);
@@ -396,7 +396,7 @@ fn a_root_remote_gets_the_independently_signed_standalone_release() {
     let mut local = Session::new();
     let r = Releases::new(&local, THIS, &[&here()]);
     let source = local.root.join("Herdr Core.app/Contents/MacOS/herdr-core");
-    local.bin = local.root.join(".local/bin/hc");
+    local.bin = local.root.join(".local/bin/circus");
     std::fs::create_dir_all(local.bin.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&source, &local.bin).unwrap();
     local.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
@@ -408,7 +408,7 @@ fn a_root_remote_gets_the_independently_signed_standalone_release() {
         }
         assert!(!remote.bin.is_symlink());
         assert!(!remote.root.join(".local/share/herdr-core/current").exists());
-        assert_eq!(remote.bin.with_file_name("hc").canonicalize().unwrap(), remote.bin.canonicalize().unwrap());
+        assert_eq!(remote.bin.with_file_name("circus").canonicalize().unwrap(), remote.bin.canonicalize().unwrap());
         let out = Command::new("/usr/bin/codesign").args(["--verify", "--strict"]).arg(&remote.bin).output().unwrap();
         assert!(out.status.success(), "standalone signature: {out:?}");
     }
@@ -474,10 +474,10 @@ fn a_bundle_update_preserves_read_only_aliases_to_the_active_executable() {
     let out = install(&active);
     std::fs::set_permissions(bin.parent().unwrap(), std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(out.status.success(), "already-correct links need no writes: {out:?}");
-    let alias = bin.with_file_name("hc");
+    let alias = bin.with_file_name("circus");
     std::fs::remove_file(&alias).unwrap();
     symlink(&active, &alias).unwrap();
-    let path_alias = path_bin.join("hc");
+    let path_alias = path_bin.join("circus");
     symlink(&alias, &path_alias).unwrap();
     std::fs::set_permissions(bin.parent().unwrap(), std::fs::Permissions::from_mode(0o555)).unwrap();
     std::fs::set_permissions(&path_bin, std::fs::Permissions::from_mode(0o555)).unwrap();
@@ -513,7 +513,7 @@ fn a_bundle_install_preserves_an_unrelated_hc_symlink() {
     let r = Releases::new(&s, THIS, &[&here()]);
     let bin = s.root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::os::unix::fs::symlink("/usr/bin/true", bin.join("hc")).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", bin.join("circus")).unwrap();
     let out = s
         .program("sh")
         .arg(format!("{ROOT}/../../distribution/install.sh"))
@@ -524,7 +524,7 @@ fn a_bundle_install_preserves_an_unrelated_hc_symlink() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     s.bin = bin.join("herdr-core");
-    assert_eq!(std::fs::read_link(bin.join("hc")).unwrap(), Path::new("/usr/bin/true"));
+    assert_eq!(std::fs::read_link(bin.join("circus")).unwrap(), Path::new("/usr/bin/true"));
 }
 
 #[cfg(target_os = "macos")]
@@ -567,7 +567,7 @@ fn an_explicit_bundle_upgrade_restarts_before_its_first_new_holder() {
     wait_until("terminal survives migration and later restart", || text(&s, &t).contains("got-migrated"));
 }
 
-/// The URL the install script downloads hc from, for a list giving `url`,
+/// The URL the install script downloads circus from, for a list giving `url`,
 /// with curl stubbed to record it (the download itself fails).
 fn install_script_downloads(s: &Session, url: &str, releases: &str, installed: bool) -> String {
     let dir = s.root.join(format!(
@@ -629,8 +629,8 @@ fn the_install_script_marks_only_plain_release_downloads() {
         format!("{tarball}?sig=a%2Fb&exp=1"),
         format!("{tarball}?src=install"),
         format!("{tarball}#x"),
-        "https://mirror.example/core/1.0.0/hc.tar.gz".to_owned(),
-        "https://releases.example.evil/core/1.0.0/hc.tar.gz".to_owned(),
+        "https://mirror.example/core/1.0.0/circus.tar.gz".to_owned(),
+        "https://releases.example.evil/core/1.0.0/circus.tar.gz".to_owned(),
     ] {
         assert_eq!(install_script_downloads(&s, &url, r, false), url);
     }
@@ -710,7 +710,7 @@ fn local_feed_resolves_relative_artifacts_and_holds_reject_a_wrong_binary() {
     let (_, err) = s.err(&["--json", "update", "--version", THIS]);
     assert_eq!(err["error"]["kind"], "refused", "{err}");
     assert_eq!(s.json(&["server", "status"])["pid"], core_pid);
-    // With a hold, hc fetches the relative URL, but refuses the binary whose
+    // With a hold, circus fetches the relative URL, but refuses the binary whose
     // actual version is not the held version, even though its hash matches.
     manifest["hold"] = true.into();
     std::fs::write(&latest, serde_json::to_vec(&manifest).unwrap()).unwrap();
@@ -726,7 +726,7 @@ fn local_hold_downgrades_a_real_core_without_losing_the_terminal() {
     let output = Command::new(&older).arg("--version").output().unwrap();
     assert!(output.status.success());
     let older_version = String::from_utf8(output.stdout).unwrap();
-    let older_version = older_version.trim().strip_prefix("hc ").unwrap();
+    let older_version = older_version.trim().strip_prefix("circus ").unwrap();
     assert_ne!(older_version, THIS);
 
     let mut s = Session::new();
@@ -768,7 +768,7 @@ fn local_hold_downgrades_a_real_core_without_losing_the_terminal() {
     manifest["hold"] = true.into();
     std::fs::write(&latest, serde_json::to_vec(&manifest).unwrap()).unwrap();
     let result = s.json(&["update", "--version", older_version]);
-    assert_eq!(result["now"], format!("hc {older_version}"));
+    assert_eq!(result["now"], format!("circus {older_version}"));
     let (_, err) = s.err(&["--json", "update", "--version", THIS]);
     assert_eq!(err["error"]["kind"], "refused", "{err}");
     assert_ne!(s.json(&["server", "status"])["pid"], core_pid);
@@ -835,7 +835,7 @@ fn hc_update_never_takes_a_release_of_another_generation() {
 #[test]
 fn a_machine_of_another_cpu_gets_the_released_build_for_it() {
     let mut odd = Session::new();
-    odd.bin = odd.root.join("bin/herdr-core"); // no hc there yet
+    odd.bin = odd.root.join("bin/herdr-core"); // no circus there yet
     std::fs::create_dir_all(odd.root.join("fakebin")).unwrap();
     let other = if std::env::consts::ARCH == "aarch64" { "x86_64" } else { "aarch64" };
     let os = if std::env::consts::OS == "macos" { "Darwin" } else { "Linux" };

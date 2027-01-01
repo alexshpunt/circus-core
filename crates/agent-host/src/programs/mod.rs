@@ -1,5 +1,5 @@
-//! The programs that each agent of Circus can use without an install, as commands of `hc`: `hc browser`, `hc desktop`,
-//! `hc github`, `hc linear`, `hc websearch` and `hc codemode`. The host installs them after its start, in the background, and always
+//! The programs that each agent of Circus can use without an install, as commands of `circus`: `circus browser`, `circus desktop`,
+//! `circus github`, `circus linear`, `circus websearch` and `circus codemode`. The host installs them after its start, in the background, and always
 //! runs its own versions. The built-in extension `programs` adds the commands. [`adapters`] are not for the agents, but
 //! they come from the same installer.
 
@@ -28,7 +28,7 @@ const INSTALLER: &str = include_str!("install.mjs");
 pub const NAME: &str = "programs";
 /// For tests and for machines that must not download anything.
 const OFF: &str = "HC_NO_PROGRAMS";
-/// The commands that `hc` starts. They are not in `PATH`, so that each program has only one name.
+/// The commands that `circus` starts. They are not in `PATH`, so that each program has only one name.
 const COMMANDS: &str = "bin";
 /// Older versions had their commands there.
 const FORMER_COMMANDS: [&str; 2] = ["first", "last"];
@@ -67,7 +67,7 @@ pub struct Programs {
 }
 
 impl Program {
-    /// The word after `hc`, or the command of an adapter.
+    /// The word after `circus`, or the command of an adapter.
     const fn name(self) -> &'static str {
         match self {
             Self::Browser => "browser",
@@ -92,19 +92,19 @@ impl Program {
             // An agent has it as a tool or works with its own tools.
             Self::Codemode | Self::ClaudeAdapter | Self::CodexAdapter => return None,
             Self::Browser => {
-                "- `hc browser` is for web pages, also those of a local server: it opens a page in a browser of its own, reads it, clicks, types and takes screenshots. Before the first use, run `hc browser skills get core`. It is the program agent-browser: where its texts say `agent-browser`, write `hc browser`. Your chat has its own session already, so leave out `--session`, also where its texts want it: a name from `session id` can be the same for two chats."
+                "- `circus browser` is for web pages, also those of a local server: it opens a page in a browser of its own, reads it, clicks, types and takes screenshots. Before the first use, run `circus browser skills get core`. It is the program agent-browser: where its texts say `agent-browser`, write `circus browser`. Your chat has its own session already, so leave out `--session`, also where its texts want it: a name from `session id` can be the same for two chats."
             }
             Self::Desktop => {
-                "- `hc desktop` is for the windows of all other programs on the Windows desktop of the user: it starts a program, reads its window, clicks, types and takes screenshots. It also records the screen and the sound. Before the first use, run `hc desktop --help`."
+                "- `circus desktop` is for the windows of all other programs on the Windows desktop of the user: it starts a program, reads its window, clicks, types and takes screenshots. It also records the screen and the sound. Before the first use, run `circus desktop --help`."
             }
             Self::GitHub => {
-                "- `hc github` is for GitHub: pull requests, issues, CI and everything else of `gh`, with short answers. Before the first use, run `hc github --help`."
+                "- `circus github` is for GitHub: pull requests, issues, CI and everything else of `gh`, with short answers. Before the first use, run `circus github --help`."
             }
             Self::Linear => {
-                "- `hc linear` is for the tasks, projects and documents of the user in Linear. Before the first use, run `hc linear --help`."
+                "- `circus linear` is for the tasks, projects and documents of the user in Linear. Before the first use, run `circus linear --help`."
             }
             Self::Websearch => {
-                "- `hc websearch` searches the web and pictures. Before the first use, run `hc websearch --help`."
+                "- `circus websearch` searches the web and pictures. Before the first use, run `circus websearch --help`."
             }
         };
         Some(text)
@@ -159,7 +159,7 @@ impl Programs {
         self.command(Program::Codemode)
     }
 
-    /// The command of `hc linear`, also before its install.
+    /// The command of `circus linear`, also before its install.
     pub fn linear(&self) -> PathBuf {
         self.command(Program::Linear)
     }

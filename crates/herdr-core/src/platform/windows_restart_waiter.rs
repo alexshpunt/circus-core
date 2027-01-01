@@ -41,7 +41,7 @@ fn failure(message: impl std::fmt::Display) -> RpcError {
     RpcError::new(
         "unavailable",
         format!("cannot prepare an interactive Windows restart: {message}"),
-        "run 'hc server restart' from a desktop terminal on that machine",
+        "run 'circus server restart' from a desktop terminal on that machine",
     )
 }
 
@@ -395,7 +395,7 @@ mod tests {
             start: 17,
             expires: 123,
             event: "Global\\herdr-restart-123".into(),
-            installed: "C:\\Users\\A B\\hc.exe".into(),
+            installed: "C:\\Users\\A B\\circus.exe".into(),
             cwd: "C:\\Users\\A B".into(),
             env: vec![("HC_SESSION".into(), Some("é".into())), ("HC_SOCKET".into(), None)],
         };

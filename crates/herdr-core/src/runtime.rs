@@ -235,7 +235,7 @@ impl Drop for StateGuard<'_> {
 }
 
 const SAVE_SOON: Duration = Duration::from_secs(2);
-/// How long after a start the callers whose waits the restart cut off may come back. `hc` looks
+/// How long after a start the callers whose waits the restart cut off may come back. `circus` looks
 /// for the new core for 10 s, and a loaded machine needs more.
 const CALLERS_RETURN: Duration = Duration::from_secs(30);
 /// At most one reconnect per holder in this long: a failure that comes back is not retried.

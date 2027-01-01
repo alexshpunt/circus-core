@@ -61,7 +61,7 @@ type Content = {
 
 const KINDS = ["fact", "reading", "interpretation", "episode", "decision", "lesson"];
 const CONTENT: Record<string, Option> = {
-  catalog: { value: "NAME", description: "The catalog. `hc memory ls` shows them, and a new name makes a new one" },
+  catalog: { value: "NAME", description: "The catalog. `circus memory ls` shows them, and a new name makes a new one" },
   about: { value: "TEXT", description: "What belongs into the catalog, in one line. A new catalog needs it" },
   summary: {
     value: "TEXT",
@@ -91,7 +91,7 @@ export default function memory(core: Core) {
         "Find what agents and your user stored about a subject, in the global memory and in the outermost project around " +
         "your chat with all projects in it. A record needs only one of the words, and the best ones come first",
       options: {
-        project: { value: "NAME", description: "Only this project of `hc memory ls`" },
+        project: { value: "NAME", description: "Only this project of `circus memory ls`" },
         global: { description: "Only the global memory" },
         limit: { value: "N", description: "How many records to print (default: 10, at most 100)" },
       },
@@ -99,7 +99,7 @@ export default function memory(core: Core) {
         const body = { words, part: toPart(where), limit: limit === undefined ? undefined : toCount(limit, "limit") };
         const found = await ask<Found>("search", body, context);
         const next = found.records.length
-          ? "Read one with `hc memory show ID`."
+          ? "Read one with `circus memory show ID`."
           : "Nothing here has one of these words. Try others.";
         return { text: join([list(found.records), next, ...found.notes]), json: { ...found, next } };
       },
@@ -168,7 +168,7 @@ export default function memory(core: Core) {
         value: "PLACE",
         description:
           "Move it to your own project or to the global memory: project or global. For global, the same holds as for " +
-          "`hc memory add --global`",
+          "`circus memory add --global`",
       },
     },
     async run({ id, version, name, to, ...content }, context) {
@@ -214,7 +214,7 @@ export default function memory(core: Core) {
 
   core.addCommand<{ global?: boolean }>("memory export", {
     description:
-      "Print all records of your project with their texts as JSON, for a program. To read, use `hc memory search`: " +
+      "Print all records of your project with their texts as JSON, for a program. To read, use `circus memory search`: " +
       "it needs much less of your context",
     options: { global: { description: "The global memory" } },
     async run({ global }, context) {
@@ -225,9 +225,9 @@ export default function memory(core: Core) {
 
   core.addCommand<{ file: string; global?: boolean }>("memory import <file>", {
     description:
-      "Store many records of another program at once, all or none. The file has the JSON of `hc memory export`; `id` and " +
+      "Store many records of another program at once, all or none. The file has the JSON of `circus memory export`; `id` and " +
       "`version` are not needed. A record with the catalog and the name of an old one corrects it, so you can run it again",
-    options: { global: { description: "Store them in the global memory. The same holds as for `hc memory add --global`" } },
+    options: { global: { description: "Store them in the global memory. The same holds as for `circus memory add --global`" } },
     async run({ file, global }, context) {
       const content = await contentOf(resolve(context.folder, file), "memory import");
       let all: object;
@@ -267,7 +267,7 @@ function describeModels({ chosen, models, local }: Models): string {
   };
   return join([
     ready.length ? ["Decision models:", ...ready.map(line)].join("\n") : "There is no decision model with a key or a login.",
-    !chosen && "None is chosen, so an agent finds records only with `hc memory search`.",
+    !chosen && "None is chosen, so an agent finds records only with `circus memory search`.",
     chosen && meaning[local.state],
   ]);
 }
@@ -279,7 +279,7 @@ function toPart({ project, global }: { project?: string; global?: boolean }) {
 
 function toNumber(id: string): number {
   const number = /^(?:\[\[)?m(\d{1,15})(?:\]\])?$/.exec(id)?.[1];
-  if (!number) throw refusal(`${id} is no record. An ID is m12, as \`hc memory search\` prints it`, "memory");
+  if (!number) throw refusal(`${id} is no record. An ID is m12, as \`circus memory search\` prints it`, "memory");
   return Number(number);
 }
 
@@ -287,7 +287,7 @@ function toNumber(id: string): number {
 function toTarget(id: string, version: string | undefined, command: string) {
   const number = toNumber(id);
   if (version === undefined) {
-    throw refusal(`--version is missing. \`hc memory show ${id}\` tells it`, `memory ${command}`);
+    throw refusal(`--version is missing. \`circus memory show ${id}\` tells it`, `memory ${command}`);
   }
   return { number, version: toCount(version, "version") };
 }
@@ -361,7 +361,7 @@ function describe(record: Shown): string {
     steps && ["Changes:", ...steps].join("\n"),
     `${kind}, ${date}, from ${nameOf(record.from)}. Version ${version}.`,
     current_version && `This is an old version. The current one is ${current_version}.`,
-    deleted && "It is deleted. `hc memory undo` brings it back.",
+    deleted && "It is deleted. `circus memory undo` brings it back.",
   ]);
 }
 
@@ -372,5 +372,5 @@ function nameOf(chat: Chat): string {
 }
 
 function refusal(message: string, command: string): Error {
-  return Object.assign(new Error(message), { kind: "invalid_params", hint: `see \`hc ${command} --help\`` });
+  return Object.assign(new Error(message), { kind: "invalid_params", hint: `see \`circus ${command} --help\`` });
 }

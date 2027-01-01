@@ -1,4 +1,4 @@
-//! The history of all chats, for the agents: `hc history` asks here. An agent gets only what [`View::lets_read`] opens to
+//! The history of all chats, for the agents: `circus history` asks here. An agent gets only what [`View::lets_read`] opens to
 //! it. The search of the user has no such limit and uses `/search`.
 
 use std::{
@@ -94,7 +94,7 @@ struct Answer {
 #[derive(Serialize)]
 struct Told {
     chat: ToldChat,
-    /// Its ID names the chat too, for `hc history show` and for a link in an answer.
+    /// Its ID names the chat too, for `circus history show` and for a link in an answer.
     #[serde(flatten)]
     hit: Hit,
 }
@@ -157,7 +157,7 @@ struct WantedPrompt {
 enum Moment {
     Start,
     Time(Timestamp),
-    /// The ID of a step, as `hc history search` prints it.
+    /// The ID of a step, as `circus history search` prints it.
     Step(String),
 }
 
@@ -211,9 +211,9 @@ impl Shared {
         let reader = self.reader(wanted.terminal.as_deref())?;
         let chat = match (&wanted.chat, reader.caller.chat()) {
             (Some(name), _) => {
-                let (agent, session) = name
-                    .split_once('/')
-                    .ok_or_else(|| Failure::refused("Name the chat as AGENT/CHAT, as `hc history search` prints it"))?;
+                let (agent, session) = name.split_once('/').ok_or_else(|| {
+                    Failure::refused("Name the chat as AGENT/CHAT, as `circus history search` prints it")
+                })?;
                 Chat { agent: agent.to_owned(), session: session.to_owned() }
             }
             (None, Some(own)) => own.clone(),
@@ -413,7 +413,7 @@ impl Shared {
         let id = read_id(&wanted.id);
         let mut parts = id.splitn(3, '/');
         let (Some(agent), Some(session), Some(id)) = (parts.next(), parts.next(), parts.next()) else {
-            return Err(Failure::refused("The ID of a step is AGENT/CHAT/STEP, as `hc history search` prints it"));
+            return Err(Failure::refused("The ID of a step is AGENT/CHAT/STEP, as `circus history search` prints it"));
         };
         self.host.save_all();
         let reader = self.reader(wanted.terminal.as_deref())?;

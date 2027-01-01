@@ -1,4 +1,4 @@
-//! The requests to Linear. They go through `hc linear`, so the account is the one that the user selected.
+//! The requests to Linear. They go through `circus linear`, so the account is the one that the user selected.
 
 use std::{
     env,
@@ -21,7 +21,7 @@ const LIMIT: Duration = Duration::from_secs(120);
 const RATE_LIMITED: &str = "RATELIMITED";
 
 pub struct Linear {
-    /// The program behind `hc linear`.
+    /// The program behind `circus linear`.
     command: PathBuf,
     /// One round at a time.
     pub(super) round: Mutex<()>,
@@ -89,7 +89,7 @@ impl Linear {
         variables: Value,
     ) -> Result<Answer<T>> {
         if !self.command.is_file() {
-            bail!("`hc linear` is not installed yet");
+            bail!("`circus linear` is not installed yet");
         }
         let mut request = tempfile::NamedTempFile::new().context("write the request")?;
         write!(request, "{}", json!({ "query": query, "variables": variables })).context("write the request")?;
@@ -110,14 +110,14 @@ impl Linear {
         let folder = if account.folder.is_dir() { &account.folder } else { &home };
         command.current_dir(folder).env_clear().envs(agent_environment()).kill_on_drop(true);
         let output = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
-        let output = output.context("start `hc linear`")?.wait_with_output();
+        let output = output.context("start `circus linear`")?.wait_with_output();
         let output = timeout(LIMIT, output).await.context("Linear did not answer in time")??;
         let Ok(answer) = serde_json::from_slice::<Output>(&output.stdout) else {
             let text = [&output.stdout[..], &output.stderr[..]].concat();
-            bail!("`hc linear` failed: {}", String::from_utf8_lossy(&text).trim());
+            bail!("`circus linear` failed: {}", String::from_utf8_lossy(&text).trim());
         };
         let Some(answer) = answer.graphql else {
-            bail!("`hc linear` failed: {}", answer.error.unwrap_or_default());
+            bail!("`circus linear` failed: {}", answer.error.unwrap_or_default());
         };
         match answer {
             GraphQl { ok: true, workspace, data: Some(data), .. } => {

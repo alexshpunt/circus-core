@@ -288,7 +288,7 @@ async fn connection(core: Arc<Core>, read: platform::AsyncRead, mut write: Write
             Some(reply) => write.write_all(reply.json.as_bytes()).await,
             None => Ok(()),
         };
-        // Even if the caller is gone: `hc server stop` typed in one of our
+        // Even if the caller is gone: `circus server stop` typed in one of our
         // terminals ends its own caller before the reply.
         handled.after(&core);
         wrote?;
@@ -338,10 +338,10 @@ pub(crate) async fn network_hello(
         let err = crate::rpc::RpcError::new(
             "denied",
             format!(
-                "network member shares a core with SSH machine {ssh_name} on {}; run `hc machine rm --ssh {ssh_name}` on {} to switch",
+                "network member shares a core with SSH machine {ssh_name} on {}; run `circus machine rm --ssh {ssh_name}` on {} to switch",
                 core.info.name, core.info.name
             ),
-            format!("hc machine rm --ssh {ssh_name}"),
+            format!("circus machine rm --ssh {ssh_name}"),
         );
         let reply = serde_json::json!({"jsonrpc": "2.0", "id": message["id"], "error": err.to_json()});
         let _ = tx.write_all(format!("{reply}\n").as_bytes()).await;
@@ -775,7 +775,7 @@ async fn handle(
             None => Err(RpcError::new(
                 "needs_framed",
                 "attach needs a framed connection",
-                "send hello with framed: true first, or use `hc attach`",
+                "send hello with framed: true first, or use `circus attach`",
             )),
         },
         Ok(Some((crate::remote::To::Machine(machine), params)))
@@ -801,7 +801,9 @@ async fn handle(
         Ok(Some((to, forwarded))) => {
             let result = crate::remote::forward_to(core, &to, method, forwarded).await;
             result.map_err(|err| match (method, err.kind.as_str(), params["terminal"].as_str()) {
-                ("terminal.rm", "live", Some(address)) => err.with_hint(format!("kill it first: hc kill {address}")),
+                ("terminal.rm", "live", Some(address)) => {
+                    err.with_hint(format!("kill it first: circus kill {address}"))
+                }
                 _ => err,
             })
         }

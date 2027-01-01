@@ -141,7 +141,7 @@ fn a_program_can_save_its_work_when_its_terminal_ends() {
     wait_until("the end of a deaf program", || !alive(pid));
 }
 
-/// On Unix `hc` becomes the program. Here it must look the same: the caller gets the output while the program runs, and
+/// On Unix `circus` becomes the program. Here it must look the same: the caller gets the output while the program runs, and
 /// its exit code. What the program leaves in the background does not keep the caller.
 #[test]
 fn hc_starts_the_program_of_an_extension_in_its_own_place() {
@@ -170,7 +170,7 @@ fn hc_starts_the_program_of_an_extension_in_its_own_place() {
     std::fs::write(folder.join("core.ts"), code).unwrap();
 
     let words = ["--json", "two\nlines", "Привет \"q\" %PATH%"];
-    // As the output of a program that started the caller of hc: each program gets it, and nobody tells it to hc.
+    // As the output of a program that started the caller of circus: each program gets it, and nobody tells it to circus.
     let (mut outer, outer_end) = std::io::pipe().unwrap();
     // SAFETY: the handle is open.
     unsafe { SetHandleInformation(outer_end.as_raw_handle(), HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };

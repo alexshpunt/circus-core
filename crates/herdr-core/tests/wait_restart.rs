@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use std::process::{Child, Output, Stdio};
 
-/// `hc` in the background, with its output kept.
+/// `circus` in the background, with its output kept.
 fn begin(s: &Session, args: &[&str]) -> Child {
     s.cmd().args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
 }

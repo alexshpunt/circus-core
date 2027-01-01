@@ -121,7 +121,7 @@ pub struct MachineBlockParams {
 
 // Request types below are both the API's params (serde, schema) and the CLI's
 // arguments (clap): one definition, one doc comment for `--help` and schema.
-// `#[arg(skip)]` fields are filled in by hc itself.
+// `#[arg(skip)]` fields are filled in by circus itself.
 
 /// A `key=value` label. The CLI takes it repeated (`--label k=v`); JSON takes
 /// an object.
@@ -257,8 +257,8 @@ pub struct StatusResult {
     /// Sleeping and currently waking terminals, counted separately from live and finished.
     pub asleep: usize,
     pub waking: usize,
-    /// The package manager this hc came from (homebrew, nix, mise, or
-    /// system package manager): it updates hc, `hc update` won't.
+    /// The package manager this circus came from (homebrew, nix, mise, or
+    /// system package manager): it updates circus, `circus update` won't.
     /// Null for a replaceable plain install.
     pub installed_by: Option<String>,
     /// True: systemd lingering is enabled; false: programs stop at last logout.
@@ -387,11 +387,11 @@ pub struct RunParams {
     /// Name, unique among live terminals: 1-32 of a-z 0-9 - _ .
     #[arg(long)]
     pub name: Option<String>,
-    /// Working directory (default: where hc runs; through the API, the core's;
+    /// Working directory (default: where circus runs; through the API, the core's;
     /// with --on, that machine's home).
     #[arg(long)]
     pub cwd: Option<String>,
-    /// Run it on another machine (see `hc machine ls`); its address is `machine/t7`.
+    /// Run it on another machine (see `circus machine ls`); its address is `machine/t7`.
     #[arg(long, value_name = "MACHINE")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
@@ -500,7 +500,7 @@ pub struct ListParams {
     #[arg(long)]
     #[serde(default)]
     pub all: bool,
-    /// List terminals on another machine (see `hc machine ls`).
+    /// List terminals on another machine (see `circus machine ls`).
     #[arg(long, value_name = "MACHINE")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
@@ -1028,11 +1028,11 @@ pub struct ExecParams {
     #[arg(skip)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
-    /// Run it on another machine (see `hc machine ls`).
+    /// Run it on another machine (see `circus machine ls`).
     #[arg(long, value_name = "MACHINE")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
-    /// Working directory (default: where hc runs; through the API, the core's;
+    /// Working directory (default: where circus runs; through the API, the core's;
     /// with --on, that machine's home).
     #[arg(long)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1050,7 +1050,7 @@ pub struct ExecParams {
     #[arg(skip)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<String>,
-    /// Feed what is piped into hc to its stdin.
+    /// Feed what is piped into circus to its stdin.
     #[arg(short = 'i', long)]
     #[serde(skip)]
     #[schemars(skip)]
@@ -1079,7 +1079,7 @@ pub struct ExecResult {
 pub struct ExecStreamParams {
     /// Program and arguments, run as given (no shell).
     pub argv: Vec<String>,
-    /// Run it on another machine (see `hc machine ls`).
+    /// Run it on another machine (see `circus machine ls`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
     /// Working directory (through the API, the core's; with `on`, that machine's home).
@@ -1101,7 +1101,7 @@ pub struct ExecStreamResult {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct AgentsStartParams {
-    /// Start it on another machine (see `hc machine ls`).
+    /// Start it on another machine (see `circus machine ls`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
 }
@@ -1110,7 +1110,7 @@ pub struct AgentsStartParams {
 pub struct AgentsStartResult {
     /// Where it listens, on its own machine.
     pub socket: String,
-    /// The hc program of that machine's core.
+    /// The circus program of that machine's core.
     pub program: String,
 }
 
@@ -1119,11 +1119,11 @@ pub struct AgentsStartResult {
 pub struct FileAt {
     /// The file: absolute, or from `cwd`.
     pub path: String,
-    /// On another machine (see `hc machine ls`).
+    /// On another machine (see `circus machine ls`).
     #[arg(long, value_name = "MACHINE")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
-    /// Where a relative path starts (default: where hc runs; through the API,
+    /// Where a relative path starts (default: where circus runs; through the API,
     /// the core's; with --on, that machine's home).
     #[arg(long)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1217,12 +1217,12 @@ pub struct MachineAddParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
     /// Hide from interactive pickers and client sidebars (e.g. short-lived
-    /// sandboxes). hc treats it like any other machine; remove it with
-    /// `hc machine rm`.
+    /// sandboxes). circus treats it like any other machine; remove it with
+    /// `circus machine rm`.
     #[arg(long = "hidden", alias = "temp")]
     #[serde(default, alias = "hidden")]
     pub temporary: bool,
-    /// Copy this hc there when it has none or one too old, without asking
+    /// Copy this circus there when it has none or one too old, without asking
     /// (for scripts; in a terminal you are asked).
     #[arg(long)]
     #[serde(skip)]
@@ -1231,7 +1231,7 @@ pub struct MachineAddParams {
     /// What to call it here (default: the target's host).
     #[arg(long)]
     pub name: Option<String>,
-    /// The hc session on that machine (default: its default).
+    /// The circus session on that machine (default: its default).
     #[arg(long)]
     pub session: Option<String>,
 }

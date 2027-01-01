@@ -115,7 +115,7 @@ impl Network {
             return Err(RpcError::new(
                 "denied",
                 "network is quarantined due to equivocation",
-                "inspect `hc network status`",
+                "inspect `circus network status`",
             ));
         }
         let now = chain::clock();
@@ -132,9 +132,11 @@ impl Network {
                 .local
                 .resolve_member(&view.state, member)
                 .or_else(|err| if off { member.trim().to_ascii_lowercase().parse().map_err(|_| err) } else { Err(err) })
-                .map_err(|msg| RpcError::invalid_params(msg).with_hint("see `hc machine ls`"))?;
+                .map_err(|msg| RpcError::invalid_params(msg).with_hint("see `circus machine ls`"))?;
             if key == self.endpoint.id() {
-                return Err(RpcError::invalid_params("this is your own device key").with_hint("see `hc machine ls`"));
+                return Err(
+                    RpcError::invalid_params("this is your own device key").with_hint("see `circus machine ls`")
+                );
             }
             let mut next = view.local.clone();
             if off {
@@ -311,15 +313,15 @@ impl Network {
             self.require_live_admin(
                 &view,
                 "revoke network members",
-                "use `hc machine block` to block this device locally",
+                "use `circus machine block` to block this device locally",
             )?;
             let target = view
                 .local
                 .resolve_member(&view.state, member)
-                .map_err(|msg| RpcError::invalid_params(msg).with_hint("see `hc machine ls`"))?;
+                .map_err(|msg| RpcError::invalid_params(msg).with_hint("see `circus machine ls`"))?;
             if target == self.endpoint.id() {
                 return Err(RpcError::invalid_params("cannot revoke this device from itself")
-                    .with_hint("use `hc network leave` to leave the network from this device"));
+                    .with_hint("use `circus network leave` to leave the network from this device"));
             }
             (target, view.local.display_name_for(&view.state, target))
         };
@@ -347,7 +349,7 @@ impl Network {
             let target = view
                 .local
                 .resolve_member(&view.state, &p.machine)
-                .map_err(|msg| RpcError::invalid_params(msg).with_hint("see `hc machine ls`"))?;
+                .map_err(|msg| RpcError::invalid_params(msg).with_hint("see `circus machine ls`"))?;
             let current = view.state.members.get(&target).ok_or_else(|| RpcError::invalid_params("unknown member"))?;
             let next_inbound = match &p.inbound {
                 Some(raw) => parse_scope(raw, &view.local, &view.state)?,
@@ -362,7 +364,7 @@ impl Network {
                 && next_outbound == chain::Scope::Nobody
             {
                 return Err(RpcError::invalid_params(DEAD_END_SCOPE_ERR)
-                    .with_hint("use `hc machine rm` to revoke or `hc machine block` to block locally"));
+                    .with_hint("use `circus machine rm` to revoke or `circus machine block` to block locally"));
             }
             let next_expiry =
                 if p.no_expiry {
@@ -440,7 +442,7 @@ impl Network {
                 store::NetworkMode::Hosted { .. } => {
                     return Err(RpcError::new(
                         "denied",
-                        "hosted networks use cloud-managed relays; `hc network relays --set` is for self-hosted networks only",
+                        "hosted networks use cloud-managed relays; `circus network relays --set` is for self-hosted networks only",
                         "",
                     ));
                 }
@@ -789,7 +791,7 @@ fn leave_local(paths: &Paths) -> io::Result<NetworkLeaveResult> {
     }
     let left = deleted_network || deleted_join || deleted_login || deleted_claim;
     let note = left.then(|| {
-        "local network credentials removed; remote membership and cloud device slots are unchanged (revoke from another admin device with `hc machine rm`)".to_string()
+        "local network credentials removed; remote membership and cloud device slots are unchanged (revoke from another admin device with `circus machine rm`)".to_string()
     });
     Ok(NetworkLeaveResult { left, network_id, own_key, note })
 }

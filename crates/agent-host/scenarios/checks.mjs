@@ -1,4 +1,4 @@
-// What the scenarios with `hc` check and wait for.
+// What the scenarios with `circus` check and wait for.
 export const pause = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
 export async function until(what, isTrue, seconds) {

@@ -92,7 +92,7 @@ fn program(argv: Vec<String>, line: Option<&str>) -> Result<Vec<String>, RpcErro
     }
 }
 
-/// The core's environment without hc's own marks, plus `extra`, plus its
+/// The core's environment without circus's own marks, plus `extra`, plus its
 /// token; `PWD` is its folder as the caller named it (as for terminals).
 fn env(
     base: BTreeMap<String, String>,
@@ -193,7 +193,7 @@ pub async fn run(core: &Arc<Core>, p: ExecParams, from_afar: bool) -> Result<Exe
         && status.is_some_and(|s| !s.success())
         && let Some(hint) = p.line.as_deref().and_then(crate::platform::wrong_shell)
     {
-        stderr.extend_from_slice(format!("hc: {hint}\n").as_bytes());
+        stderr.extend_from_slice(format!("circus: {hint}\n").as_bytes());
     }
     Ok(ExecResult {
         code: status.and_then(|s| s.code()),

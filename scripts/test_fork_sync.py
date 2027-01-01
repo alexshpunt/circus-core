@@ -108,15 +108,15 @@ print(json.dumps(result))
         return git(self.fork, "for-each-ref", "--format=%(refname)", "refs/heads/automation/")
 
     def test_the_old_name_of_the_command_is_no_conflict(self):
-        self.commit(self.upstream, "guide.md", "Run `hc ls` now.\n")
-        self.commit(self.upstream, "old.md", "Run `hc ls`.\n")
+        self.commit(self.upstream, "guide.md", "Run `circus ls` now.\n")
+        self.commit(self.upstream, "old.md", "Run `circus ls`.\n")
         git(self.work, "pull", "--no-rebase", "--no-edit", str(self.upstream), "master")
         self.commit(self.work, "guide.md", "Run `circus ls` now.\n")
         self.commit(self.work, "old.md", "Run `circus ls`.\n")
         git(self.work, "push", "origin", "develop")
         git(self.upstream, "rm", "old.md")
-        self.commit(self.upstream, "guide.md", "Run `hc ls` later.\n")
-        self.commit(self.upstream, "new.md", "Run `hc wait`.\n")
+        self.commit(self.upstream, "guide.md", "Run `circus ls` later.\n")
+        self.commit(self.upstream, "new.md", "Run `circus wait`.\n")
 
         candidate = self.prepare()
 

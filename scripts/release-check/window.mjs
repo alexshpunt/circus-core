@@ -1,4 +1,4 @@
-// Talks with the agent host as a window of Circus does: HTTP/2 over the input and output of `hc agents connect`.
+// Talks with the agent host as a window of Circus does: HTTP/2 over the input and output of `circus agents connect`.
 import { spawn } from "node:child_process";
 import { connect } from "node:http2";
 import { createInterface } from "node:readline";
@@ -75,7 +75,7 @@ export class Window {
     stream.setTimeout(0);
     const { promise, resolve, reject } = Promise.withResolvers();
     stream.on("response", resolve);
-    this.#process.once("exit", () => reject(new Error("hc agents connect ended before the journal opened")));
+    this.#process.once("exit", () => reject(new Error("circus agents connect ended before the journal opened")));
     const lines = createInterface({ input: stream });
     // The journal ends with the window or with the host. The lines pass its error on.
     lines.on("error", () => {});

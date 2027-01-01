@@ -1,4 +1,4 @@
-//! The clowns for the windows, and what agents do with `hc clowns`.
+//! The clowns for the windows, and what agents do with `circus clowns`.
 
 use std::sync::Arc;
 
@@ -53,7 +53,7 @@ async fn create_built_in(
     Ok(Json(waiting(move || shared.clowns.create_built_in(&name, wanted)).await?))
 }
 
-/// What an agent wants with `hc clowns new`.
+/// What an agent wants with `circus clowns new`.
 #[derive(Deserialize)]
 struct Asked {
     /// The terminal of the agent.

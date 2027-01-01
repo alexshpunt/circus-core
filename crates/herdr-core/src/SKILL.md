@@ -1,11 +1,11 @@
-# hc: agents and programs that stay alive
+# circus: agents and programs that stay alive
 
-The manual of herdr-core and its command `hc`, for agents and for people. It is not about `herdr`, the older
+The manual of herdr-core and its command `circus`, for agents and for people. It is not about `herdr`, the older
 terminal multiplexer.
 
 It runs programs in terminals that keep running on their own: an agent, a build, a dev server. You can start them,
 talk to them, wait for them and read them, here and on other machines. A person can attach to any of them and take
-over. The options of one command: `hc <command> --help`.
+over. The options of one command: `circus <command> --help`.
 
 What do you need?
 
@@ -20,7 +20,7 @@ What do you need?
 ## Ideas
 
 - **Terminal.** Every program runs in its own terminal with an address like `t7`, a name you choose, or `vps/t7` on
-  another machine. `$HC_TERMINAL_ID` is your own address. If it is empty, you do not run in hc.
+  another machine. `$HC_TERMINAL_ID` is your own address. If it is empty, you do not run in circus.
 - **Helper.** An agent that you started or claimed. You are its owner. Give it one clear job.
 - **Status.** Agents report `working`, `idle`, `done`, `blocked` (needs a person) or `error`. Plain programs are just
   running or finished. Never guess the status from the text on the screen.
@@ -29,15 +29,15 @@ What do you need?
 
 ## Start helpers
 
-For claude, codex, opencode and pi use `hc agents start`. Each helper is a chat that your user sees too.
-Your user can describe kinds of helpers: read `hc agents profiles` first. If a description fits the task, start with
+For claude, codex, opencode and pi use `circus agents start`. Each helper is a chat that your user sees too.
+Your user can describe kinds of helpers: read `circus agents profiles` first. If a description fits the task, start with
 that profile, also when you would choose another model. If none fits, name the options yourself.
 
 ```sh
-hc agents profiles
-hc agents start --title "Review of x.rs" --profile Reviewer "Review src/x.rs for bugs. Read-only. End with the list of bugs."
-hc agents start --title "Failing tests" --agent codex --effort low --cwd ~/app "Run the tests and tell me what fails."
-hc agents start --title "Documents" --fork "Write the documents for what we just built."   # knows your whole conversation
+circus agents profiles
+circus agents start --title "Review of x.rs" --profile Reviewer "Review src/x.rs for bugs. Read-only. End with the list of bugs."
+circus agents start --title "Failing tests" --agent codex --effort low --cwd ~/app "Run the tests and tell me what fails."
+circus agents start --title "Documents" --fork "Write the documents for what we just built."   # knows your whole conversation
 ```
 
 Give each helper a `--title`: a few words, with the number of its task if there is one. Your user finds its chat by it.
@@ -51,10 +51,10 @@ The life of a helper:
    When it stops, its last answer comes to you as a message and starts your next turn. While it only waits for its
    own helpers or programs, you hear nothing. If you are the helper and leave a program that runs on, such as a
    server, write `Status: done` on a line of your last answer.
-3. **Answer or correct it** with `hc send <t> "..."`. An answer that was cut is whole in `hc agents last <t>`, and the
-   conversation is in `hc read <t>`. `hc interrupt <t>` stops its current turn.
-4. **Close it** with `hc agents close <t>` as soon as you checked its result and need nothing more from it. This ends
-   its own helpers too and takes the chats away from your user's list. `hc kill` leaves them there. Before you finish
+3. **Answer or correct it** with `circus send <t> "..."`. An answer that was cut is whole in `circus agents last <t>`, and the
+   conversation is in `circus read <t>`. `circus interrupt <t>` stops its current turn.
+4. **Close it** with `circus agents close <t>` as soon as you checked its result and need nothing more from it. This ends
+   its own helpers too and takes the chats away from your user's list. `circus kill` leaves them there. Before you finish
    your own work, look for helpers that you left.
 
 Several helpers:
@@ -65,48 +65,48 @@ Several helpers:
 
 Owners:
 
-- `hc agents claim <t>` makes an agent that runs already your helper. Then its stops come to you.
-  `hc agents release <t>` ends that, and the agent works on.
-- If a person talks with your helper, leave it alone. Its stops come back to you after `hc agents give-back <t>`.
+- `circus agents claim <t>` makes an agent that runs already your helper. Then its stops come to you.
+  `circus agents release <t>` ends that, and the agent works on.
+- If a person talks with your helper, leave it alone. Its stops come back to you after `circus agents give-back <t>`.
 - Helpers that you started end with you, but their chats stay in the list.
 
-In Codex run `hc` as a command of its own, not in a pipe or after `cd`: only then it may leave the sandbox.
+In Codex run `circus` as a command of its own, not in a pipe or after `cd`: only then it may leave the sandbox.
 
 ### Name your chat
 
-`hc agents rename "Fix the login"` gives your own chat a title, so that your user finds it among the others. Do it when
+`circus agents rename "Fix the login"` gives your own chat a title, so that your user finds it among the others. Do it when
 the task is clear and the title does not fit it, or when your user asks. A name that the user chose stays.
 
 ### Say that you are done
 
 When you stop, your user sees only that you stopped. You can also wait for a build, a check or a helper then. So run
-`hc agents done` right before the last answer of a finished task: your chat lights up, and your user knows that there is
+`circus agents done` right before the last answer of a finished task: your chat lights up, and your user knows that there is
 a result to look at. Leave it out when you only wait, when you ask something, and when another agent gave you the task.
 The next message of your user takes the light away.
 
 ### Look into the history
 
 After a compaction you do not know what you did, and another agent may have solved your problem already. So search before
-you repeat work: `hc history search port 5432 --own` looks only in your own chat, without `--own` in all chats that your
+you repeat work: `circus history search port 5432 --own` looks only in your own chat, without `--own` in all chats that your
 user lets you read. All words have to be in the same place, so take few and exact ones, such as an error text or a file
-name. `hc history show <id>` shows a result with the steps around it. In an answer, `[words](#step-<id>)` is a link to it.
+name. `circus history show <id>` shows a result with the steps around it. In an answer, `[words](#step-<id>)` is a link to it.
 
 ### Use the memory
 
 The memory has what agents and your user stored for later: decisions, facts and lessons of each project. Each chat of the
-project can read it. When you begin a task, look for its subject: `hc memory search payment retry`. It names each record in
-one line, and `hc memory show m12` gives the whole text. The search takes the outermost project around your chat with all
+project can read it. When you begin a task, look for its subject: `circus memory search payment retry`. It names each record in
+one line, and `circus memory show m12` gives the whole text. The search takes the outermost project around your chat with all
 projects in it, and the global memory, which all agents read. A chat without a project has only the global memory.
 
 Store what another chat needs and cannot see in the code, such as why something was decided, or what failed. Do not store
 the state of your work, or what the code or the history of Git tells already.
 
 ```sh
-hc memory search payment retry
-hc memory ls
-hc memory add "Retries" --catalog payments --kind decision --summary "Every retry of a payment uses the same order ID" \
+circus memory search payment retry
+circus memory ls
+circus memory add "Retries" --catalog payments --kind decision --summary "Every retry of a payment uses the same order ID" \
   --text "A new ID on a retry charged a test customer two times. Source: src/pay.ts and the test of 2026-12-24."
-hc memory edit m12 --version 1798650000000000 --summary "..."
+circus memory edit m12 --version 1798650000000000 --summary "..."
 ```
 
 A summary must say the fact itself, because others decide by it if they read on. When a record is wrong, correct it, and do
@@ -121,98 +121,98 @@ memory: use it only for what is useful in every project. From a private project,
 Circus keeps the tasks of each project and the steps of your work. They outlive a compaction, a restart and you.
 
 ```sh
-hc tasks ls                                  # the open tasks of your project
-hc tasks new "Fix the login" --priority high --description "..." --take
-hc tasks show                                # your task: its texts, steps and log. After a compaction Circus sends it to you
-hc tasks edit CIR-2 CIR-3 --milestone Beta --parent CIR-1   # several tasks at once
-hc tasks milestone new Beta --description "..." --date 2027-02-28
-hc todo add "Find the cause" "Fix it" "Test"
-hc todo start 1
-hc todo done 1
-hc tasks edit CIR-1 --state "..." --version 17   # the version is from `hc tasks show`
-hc tasks done --verification "All tests pass"
+circus tasks ls                                  # the open tasks of your project
+circus tasks new "Fix the login" --priority high --description "..." --take
+circus tasks show                                # your task: its texts, steps and log. After a compaction Circus sends it to you
+circus tasks edit CIR-2 CIR-3 --milestone Beta --parent CIR-1   # several tasks at once
+circus tasks milestone new Beta --description "..." --date 2027-02-28
+circus todo add "Find the cause" "Fix it" "Test"
+circus todo start 1
+circus todo done 1
+circus tasks edit CIR-1 --state "..." --version 17   # the version is from `circus tasks show`
+circus tasks done --verification "All tests pass"
 ```
 
 - You have one task at most, and a task has one chat at most. If the chat of a task is closed or its agent crashes, the
-  task is free again with its State and steps, and `hc tasks take` lets another agent go on.
+  task is free again with its State and steps, and `circus tasks take` lets another agent go on.
 - Without a task the steps belong to your chat. They move into the task that you take.
-- `hc todo clear` removes the finished steps. They also go when all are done and you add new ones. The log of the task
+- `circus todo clear` removes the finished steps. They also go when all are done and you add new ones. The log of the task
   keeps their texts.
-- `hc tasks edit` replaces a text only with the version that you read, so nobody loses what another one wrote. With
+- `circus tasks edit` replaces a text only with the version that you read, so nobody loses what another one wrote. With
   `--append` it adds to the text and needs no version.
-- A milestone is a goal of the project with a number of finished tasks: `hc tasks milestone ls`. A large task has parts,
+- A milestone is a goal of the project with a number of finished tasks: `circus tasks milestone ls`. A large task has parts,
   each with `--parent`. A part without a milestone counts for the one of its parent. `none` takes a task out of both.
 - State holds only facts, such as the branch, what runs and what to clean up. It takes no line with `[ ]` or `[x]`: the
-  steps are in `hc todo`.
-- `hc tasks import <project>` brings the tasks of a Linear project once, when the user asks for it. Work with them only
-  here from then on. `hc tasks copy on` gives Linear a copy, every 30 minutes. Turn it on only when the user wants it.
-  `hc tasks copy now` sends the changes at once, and `hc tasks copy` shows the last round.
+  steps are in `circus todo`.
+- `circus tasks import <project>` brings the tasks of a Linear project once, when the user asks for it. Work with them only
+  here from then on. `circus tasks copy on` gives Linear a copy, every 30 minutes. Turn it on only when the user wants it.
+  `circus tasks copy now` sends the changes at once, and `circus tasks copy` shows the last round.
 - `--project` also takes the ID of a Linear project that was brought here.
-- A helper without a task reads the one of its owner with `hc tasks show`. It takes a task only if you give it one: write
+- A helper without a task reads the one of its owner with `circus tasks show`. It takes a task only if you give it one: write
   "take SHO-7" into its message.
 
 ### An agent without a chat
 
-`hc agents start` works on this machine and for the four agents above. For another agent program, for a template of
-`hc templates` and for another machine, start it as a program. The user sees it only as a terminal.
+`circus agents start` works on this machine and for the four agents above. For another agent program, for a template of
+`circus templates` and for another machine, start it as a program. The user sees it only as a terminal.
 
 ```sh
-hc run --bg --name review reviewer "Review src/x.rs for bugs. Read-only."   # a template with its task
-hc run --bg --on vps --cwd /srv/app claude "Find out why the service restarts."
+circus run --bg --name review reviewer "Review src/x.rs for bugs. Read-only."   # a template with its task
+circus run --bg --on vps --cwd /srv/app claude "Find out why the service restarts."
 ```
 
-You get a message when it finishes a turn, asks something, fails or exits. Read its result with `hc read <t>`. End it with
-`hc kill <t>` and `hc rm <t>`. Never use the one-shot print mode of an agent: then nobody can talk to it. Start
-Codex as `codex --no-daemon`. If hc says that the task was not sent, read the terminal first, because a dialog may be
+You get a message when it finishes a turn, asks something, fails or exits. Read its result with `circus read <t>`. End it with
+`circus kill <t>` and `circus rm <t>`. Never use the one-shot print mode of an agent: then nobody can talk to it. Start
+Codex as `codex --no-daemon`. If circus says that the task was not sent, read the terminal first, because a dialog may be
 open.
 
 ## Talk to any terminal
 
-`hc ls` lists all terminals, also those of other agents and of your user. The same commands work for each of them:
+`circus ls` lists all terminals, also those of other agents and of your user. The same commands work for each of them:
 
 ```sh
-hc read t5 --lines 200           # its screen and 200 lines above it
-hc send t5 "Which port do you use?"   # types the text and presses enter
-hc keys t5 ctrl+c                # presses keys: enter, esc, up, f5
-hc interrupt t5                  # stops the current turn of an agent
-hc attach t5                     # a person takes it over; ctrl+\ leaves it
+circus read t5 --lines 200           # its screen and 200 lines above it
+circus send t5 "Which port do you use?"   # types the text and presses enter
+circus keys t5 ctrl+c                # presses keys: enter, esc, up, f5
+circus interrupt t5                  # stops the current turn of an agent
+circus attach t5                     # a person takes it over; ctrl+\ leaves it
 ```
 
-- **An agent** gets your text as a message with your address, so it can answer with `hc send`. You are not its owner:
-  ask it, and do not give it other work. If a message to you has `reach="hc send t3 ..."`, answer there.
+- **An agent** gets your text as a message with your address, so it can answer with `circus send`. You are not its owner:
+  ask it, and do not give it other work. If a message to you has `reach="circus send t3 ..."`, answer there.
 - **A program** gets your text as if somebody typed it. Read the screen before and after.
-- If a person has an unfinished text in the field, `hc send` waits. `--if idle` sends only to an agent that rests.
+- If a person has an unfinished text in the field, `circus send` waits. `--if idle` sends only to an agent that rests.
 - `blocked` means that a person is needed. Read the question and ask your user. Do not answer a request for a
   permission yourself.
-- In a script, name the sender: `hc send --from nightly <t> "..."`. Without it the text looks like one of the user.
-- `hc put <t> <file>` sends a file next to a terminal, on its machine. `hc label <t> key=value` marks a terminal, and
-  `hc ls --label key=value` finds it.
+- In a script, name the sender: `circus send --from nightly <t> "..."`. Without it the text looks like one of the user.
+- `circus put <t> <file>` sends a file next to a terminal, on its machine. `circus label <t> key=value` marks a terminal, and
+  `circus ls --label key=value` finds it.
 
 ## Run programs
 
 Your own shell tool blocks you until a command ends: no messages, no reports. Run builds, test suites, deploys and
-servers in a terminal of hc.
+servers in a terminal of circus.
 
 ```sh
-hc run --bg --rm --no-notify --name build cargo build --release
-hc wait build
-hc run --bg --name web bun dev
-hc wait web --output ready
+circus run --bg --rm --no-notify --name build cargo build --release
+circus wait build
+circus run --bg --name web bun dev
+circus wait web --output ready
 ```
 
-- `hc run` without `--bg` waits like a shell. After some minutes it returns, and the program runs on under the address
-  that it prints. `hc run` and `hc wait` go on when the core restarts.
+- `circus run` without `--bg` waits like a shell. After some minutes it returns, and the program runs on under the address
+  that it prints. `circus run` and `circus wait` go on when the core restarts.
 - A program ends with the terminal that started it. `--outlive-parent` keeps it.
-- `hc exec` runs a short command without a terminal and gives exactly its output and its exit code. On Windows, a line in
-  quotes runs in cmd. For PowerShell: `hc exec powershell -NoProfile -Command "Get-Process | Select -First 3"`.
+- `circus exec` runs a short command without a terminal and gives exactly its output and its exit code. On Windows, a line in
+  quotes runs in cmd. For PowerShell: `circus exec powershell -NoProfile -Command "Get-Process | Select -First 3"`.
 
 ### Wait
 
-- `hc wait <t>` returns when the terminal stops working or exits.
-- `hc wait <t> --output ready` returns when it prints `ready`. It sees only what comes after its start, so use
-  `hc read` first if the text may be there already.
-- `hc wait --children any` returns with the next news of what you started with `hc run`, `--children all` when none of
-  it works. You do not need it for helpers of `hc agents start`.
+- `circus wait <t>` returns when the terminal stops working or exits.
+- `circus wait <t> --output ready` returns when it prints `ready`. It sees only what comes after its start, so use
+  `circus read` first if the text may be there already.
+- `circus wait --children any` returns with the next news of what you started with `circus run`, `--children all` when none of
+  it works. You do not need it for helpers of `circus agents start`.
 
 Use one wait in each tool call, and never sleep or a loop. Messages to you arrive only after your tool call ends. A
 wait that returns with `timeout` is no failure: look, then wait again. With `message`, the message is your next input.
@@ -222,36 +222,36 @@ wait that returns with `timeout` is no failure: look, then wait again. With `mes
 Add it once, then use `--on`. Your own file tools reach only this machine.
 
 ```sh
-hc machine add vps                      # a host of ssh; --via <cmd> for another way to reach it
-hc run --on vps --cwd /srv/app cargo test
-hc ls --on vps                          # addresses like vps/t7
-hc exec --on vps git status
-hc file read --on vps /srv/app/x.rs
-hc file edit --on vps /srv/app/x.rs --old 'a' --new 'b'
-printf 'text' | hc file write --on vps /srv/app/note.txt
+circus machine add vps                      # a host of ssh; --via <cmd> for another way to reach it
+circus run --on vps --cwd /srv/app cargo test
+circus ls --on vps                          # addresses like vps/t7
+circus exec --on vps git status
+circus file read --on vps /srv/app/x.rs
+circus file edit --on vps /srv/app/x.rs --old 'a' --new 'b'
+printf 'text' | circus file write --on vps /srv/app/note.txt
 ```
 
-- `hc machine login <name>` signs in again if the machine asks for it. `hc machine update <name>` copies this hc there.
-- On a Herdr Network machine, `hc stream --on box -- cat` pipes binary stdin and stdout, with stderr and the exit code
-  apart. `hc forward box 8080:80` connects 127.0.0.1:8080 to port 80 there. Both end with ctrl+c.
-- To follow a machine across renames, use its `route_id` from `hc machine ls --json` with `--on`, or as the prefix in
+- `circus machine login <name>` signs in again if the machine asks for it. `circus machine update <name>` copies this circus there.
+- On a Herdr Network machine, `circus stream --on box -- cat` pipes binary stdin and stdout, with stderr and the exit code
+  apart. `circus forward box 8080:80` connects 127.0.0.1:8080 to port 80 there. Both end with ctrl+c.
+- To follow a machine across renames, use its `route_id` from `circus machine ls --json` with `--on`, or as the prefix in
   `<route_id>/t7`.
-- If a host of ssh and a network device share a name, `hc machine rm --ssh <name>` removes the host of ssh.
+- If a host of ssh and a network device share a name, `circus machine rm --ssh <name>` removes the host of ssh.
 
 ## Keep a terminal, sleep and restart
 
-- `hc keep <t>`, or `hc run --keep`, brings a terminal back in its place after a crash or a reboot.
-  `hc keep <t> -- <command>` sets the command that does it, such as `hc keep <t> -- claude --resume <id>`. Never put a
+- `circus keep <t>`, or `circus run --keep`, brings a terminal back in its place after a crash or a reboot.
+  `circus keep <t> -- <command>` sets the command that does it, such as `circus keep <t> -- claude --resume <id>`. Never put a
   secret into it. `--no-recover` forgets the command, `--off` ends the keeping.
-- A kept terminal with such a command sleeps after 900 idle seconds. `hc sleep <t>` does it now. `hc wake <t>` or
-  `hc send` wakes it. A child that runs prevents the sleep.
-- `hc restart <t>` runs the command again in place, also while the terminal is busy.
-- `hc process <t> --pid <pid>` gives a token for one process. With `--token` it tells whether that process is in front.
+- A kept terminal with such a command sleeps after 900 idle seconds. `circus sleep <t>` does it now. `circus wake <t>` or
+  `circus send` wakes it. A child that runs prevents the sleep.
+- `circus restart <t>` runs the command again in place, also while the terminal is busy.
+- `circus process <t> --pid <pid>` gives a token for one process. With `--token` it tells whether that process is in front.
 
 ## Clean up and stay safe
 
-- End and remove only what you started, as soon as you have its result. `hc ls` shows the work of everyone.
-- Never stop, restart or update the core of the user (`hc server`, `hc update`) unless the user asks: it holds all
+- End and remove only what you started, as soon as you have its result. `circus ls` shows the work of everyone.
+- Never stop, restart or update the core of the user (`circus server`, `circus update`) unless the user asks: it holds all
   terminals.
 - A test that needs its own core uses its own `HC_SESSION` and scratch XDG folders.
 - An error is `{error: {kind, message, hint}}`. The hint says what to do.
@@ -260,7 +260,7 @@ printf 'text' | hc file write --on vps /srv/app/note.txt
 
 The file is `~/.config/herdr-core/config.toml`. A change applies to the next message or terminal.
 
-- `notes = false`: hc types nothing on its own: no news about programs to the agent that started them, and no `<hc>`
+- `notes = false`: circus types nothing on its own: no news about programs to the agent that started them, and no `<hc>`
   around messages.
 - `shell = ["nu"]`: the shell of new terminals.
 - `draft_wait = 60`: how many seconds an unfinished text of a person holds messages back. `0` keeps only a short pause.
@@ -306,62 +306,62 @@ You can edit `~/.circus/voice.json`. A change applies to the next recording or m
 ## All commands
 
 `<t>` is an address or a name. A person in a terminal can leave it out and choose from a list. The output is JSON when
-it goes to a pipe, and `--json` asks for it. `hc` alone lets a person choose a terminal and attach to it.
+it goes to a pipe, and `--json` asks for it. `circus` alone lets a person choose a terminal and attach to it.
 
 | Command | What it does |
 |---|---|
-| `hc run <command>` | Starts a program or a template in a terminal |
-| `hc ls`, `hc get <t>` | List the terminals (`--all`: finished ones too), show one |
-| `hc read <t>`, `hc attach <t>` | Print the screen and the history, take the terminal over |
-| `hc send <t> <text>`, `hc keys <t> <key>`, `hc interrupt <t>` | Type a text, press keys, stop the current turn |
-| `hc wait <t>` | Waits for a stop, an exit, an output or a message |
-| `hc put <t> <file>`, `hc label <t> <key=value>` | Send a file beside a terminal, mark it |
-| `hc kill <t>`, `hc rm <t>` | End the program, remove the finished terminal |
-| `hc keep <t>`, `hc sleep <t>`, `hc wake <t>`, `hc restart <t>` | Bring back after a loss, rest, wake, run again |
-| `hc process <t>` | Registers or observes one process |
-| `hc agents start --title <title> <task>`, `hc agents last <t>` | Start a helper, print its last answer |
-| `hc agents claim <t>`, `hc agents release <t>`, `hc agents give-back <t>` | Take a helper, let it go, give it back after a person talked with it |
-| `hc agents close <t>` | Ends a helper with its own helpers, and takes their chats away |
-| `hc agents rename <title>` | Names your own chat |
-| `hc agents done` | Tells your user that the task is finished |
-| `hc clowns new <name> <task>` | Makes a clown in your project, a permanent agent with a chat and a name of its own. Only if your user asks for one |
-| `hc clowns icon <file>` | Gives you an icon of your own, if you are a clown, a permanent agent of your user |
-| `hc routines ls` | Your routines, if you are a clown: work that you do at set times, each run in a chat of its own |
-| `hc routines new <name> <task>` | Makes one, such as with `--at 08:30 --days weekdays` or `--every 2h` |
-| `hc routines edit <name>`, `hc routines rm <name>` | Changes or deletes one |
-| `hc routines on <name>`, `hc routines off <name>` | Lets it start by itself, or not |
-| `hc routines run <name>` | Starts it now |
-| `hc routines important`, `hc routines failed <reason>` | In a run: your user must see the result soon, or you cannot do the task |
-| `hc history search <words>`, `hc history show <id>` | Finds what happened in the chats of your user, shows it with the steps around it |
-| `hc history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
-| `hc memory search <words>`, `hc memory ls [catalog]`, `hc memory show <id>` | Finds and reads what agents and your user stored for later |
-| `hc memory add <name>`, `hc memory edit <id>` | Stores a decision, a fact or a lesson for all chats of your project, corrects or moves one |
-| `hc memory delete <id>`, `hc memory undo <id>`, `hc memory catalog <name>` | Deletes a record, takes the last change back, renames or describes a catalog |
-| `hc memory import <file>`, `hc memory export` | Adds or corrects many records at once from a JSON file, prints all records of a place in the same form |
-| `hc memory model [id]` | Shows the decision models that can pick the records for each message of your user, or chooses one. Only when your user asks for it, because the messages go to its service |
-| `hc tasks ls`, `hc tasks search <words>`, `hc tasks show [number]` | Finds and reads tasks |
-| `hc tasks new <title>`, `hc tasks edit <numbers...>`, `hc tasks note <number> <text>` | Makes and changes tasks |
-| `hc tasks milestone ls`, `hc tasks milestone show <name>`, `hc tasks milestone new <name>`, `hc tasks milestone edit <name>`, `hc tasks milestone rm <name>` | Finds, makes and changes the milestones of a project |
-| `hc tasks take <number>`, `hc tasks leave`, `hc tasks done`, `hc tasks cancel <reason>` | Begins and ends the work on a task |
-| `hc tasks import <project>`, `hc tasks restore <file>`, `hc tasks copy [on\|off\|now]` | Brings the tasks of a Linear project, or their texts from an earlier tool, or gives Linear a copy of yours |
-| `hc todo`, `hc todo add <texts>`, `hc todo start <step>`, `hc todo done <steps>`, `hc todo edit <step> <text>`, `hc todo rm <steps>`, `hc todo clear` | Shows and changes the steps of your work |
-| `hc browser <args>` | Uses web pages in a browser of your own. `hc browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
-| `hc codemode [args]` | Runs JavaScript that reads and changes files, runs commands and asks language servers. `hc codemode` is its guide |
-| `hc desktop <args>` | Uses the windows of programs on the Windows desktop of your user, see `hc desktop --help` |
-| `hc github <args>` | Works with GitHub, see `hc github --help` |
-| `hc linear <args>` | Works with Linear, see `hc linear --help` |
-| `hc websearch <args>` | Searches the web and pictures, see `hc websearch --help` |
-| `hc search-services show`, `hc search-services use <service>` | Which service searches the web for `hc websearch`. Your user adds the keys in the settings of Circus |
-| `hc search-services connect <service>`, `hc search-services forget <service>`, `hc search-services credit` | Saves or deletes a key, and shows what is left at the services. Your user does this in the settings |
-| `hc agents connect` | The connection for windows that show chats. Not for you |
-| `hc exec <command>` | Runs a command without a terminal |
-| `hc file read <path>`, `hc file write <path>`, `hc file edit <path>` | A file here or on a machine |
-| `hc machine add <host>`, `hc machine ls`, `hc machine login <name>`, `hc machine update <name>`, `hc machine rename <name> <new>`, `hc machine rm <name>` | The other machines |
-| `hc stream`, `hc forward` | Pipe bytes and forward a port over Herdr Network |
-| `hc templates` | Lists the programs with a name and a task |
-| `hc events` | Follows all changes live |
-| `hc server start`, `hc server stop`, `hc server status`, `hc server restart` | The core. A stop parks the kept terminals |
-| `hc update` | Installs the latest release, `--version` at least this one, or a build with `--from` |
-| `hc connect`, `hc schema` | The API over stdin and stdout, and its JSON Schema, for programs |
-| `hc --skill extensions` | How to add your own command: a TypeScript file in `~/.circus/extensions` that works at once, without a build. Read it before you write or change one |
-| `hc --version`, `hc --licenses` | The version, and the licenses of what hc includes |
+| `circus run <command>` | Starts a program or a template in a terminal |
+| `circus ls`, `circus get <t>` | List the terminals (`--all`: finished ones too), show one |
+| `circus read <t>`, `circus attach <t>` | Print the screen and the history, take the terminal over |
+| `circus send <t> <text>`, `circus keys <t> <key>`, `circus interrupt <t>` | Type a text, press keys, stop the current turn |
+| `circus wait <t>` | Waits for a stop, an exit, an output or a message |
+| `circus put <t> <file>`, `circus label <t> <key=value>` | Send a file beside a terminal, mark it |
+| `circus kill <t>`, `circus rm <t>` | End the program, remove the finished terminal |
+| `circus keep <t>`, `circus sleep <t>`, `circus wake <t>`, `circus restart <t>` | Bring back after a loss, rest, wake, run again |
+| `circus process <t>` | Registers or observes one process |
+| `circus agents start --title <title> <task>`, `circus agents last <t>` | Start a helper, print its last answer |
+| `circus agents claim <t>`, `circus agents release <t>`, `circus agents give-back <t>` | Take a helper, let it go, give it back after a person talked with it |
+| `circus agents close <t>` | Ends a helper with its own helpers, and takes their chats away |
+| `circus agents rename <title>` | Names your own chat |
+| `circus agents done` | Tells your user that the task is finished |
+| `circus clowns new <name> <task>` | Makes a clown in your project, a permanent agent with a chat and a name of its own. Only if your user asks for one |
+| `circus clowns icon <file>` | Gives you an icon of your own, if you are a clown, a permanent agent of your user |
+| `circus routines ls` | Your routines, if you are a clown: work that you do at set times, each run in a chat of its own |
+| `circus routines new <name> <task>` | Makes one, such as with `--at 08:30 --days weekdays` or `--every 2h` |
+| `circus routines edit <name>`, `circus routines rm <name>` | Changes or deletes one |
+| `circus routines on <name>`, `circus routines off <name>` | Lets it start by itself, or not |
+| `circus routines run <name>` | Starts it now |
+| `circus routines important`, `circus routines failed <reason>` | In a run: your user must see the result soon, or you cannot do the task |
+| `circus history search <words>`, `circus history show <id>` | Finds what happened in the chats of your user, shows it with the steps around it |
+| `circus history prompt [agent/chat]` | Shows which system prompt, tools and skills a chat had, and what changed |
+| `circus memory search <words>`, `circus memory ls [catalog]`, `circus memory show <id>` | Finds and reads what agents and your user stored for later |
+| `circus memory add <name>`, `circus memory edit <id>` | Stores a decision, a fact or a lesson for all chats of your project, corrects or moves one |
+| `circus memory delete <id>`, `circus memory undo <id>`, `circus memory catalog <name>` | Deletes a record, takes the last change back, renames or describes a catalog |
+| `circus memory import <file>`, `circus memory export` | Adds or corrects many records at once from a JSON file, prints all records of a place in the same form |
+| `circus memory model [id]` | Shows the decision models that can pick the records for each message of your user, or chooses one. Only when your user asks for it, because the messages go to its service |
+| `circus tasks ls`, `circus tasks search <words>`, `circus tasks show [number]` | Finds and reads tasks |
+| `circus tasks new <title>`, `circus tasks edit <numbers...>`, `circus tasks note <number> <text>` | Makes and changes tasks |
+| `circus tasks milestone ls`, `circus tasks milestone show <name>`, `circus tasks milestone new <name>`, `circus tasks milestone edit <name>`, `circus tasks milestone rm <name>` | Finds, makes and changes the milestones of a project |
+| `circus tasks take <number>`, `circus tasks leave`, `circus tasks done`, `circus tasks cancel <reason>` | Begins and ends the work on a task |
+| `circus tasks import <project>`, `circus tasks restore <file>`, `circus tasks copy [on\|off\|now]` | Brings the tasks of a Linear project, or their texts from an earlier tool, or gives Linear a copy of yours |
+| `circus todo`, `circus todo add <texts>`, `circus todo start <step>`, `circus todo done <steps>`, `circus todo edit <step> <text>`, `circus todo rm <steps>`, `circus todo clear` | Shows and changes the steps of your work |
+| `circus browser <args>` | Uses web pages in a browser of your own. `circus browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
+| `circus codemode [args]` | Runs JavaScript that reads and changes files, runs commands and asks language servers. `circus codemode` is its guide |
+| `circus desktop <args>` | Uses the windows of programs on the Windows desktop of your user, see `circus desktop --help` |
+| `circus github <args>` | Works with GitHub, see `circus github --help` |
+| `circus linear <args>` | Works with Linear, see `circus linear --help` |
+| `circus websearch <args>` | Searches the web and pictures, see `circus websearch --help` |
+| `circus search-services show`, `circus search-services use <service>` | Which service searches the web for `circus websearch`. Your user adds the keys in the settings of Circus |
+| `circus search-services connect <service>`, `circus search-services forget <service>`, `circus search-services credit` | Saves or deletes a key, and shows what is left at the services. Your user does this in the settings |
+| `circus agents connect` | The connection for windows that show chats. Not for you |
+| `circus exec <command>` | Runs a command without a terminal |
+| `circus file read <path>`, `circus file write <path>`, `circus file edit <path>` | A file here or on a machine |
+| `circus machine add <host>`, `circus machine ls`, `circus machine login <name>`, `circus machine update <name>`, `circus machine rename <name> <new>`, `circus machine rm <name>` | The other machines |
+| `circus stream`, `circus forward` | Pipe bytes and forward a port over Herdr Network |
+| `circus templates` | Lists the programs with a name and a task |
+| `circus events` | Follows all changes live |
+| `circus server start`, `circus server stop`, `circus server status`, `circus server restart` | The core. A stop parks the kept terminals |
+| `circus update` | Installs the latest release, `--version` at least this one, or a build with `--from` |
+| `circus connect`, `circus schema` | The API over stdin and stdout, and its JSON Schema, for programs |
+| `circus --skill extensions` | How to add your own command: a TypeScript file in `~/.circus/extensions` that works at once, without a build. Read it before you write or change one |
+| `circus --version`, `circus --licenses` | The version, and the licenses of what circus includes |

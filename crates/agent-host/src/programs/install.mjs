@@ -1,6 +1,6 @@
-// Installs one program for the agents: `node install.mjs <folder> <command>`, where the command is the word after `hc`
+// Installs one program for the agents: `node install.mjs <folder> <command>`, where the command is the word after `circus`
 // or the name of an adapter.
-// `hc` finds a program in the folder `bin` only after it worked here. A second run continues after a failure.
+// `circus` finds a program in the folder `bin` only after it worked here. A second run continues after a failure.
 
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -204,7 +204,7 @@ async function installWebsearch(folder, command) {
   await unpack(await download(FILES.websearch, folder), folder);
   await writeCommand(command, {
     // Its texts show this name.
-    env: { WEBSEARCH_COMMAND: "hc websearch" },
+    env: { WEBSEARCH_COMMAND: "circus websearch" },
     script: path.join(folder, "package/bin/websearch-axi"),
   });
   await runCommand(command, ["--help"], { timeout: MINUTE });

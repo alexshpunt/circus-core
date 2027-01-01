@@ -1,4 +1,4 @@
-//! The terminal of a Pi session, as `hc` uses it: a fake Pi process and a fake Herdr Core.
+//! The terminal of a Pi session, as `circus` uses it: a fake Pi process and a fake Herdr Core.
 
 mod common;
 
@@ -145,7 +145,7 @@ async fn queued_message_is_work_before_the_turn_starts() {
 
     hosts.type_keys("\x1b[200~Go to the queue\x1b[201~\r");
     answer(&run).await;
-    // An idle state in between would end `hc send --wait` too early.
+    // An idle state in between would end `circus send --wait` too early.
     until("the core knows the end", || hosts.states() == ["idle", "working", "blocked", "working", "idle"]).await;
     run.request(2, "session/close", json!({ "sessionId": session })).await;
 }
@@ -230,7 +230,7 @@ async fn message_calls_a_host_that_did_not_open_the_session() {
     hosts.type_keys(GO);
     let knock = timeout(PATIENCE, door.next()).await.unwrap();
     assert_eq!(knock.session, session);
-    // `hc send --wait` must not take the old state for the end of the turn.
+    // `circus send --wait` must not take the old state for the end of the turn.
     until("the message is on its way", || hosts.states().last().unwrap() == "working").await;
 }
 

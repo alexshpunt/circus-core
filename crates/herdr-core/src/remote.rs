@@ -210,9 +210,9 @@ impl Line {
                     "unavailable",
                     format!("{machine} didn't answer within {} s", deadline.as_secs()),
                     if method == "terminal.send" {
-                        "it may still have been typed; check with hc read before retrying"
+                        "it may still have been typed; check with circus read before retrying"
                     } else {
-                        "it may be busy or stuck; hc machine ls shows its line"
+                        "it may be busy or stuck; circus machine ls shows its line"
                     },
                 )
             })?,
@@ -247,7 +247,7 @@ pub enum LineState {
     NeedsLogin {
         since_ms: u64,
     },
-    /// Its hc speaks another protocol generation.
+    /// Its circus speaks another protocol generation.
     NeedsUpdate {
         since_ms: u64,
     },
@@ -1081,7 +1081,7 @@ fn apply(record: &mut Value, kind: &str, data: &Value) {
 pub(crate) async fn stream_peer(core: &Core, on: &str) -> Result<crate::network::Peer, RpcError> {
     let m = match route::named(core, &core.lock(), on) {
         Ok(Some(To::Machine(m))) if m.is_network() => m,
-        _ => return Err(RpcError::new("denied", "streams require a Herdr Network machine", "hc machine ls")),
+        _ => return Err(RpcError::new("denied", "streams require a Herdr Network machine", "circus machine ls")),
     };
     let line = route::line(core, &m).await?;
     let peer = line
@@ -1093,7 +1093,7 @@ pub(crate) async fn stream_peer(core: &Core, on: &str) -> Result<crate::network:
         return Err(RpcError::new(
             "needs_update",
             format!("update the remote Core on {on} for network streams"),
-            "hc update",
+            "circus update",
         ));
     }
     Ok(peer.clone())

@@ -265,7 +265,7 @@ impl Terminal {
                     self.address,
                     r.retry_in_ms(crate::runtime::now_ms()).div_ceil(1000)
                 ),
-                "retry after the restarted event, or `hc restart` it to try at once",
+                "retry after the restarted event, or `circus restart` it to try at once",
             ));
         }
         if self.is_live() && self.pid.is_none() && self.reason.is_some() {
@@ -475,7 +475,7 @@ impl Registry {
         };
         found
             .map(Terminal::id)
-            .ok_or_else(|| RpcError::new("not_found", format!("no terminal {local:?}"), "see `hc ls --all`"))
+            .ok_or_else(|| RpcError::new("not_found", format!("no terminal {local:?}"), "see `circus ls --all`"))
     }
 
     pub fn finish(&mut self, id: u32, code: Option<i32>, signal: Option<i32>, reason: &str, now_ms: u64) {

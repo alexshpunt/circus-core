@@ -243,7 +243,7 @@ methods! { Ctx<'_>;
         "Start a program here or on a machine (`on`) that keeps running, as a stream on this framed connection: its stdout arrives as DATA frames as it is written, bytes you send as DATA frames reach its stdin (an empty one closes it), and CREDIT frames pace both ways (256 KiB to start, as for an attach). It ends with CLOSE carrying `{code, signal, stderr}` (the last 16 KiB of stderr) once all stdout was delivered; a CLOSE from you, or your connection ending, ends it and everything it started. At most 16 run at once. There is no timeout.",
         errors ["invalid_params", "spawn_failed", "machine_unknown", "unavailable", "needs_update", "needs_framed", "denied"];
     "agents.start" => agents_start, AgentsStartParams => AgentsStartResult,
-        "Start the agent host here or on a machine (`on`), if it does not run, and answer when it listens. It talks with agents such as Codex, Claude Code, Pi and OpenCode in their own protocols and serves HTTP/2 without TLS on a Unix socket. `hc agents connect` leads there, also on another machine. From then on the core starts it with itself, and again after a crash. Its agents run in terminals and outlive it.",
+        "Start the agent host here or on a machine (`on`), if it does not run, and answer when it listens. It talks with agents such as Codex, Claude Code, Pi and OpenCode in their own protocols and serves HTTP/2 without TLS on a Unix socket. `circus agents connect` leads there, also on another machine. From then on the core starts it with itself, and again after a crash. Its agents run in terminals and outlive it.",
         errors ["unsupported", "unavailable", "internal", "machine_unknown", "needs_update", "denied"];
     "file.read" => file_read, FileReadParams => FileReadResult,
         "Read a text file here or on a machine (`on`): lines from `offset`, at most `limit` and 8 MB, and how many it has.",
@@ -270,7 +270,7 @@ methods! { Ctx<'_>;
         "Snapshot of matching terminals, then every matching fact change in order (created, lost, restarted, slept, waking, woke, wake_failed, keep, finished, removed, status, turn, title, labels, size, doc) as `event` notifications, `heartbeat` every 15 s, and `missed` + fresh snapshot for a subscriber that fell behind. Document-only subscriptions receive empty terminal snapshots. A doc event has version 0 when the document was deleted.",
         errors ["not_found", "machine_unknown"];
     "machine.add" => machine_add, MachineAddParams => crate::machines::Machine,
-        "Add another machine: dial it over ssh, check that hc answers there, and keep it under a name.",
+        "Add another machine: dial it over ssh, check that circus answers there, and keep it under a name.",
         errors ["invalid_params", "name_taken", "already_added", "unreachable", "hc_missing", "incompatible", "denied"];
     "machine.list" => machine_list, Empty => MachineListResult,
         "The machines this core has added.",
@@ -306,7 +306,7 @@ fn resolve(core: &Core, address: &str) -> Result<u32, RpcError> {
 
 fn record_or_removed(st: &crate::runtime::State, id: u32) -> Result<&Terminal, RpcError> {
     st.reg.terminals.get(&id).ok_or_else(|| {
-        RpcError::new("not_found", format!("{} was removed", crate::terminals::address(id)), "see `hc ls --all`")
+        RpcError::new("not_found", format!("{} was removed", crate::terminals::address(id)), "see `circus ls --all`")
     })
 }
 
@@ -594,7 +594,7 @@ async fn terminal_rm(core: Ctx<'_>, p: TerminalParams) -> Result<RemoveResult, R
             return Err(RpcError::new(
                 "live",
                 format!("{} is still running", crate::terminals::address(id)),
-                format!("kill it first: hc kill {}", crate::terminals::address(id)),
+                format!("kill it first: circus kill {}", crate::terminals::address(id)),
             ));
         }
         core.remove(&mut st, id);
@@ -716,7 +716,7 @@ async fn terminal_attach(core: Ctx<'_>, p: AttachParams) -> Result<AttachResult,
         return Err(RpcError::new(
             "needs_framed",
             "attach needs a framed connection",
-            "send hello with framed: true first, or use `hc attach`",
+            "send hello with framed: true first, or use `circus attach`",
         ));
     };
     let id = resolve(core, &p.terminal)?;
@@ -977,7 +977,7 @@ async fn machine_add(core: Ctx<'_>, p: MachineAddParams) -> Result<crate::machin
     let text = |k: &str| hello["core"][k].as_str().unwrap_or_default().to_string();
     let id = text("id");
     if core.network().is_some_and(|net| net.has_core(&id)) {
-        return Err(RpcError::new("already_added", "that core already belongs to this network", "hc machine ls"));
+        return Err(RpcError::new("already_added", "that core already belongs to this network", "circus machine ls"));
     }
     let mut st = core.lock();
     let machine = crate::machines::Machine {
@@ -1003,13 +1003,13 @@ async fn machine_add(core: Ctx<'_>, p: MachineAddParams) -> Result<crate::machin
             return Err(RpcError::new(
                 "already_added",
                 format!("{} answers as {}'s core: it looks like a copy of {}", machine.target, m.name, m.name),
-                "on the copy, stop hc and delete its core.json in hc's state folder, then add it again",
+                "on the copy, stop circus and delete its core.json in circus's state folder, then add it again",
             ));
         }
         return Err(RpcError::new(
             "already_added",
             format!("that core is already added as {}", m.name),
-            format!("rename it: hc machine rename {} <name>", m.name),
+            format!("rename it: circus machine rename {} <name>", m.name),
         ));
     }
     st.machines.push(machine.clone());
@@ -1028,7 +1028,11 @@ fn require_local_network(core: Ctx<'_>, action: &str) -> Result<Arc<crate::netwo
         return Err(RpcError::new("denied", format!("{action} from this core's console"), ""));
     }
     core.network().ok_or_else(|| {
-        RpcError::new("unavailable", "this core is not connected to a network", "hc login, hc join, or hc network new")
+        RpcError::new(
+            "unavailable",
+            "this core is not connected to a network",
+            "circus login, circus join, or circus network new",
+        )
     })
 }
 
@@ -1039,7 +1043,11 @@ fn require_invite_network(
     let denied = || RpcError::new("denied", format!("{action} from this core's console or a live network admin"), "");
     let peer = if from_afar(core) { Some(core.peer.filter(|p| p.is_live_admin()).ok_or_else(denied)?) } else { None };
     let net = core.network().ok_or_else(|| {
-        RpcError::new("unavailable", "this core is not connected to a network", "hc login, hc join, or hc network new")
+        RpcError::new(
+            "unavailable",
+            "this core is not connected to a network",
+            "circus login, circus join, or circus network new",
+        )
     })?;
     if peer.is_some_and(|p| !p.same_network(&net)) {
         return Err(denied());
@@ -1157,7 +1165,7 @@ async fn machine_rename(core: Ctx<'_>, p: MachineRenameParams) -> Result<crate::
         .position(|m| m.name == p.machine)
         .ok_or_else(|| crate::machines::unknown(&st.machines, &p.machine))?;
     if st.machines[i].is_network() {
-        return Err(RpcError::new("denied", "this machine's name comes from the network", "hc network status"));
+        return Err(RpcError::new("denied", "this machine's name comes from the network", "circus network status"));
     }
     if p.new_name != p.machine {
         free_name(core, &st, &p.new_name, Some(&st.machines[i].id))?;
@@ -1177,7 +1185,7 @@ async fn machine_rm(core: Ctx<'_>, p: MachineRmParams) -> Result<RemoveResult, R
     let net_member = match net.as_ref().filter(|_| !p.ssh_only) {
         Some(net) => match net.match_member(&p.machine) {
             Ok(found) => found,
-            Err(msg) => return Err(RpcError::invalid_params(msg).with_hint("see `hc machine ls`")),
+            Err(msg) => return Err(RpcError::invalid_params(msg).with_hint("see `circus machine ls`")),
         },
         None => None,
     };
@@ -1200,7 +1208,7 @@ async fn machine_rm(core: Ctx<'_>, p: MachineRmParams) -> Result<RemoveResult, R
             p.machine
         ))
         .with_hint(
-            "pass a key prefix to revoke the network device, or use `hc machine rm --ssh` to remove the SSH entry",
+            "pass a key prefix to revoke the network device, or use `circus machine rm --ssh` to remove the SSH entry",
         ));
     }
 

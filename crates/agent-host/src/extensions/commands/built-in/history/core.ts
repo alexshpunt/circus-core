@@ -88,7 +88,7 @@ export default function history(core: Core) {
     },
   });
   core.addCommand<{ id: string; around?: string; part?: string }>("history show <id>", {
-    description: "Show a step or a message that `hc history search` found, with the steps around it",
+    description: "Show a step or a message that `circus history search` found, with the steps around it",
     options: {
       around: { value: "N", description: "How many steps to show before and after it (default: 3, at most 30)" },
       part: { value: "N", description: "The next part of a long step" },
@@ -162,7 +162,7 @@ function tellNext({ hits, count }: Pick<Found, "hits" | "count">): string {
   const older = last ? `Older ones: --until ${last}.` : "Use --limit for more.";
   return [
     count > hits.length && `These are the newest ${hits.length} of ${count}. ${older}`,
-    "Read one with `hc history show ID`. In an answer, [words](#step-ID) is a link to it for your user.",
+    "Read one with `circus history show ID`. In an answer, [words](#step-ID) is a link to it for your user.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -232,5 +232,5 @@ function describeSize(parts: { characters: number }[]): string {
 }
 
 function refusal(message: string): Error {
-  return Object.assign(new Error(message), { kind: "invalid_params", hint: "see `hc history --help`" });
+  return Object.assign(new Error(message), { kind: "invalid_params", hint: "see `circus history --help`" });
 }

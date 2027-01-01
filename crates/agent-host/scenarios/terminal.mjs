@@ -1,4 +1,4 @@
-// The chat from outside: Herdr Core and other agents reach it with `hc`.
+// The chat from outside: Herdr Core and other agents reach it with `circus`.
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ import { updateOf } from "./talk.mjs";
 const run = promisify(execFile);
 
 export const terminalScenarios = {
-  "hc: title and state": async (talk) => {
+  "circus: title and state": async (talk) => {
     await talk.turn("Reply with the single word: ready");
     const { app, state, title } = await status(talk);
     equal(app, talk.agent);
@@ -24,7 +24,7 @@ export const terminalScenarios = {
     await talk.idle(accepted.seq);
   },
 
-  "hc: a command in the background": async (talk) => {
+  "circus: a command in the background": async (talk) => {
     let before = talk.host.last;
     const lists = (test) => (update) => update.background && test(update.background.map(({ terminalId }) => terminalId));
     await talk.turn(
@@ -49,7 +49,7 @@ export const terminalScenarios = {
     includes(talk.lastAnswer(before).toLowerCase(), "pear");
   },
 
-  "hc: question": async (talk) => {
+  "circus: question": async (talk) => {
     talk.thinks = 5;
     const isBlocked = async () => (await status(talk)).state === "blocked";
     await Promise.all([scenarios.question(talk), until("blocked", isBlocked, 60)]);
@@ -57,7 +57,7 @@ export const terminalScenarios = {
     equal((await status(talk)).state, "idle");
   },
 
-  "hc: message to an idle chat": async (talk) => {
+  "circus: message to an idle chat": async (talk) => {
     const before = talk.host.last;
     const { wait } = await hc(talk, "send", "--wait", "Reply with the single word: pear");
     equal(wait.status, "idle");
@@ -67,7 +67,7 @@ export const terminalScenarios = {
     includes(await screen(talk), "Reply with the single word: pear");
   },
 
-  "hc: message to a working chat": async (talk) => {
+  "circus: message to a working chat": async (talk) => {
     const before = talk.host.last;
     await talk.prompt("Run the shell command `sleep 6`. Then say done.");
     await talk.update("tool_call_update", before);
@@ -78,7 +78,7 @@ export const terminalScenarios = {
     includes(talk.lastAnswer(before).toLowerCase(), "plum");
   },
 
-  "hc: restart of the host while a message waits": async (talk) => {
+  "circus: restart of the host while a message waits": async (talk) => {
     const before = talk.host.last;
     await talk.prompt("Run the shell command `sleep 20`. Then say done.");
     await talk.update("tool_call_update", before);
@@ -96,7 +96,7 @@ export const terminalScenarios = {
     equal(messages(talk, start, "fig"), 1);
   },
 
-  "hc: interrupt": async (talk) => {
+  "circus: interrupt": async (talk) => {
     const before = talk.host.last;
     await talk.prompt("Run the shell command `sleep 40`. Then say late.");
     await talk.update("tool_call_update", before);
@@ -108,7 +108,7 @@ export const terminalScenarios = {
     includes(talk.lastAnswer(before), "next");
   },
 
-  "hc: message without a host": async (talk) => {
+  "circus: message without a host": async (talk) => {
     await talk.host.close();
     await hc(talk, "send", "Reply with the single word: melon");
     await pause(3);
@@ -123,7 +123,7 @@ export const terminalScenarios = {
     includes(talk.lastAnswer(before), "melon");
   },
 
-  "hc: sleep, wake and restart": async (talk) => {
+  "circus: sleep, wake and restart": async (talk) => {
     // The core lets no chat sleep while its programs run.
     await hc(talk, "wait", "--children", "all");
     await hc(talk, "send", "--wait", "Remember the word walnut. Reply with the single word: ok");
@@ -137,17 +137,17 @@ export const terminalScenarios = {
     includes(talk.lastAnswer(before).toLowerCase(), "walnut");
   },
 
-  "hc: program of the agent": async (talk) => {
+  "circus: program of the agent": async (talk) => {
     const { startsTerminals, works } = talk.profile;
     // The core keeps a finished terminal and its name for a while.
     const child = `circus-child-${talk.sessionId.slice(-6).toLowerCase()}`;
     if (startsTerminals) await talk.set(...startsTerminals);
-    await talk.turn(`Run this exact shell command: \`hc run --bg --name ${child} sleep 8\`. Then say started.`);
+    await talk.turn(`Run this exact shell command: \`circus run --bg --name ${child} sleep 8\`. Then say started.`);
     if (startsTerminals) await talk.set(...works);
     const { address } = await hc(talk, "get");
     // Pi can run its shell in a terminal too, and then the program is a child of that one.
     let parent = child;
-    while (parent && parent !== address) parent = JSON.parse((await run("hc", ["get", parent, "--json"])).stdout).parent;
+    while (parent && parent !== address) parent = JSON.parse((await run("circus", ["get", parent, "--json"])).stdout).parent;
     equal(parent, address);
     await hc(talk, "wait", "--children", "all");
   },
@@ -160,14 +160,14 @@ export async function terminalOf(talk) {
 
 /** Runs a command of the core for the terminal of the chat. */
 async function hc(talk, command, ...rest) {
-  const { stdout } = await run("hc", [command, await terminalOf(talk), ...rest, "--json"]);
+  const { stdout } = await run("circus", [command, await terminalOf(talk), ...rest, "--json"]);
   return JSON.parse(stdout);
 }
 
 const status = async (talk) => (await hc(talk, "get")).status;
 
 async function screen(talk) {
-  const { stdout } = await run("hc", ["read", await terminalOf(talk), "--lines", "200"]);
+  const { stdout } = await run("circus", ["read", await terminalOf(talk), "--lines", "200"]);
   return stdout;
 }
 

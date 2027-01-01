@@ -205,7 +205,7 @@ fn second_host_leaves_the_journals_alone() {
 
     let mut second = Command::new(env!("CARGO_BIN_EXE_agent-host"))
         .arg("host")
-        .args([&folder.join("host.sock"), &folder, Path::new("hc")])
+        .args([&folder.join("host.sock"), &folder, Path::new("circus")])
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

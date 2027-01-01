@@ -1,5 +1,5 @@
 //! The agents that finished the task of their user. An agent also stops to wait for a build or for a helper, so only the
-//! agent itself knows it, and it says so with `hc agents done`. The windows light up the chat then.
+//! agent itself knows it, and it says so with `circus agents done`. The windows light up the chat then.
 
 use std::sync::Arc;
 

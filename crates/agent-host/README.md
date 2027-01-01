@@ -1,12 +1,12 @@
 # Agent host
 
-This crate is a part of `hc`. It starts agents and passes [ACP v2 messages](./protocol/README.md) between them and an interface. Pi speaks its own protocol and OpenCode speaks ACP v1, so the host converts them. It writes every message to a journal, so that we see what each agent really sends. It has no page of its own.
+This crate is a part of `circus`. It starts agents and passes [ACP v2 messages](./protocol/README.md) between them and an interface. Pi speaks its own protocol and OpenCode speaks ACP v1, so the host converts them. It writes every message to a journal, so that we see what each agent really sends. It has no page of its own.
 
 ## Run
 
 There is nothing to start. Herdr Core runs the host as [a child process](../herdr-core/src/agents.rs) of its own: when an interface first asks for it, and with the core from then on. A crash of the host does not reach the core or a terminal, and the core starts the host again. When the core ends, the host ends too. The agents work on, because [they are not children of the host](#agents-that-outlive-the-host).
 
-An interface connects with `hc agents connect`, or with `hc agents connect --on <machine>` for another machine. The command passes HTTP/2 without TLS over its input and output. Many requests and the live journal share this one stream. The method `agents.start` of the core tells the address of the socket.
+An interface connects with `circus agents connect`, or with `circus agents connect --on <machine>` for another machine. The command passes HTTP/2 without TLS over its input and output. Many requests and the live journal share this one stream. The method `agents.start` of the core tells the address of the socket.
 
 On Windows, the host and the keepers listen on named pipes in place of Unix sockets. What depends on the system is in [platform](./src/platform).
 
@@ -34,7 +34,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | `recordings/` | The voice messages, with their words in a `.txt` next to each one |
 | `mcp/` | The [MCP servers for the scripts](#mcp-servers-for-the-scripts) with their secrets, and the logins of codemode. Only the user can open it |
 | `extensions.json` | The [extensions](#extensions) that the interface brings with it |
-| `brought/` | The files of their commands. `hc` asks the host for a command that it does not know only if this folder or the one of the user has an extension |
+| `brought/` | The files of their commands. `circus` asks the host for a command that it does not know only if this folder or the one of the user has an extension |
 | `packages/` | The [packages of the extensions](#extensions) |
 | `programs/` | The [programs for the agents](#programs-for-the-agents) |
 | `lock` | One host at a time has the folder. The host of a new core waits here for the end of the former one |
@@ -70,7 +70,7 @@ The journal and the history hold your real messages. The errors of the host are 
 
 At its start and each time a window asks for `GET /agents`, the host looks for packages of Pi that have an extension of Circus ([installed.rs](./src/extensions/installed.rs)). It reads `circus.name`, `circus.entries`, `circus.instructions` and `circus.packages` from the `package.json` of each one ([extensions](./src/extensions)).
 
-An interface can have extensions of its own, which are not packages of Pi. It sends all of them with `PUT /extensions`. The host keeps them in a file, so an agent that starts without a window knows them too. Apps of different versions can be open at the same time, so each one names its version. While the newest one is connected, the host ignores the extensions of an older one. After it closed, its extensions stay until the next app brings its own, also an older one. They come before the packages, and the first extension with a name wins. With `files`, such an extension also has [commands of `hc`](#commands-of-hc): these are the texts of all files of its folder for the core. The host writes them into `brought/<name>/` and changes nothing there while they are the same.
+An interface can have extensions of its own, which are not packages of Pi. It sends all of them with `PUT /extensions`. The host keeps them in a file, so an agent that starts without a window knows them too. Apps of different versions can be open at the same time, so each one names its version. While the newest one is connected, the host ignores the extensions of an older one. After it closed, its extensions stay until the next app brings its own, also an older one. They come before the packages, and the first extension with a name wins. With `files`, such an extension also has [commands of `circus`](#commands-of-hc): these are the texts of all files of its folder for the core. The host writes them into `brought/<name>/` and changes nothing there while they are the same.
 
 For all extensions:
 
@@ -91,9 +91,9 @@ For all extensions:
 - `_app.circus/entries` gives the interface the `custom` entries of the session whose type is in `circus.entries`. The host keeps a copy of them, and the last page of the history has it as `entries`. So the interface has them while the agent sleeps.
 - An extension can also store data in a chat without the agent, so this works for each kind of agent: `POST /entries`. Such an entry has the form of a `custom` entry of Pi, and the interface gets it in the same way. Entries are only added, and a closed chat takes no new ones.
 
-#### Commands of `hc`
+#### Commands of `circus`
 
-An extension can also add commands to `hc`, for all agents and without a window ([how to write one](../../docs/extensions.md)). [commands](./src/extensions/commands/mod.rs) runs them.
+An extension can also add commands to `circus`, for all agents and without a window ([how to write one](../../docs/extensions.md)). [commands](./src/extensions/commands/mod.rs) runs them.
 
 - One Node.js runs all of them, because one for each takes about 25 MB. It starts with the first command and runs [runner.mjs](./src/extensions/commands/runner.mjs), which the host talks to in lines of JSON.
 - Before each command the host compares the names, sizes and times of the files of all extensions, without `node_modules`. After a change it starts a new Node.js, because Node.js cannot unload a module. The former one ends after its last command.
@@ -101,7 +101,7 @@ An extension can also add commands to `hc`, for all agents and without a window 
 - [keys.mjs](./src/extensions/commands/keys.mjs) keeps the keys of services for all extensions.
 - While a command runs, the host asks Node.js each second whether it still answers. After 5 seconds without an answer it is over.
 - When Node.js ends, the host takes the extension that caused it out until its files change. It knows the extension from the error, from what was loading, or else it takes the command that started last. This guess can be wrong. Then the right one follows with the next crash.
-- [Helpers](./src/extensions/commands/built-in/helpers/core.ts) is built in and never goes out because of a command, so `hc agents start` stays. It also chooses the profile and the fallback. `POST /helpers` knows no profiles.
+- [Helpers](./src/extensions/commands/built-in/helpers/core.ts) is built in and never goes out because of a command, so `circus agents start` stays. It also chooses the profile and the fallback. `POST /helpers` knows no profiles.
 
 #### Voice messages as text
 
@@ -109,25 +109,25 @@ Circus brings the extension `voice`, which turns a recording into text and makes
 
 ### Programs for the agents
 
-Agents can use six programs without an install by the user, as commands of `hc`. After its start, the host installs them in the background ([programs](./src/programs/mod.rs), [install.mjs](./src/programs/install.mjs)), and the built-in extension [programs](./src/extensions/commands/built-in/programs/core.ts) adds the commands.
+Agents can use six programs without an install by the user, as commands of `circus`. After its start, the host installs them in the background ([programs](./src/programs/mod.rs), [install.mjs](./src/programs/install.mjs)), and the built-in extension [programs](./src/extensions/commands/built-in/programs/core.ts) adds the commands.
 
 | Command | Program | For |
 | --- | --- | --- |
-| `hc browser` | [agent-browser](https://github.com/vercel-labs/agent-browser) | web pages |
-| `hc codemode` | [agent-ide-axi](https://github.com/alexshpunt/pi-agent-ide/tree/modern-axi/packages/agent-ide-axi) | scripts that work with files and commands, only on Linux. See [Codemode](#codemode) |
-| `hc desktop` | [desktop-axi](https://github.com/alexshpunt/desktop-axi) | the windows of Windows, only on Windows and in WSL |
-| `hc github` | [gh-axi](https://github.com/alexshpunt/gh-axi), with [gh](https://cli.github.com) | GitHub |
-| `hc linear` | [linear-axi](https://github.com/alexshpunt/linear-axi) | Linear |
-| `hc websearch` | [websearch-axi](https://github.com/alexshpunt/websearch-axi), with a key of [Serper](https://serper.dev), Brave, Tavily, Exa or Parallel | the web and pictures |
+| `circus browser` | [agent-browser](https://github.com/vercel-labs/agent-browser) | web pages |
+| `circus codemode` | [agent-ide-axi](https://github.com/alexshpunt/pi-agent-ide/tree/modern-axi/packages/agent-ide-axi) | scripts that work with files and commands, only on Linux. See [Codemode](#codemode) |
+| `circus desktop` | [desktop-axi](https://github.com/alexshpunt/desktop-axi) | the windows of Windows, only on Windows and in WSL |
+| `circus github` | [gh-axi](https://github.com/alexshpunt/gh-axi), with [gh](https://cli.github.com) | GitHub |
+| `circus linear` | [linear-axi](https://github.com/alexshpunt/linear-axi) | Linear |
+| `circus websearch` | [websearch-axi](https://github.com/alexshpunt/websearch-axi), with a key of [Serper](https://serper.dev), Brave, Tavily, Exa or Parallel | the web and pictures |
 
-- **Each program has only one name.** The programs are not in `PATH`, and `hc` always starts its own fixed version. Another version that the user installed stays as it is. Our programs name the commands of `hc` in their texts, and the text for the agents explains this for agent-browser.
+- **Each program has only one name.** The programs are not in `PATH`, and `circus` always starts its own fixed version. Another version that the user installed stays as it is. Our programs name the commands of `circus` in their texts, and the text for the agents explains this for agent-browser.
 - **Downloads** have a fixed version and a checksum. They need Node.js 24 or later and about 1 GB, mostly for Chrome and the driver of desktop-axi. After a failure the host tries again, first after a minute and later once a day. The command tells the reason to the agent, and `agents.log` has it too.
-- **The web search** needs a key of one service. The user adds it on the page **Web search** in Settings of Circus or with `hc search-services connect`, and chooses there which service searches. The keys are in `~/.circus/websearch-keys.json`, see [`core.keys`](../../docs/extensions.md). If the chosen service has no pictures, another one with a key finds them.
+- **The web search** needs a key of one service. The user adds it on the page **Web search** in Settings of Circus or with `circus search-services connect`, and chooses there which service searches. The keys are in `~/.circus/websearch-keys.json`, see [`core.keys`](../../docs/extensions.md). If the chosen service has no pictures, another one with a key finds them.
 - **On Windows** the host takes the Node.js of the user from `PATH`. If there is none, or if it is too old for what starts, it takes the newest one from `%LOCALAPPDATA%\Programs\circus-node\<version>`. Circus puts it there and does not add it to `PATH`.
-- **On Windows** a command is a small script for Node.js in place of one for `sh`, because `cmd` changes line breaks and percent signs in the words of the caller. `hc` passes the output of the program on, so a browser in the background does not keep the output of `hc` open.
-- **Chrome** needs libraries and fonts that a small Linux does not have. The installer takes them with `apt-get` from the servers of the distribution and unpacks them into its own folder. This needs no password and does not change the system. On a Linux without `apt-get`, `hc browser` is there only if the system has these libraries.
+- **On Windows** a command is a small script for Node.js in place of one for `sh`, because `cmd` changes line breaks and percent signs in the words of the caller. `circus` passes the output of the program on, so a browser in the background does not keep the output of `circus` open.
+- **Chrome** needs libraries and fonts that a small Linux does not have. The installer takes them with `apt-get` from the servers of the distribution and unpacks them into its own folder. This needs no password and does not change the system. On a Linux without `apt-get`, `circus browser` is there only if the system has these libraries.
 - **Each chat has a browser and windows of its own.** An agent without a chat has them for its terminal. The browser ends after 30 minutes without a command. `AGENT_BROWSER_SESSION`, `AGENT_BROWSER_IDLE_TIMEOUT_MS` and `DESKTOP_AXI_SESSION` change this. On the desktop, people see the title of the chat and the number of its terminal, such as `Fix the login · t33n3`.
-- **The text for the agents** is an extension with the name `programs`. It names only programs that are there, and not `hc codemode`: an agent has it as a tool or works with its own tools.
+- **The text for the agents** is an extension with the name `programs`. It names only programs that are there, and not `circus codemode`: an agent has it as a tool or works with its own tools.
 - **An update** keeps the old version of a program as long as a process runs from it. A later start of the host removes it.
 - The host installs only on Linux and Windows, x86_64. `programs` in `extensions_off` turns off the commands and the text and, from the next start, the install. `HC_NO_PROGRAMS=1` in the environment of the core turns off only the install.
 
@@ -173,7 +173,7 @@ The user has one list of MCP servers, and the scripts of [codemode](#codemode) c
 | `servers.json` | The host | For each server the address or the command, its secrets, the line about its purpose, and the tools that are off |
 | `logins/` | codemode | The logins, with the ID of the server as the name |
 
-- The variable `CODEMODE_MCP_SERVERS` has the path of the list, for an agent, for `hc codemode` and for the commands of the host. The program reads the list for each script, so a change needs no restart of an agent.
+- The variable `CODEMODE_MCP_SERVERS` has the path of the list, for an agent, for `circus codemode` and for the commands of the host. The program reads the list for each script, so a change needs no restart of an agent.
 - **The state of a server** comes from `codemode mcp-servers check <id>`, a login from `login <id>`, and `logout <id>` deletes it ([program.rs](./src/mcp/program.rs)). The host stops the program with SIGTERM when the user cancels or changes something. The states are only in its memory, so each host asks for them when it starts.
 - **A removed server** can come back for 5 minutes. Then its login goes too, or at the next start of the host.
 - **The settings of Claude Code, Codex and OpenCode** can give servers to the list ([found.rs](./src/mcp/found.rs)). The host only reads them and does not look for logins.
@@ -226,7 +226,7 @@ For a step that the interface knows already, a line comes as an update without `
 
 The history stays, also when the user deletes the chat, when an agent [closes its helper](#requests) and after `session/delete`. Such a closed chat is only out of sight: the windows do not show it, and a host that starts later does not bring it back. What its agent still says while it ends goes to the history too.
 
-Only the user removes a history: `POST /chats/deleted` [deletes it for good](./src/history/delete.rs), and `hc` has no command for it.
+Only the user removes a history: `POST /chats/deleted` [deletes it for good](./src/history/delete.rs), and `circus` has no command for it.
 
 - The messages, the steps, the pictures and all other rows of the chat go in one step. A recording goes too if no other chat has it.
 - Forks read a part of their source, so they go with it. The request names the forks that the user saw. If they are other ones now, or if one of the chats is open, nothing changes. A fork that an older host stored has its own copy of all messages, and it stays.
@@ -244,7 +244,7 @@ Only the [pictures in the steps](./src/history/pictures.rs) go away, because the
 
 #### Search of the agents
 
-An agent finds its own former work and that of others with `hc history` ([the command](./src/extensions/commands/built-in/history/core.ts), [the requests](./src/server/history.rs)). It uses the search of the interface and reads all conversations of the file, also those of closed and deleted chats.
+An agent finds its own former work and that of others with `circus history` ([the command](./src/extensions/commands/built-in/history/core.ts), [the requests](./src/server/history.rs)). It uses the search of the interface and reads all conversations of the file, also those of closed and deleted chats.
 
 - What an agent gets is decided by [the check of private projects](#private-projects) and by `agents_read` in the settings: `all` for all chats, which is the first value, `project` for the chats of its project, or `own` for its own chat. A chat that is closed to the agent answers in the same way as one that is not there.
 - A text about the command goes to all agents, as the extension `history` ([extensions](./src/extensions/mod.rs)). `history` in `extensions_off` turns off the command and the text.
@@ -267,11 +267,11 @@ The history has the system prompt, the tools, the instruction files and the skil
 
 ### Memory
 
-The [memory](./src/memory) has what agents and the user want to keep for other chats, such as a decision and its reason. It is a topic of [`work.sqlite`](./src/work/README.md), so it stays on this machine and has backups. Agents use it with `hc memory` ([the command](./src/extensions/commands/built-in/memory/core.ts), [the requests](./src/server/memory.rs)).
+The [memory](./src/memory) has what agents and the user want to keep for other chats, such as a decision and its reason. It is a topic of [`work.sqlite`](./src/work/README.md), so it stays on this machine and has backups. Agents use it with `circus memory` ([the command](./src/extensions/commands/built-in/memory/core.ts), [the requests](./src/server/memory.rs)).
 
 - A record is in a catalog, and a catalog belongs to a project or to the global memory. A catalog has a description and no catalogs in it. A catalog without records is out of sight.
 - A record has a name, a summary of one line, a kind (`fact`, `reading`, `interpretation`, `episode`, `decision` or `lesson`), the day that it is about, a text and the chat that stored it. Its number, such as `m12`, stays when it moves. A text links to a record with `[[m12]]`. A writer can also use the catalog and the name, such as `[[notes/Retries]]`, for a record of the same place. The memory stores the number then.
-- `hc memory export` gives all records of one place with their texts, and `hc memory import` stores such a file, all or none ([the code](./src/memory/bulk.rs)). An import keeps the date and the first chat of each record. A record with the catalog and the name of an old one corrects it, and an equal one makes no version. The chat gets no entry for an import.
+- `circus memory export` gives all records of one place with their texts, and `circus memory import` stores such a file, all or none ([the code](./src/memory/bulk.rs)). An import keeps the date and the first chat of each record. A record with the catalog and the name of an old one corrects it, and an equal one makes no version. The chat gets no entry for an import.
 - A record stays when the user [deletes the history](#history) of its chat.
 - Each change makes a new version and keeps the old one, with the chat and the time. An undo is a change too. A change needs the version that the caller read, or else it is refused with status 409.
 - **There are two places.** Each agent reads the global memory. The memory of a project is only for the agents that work in what belongs together: the outermost project around the chat and all projects in it, as for [the tasks](#tasks). A private project shares nothing with those around it. An agent never reads the memory of an unrelated project, also when that one is not private. With `project` and with `own` in `agents_read` of the settings, an agent reads only its own project and those inside of it, and the global memory.
@@ -284,10 +284,10 @@ The [memory](./src/memory) has what agents and the user want to keep for other c
 
 #### Records with each message
 
-An agent does not know what is in the memory, so it does not search for it. If the user chose a decision model, the agent gets the records that match each message of the user. A decision model does not chat: it answers a question with the probability of a yes. Without one, an agent finds records only with `hc memory search`.
+An agent does not know what is in the memory, so it does not search for it. If the user chose a decision model, the agent gets the records that match each message of the user. A decision model does not chat: it answers a question with the probability of a yes. Without one, an agent finds records only with `circus memory search`.
 
-1. [The host](./src/connection/recall.rs) starts the search when a message of the user comes, and the message never waits for it. A message of another agent or of Circus starts no search and no model, because an agent can search with `hc memory`. A command, such as `/compact`, starts none either. The search has 20 seconds.
-2. [The host](./src/server/recall.rs) takes the 100 best records that `hc memory search` would find for this chat without options, by their words and by [their meaning](./src/memory/meaning.rs). So the size of the request does not grow with the memory.
+1. [The host](./src/connection/recall.rs) starts the search when a message of the user comes, and the message never waits for it. A message of another agent or of Circus starts no search and no model, because an agent can search with `circus memory`. A command, such as `/compact`, starts none either. The search has 20 seconds.
+2. [The host](./src/server/recall.rs) takes the 100 best records that `circus memory search` would find for this chat without options, by their words and by [their meaning](./src/memory/meaning.rs). So the size of the request does not grow with the memory.
 3. [The decision model](./src/extensions/commands/built-in/memory/judge.ts) compares these with the message and the last answer of the agent. Each model has a limit of its own for a match, because the same number means something else in another model. So a new version of a model needs a new measurement, and a model whose limit nobody measured is not in the list.
 4. The names and summaries go to the agent as `<hc from="Memory">`. They stand at the end of the message, if they are ready before the agent gets it, such as for a message that waits behind the work. Else they follow with the result of [the next tool](#records-after-a-tool). [No window shows this block](./src/asides.rs). The chat gets an entry of the type `memory_recall` with `{records: [{number, name}]}`, or with `{failed}` and the reason. An entry with `isLate` has records that the agent did not get, because its turn was over.
 
@@ -303,7 +303,7 @@ A hook of the agent asks the host after each tool with `POST /memory/later`. The
 
 | Agent | [The hook](./src/later/mod.rs) |
 | --- | --- |
-| Claude Code | `PostToolUse` in the settings of the session. It runs `hc agent-host later` |
+| Claude Code | `PostToolUse` in the settings of the session. It runs `circus agent-host later` |
 | Codex | `PostToolUse` in `CODEX_CONFIG`, with the same command |
 | Pi | `tool_result` in the [bridge](./src/extensions/bridge.js) |
 | OpenCode | `execute.after` in [a plugin](./src/later/opencode.js) |
@@ -350,7 +350,7 @@ if view.has_closed_to(&caller) { /* the answer has LEFT_OUT */ }
 - A helper without a row in the list is where its owner is. A removed chat or project stays where it was.
 - `Access::Unknown` is a no: nothing tells the project of this chat, so it can be a private one. This is so for a chat of another computer and for a chat that was removed before the host kept its place.
 - `has_closed_to` does not depend on what the caller looked for. An answer that says only sometimes that something was left out would tell that a private project has it.
-- It is a rule for `hc` and no wall. An agent with a shell can still open the files of the project and of the host.
+- It is a rule for `circus` and no wall. An agent with a shell can still open the files of the project and of the host.
 
 ### Tasks
 
@@ -360,25 +360,25 @@ The agents keep their tasks and the steps of their work in [`work.sqlite`](./src
 - A task becomes free when its chat goes to the archive or is deleted, or when its agent crashed or cannot start again. Its texts and steps stay. If the chat comes back before another one takes the task, it gets the task again. A chat that sleeps keeps its task, also after a restart of the host or of Herdr Core.
 - The host learns of a crash only while it is connected to the agent. After a crash without a host, the task is free when the chat is closed or when its agent cannot start.
 - The steps belong to the task, or to the chat while it has none. They move into the task that the chat takes. A chat that gets a new session keeps its task and its steps, because its row in the list stays the same.
-- The finished steps go with `hc todo clear`, and by themselves when all are done and the agent adds new ones. The log of the task gets one line with their texts. A chat without a task keeps nothing of them.
+- The finished steps go with `circus todo clear`, and by themselves when all are done and the agent adds new ones. The log of the task gets one line with their texts. A chat without a task keeps nothing of them.
 - The texts of a task have a `version`. An agent replaces a text only with the version that it read. Status 409 tells that another agent was faster.
 - The number has a prefix from the name of the project, such as `SHO-12`. It is unique on one machine. The ID behind it is unique everywhere.
 - An agent finds only the tasks of the projects that it [can read](#private-projects). A chat of a private project that works on a task outside of it has no name there. A window shows all and changes nothing. It reads them again after the note `_circus/work_changed` with the topic `tasks`.
 - A milestone belongs to a project and to all projects inside it that share with it. It has a name, a description, an order and a date, and it is open or finished ([milestones.rs](./src/tasks/milestones.rs)). A task keeps the name of its milestone, so a host from before the milestones can use the same file. If such a host leaves a name without a milestone, the next host makes one.
 - A task can have a parent. A part without a milestone counts for the one of the nearest task above it ([tree.rs](./src/tasks/tree.rs)), and `milestone_from` names that task. The count of a milestone leaves out canceled tasks and the tasks with parts, because their parts are the work. Each reader gets the count of what it can see. A task outside of the private projects cannot have a private parent.
-- `hc tasks edit` changes several tasks in one step, or none of them if one cannot change. The log of each changed task gets one line.
-- `hc tasks import` brings the tasks of a [Linear project](./src/tasks/linear) with their links and comments, each one once. They keep their numbers. If a task of Circus has the same number, it gets a new one, and its log tells the old one. A second import gives the tasks from before the parents their parent from Linear, once. The requests go through `hc linear`, so they use the account that the user selected for the folder of the chat.
-- `hc tasks restore` gives tasks the texts and the log lines of [a JSON file](./src/tasks/restore.rs), such as an export of an earlier tool. It fills only empty texts, so it can run again. `hc tasks ls` tells with `kept_here` that the tasks of the project came from Linear, so an agent makes new ones here.
+- `circus tasks edit` changes several tasks in one step, or none of them if one cannot change. The log of each changed task gets one line.
+- `circus tasks import` brings the tasks of a [Linear project](./src/tasks/linear) with their links and comments, each one once. They keep their numbers. If a task of Circus has the same number, it gets a new one, and its log tells the old one. A second import gives the tasks from before the parents their parent from Linear, once. The requests go through `circus linear`, so they use the account that the user selected for the folder of the chat.
+- `circus tasks restore` gives tasks the texts and the log lines of [a JSON file](./src/tasks/restore.rs), such as an export of an earlier tool. It fills only empty texts, so it can run again. `circus tasks ls` tells with `kept_here` that the tasks of the project came from Linear, so an agent makes new ones here.
 - After the import, Circus is the main place of these tasks. Only the new tasks of the GitHub receiver still come from Linear: every five minutes one request for each workspace asks for them. A change of a task in Linear does not come here.
 - **A new task belongs to the project of the chat, and the list shows the tasks of the whole.** The whole is the outermost project around the chat. So the chats in two inner projects of `Circus` see the same list. A private project ends this: what is in it shares nothing with the projects around it, and its tasks leave their list as soon as the user makes it private. `--project` names a smaller part. In `GET /tasks`, `project_id` is the project of a task and `shared_in` is the whole.
-- `hc tasks copy on` gives Linear a copy of the tasks of a project. It is off at first. The first call only [tells what would go to Linear](./src/tasks/linear/copy.rs), and the copy starts when a second call confirms the same number of tasks. An issue that Linear sends to another service, such as GitHub, gets no copy, because a public issue would show it. Once in a minute the host sends each changed task with one change. A task of an inner project goes to the Linear project of the nearest project that has one. The host first reads the issue and sends only the fields that are different. If somebody changed one of these in Linear since the last copy, it stays as it is there, and `linear.fault` tells it. The text of an issue that mentions a person stays too, because the API gives only the name and the mention would be lost. If Linear refuses a change, `linear.fault` of the task has the reason, and the host tries again later, at most six hours after the last try. The copy of a new task has a number of its own in Linear, and its title begins with the number of Circus. An imported task has its copy in the issue that it came from. The milestones go before the tasks, and one with the same name in Linear becomes the same milestone. A task goes before its parts.
+- `circus tasks copy on` gives Linear a copy of the tasks of a project. It is off at first. The first call only [tells what would go to Linear](./src/tasks/linear/copy.rs), and the copy starts when a second call confirms the same number of tasks. An issue that Linear sends to another service, such as GitHub, gets no copy, because a public issue would show it. Once in a minute the host sends each changed task with one change. A task of an inner project goes to the Linear project of the nearest project that has one. The host first reads the issue and sends only the fields that are different. If somebody changed one of these in Linear since the last copy, it stays as it is there, and `linear.fault` tells it. The text of an issue that mentions a person stays too, because the API gives only the name and the mention would be lost. If Linear refuses a change, `linear.fault` of the task has the reason, and the host tries again later, at most six hours after the last try. The copy of a new task has a number of its own in Linear, and its title begins with the number of Circus. An imported task has its copy in the issue that it came from. The milestones go before the tasks, and one with the same name in Linear becomes the same milestone. A task goes before its parts.
 - A private project has no copy. The copy goes off when the user makes the project private, and it stays off when the project is open again. What is in Linear stays there.
 - The host adds a short text about the tasks to the system prompt of each agent ([words.rs](./src/tasks/words.rs)), so the agent knows where to look.
 - After a completed compaction the host gives the agent its task again: the title, the description, the State and the open steps ([again.rs](./src/tasks/again.rs)). A chat without a task gets its steps. A long text is cut and names the command for the rest. The text comes after the next tool call, because until then nobody knows if the agent goes on. If the agent ends its turn first, the text waits for the next message of the user, so it never starts work ([compactions.rs](./src/connection/compactions.rs)).
 
 ### Agents that outlive the host
 
-The host does not start the agent of a session itself. For each session it starts a keeper in a terminal of Herdr Core: `circus-host keep <folder> <session>`. `circus-host` is a link to `hc` in the folder of the sessions, and `hc` knows its task by this name. The keeper reads the command and the environment of the agent from `<session>.start`. It runs the agent, passes lines between the agent and the host, and writes them to a file. A terminal of the core outlives a restart of the core, so the agent outlives both the host and the core.
+The host does not start the agent of a session itself. For each session it starts a keeper in a terminal of Herdr Core: `circus-host keep <folder> <session>`. `circus-host` is a link to `circus` in the folder of the sessions, and `circus` knows its task by this name. The keeper reads the command and the environment of the agent from `<session>.start`. It runs the agent, passes lines between the agent and the host, and writes them to a file. A terminal of the core outlives a restart of the core, so the agent outlives both the host and the core.
 
 The next host that resumes the session connects to the keeper and reads what the agent said meanwhile. When the agent is idle, the host tells the keeper what it can forget. The files are in `sessions/` and go away with the session. `session/close` ends the agent of this session and its keeper.
 
@@ -395,46 +395,46 @@ A clown is a permanent agent of the user with one chat and a home, `~/.circus/cl
 - **The home belongs to the clown.** The host writes `AGENTS.md` with the name and the task, and `CLAUDE.md` that includes it, only when the user makes the clown. The home is no sandbox. It stays after the clown is deleted, and the next clown of that name gets `<name>-2`.
 - **A chat becomes a clown** with `POST /clowns` and its `session`: the clown works on in the folder of the chat, `works_in`, also above the projects. The agent learns that it is a clown with the next message.
 - **A clown in a project** has the row of the project in `project` and its folder in `works_in`. Its sessions and the runs of its routines open in this folder, so it reads the `AGENTS.md` of the project, and the host writes nothing there. Its home stays its own, and the text of its own `AGENTS.md` comes with [its instructions](./src/clowns/in-project.md). An ACP agent that advertises `additionalDirectories` gets the home there, so it reads and writes it without a question. For the memory, the chats and the history it is an agent of the project as each other one: no other rule counts for it. `Clowns::homes` names the project of a chat of a clown that has no row in the list yet. When the user moves the clown, `project` changes and the folder stays, as with a chat.
-- **An agent makes a clown** with `hc clowns new`. The host opens its chat, stores the clown with this session and gives it the first message. So the windows find it with its chat, and it works also while no window is open. The folder is [the one in which new work in the project begins](./src/list/folder.rs).
+- **An agent makes a clown** with `circus clowns new`. The host opens its chat, stores the clown with this session and gives it the first message. So the windows find it with its chat, and it works also while no window is open. The folder is [the one in which new work in the project begins](./src/list/folder.rs).
 - **The same text for all clowns** is [prompt.md](./src/clowns/prompt.md). It goes to the instructions of the agent each time a session of a clown opens, so an update changes no file of a clown. Claude Code and Codex keep the text that a conversation began with, and OpenCode takes no instructions for one session. So [the host remembers](./src/clowns/told.rs) which text each conversation has. If it is not the current one, such as after a new name, the next message for the agent brings the text once, and no window shows it there. After a compaction it comes again if the agent itself has another one.
 - **The session** comes with the first message, because the agents store no session without one. The interface puts the ID of the clown into `_meta["app.circus/clown"]` of `session/new`, and then writes the session into the clown. Later the host knows the clown by its session. A helper in the same folder is no clown.
-- **A new agent goes on in a new session.** The interface puts `_meta["app.circus/clown"]` and `_meta["app.circus/follows"]`, the former chats as `[{agent, session}]` with the oldest first, into its `session/new`, and writes them into `former` of the clown. [The host owes the session its past](./src/clowns/follows.rs), also over a restart: the first message that is no command brings it, hidden from the windows, and again after an error. It is [what the last agent has in its context](./src/history/carried.rs), from our own history: the chat from its last compaction on, or else the chats before it too, with the messages whole and the steps short, without thoughts and pictures. It takes at most half of the context of the new model, as far as the host knows its size: what the agent tells now, or told before for this model, or else 128,000 tokens. The results of steps go first, then the oldest messages, and the text names the `hc history` command for them. The former chats count as the chats of the clown for [the access](#private-projects), and no history of them goes while nobody deletes it.
+- **A new agent goes on in a new session.** The interface puts `_meta["app.circus/clown"]` and `_meta["app.circus/follows"]`, the former chats as `[{agent, session}]` with the oldest first, into its `session/new`, and writes them into `former` of the clown. [The host owes the session its past](./src/clowns/follows.rs), also over a restart: the first message that is no command brings it, hidden from the windows, and again after an error. It is [what the last agent has in its context](./src/history/carried.rs), from our own history: the chat from its last compaction on, or else the chats before it too, with the messages whole and the steps short, without thoughts and pictures. It takes at most half of the context of the new model, as far as the host knows its size: what the agent tells now, or told before for this model, or else 128,000 tokens. The results of steps go first, then the oldest messages, and the text names the `circus history` command for them. The former chats count as the chats of the clown for [the access](#private-projects), and no history of them goes while nobody deletes it.
 - **What it sees** is what each other agent of its project sees. The clowns in no project are together in the project `clowns`. A run of a routine is where its clown is. See [the check of private projects](#private-projects).
 - **A built-in clown** comes with Circus. The interface has its name, its look and its task, and the host keeps only its key in `built_in`. It is made once. After that the host gives it as the user left it, so it does not come back from the archive by itself. A deletion puts it into the archive without its chat.
 - **The icon** can come from the clown while `chosen` is false. The interface sets `chosen` when the user chooses an icon, and takes it back when the user permits a new one.
 
 ### Routines
 
-A routine is work that a [clown](#clowns) does at set times. [The routines and their runs](./src/routines/mod.rs) are in `work.sqlite`, in the topic `routines`. [The runner](./src/server/runs.rs) in the host starts them, so they also run while no window is open. The clown makes and changes them with `hc routines`, and the user can switch, start, undo and delete them in the window.
+A routine is work that a [clown](#clowns) does at set times. [The routines and their runs](./src/routines/mod.rs) are in `work.sqlite`, in the topic `routines`. [The runner](./src/server/runs.rs) in the host starts them, so they also run while no window is open. The clown makes and changes them with `circus routines`, and the user can switch, start, undo and delete them in the window.
 
 - **The time** is that of this computer: once, at an interval or at a time of some days. The next start is in the file, so a start whose time passed during a sleep or without a host comes once, as soon as possible. A routine never runs twice at the same time. A clown in the archive starts nothing by its schedule.
 - **A run is a chat of its own**, a fork of the chat of the clown or, with `clean`, a new one. It has the options of the clown, except the `model` and the `level` of the routine. The next host follows a run that works on. It opens the helpers of the run that are awake, so that it knows which of them work. An agent that lost its work in the restart gets one message to go on, in the same chat. A run that did not get its task yet gets it from the next host.
-- **The end** comes when the agent rests, no command of it runs in the background and no helper of it works. A request of the agent, or a `question` block in the last message, makes the run wait for the user. An error, a stop by the user, the end of the process and `hc routines failed` make it fail. Three failures in a row pause the routine.
+- **The end** comes when the agent rests, no command of it runs in the background and no helper of it works. A request of the agent, or a `question` block in the last message, makes the run wait for the user. An error, a stop by the user, the end of the process and `circus routines failed` make it fail. Three failures in a row pause the routine.
 - **The result** is the last message, or the reason of the failure. It goes into the chat of the clown as an entry of the type `routine-result`, which starts no work. `tell` limits this to important results and failures, or to failures. A host that ends before the entry is there or before the chat of the run closed leaves this to the next one, and the entry comes only once. The host adds the results of the kept runs to the next message for the agent, and hides them in what the agent tells of that message.
 - **The chat of a finished run closes** and leaves the list, and its history stays. One that failed or waits stays open. The host keeps the last 20 runs of each routine. The user can open them from the routine, so the pictures in their steps stay. They go when the run leaves the list or the user deletes the routine or the clown.
 
-### Chats in hc
+### Chats in circus
 
 The terminal of a chat behaves like the terminal of an ordinary agent, with each of the four agents.
 
 | Command | What happens |
 | --- | --- |
-| `hc ls`, `hc get`, `hc wait` | The keeper tells the core the agent, the title of the chat and its status. It makes them from the output of the agent, so they are right without a host too |
-| `hc send` | The message goes to the host, which sends it as a message from the window. During work it steers the agent |
-| `hc agents rename` | An agent gives its own chat a title. A name that the user chose in the window stays. OpenCode refuses it |
-| `hc agents done` | An agent tells that it finished the task of its user, and the windows light up its chat. It is a command of the extension [Done](./src/extensions/commands/built-in/done/core.ts) |
-| `hc clowns new` | An agent makes a [clown](#clowns) in its project |
-| `hc clowns icon` | A [clown](#clowns) gives itself an icon |
-| `hc routines` | A clown keeps its [routines](#routines), and a run says that its result is important or that it failed |
-| `hc history` | An agent finds and reads what happened in the chats, see [Search of the agents](#search-of-the-agents) |
-| `hc memory` | An agent finds and stores what all chats of a project need, see [Memory](#memory) |
-| `hc interrupt` | Stops the turn, as in the window. Without a host it does nothing |
-| `hc read`, `hc attach` | The conversation as plain text. What you type in an attached terminal goes to the agent after Enter |
-| `hc sleep`, `hc wake`, `hc restart` | The core runs the keeper again with the same session. Pi starts at once. Another agent starts when a host opens the session, because only a host can do that, so until then it takes no memory |
+| `circus ls`, `circus get`, `circus wait` | The keeper tells the core the agent, the title of the chat and its status. It makes them from the output of the agent, so they are right without a host too |
+| `circus send` | The message goes to the host, which sends it as a message from the window. During work it steers the agent |
+| `circus agents rename` | An agent gives its own chat a title. A name that the user chose in the window stays. OpenCode refuses it |
+| `circus agents done` | An agent tells that it finished the task of its user, and the windows light up its chat. It is a command of the extension [Done](./src/extensions/commands/built-in/done/core.ts) |
+| `circus clowns new` | An agent makes a [clown](#clowns) in its project |
+| `circus clowns icon` | A [clown](#clowns) gives itself an icon |
+| `circus routines` | A clown keeps its [routines](#routines), and a run says that its result is important or that it failed |
+| `circus history` | An agent finds and reads what happened in the chats, see [Search of the agents](#search-of-the-agents) |
+| `circus memory` | An agent finds and stores what all chats of a project need, see [Memory](#memory) |
+| `circus interrupt` | Stops the turn, as in the window. Without a host it does nothing |
+| `circus read`, `circus attach` | The conversation as plain text. What you type in an attached terminal goes to the agent after Enter |
+| `circus sleep`, `circus wake`, `circus restart` | The core runs the keeper again with the same session. Pi starts at once. Another agent starts when a host opens the session, because only a host can do that, so until then it takes no memory |
 
-A new chat can sleep after its first message. Before that there is no session to open again, and `hc sleep` refuses.
+A new chat can sleep after its first message. Before that there is no session to open again, and `circus sleep` refuses.
 
-A program that the agent starts with `hc run` is a child of its chat. The sandbox of Codex blocks this command, except in the mode **Full access**.
+A program that the agent starts with `circus run` is a child of its chat. The sandbox of Codex blocks this command, except in the mode **Full access**.
 
 A message stays in `<session>.mail` until the agent takes it, also when the agent or the host ends before that. The next host sends it again with the same `idempotencyKey`, so Codex and Claude Code never get it twice. If no host has the session open, the keeper asks the host at `host.sock` to open it. If no host runs, the message waits for the next one.
 
@@ -536,8 +536,8 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /memory/wake` | Starts the models for the [records with each message](#records-with-each-message), because the user begins to write in the `{chat: {agent, session}}`. A new chat has no session, so without `chat` only the settings decide. The answer comes at once |
 | `POST /memory/later` | The records for the message that this `{agent, session}` works on, for [its hook](#records-after-a-tool): `{text}`, once, or `null` |
 | `POST /memory/key` | Saves the `{key}` of a `{service}` for all extensions. The host tries it first, and refuses one that does not work with status 400. Without a key it forgets the saved one |
-| `POST /memory/list`, `/memory/search`, `/memory/show`, `/memory/add`, `/memory/correct`, `/memory/delete`, `/memory/undo`, `/memory/catalog` | What `hc memory` asks for the agent in the `terminal`. With `user: true` a window asks for the user, who can read, correct, delete and undo everything. New records and catalogs of a project come only from its agents |
-| `POST /history/search`, `/history/show`, `/history/prompt` | What `hc history` asks for an agent, see [Search of the agents](#search-of-the-agents) |
+| `POST /memory/list`, `/memory/search`, `/memory/show`, `/memory/add`, `/memory/correct`, `/memory/delete`, `/memory/undo`, `/memory/catalog` | What `circus memory` asks for the agent in the `terminal`. With `user: true` a window asks for the user, who can read, correct, delete and undo everything. New records and catalogs of a project come only from its agents |
+| `POST /history/search`, `/history/show`, `/history/prompt` | What `circus history` asks for an agent, see [Search of the agents](#search-of-the-agents) |
 | `GET /branch?path=~/dev/shop` | `{branch}`: the Git branch that is checked out in the folder, or the start of the commit without a branch. `null` outside of a repository |
 | `POST /blocks` | The messages with a code block of one language in many chats, see [History](#history). Status 422 if the language has other characters than small letters, digits and `-` |
 | `POST /calls` | A tool of ours that runs scripts for an agent tells a call that a script made: `{folder, script, call}`. `script` is `{call}` with the ID of the call of the agent, or `{session, code}` if the agent does not tell the tool this ID. `call` is `{id, name, input, status, result: {content, details, structuredContent}, startedAt, durationMs}`, with everything that is known until now. The part of `id` before the last slash is the same for all calls of a script. The names, inputs and details are those of the tools of Pi. The interface gets it as a call with `_meta["app.circus/parentToolCallId"]`. The answer is `{call}`: the ID of the call of the agent. Status 409 if no open chat has that call yet: send it again a short time later |
@@ -561,15 +561,15 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /entries?agent=…&session=…&type=…` | The data of this type that [extensions](#extensions) stored in the chat, in its order: `[{type: "custom", customType, id, timestamp, data}]` |
 | `POST /entries` | Stores data of an extension in a chat: `{agent, session, type, data}`. The answer is the new entry, and the journal has the note `_app.circus/entries` with `{sessionId, entries}`. Status 400 if the chat is closed |
 | `GET /extensions` | The extensions with their [packages](#extensions): `[{name, packages: {studio: {folder, problem}}}]`. `folder` is `null` until the package is there, and `problem` says why the last download failed. Both are `null` while it is on its way or the extension is off |
-| `PUT /extensions?version=2487` | Replaces the [extensions](#extensions) of the interface: `[{name, entries, instructions, packages, files}]`. `version` is a number that grows with each version of the interface, and 0 without it. Status 204 also if a newer interface is connected and its extensions stay. `files` has the text of each file for the commands of `hc`, by its path. Status 422 if a name has other characters than small letters, digits and `-`, or if a path leaves the folder |
+| `PUT /extensions?version=2487` | Replaces the [extensions](#extensions) of the interface: `[{name, entries, instructions, packages, files}]`. `version` is a number that grows with each version of the interface, and 0 without it. Status 204 also if a newer interface is connected and its extensions stay. `files` has the text of each file for the commands of `circus`, by its path. Status 422 if a name has other characters than small letters, digits and `-`, or if a path leaves the folder |
 | `GET /files?path=src&within=~/dev/shop` | What is at the path: `{kind: "folder", path, entries: [{name, folder}]}` or `{kind: "file", path, size, modified}`. `path` is absolute, starts with `~`, or starts in `within`. Status 404 if nothing is there |
 | `GET /files/content?path=…&within=…` | The bytes of a file. The header `range` asks for a part |
 | `GET /files/names?path=~/dev/shop` | `{names, cut}`: the files in a folder and in all its folders, for a search. What Git ignores is left out. `cut` tells that there are more than 100,000 |
 | `GET /folders?within=dev` | `{home, folders}`: the home of the user, and the names of the folders in this folder of it |
-| `GET /helpers` | The chats that agents started with `hc agents start`: `[{agent, session, folder, title, owner, with_user}]`. `owner` is `{agent, session}` or `null`. `with_user` tells that the user wrote to the helper, so its owner hears nothing from it. After each start and each change of the owner or of `with_user`, also by a command of an agent, the journal has the note `_circus/helpers_changed` |
+| `GET /helpers` | The chats that agents started with `circus agents start`: `[{agent, session, folder, title, owner, with_user}]`. `owner` is `{agent, session}` or `null`. `with_user` tells that the user wrote to the helper, so its owner hears nothing from it. After each start and each change of the owner or of `with_user`, also by a command of an agent, the journal has the note `_circus/helpers_changed` |
 | `POST /helpers` | Starts a helper: `{owner, agent, folder, title, fork, model, options}`. An agent that takes no title starts too, and `untitled_because` in the answer has the reason |
 | `GET /commands` | The commands of the extensions that are on, and the extensions that do not work: `{commands: [{extension, words, usage, description, help}], problems: [{extension, message}]}` |
-| `POST /commands` | Runs one: `{argv, folder, terminal, caller}`, with the words after `hc`. The answer is `{done: {text, json}}`, `{help}`, `{failed: {kind, message, hint}}` or `{unknown: {problems}}`. Status 200 in all cases, because the failure is for the caller of `hc` |
+| `POST /commands` | Runs one: `{argv, folder, terminal, caller}`, with the words after `circus`. The answer is `{done: {text, json}}`, `{help}`, `{failed: {kind, message, hint}}` or `{unknown: {problems}}`. Status 200 in all cases, because the failure is for the caller of `circus` |
 | `GET /helpers/closed` | The chats that the user deleted and the helpers that their owners closed in the last year: `[{agent, session}]`. A window takes these chats away, also one that was closed meanwhile. After each change the journal has the note `_circus/helpers_changed`. A `session/resume` takes the session out of the list |
 | `GET /chats/closed` | All closed chats with a history, for the search and the settings of the user, the newest first: `[{agent, session, time, title, folder, owner}]`. `title`, `folder` and `owner` are `null` if the one who closed the chat did not tell them. The other requests about a conversation take such a session like any other, and none of them starts its agent |
 | `POST /chats/closed` | The user deleted these chats, and their agents stopped: `[{agent, session, title, folder}]`. Their history stays. All windows take the chats away, and `session/resume` brings one back |
@@ -586,8 +586,8 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `DELETE /list/imports/{id}` | Takes the import back. Status 409 if something changed after it |
 | `POST /list/restore` | The last copy of a window after a damage, as `GET /list` gave it. The answer has `ids`: the rows that have another ID now |
 | `POST /search` | The messages and steps with some words in many chats, see [History](#history) |
-| `GET /sessions/{session}/terminal` | `{terminal}`: the address of the agent of this session, for `hc send` and the other commands. Status 404 if the session has no agent |
-| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine, such as [`codemode_agents`](#codemode), and the prompt for the lines about finished work. `agent_options` has the options of each new session, such as `{"codex": {"fast-mode": "fast"}}`. The host sets them for a helper, and a window for its own chats. An agent that does not take a value keeps its own. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `hc agents start --profile` |
+| `GET /sessions/{session}/terminal` | `{terminal}`: the address of the agent of this session, for `circus send` and the other commands. Status 404 if the session has no agent |
+| `GET /settings` | `{settings, defaultPrompt}`: the settings of the machine, such as [`codemode_agents`](#codemode), and the prompt for the lines about finished work. `agent_options` has the options of each new session, such as `{"codex": {"fast-mode": "fast"}}`. The host sets them for a helper, and a window for its own chats. An agent that does not take a value keeps its own. Its `profiles` are the [kinds of helpers](./src/profiles.rs) of the user, for `circus agents start --profile` |
 | `PUT /settings` | Replaces the settings, except `memory_model`: only `POST /memory/model` changes it |
 | `PUT /transcripts` | What the interface knows about the words of a voice message: `{agent, session, transcript}`. `transcript.recording` is the path of the recording. If it has a `text` and the recording is one of the host, the host also writes the text next to it. The rest belongs to the interface. The last page of the [history](#history) has all of them as `transcripts` |
 | `POST /terminals/{id}/attach?cols=100&rows=30` | The terminal itself, for a window that shows it. The answer goes on with the output, and the body of the request goes on with the keys. Both are [frames of the core](../../schema/README.md#framed-mode) without the channel: DATA, CREDIT, CLOSE, RESIZE, FOCUS and AUTOMATIC_INPUT from the window, and SIZE_CONTROL, DATA and CLOSE to it. The core paints the screen and its history first, so a window that lost its connection clears its screen and asks again. An answer that ends without CLOSE is such a loss. Of a program that ended the core keeps only the text, so the window gets it without colors, and CLOSE. The window that types or changes its size decides on the size of the terminal |
@@ -597,9 +597,9 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /tasks`, `GET /tasks/{number}` | [Tasks](#tasks) for a window: `{tasks: [{id, number, title, status, priority, project, project_id, chat, steps, shared_in, milestone, milestone_id, milestone_from, parent, parts, linear, …}], milestones: [{id, name, description, state, position, date, project, project_id, tasks, working, …}]}`, or one task with its texts, its parts in `children`, its steps in `todo`, its links and its log. `steps`, `parts` and the `tasks` of a milestone are `[done, all]` |
 | `POST /tasks/import` | `{terminal, linear, project}`: brings the tasks of a Linear project. The answer is `{project, linear, added, known, milestones, parents, renumbered}` |
 | `POST /tasks/copy` | `{terminal, wanted: {copies, project, to}}`: turns the copy in Linear on or off, or tells its state without `copies`. The answer is `{project, linear, copies}` |
-| `POST /tasks/{own,read,find,new,edit,edit-all,note,take,leave,end}`, `POST /tasks/milestones`, `POST /tasks/milestones/{read,new,edit,remove}` | What `hc tasks` asks for an agent: `{terminal, …}`. Status 400 if the agent has to do something else, 404 for a task that it cannot see, 409 if another agent was faster |
+| `POST /tasks/{own,read,find,new,edit,edit-all,note,take,leave,end}`, `POST /tasks/milestones`, `POST /tasks/milestones/{read,new,edit,remove}` | What `circus tasks` asks for an agent: `{terminal, …}`. Status 400 if the agent has to do something else, 404 for a task that it cannot see, 409 if another agent was faster |
 | `GET /todo?agent=…&session=…` | `{task, todo}`: the task of a chat, and the steps of a chat without one |
-| `POST /todo` | What `hc todo` asks for an agent: `{terminal, wanted}` |
+| `POST /todo` | What `circus todo` asks for an agent: `{terminal, wanted}` |
 | `GET /terminals/{id}/chat` | `{agent, session, title}`: the chat of the agent in this terminal. `title` can be `null`. Status 404 if no chat had the terminal |
 | `GET /terminals/{id}/output` | The end of what a terminal printed, as plain text. The ID is that of its `terminal_update`, or that in `/shells`. Status 404 if the terminal is gone |
 | `POST /titles` | Gives a chat the title that its own agent wants: `{terminal, title}`. The windows hear of it from the agent, as `session_info_update` |
@@ -622,9 +622,9 @@ The user can start [terminals of their own](./src/keeper/shells.rs) in a chat. T
 
 ## Scenarios
 
-[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build `herdr-core` first, or name another `hc` with `HC=/path/to/hc`. The scenarios that start with `hc:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core. The scenarios of [helpers.mjs](./scenarios/helpers.mjs) start a core of their own, because the core of the user must not get its commands: `run.mjs codex helpers`. So do the ones of [memory.mjs](./scenarios/memory.mjs): `run.mjs codex memory`, the ones of [tasks.mjs](./scenarios/tasks.mjs): `run.mjs codex tasks`, and the ones of [clowns.mjs](./scenarios/clowns.mjs): `run.mjs codex clowns`. The ones of [codemode.mjs](./scenarios/codemode.mjs) install [codemode](#codemode) for a host of their own: `run.mjs codex codemode`.
+[scenarios.mjs](./scenarios/scenarios.mjs) holds what we try with every agent, such as a permission, a stop and a restart of the host in the middle of an answer. A run talks to the real agent, so it costs tokens. It uses the cheap models from [agents.mjs](./scenarios/agents.mjs). Build `herdr-core` first, or name another `circus` with `HC=/path/to/circus`. The scenarios that start with `circus:` are in [terminal.mjs](./scenarios/terminal.mjs). They need a running Herdr Core. The scenarios of [helpers.mjs](./scenarios/helpers.mjs) start a core of their own, because the core of the user must not get its commands: `run.mjs codex helpers`. So do the ones of [memory.mjs](./scenarios/memory.mjs): `run.mjs codex memory`, the ones of [tasks.mjs](./scenarios/tasks.mjs): `run.mjs codex tasks`, and the ones of [clowns.mjs](./scenarios/clowns.mjs): `run.mjs codex clowns`. The ones of [codemode.mjs](./scenarios/codemode.mjs) install [codemode](#codemode) for a host of their own: `run.mjs codex codemode`.
 
-`hc: question` fails for Pi: its question waits in the form of an [extension](#extensions), and the keeper does not see it, so `hc` shows `working`.
+`circus: question` fails for Pi: its question waits in the form of an [extension](#extensions), and the keeper does not see it, so `circus` shows `working`.
 
 ```bash
 node crates/agent-host/scenarios/run.mjs codex                      # all scenarios, or name some after the agent

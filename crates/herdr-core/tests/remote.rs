@@ -549,17 +549,17 @@ fn removing_a_live_remote_terminal_suggests_killing_it_there() {
     assert_eq!(remote, format!("rohan/{local}"));
 
     let (_, local_error) = s.err(&["rm", &local]);
-    assert_eq!(local_error["error"]["hint"], format!("kill it first: hc kill {local}"));
+    assert_eq!(local_error["error"]["hint"], format!("kill it first: circus kill {local}"));
     for address in [remote.as_str(), "rohan/worker"] {
         let (_, error) = s.err(&["rm", address]);
         assert_eq!(error["error"]["kind"], "live");
-        assert_eq!(error["error"]["hint"], format!("kill it first: hc kill {address}"));
+        assert_eq!(error["error"]["hint"], format!("kill it first: circus kill {address}"));
     }
     let (_, error) = s.err(&["rm", "rohan/t999999"]);
     assert_eq!(error["error"]["kind"], "not_found");
 
     let (_, error) = s.err(&["rm", &remote]);
-    let address = error["error"]["hint"].as_str().unwrap().strip_prefix("kill it first: hc kill ").unwrap();
+    let address = error["error"]["hint"].as_str().unwrap().strip_prefix("kill it first: circus kill ").unwrap();
     assert_eq!(s.json(&["kill", address])["state"], "finished");
     assert_eq!(get(&s, &local)["state"], "live");
     assert_eq!(s.json(&["rm", &remote])["removed"], remote);
@@ -705,7 +705,7 @@ fn a_child_on_another_machine_reports_back_to_its_parent() {
 
     touch(&s, "go");
     wait_until("the exit note", || {
-        text(&s, &parent).contains(&format!("<hc>{child} exited (exit 3). Read: hc read {child}</hc>"))
+        text(&s, &parent).contains(&format!("<hc>{child} exited (exit 3). Read: circus read {child}</hc>"))
     });
 }
 

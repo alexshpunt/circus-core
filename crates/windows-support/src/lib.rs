@@ -100,7 +100,7 @@ fn security_attributes_from_sddl(
 /// Who may open our pipes: this account and SYSTEM (the default also lets
 /// everyone read, and names Administrators as owner when elevated). The
 /// integrity label keeps lower processes out: an unelevated program can't
-/// drive an elevated hc.
+/// drive an elevated circus.
 pub fn pipe_security() -> io::Result<*const SECURITY_ATTRIBUTES> {
     static MADE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     security_attributes_from_sddl(&MADE, || {

@@ -144,7 +144,7 @@ fn resume_helper_checks_the_account_profile_and_keeps_the_pane_environment() {
     let file = dir.join("resume-1-0123456789abcdef0123456789abcdef.json");
     let launch = json!({"argv": ["cmd.exe", "/d", "/c", "set USERPROFILE"], "cwd": s.root, "shell": []});
     std::fs::write(&file, serde_json::to_vec(&launch).unwrap()).unwrap();
-    let override_profile = r"C:\hc fixture\pane profile";
+    let override_profile = r"C:\circus fixture\pane profile";
     let out = Command::new(BIN).args(["__resume"]).arg(&file).env("USERPROFILE", override_profile).output().unwrap();
     std::fs::remove_dir_all(dir).unwrap();
     assert!(out.status.success(), "{out:?}");
@@ -343,7 +343,7 @@ fn ssh_auth_failure_points_to_keys_instead_of_repeating_login() {
         .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&output.stderr)));
     assert_eq!(error["error"]["kind"], "needs_login", "{error}");
     let hint = error["error"]["hint"].as_str().unwrap();
-    assert!(hint.contains("keys or an agent") && !hint.contains("hc machine add"), "{hint}");
+    assert!(hint.contains("keys or an agent") && !hint.contains("circus machine add"), "{hint}");
 }
 
 #[test]
@@ -388,10 +388,10 @@ fn marked(file: &Path, mark: &str) -> bool {
     std::fs::read(file).unwrap().ends_with(mark.as_bytes())
 }
 
-/// An installed hc, with `hc.exe` linked to it.
+/// An installed circus, with `circus.exe` linked to it.
 fn installed(s: &Session) -> PathBuf {
     let exe = release(&s.root.join("inst"), "old-build");
-    std::fs::hard_link(&exe, s.root.join(r"inst\hc.exe")).unwrap();
+    std::fs::hard_link(&exe, s.root.join(r"inst\circus.exe")).unwrap();
     exe
 }
 
@@ -405,9 +405,9 @@ fn update_swaps_the_whole_release_while_its_terminals_run() {
     let exe = installed(&s);
     let run = hc_at(&s, &exe, &["run", "--bg", "ping", "-n", "120", "127.0.0.1"]);
     let t = serde_json::from_slice::<Value>(&run.stdout).unwrap()["address"].as_str().unwrap().to_string();
-    // Not hc's, even when named like hc's files: never cleaned up. An old
+    // Not circus's, even when named like circus's files: never cleaned up. An old
     // update's own leftover is.
-    let theirs = [s.root.join(r"inst\settings.old-backup"), s.root.join(r"inst\hc.exe.old-backup")];
+    let theirs = [s.root.join(r"inst\settings.old-backup"), s.root.join(r"inst\circus.exe.old-backup")];
     for f in &theirs {
         std::fs::write(f, "keep").unwrap();
     }
@@ -416,10 +416,10 @@ fn update_swaps_the_whole_release_while_its_terminals_run() {
     let new = release(&s.root.join("new"), "new-build");
     let out = hc_at(&s, &exe, &["update", "--from", new.to_str().unwrap()]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(theirs.iter().all(|f| f.is_file()), "update deleted a file that isn't hc's");
+    assert!(theirs.iter().all(|f| f.is_file()), "update deleted a file that isn't circus's");
     assert!(!leftover.exists(), "an old update's leftover stays");
     assert!(marked(&exe, "new-build"), "herdr-core.exe swapped");
-    assert!(marked(&s.root.join(r"inst\hc.exe"), "new-build"), "hc.exe follows it");
+    assert!(marked(&s.root.join(r"inst\circus.exe"), "new-build"), "circus.exe follows it");
     assert_eq!(s.json(&["get", &t])["state"], "live", "its terminal kept running");
 }
 
@@ -436,9 +436,9 @@ fn an_update_that_cannot_finish_puts_everything_back() {
     drop(held);
     assert!(!out.status.success(), "the update should have failed");
     assert!(marked(&exe, "old-build"), "herdr-core.exe back");
-    assert!(marked(&s.root.join(r"inst\hc.exe"), "old-build"), "hc.exe back");
+    assert!(marked(&s.root.join(r"inst\circus.exe"), "old-build"), "circus.exe back");
     assert!(s.root.join(r"inst\conpty\conpty.dll").is_file());
-    assert!(hc_at(&s, &exe, &["--version"]).status.success(), "hc still runs");
+    assert!(hc_at(&s, &exe, &["--version"]).status.success(), "circus still runs");
 }
 
 #[test]
@@ -550,12 +550,12 @@ fn pipe_shutdown_wakes_reads_even_when_none_was_pending() {
     }
 }
 
-/// `hc connect` fed by `stdin`, its output once it exits (or a failure after 20 s).
+/// `circus connect` fed by `stdin`, its output once it exits (or a failure after 20 s).
 fn connect_once(s: &Session, stdin: std::process::Stdio, input: Option<&str>) -> String {
     let mut child =
         cmd(&s.name, &s.root).arg("connect").stdin(stdin).stdout(std::process::Stdio::piped()).spawn().unwrap();
     if let Some(input) = input {
-        // Closed right after: `printf '%s\n' "$REQ" | hc connect`.
+        // Closed right after: `printf '%s\n' "$REQ" | circus connect`.
         std::io::Write::write_all(&mut child.stdin.take().unwrap(), input.as_bytes()).unwrap();
     }
     let pid = child.id();
@@ -563,7 +563,7 @@ fn connect_once(s: &Session, stdin: std::process::Stdio, input: Option<&str>) ->
     std::thread::spawn(move || tx.send(child.wait_with_output()));
     let Ok(out) = rx.recv_timeout(Duration::from_secs(20)) else {
         let _ = Command::new("taskkill").args(["/F", "/PID", &pid.to_string()]).output();
-        panic!("hc connect did not exit after its input ended");
+        panic!("circus connect did not exit after its input ended");
     };
     let out = out.unwrap();
     assert!(out.status.success(), "{out:?}");
@@ -637,7 +637,7 @@ fn status_does_not_start_a_core() {
     let s = Session::new();
     let out = cmd(&s.name, &s.root).args(["server", "status"]).output().unwrap();
     assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("hc server start"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("circus server start"));
     assert!(!s.root.join("state").exists(), "status created runtime state");
 }
 
@@ -820,7 +820,7 @@ fn registry_changes_after_start_are_seen_by_each_new_terminal() {
 
 #[test]
 fn a_core_that_would_die_at_ssh_logout_is_refused_not_started() {
-    // Cargo's job kills on close and won't let hc leave, like some ssh
+    // Cargo's job kills on close and won't let circus leave, like some ssh
     // sessions: there, logging out would end every terminal.
     let s = Session::new();
     let out = cmd(&s.name, &s.root).env("SSH_CONNECTION", "10.0.0.1 50000 10.0.0.2 22").args(["ls"]).output().unwrap();
@@ -863,9 +863,9 @@ fn a_shell_line_runs_in_cmd_quotes_and_all_and_no_program_is_powershell() {
     let out = cmd(&s.name, &s.root).args(["exec", r"echo %OS% a^^b C:\dir\"]).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "Windows_NT a^b C:\\dir\\\r\n", "cmd's own rules");
     let out = cmd(&s.name, &s.root).args(["exec", "Get-ChildItem C:\\"]).output().unwrap();
-    assert!(String::from_utf8_lossy(&out.stderr).contains("hc exec powershell"), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("circus exec powershell"), "{out:?}");
     let out = cmd(&s.name, &s.root).args(["exec", "dir no-such-folder & exit 1"]).output().unwrap();
-    assert!(!String::from_utf8_lossy(&out.stderr).contains("hc:"), "{out:?}");
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("circus:"), "{out:?}");
 
     let mut conn = cmd(&s.name, &s.root)
         .arg("connect")
@@ -1000,7 +1000,7 @@ fn the_folder_a_shell_moves_to_is_seen_and_a_lost_kept_shell_returns_there() {
     s.out(&["send", &cmd, &format!("cd /d \"{dir}\"")]);
     wait_until("cmd's folder", || cwd(&cmd).as_ref() == Some(&expected));
 
-    // PowerShell keeps its location to itself: hc's own shell tells Windows.
+    // PowerShell keeps its location to itself: circus's own shell tells Windows.
     let shell = s.bg(&["--keep"]);
     s.out(&["send", &shell, &format!("Set-Location '{dir}'")]);
     // The first PowerShell 7 of a machine comes from the disk: 20 s on a busy CI runner, and 1 s after that.
@@ -1051,7 +1051,7 @@ fn a_terminal_started_from_inside_a_terminal_has_it_as_parent() {
 
 #[test]
 fn attach_types_into_the_program_and_detaches_on_its_key() {
-    // hc attach runs in a ConPTY console of its own, like over ssh.
+    // circus attach runs in a ConPTY console of its own, like over ssh.
     let s = Session::new();
     let inner = s.bg(&["cmd"]);
     s.shows(&inner, ">");

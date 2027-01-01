@@ -9,7 +9,7 @@ use std::{
 };
 
 pub const VAR: &str = "HC_SCOPE";
-/// Marks hc's own cores and holders: never swept, nor anything beneath them
+/// Marks circus's own cores and holders: never swept, nor anything beneath them
 /// (a terminal may start another session's core, which is not its own).
 pub const RUNTIME: &str = "HC_RUNTIME";
 
@@ -20,7 +20,7 @@ pub fn token() -> String {
 }
 
 /// The oldest a process carrying one of `tokens` can be (`now()`'s clock); 0
-/// when one has no stamp (made by an older hc).
+/// when one has no stamp (made by an older circus).
 #[cfg(unix)]
 fn oldest(tokens: &[String]) -> u64 {
     let stamp = |t: &String| t.split_once('-').and_then(|(s, _)| s.parse::<u64>().ok());
@@ -107,7 +107,7 @@ pub fn sweep(tokens: &[String]) {
     }
 }
 
-/// Live processes (zombies, us and hc's own processes excluded) whose
+/// Live processes (zombies, us and circus's own processes excluded) whose
 /// environment holds `HC_SCOPE=<one of tokens>`, plus their descendants:
 /// macOS hides the environment of its own binaries (an agent's `/bin/bash`
 /// tool shell), but not their parents.
@@ -117,7 +117,7 @@ pub fn members(tokens: &[String]) -> Vec<i32> {
 }
 
 /// `members` with their starts. Those `found` before count while they live, whatever their environment is now,
-/// unless they became hc's own: a core that a terminal starts carries the terminal's token until its exec.
+/// unless they became circus's own: a core that a terminal starts carries the terminal's token until its exec.
 #[cfg(unix)]
 fn look(tokens: &[String], found: &HashSet<(i32, u64)>) -> HashSet<(i32, u64)> {
     if tokens.is_empty() {
@@ -128,13 +128,13 @@ fn look(tokens: &[String], found: &HashSet<(i32, u64)>) -> HashSet<(i32, u64)> {
     let me = std::process::id() as i32;
     let live: Vec<(i32, i32, u64)> = processes().into_iter().filter(|(pid, ..)| *pid != me).collect();
     let known = live.iter().filter(|&&(pid, _, started)| found.contains(&(pid, started)));
-    let (mut set, mut hc) = (known.map(|&(pid, ..)| pid).collect::<HashSet<i32>>(), HashSet::new());
+    let (mut set, mut circus) = (known.map(|&(pid, ..)| pid).collect::<HashSet<i32>>(), HashSet::new());
     let oldest = oldest(tokens);
     for &(pid, ..) in live.iter().filter(|(.., started)| *started >= oldest) {
         let Some(env) = environ(pid) else { continue };
         let mut vars = env.split(|b| *b == 0);
         if vars.clone().any(|e| e == runtime) {
-            hc.insert(pid);
+            circus.insert(pid);
             set.remove(&pid);
         } else if vars.any(|e| entries.contains(e)) {
             set.insert(pid);
@@ -144,7 +144,7 @@ fn look(tokens: &[String], found: &HashSet<(i32, u64)>) -> HashSet<(i32, u64)> {
         let before = set.len();
         let children: Vec<i32> = live
             .iter()
-            .filter(|(pid, ppid, _)| set.contains(ppid) && !hc.contains(pid))
+            .filter(|(pid, ppid, _)| set.contains(ppid) && !circus.contains(pid))
             .map(|(pid, ..)| *pid)
             .collect();
         set.extend(children);

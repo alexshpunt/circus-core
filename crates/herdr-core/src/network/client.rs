@@ -688,8 +688,8 @@ mod tests {
             ),
             (
                 409,
-                br#"{"error":{"kind":"conflict","message":"invite this device with hc invite --admin"}}"#,
-                ClientError::Conflict("invite this device with hc invite --admin".into()),
+                br#"{"error":{"kind":"conflict","message":"invite this device with circus invite --admin"}}"#,
+                ClientError::Conflict("invite this device with circus invite --admin".into()),
             ),
             (
                 404,
