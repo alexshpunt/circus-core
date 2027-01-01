@@ -8,7 +8,6 @@ pub mod config;
 pub mod events;
 pub mod exec;
 pub mod exec_stream;
-mod exit_fallback;
 pub mod files;
 pub mod followed;
 pub mod foreground;

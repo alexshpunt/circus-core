@@ -659,18 +659,6 @@ fn remote_misses_and_renames_keep_subscribers_on_the_current_machine() {
 }
 
 #[test]
-fn keep_events_preserve_the_fallback_fact_until_wake() {
-    let fact = json!({"previous_pid": 123, "exit": {"code": 0}});
-    let mut record = json!({"keep": true, "exit_fallback_started": fact});
-    apply(&mut record, "keep", &json!({"keep": true, "recover": ["cat"]}));
-    assert_eq!(record["exit_fallback_started"], fact);
-    apply(&mut record, "keep", &json!({"keep": true, "recover": null}));
-    assert_eq!(record["exit_fallback_started"], fact);
-    apply(&mut record, "woke", &json!({"pid": 456}));
-    assert!(record.get("exit_fallback_started").is_none());
-}
-
-#[test]
 fn follow_events_change_the_owner_and_keep_the_last_stop() {
     let stop = json!({"answer": "Done", "waits_for": "nothing"});
     let mut record = json!({"parent": null, "following": {"stop": stop}});

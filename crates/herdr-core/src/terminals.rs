@@ -19,13 +19,6 @@ fn default_sleep_source() -> String {
     "machine".into()
 }
 
-#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
-pub struct InputFence {
-    pub nonce: String,
-    /// Restore the old launch policy if the original process cancels before replacing itself.
-    pub previous_recover: Option<Vec<String>>,
-}
-
 // When a field is saved through `save_facts` or `save_soon`, include it in
 // `runtime::registry_store::TerminalFacts` so it survives without a full checkpoint.
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
@@ -39,16 +32,6 @@ pub struct Terminal {
     /// Recover a lost terminal in place using its OSC 7577 resume command or a shell. Ordinary exits and kills are final.
     #[serde(default)]
     pub keep: bool,
-    /// Linux only: replace this kept root's next unexpected exit with a shell on the same PTY.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_fallback: Option<crate::exit_fallback::Record>,
-    /// The previous root's exit. Survives keep policy changes and automatic shell respawn.
-    /// A successful recovery launch, explicit restart or wake clears it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub exit_fallback_started: Option<crate::exit_fallback::Started>,
-    /// Rejects input queued before a same-PTY switch, independently of the public exit fact.
-    #[serde(skip)]
-    pub(crate) fallback_epoch: u64,
     /// What runs again in place of a shell after a loss, and how its attempts stand (set with `keep` or `run`;
     /// opaque to the core). Never consumed by a relaunch: cleared by an exit after the program was stable,
     /// `keep` with no command, `--off` or a kill. Its `command` is also shown as `recover`.
@@ -64,9 +47,6 @@ pub struct Terminal {
     /// Its program was started from the recovery record.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub recovering: bool,
-    /// Committed PTY fence for an in-place process replacement.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub input_fence: Option<InputFence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_cwd: Option<String>,
     /// Only caller overrides, never the inherited core environment.
@@ -389,14 +369,10 @@ impl Registry {
                 argv: new.argv,
                 cwd: new.cwd,
                 keep: new.keep,
-                exit_fallback: None,
-                exit_fallback_started: None,
-                fallback_epoch: 0,
                 recovery: None,
                 recovery_rev: 0,
                 legacy_recover: None,
                 recovering: false,
-                input_fence: None,
                 last_cwd: None,
                 restart_env: BTreeMap::new(),
                 restart_env_replace: false,
@@ -512,7 +488,6 @@ impl Registry {
                 t.holder = None;
             } else {
                 t.resume = None;
-                t.exit_fallback = None;
             }
             t.exit_code = code;
             t.signal = signal;
@@ -602,7 +577,6 @@ const PRIVATE: &[&str] = &[
     "program_started_ms",
     "recovering",
     "recovery_rev",
-    "input_fence",
     "activity_ms",
     "sleeping",
 ];
@@ -739,6 +713,9 @@ mod tests {
         assert_eq!(restored.run_size, Some((73, 19)));
         assert!(serde_json::to_value(Public(restored)).unwrap().get("run_size").is_none());
         let mut old = saved;
+        // Of a core of 2026, which could fence the input and start a shell in place of the program.
+        old["input_fence"] = serde_json::json!({"nonce": "a", "previous_recover": null});
+        old["exit_fallback"] = serde_json::json!({"argv": ["sh"], "env_policy": "login"});
         old.as_object_mut().unwrap().remove("run_size");
         assert_eq!(serde_json::from_value::<Terminal>(old).unwrap().run_size, None);
     }

@@ -222,9 +222,6 @@ async fn start<'a>(
     attach: Option<(&Arc<crate::wire::Conn>, RunAttach)>,
 ) -> Result<(Terminal, Option<u32>, Option<bool>, Option<RemoveAfterRun<'a>>), RpcError> {
     not_stopping(&core.lock())?;
-    if let Some(fallback) = &p.exit_fallback {
-        fallback.validate(p.keep)?;
-    }
     if let Some(recovery) = &p.recovery {
         if !p.keep {
             return Err(RpcError::invalid_params("a recovery command needs keep"));
@@ -250,8 +247,7 @@ async fn start<'a>(
     let from_afar = p.caller.as_deref().is_some_and(|c| c.contains('/'));
     let cwd = crate::exec::folder(p.cwd.as_deref(), from_afar);
     let base = crate::platform::program_env().await;
-    let fallback_env = p.exit_fallback.as_ref().map(|_| base.clone());
-    let env = child_env_with_policy(base, p.env.clone(), p.env_replace);
+    let env = child_env(base, p.env.clone(), p.env_replace);
     let identity = terminal_identity(&env);
     // Set once, at start: an explicit parent, else the calling terminal.
     let parent = match (&p.parent, &p.caller) {
@@ -320,29 +316,25 @@ async fn start<'a>(
             terminal.arm_recovery(recovery.command, recovery.folder, recovery.env);
         }
         terminal.holder = Some(instance);
-        let exit_fallback = p.exit_fallback.zip(fallback_env).map(|(record, base)| {
-            let plan = record.plan(core, id, base, terminal, 0);
-            terminal.exit_fallback = Some(record);
-            plan
-        });
         let (channel, resize_notifications) = if let Some((conn, req)) = attach.as_ref() {
             let resize = req.observe && req.resize_notifications;
             let request = crate::viewers::AttachRequest {
                 caller: p.caller.as_deref().and_then(crate::terminals::parse_id),
                 observe: req.observe,
-                observer_input: req.observer_input,
-                input_notifications: req.input_notifications,
-                loss_notifications: req.loss_notifications,
-                paint_end: req.paint_end,
                 resize_notifications: req.resize_notifications,
-                input_rejections: req.input_rejections,
                 size_control: false,
                 history: req.history,
                 size: (req.cols, req.rows),
                 display: req.display.clone(),
                 resumed: req.resumed,
+                extra: crate::viewers::fork::AttachExtra {
+                    observer_input: req.observer_input,
+                    input_notifications: req.input_notifications,
+                    loss_notifications: req.loss_notifications,
+                    paint_end: req.paint_end,
+                },
             };
-            let (channel, _) = core.attach_locked(&mut st, conn, id, request);
+            let channel = core.attach_locked(&mut st, conn, id, request);
             (Some(channel), Some(resize))
         } else {
             (None, None)
@@ -353,7 +345,7 @@ async fn start<'a>(
         if p.wait && p.rm {
             st.waited_removals.insert(id);
         }
-        let spawn = proto::Spawn { argv: p.argv, env, cwd, cols, rows, exit_fallback, inherited_fence: false };
+        let spawn = proto::Spawn { argv: p.argv, env, cwd, cols, rows };
         // Queue the snapshot before spawning; the next start kills any unrecorded spawn.
         core.save(&st);
         st.link(id).expect("assigned holder").send(&proto::json_frame(proto::SPAWN, id, &spawn));
@@ -430,12 +422,8 @@ pub(crate) fn terminal_identity(env: &BTreeMap<String, String>) -> String {
 }
 
 /// The core environment with its terminal identity and explicit client overrides.
-pub(crate) fn child_env(base: BTreeMap<String, String>, extra: BTreeMap<String, String>) -> BTreeMap<String, String> {
-    child_env_with_policy(base, extra, false)
-}
-
 /// A replacement environment never draws inherited values or a system locale.
-pub(crate) fn child_env_with_policy(
+pub(crate) fn child_env(
     base: BTreeMap<String, String>,
     extra: BTreeMap<String, String>,
     replace: bool,
@@ -478,14 +466,14 @@ mod tests {
     fn replacement_environment_excludes_core_variables_but_keeps_requested_ones() {
         let base = [("INHERITED_ONLY".into(), "secret".into()), ("SHARED".into(), "core".into())].into();
         let requested = [("SHARED".into(), "requested".into()), ("REQUEST_ONLY".into(), "value".into())].into();
-        let env = super::child_env_with_policy(base, requested, true);
+        let env = super::child_env(base, requested, true);
         assert!(!env.contains_key("INHERITED_ONLY"));
         assert_eq!(env["SHARED"], "requested");
         assert_eq!(env["REQUEST_ONLY"], "value");
         assert!(env.contains_key("TERM"), "core-managed terminal identity remains");
 
         let base = [("INHERITED_ONLY".into(), "ordinary".into())].into();
-        let env = super::child_env_with_policy(base, Default::default(), false);
+        let env = super::child_env(base, Default::default(), false);
         assert_eq!(env["INHERITED_ONLY"], "ordinary");
     }
     #[test]
@@ -497,7 +485,7 @@ mod tests {
         };
         for (name, requested, expected) in [("herdr", "0.9.3", ghostty_vt::VERSION), ("ghostty", "", "")] {
             let overrides = [(program.into(), name.into()), (version.into(), requested.into())].into();
-            let env = super::child_env(Default::default(), overrides);
+            let env = super::child_env(Default::default(), overrides, false);
             assert_eq!(env["TERM_PROGRAM"], "ghostty");
             assert_eq!(env["TERM_PROGRAM_VERSION"], expected);
         }
@@ -509,7 +497,7 @@ mod tests {
         if cfg!(windows) {
             overrides.insert("osc7577_token".into(), "client".into());
         }
-        let env = super::child_env(Default::default(), overrides);
+        let env = super::child_env(Default::default(), overrides, false);
         assert!(!env.keys().any(|key| key.eq_ignore_ascii_case(crate::resume::TOKEN)));
     }
 

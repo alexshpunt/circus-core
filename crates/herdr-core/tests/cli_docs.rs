@@ -180,7 +180,7 @@ fn help_reference_and_examples_are_current() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let reference = reference();
     let rendered = render(&reference);
-    let generated = root.join("docs/commands.md");
+    let generated = root.join("docs/circus-commands.md");
     if std::env::var_os("HC_UPDATE_DOCS").is_some() {
         std::fs::create_dir_all(generated.parent().unwrap()).unwrap();
         std::fs::write(&generated, &rendered).unwrap();
@@ -188,14 +188,16 @@ fn help_reference_and_examples_are_current() {
     assert_eq!(
         std::fs::read_to_string(generated).unwrap_or_default().replace("\r\n", "\n"),
         rendered,
-        "docs/commands.md is stale; run just docs"
+        "docs/circus-commands.md is stale; run just docs"
     );
     let mut paths = vec![root.join("README.md"), root.join("skills/circus-extensions/SKILL.md")];
     paths.extend(
         std::fs::read_dir(root.join("docs"))
             .unwrap()
             .map(|entry| entry.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|ext| ext == "md") && p.file_name().unwrap() != "commands.md"),
+            .filter(|p| p.extension().is_some_and(|ext| ext == "md"))
+            // The reference of Herdr Core, which the fork keeps unchanged, and the generated one of the fork.
+            .filter(|p| !p.to_str().unwrap().ends_with("commands.md")), // fork-rename: keep
     );
     paths.sort();
     let errors: Vec<_> = paths
@@ -222,9 +224,9 @@ fn unnamed<'a>(manual: &str, reference: &'a Reference) -> Vec<&'a str> {
 #[test]
 fn the_manual_names_every_command_and_only_real_ones() {
     let reference = reference();
-    let manual = include_str!("../src/SKILL.md");
-    assert_eq!(unnamed(manual, &reference), Vec::<&str>::new(), "add these commands to src/SKILL.md");
-    let errors = check_markdown("src/SKILL.md", manual, &reference);
+    let manual = include_str!("../../../docs/manual.md");
+    assert_eq!(unnamed(manual, &reference), Vec::<&str>::new(), "add these commands to docs/manual.md");
+    let errors = check_markdown("docs/manual.md", manual, &reference);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 
     let without_close = manual.replace("`circus agents close", "`circus agents end");

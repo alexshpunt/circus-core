@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shlex
 import subprocess
 import sys
@@ -12,6 +13,9 @@ import tempfile
 import time
 
 RENAME = Path(__file__).resolve().with_name("fork-rename.py")
+UPSTREAM_TEXTS = runpy.run_path(str(RENAME))["UPSTREAM_TEXTS"]
+# GitHub refuses a longer text of a PR than 65,536 characters.
+LONGEST_DIFF = 60_000
 
 
 def git(*args, check=True):
@@ -112,6 +116,26 @@ def github_api(method, path, body=None):
     return json.loads(result.stdout)
 
 
+def pull_body(args):
+    """Name the candidate and show what changed in the texts of Herdr Core, because the fork has its own instead."""
+    body = f"Verified upstream candidate: {args.sha}"
+    diff = git("diff", args.base_sha, args.sha, "--", *UPSTREAM_TEXTS).stdout
+    if not diff:
+        return body
+    if len(diff) > LONGEST_DIFF:
+        diff = diff[:LONGEST_DIFF] + "\n(cut)\n"
+    return f"""{body}
+
+Herdr Core changed its manual or its reference. Take what is new for the fork into `docs/manual.md`.
+
+<details><summary>Changes</summary>
+
+``````diff
+{diff}``````
+
+</details>"""
+
+
 def land(args):
     if not re.fullmatch(r"[0-9a-f]{40,64}", args.sha) or not re.fullmatch(r"[0-9a-f]{40,64}", args.base_sha):
         raise RuntimeError("The verified candidate and base must be full commit SHAs")
@@ -125,7 +149,7 @@ def land(args):
         raise RuntimeError("The verified candidate does not include its recorded base")
 
     pull = github_api("POST", "pulls", {"title": "Sync upstream into develop", "head": args.branch,
-                                       "base": args.base, "body": f"Verified upstream candidate: {args.sha}"})
+                                       "base": args.base, "body": pull_body(args)})
     number = pull["number"]
     for attempt in range(15):
         pull = github_api("GET", f"pulls/{number}")

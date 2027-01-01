@@ -40,7 +40,6 @@ struct Pass {
     base_env: BTreeMap<String, String>,
     shell: Vec<String>,
     restore_screen: bool,
-    stable_after_ms: u64,
 }
 
 /// What a relaunch did.
@@ -135,7 +134,6 @@ impl Core {
             base_env: crate::platform::program_env().await,
             shell,
             restore_screen: settings.restore_screen.unwrap_or(false),
-            stable_after_ms: settings.stable_after_ms(),
         };
         let spacing = settings.recovery_stagger();
         for (n, id) in ids.iter().enumerate() {
@@ -176,7 +174,7 @@ impl Core {
         if let Some(r) = &recovery {
             overrides.extend(r.env.clone());
         }
-        let env = crate::api::child_env_with_policy(pass.base_env.clone(), overrides, t.restart_env_replace);
+        let env = crate::api::child_env(pass.base_env.clone(), overrides, t.restart_env_replace);
         t.identity = crate::api::terminal_identity(&env);
         let cwd = recovery
             .as_ref()
@@ -194,11 +192,6 @@ impl Core {
         // The record's command takes precedence over an OSC 7577 report.
         let recover = recovery.as_ref().map(|r| r.command.clone());
         let recovering = recover.is_some();
-        if !recovering {
-            // A fallback shell is not the successor of a committed Pi handoff.
-            t.input_fence = None;
-        }
-        let inherited_fence = recovering && t.input_fence.is_some();
         let mut resume = crate::resume::Resume::new(&self.paths.state);
         let attempt = t
             .resume
@@ -240,12 +233,7 @@ impl Core {
         if let Some(r) = &mut t.recovery {
             r.launching(now);
         }
-        let exit_fallback =
-            t.exit_fallback.as_ref().filter(|_| crate::platform::EXIT_FALLBACK_SUPPORTED).map(|record| {
-                let delay = if recovering { pass.stable_after_ms } else { 0 };
-                record.plan(self, id, pass.base_env.clone(), t, delay)
-            });
-        let spawn = proto::Spawn { argv, env, cwd, cols: t.cols, rows: t.rows, exit_fallback, inherited_fence };
+        let spawn = proto::Spawn { argv, env, cwd, cols: t.cols, rows: t.rows };
         let identity = t.identity.clone();
         if !pass.restore_screen {
             let _ = std::fs::remove_file(self.snapshot_path(id));

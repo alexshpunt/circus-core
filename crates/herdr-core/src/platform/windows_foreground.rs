@@ -186,7 +186,7 @@ mod tests {
             script.display().to_string(),
         ];
         let env = std::env::vars().collect();
-        let (pty, mut shell, _) = spawn_pty(&argv, &env, root.to_str().unwrap(), 80, 24, false).unwrap();
+        let (pty, mut shell) = spawn_pty(&argv, &env, root.to_str().unwrap(), 80, 24).unwrap();
         let limit = Instant::now() + Duration::from_secs(10);
         let pid = loop {
             if let Ok(text) = std::fs::read_to_string(&pid_file)

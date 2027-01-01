@@ -172,9 +172,6 @@ API clients can pass `size: {cols, rows}` (both positive) to `terminal.run`
 to size the pane before launch. The headless default is 200×120; viewers can
 still resize. `display: {fg, bg, cursor, cell}` (as in `terminal.attach`) answers
 color and cell-size queries even before a viewer attaches.
-On Linux, check `exit_fallback_fenced_recovery` in the target's features before using `terminal.recovery_ready` to allow fallback under an inherited input fence. Readiness does not open raw PTY input. See `circus schema`.
-`exit_fallback_started` survives `keep`, Core restart and automatic shell respawn.
-A successful recovery launch, terminal restart or wake clears it.
 
 ```sh
 circus run cargo test                  # wait, stream output, return its exit code

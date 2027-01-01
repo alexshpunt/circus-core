@@ -1,6 +1,6 @@
 //! Windows terminals: ConPTY, command-line quoting, and process jobs.
 
-use super::windows::{ProcessIdentity, Stream, check, resolve, wide};
+use super::windows::{ProcessIdentity, check, resolve, wide};
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::fs::File;
@@ -217,17 +217,13 @@ pub(super) fn env_block(env: &BTreeMap<String, String>) -> Vec<u16> {
     block
 }
 
-pub(crate) fn spawn_pty(
+pub fn spawn_pty(
     argv: &[String],
     env: &BTreeMap<String, String>,
     cwd: &str,
     cols: u16,
     rows: u16,
-    pin_slave: bool,
-) -> io::Result<(Pty, Process, Option<super::PtyLease>)> {
-    if pin_slave {
-        return Err(io::ErrorKind::Unsupported.into());
-    }
+) -> io::Result<(Pty, Process)> {
     let mut cmd = command_line(argv, env)?;
     let mut block = env_block(env);
     let cwd = wide(cwd.as_ref());
@@ -320,7 +316,7 @@ pub(crate) fn spawn_pty(
         // The console holds its own ends now.
         drop((in_r, out_w));
         let process = Process { pid: pi.dwProcessId, handle, console: console.clone() };
-        Ok((Pty { console, input, output, job, pid: pi.dwProcessId }, process, None))
+        Ok((Pty { console, input, output, job, pid: pi.dwProcessId }, process))
     }
 }
 
@@ -329,8 +325,8 @@ impl Pty {
         self.output.try_clone()
     }
 
-    pub(crate) fn writer(&self) -> io::Result<(File, Option<Stream>)> {
-        Ok((self.input.try_clone()?, None))
+    pub fn writer(&self) -> io::Result<File> {
+        self.input.try_clone()
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {

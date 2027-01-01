@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+pub mod fork;
 #[cfg(test)]
 mod tests;
 
@@ -35,17 +36,13 @@ pub struct Viewer {
     /// The terminal here that this viewer runs in, which shows what it receives.
     caller: Option<u32>,
     pub observe: bool,
-    observer_input: bool,
-    pub(crate) input_notifications: bool,
-    pub(crate) input_rejections: bool,
+    extra: fork::ViewerExtra,
     resize_notifications: bool,
     size_control: bool,
     leads: bool,
     repaint_pending: bool,
     size: (u16, u16),
     display: Display,
-    /// Its window has focus: it said so last (viewers start unfocused).
-    focused: bool,
     /// An unfinished sequence exceeded continuation tracking; skip its tail.
     pub(crate) recovering: bool,
     answers: crate::relay::Answers,
@@ -95,12 +92,8 @@ fn rgb(hex: &Option<String>) -> Option<Rgb> {
 pub struct AttachRequest {
     pub caller: Option<u32>,
     pub observe: bool,
-    pub observer_input: bool,
-    pub input_notifications: bool,
-    pub loss_notifications: bool,
-    pub paint_end: bool,
+    pub extra: fork::AttachExtra,
     pub resize_notifications: bool,
-    pub input_rejections: bool,
     pub size_control: bool,
     pub history: usize,
     pub size: (u16, u16),
@@ -136,28 +129,17 @@ fn refuse_loop(st: &State, id: u32, caller: u32) -> Result<(), RpcError> {
 
 impl Core {
     /// Adds a viewer: queues the first paint, then every live byte follows in order.
-    pub fn attach(
-        &self,
-        conn: &Arc<Conn>,
-        id: u32,
-        req: AttachRequest,
-    ) -> Result<(u32, crate::terminals::Terminal), RpcError> {
+    pub fn attach(&self, conn: &Arc<Conn>, id: u32, req: AttachRequest) -> Result<u32, RpcError> {
         let mut st = self.lock();
         if let Some(caller) = req.caller {
             refuse_loop(&st, id, caller)?;
         }
-        let asleep = st.reg.terminals.get(&id).is_some_and(|t| matches!(t.state.as_str(), "asleep" | "waking"));
-        if !asleep && let Some(t) = st.reg.terminals.get(&id) {
+        if !fork::asleep(&st, id)
+            && let Some(t) = st.reg.terminals.get(&id)
+        {
             t.check_program()?;
         }
-        if asleep
-            && !st.screens.contains_key(&id)
-            && let Some(screen) = std::fs::read(self.snapshot_path(id))
-                .ok()
-                .and_then(|b| ghostty_vt::Terminal::restore(&b, self.history_bytes()))
-        {
-            st.screens.insert(id, screen);
-        }
+        self.show_asleep(&mut st, id);
         if !st.screens.contains_key(&id) {
             return Err(RpcError::new(
                 "finished",
@@ -165,21 +147,11 @@ impl Core {
                 format!("read what it left: circus read {}", crate::terminals::address(id)),
             ));
         }
-        if (!req.observe || req.observer_input) && !req.input_rejections {
-            st.check_input_fence(id)?;
-        }
         Ok(self.attach_locked(&mut st, conn, id, req))
     }
 
     /// Register on a newly created screen while its spawn lock is still held.
-    pub(crate) fn attach_locked(
-        &self,
-        st: &mut State,
-        conn: &Arc<Conn>,
-        id: u32,
-        req: AttachRequest,
-    ) -> (u32, crate::terminals::Terminal) {
-        let asleep = st.reg.terminals.get(&id).is_some_and(|t| matches!(t.state.as_str(), "asleep" | "waking"));
+    pub(crate) fn attach_locked(&self, st: &mut State, conn: &Arc<Conn>, id: u32, req: AttachRequest) -> u32 {
         let channel = conn.new_channel();
         let recovering = st.screens[&id].continuation().is_none();
         let claim = !req.observe
@@ -187,6 +159,7 @@ impl Core {
                 || (!st.viewers.get(&id).is_some_and(|vs| vs.iter().any(|v| v.leads))
                     && ((!st.reg.terminals[&id].sized && req.size.0 > 0 && req.size.1 > 0)
                         || req.size == st.screens[&id].size())));
+        let extra = req.viewer_extra();
         let viewers = st.viewers.entry(id).or_default();
         let index = viewers.len();
         viewers.push(Viewer {
@@ -194,9 +167,7 @@ impl Core {
             channel,
             caller: req.caller,
             observe: req.observe,
-            observer_input: req.observe && req.observer_input,
-            input_notifications: req.input_notifications,
-            input_rejections: req.input_rejections,
+            extra,
             resize_notifications: req.observe && req.resize_notifications && !req.size_control,
             size_control: req.size_control,
             leads: false,
@@ -205,11 +176,12 @@ impl Core {
             display: req.display,
             recovering,
             answers: Default::default(),
-            focused: false,
         });
-        if claim && !asleep {
+        // A sleeping terminal keeps its grid until it wakes.
+        let awake = !fork::asleep(st, id);
+        if claim && awake {
             self.apply_size(st, id, index);
-        } else if req.observer_input && !asleep {
+        } else if awake && req.extra.observer_input {
             self.restore_run_size(st, id);
         }
         let paint = first_paint(st, id, req.history, req.size_control);
@@ -219,9 +191,7 @@ impl Core {
         v.repaint_pending = false;
         conn.with(|out| {
             out.open_paused(channel);
-            out.set_loss_notifications(channel, req.loss_notifications);
-            out.set_paint_end(channel, req.paint_end);
-            out.set_terminal(channel, &crate::terminals::address(id));
+            req.extra.prepare(out, channel, id);
             if v.size_control {
                 out.size_marker(channel, wire::SIZE_CONTROL, &v.size_notice(cols, rows));
             } else if v.resize_notifications {
@@ -230,7 +200,7 @@ impl Core {
             }
             out.paint(channel, &paint);
         });
-        (channel, st.reg.terminals[&id].clone())
+        channel
     }
 
     /// A single runtime task owns image deadlines, including output from holder threads.
@@ -294,25 +264,17 @@ impl Core {
         } else {
             (relay.feed(screen, bytes), None)
         };
-        let focus_asked = std::mem::take(&mut relay.focus_asked);
         if let Some(watchers) = output_watch.get_mut(&id).filter(|_| !scrolling) {
             watchers.retain(|w| w.send(out.clone()).is_ok());
         }
-        if let Some(printed) = since_restart.as_mut().and_then(|all| all.get_mut(&id)).filter(|_| !scrolling) {
-            printed.extend_from_slice(&out);
-            if printed.len() > 2 * crate::wait::SEEN_MAX {
-                printed.drain(..printed.len() - crate::wait::SEEN_MAX);
-            }
+        if !scrolling {
+            fork::keep_printed(since_restart, id, &out);
         }
         relay.expect_answers(viewers.get_mut(&id).into_iter().flatten().filter(|v| !v.observe).map(|v| &mut v.answers));
         let viewers_here = viewers.get(&id);
         let (replies, wait) = relay.take_replies(screen, answering(viewers_here), owns_size_reports(viewers_here));
         let mut replies = ordered_replies(gates.entry(id).or_default(), &replies);
-        // A program that asks for focus reports learns where focus is now, not at the next change,
-        // unless the same output turned them off again.
-        if focus_asked && screen.dec_mode(1004) {
-            replies.extend_from_slice(focus_report(looked_at(viewers_here)));
-        }
+        fork::answer_focus(relay, screen, viewers_here, &mut replies);
         if let Some(link) = holder {
             link.input(id, &replies);
         }
@@ -453,41 +415,30 @@ impl Core {
     pub fn viewer_input(&self, conn: &Arc<Conn>, channel: u32, bytes: &[u8], automatic: bool) {
         let mut st = self.lock();
         let Some((id, index, viewer)) = Self::viewer(&mut st, conn, channel) else { return };
-        if (viewer.observe && !viewer.observer_input) || bytes.is_empty() {
+        if viewer.only_watches() || bytes.is_empty() {
             return;
         }
-        let (observe, negotiated) = (viewer.observe, viewer.size_control);
-        let filtered;
-        let bytes = if automatic && (negotiated || owns_size_reports(st.viewers.get(&id))) {
-            filtered = crate::relay::without_resize_reports(bytes);
-            &filtered[..]
-        } else {
-            bytes
-        };
-        if bytes.is_empty() {
-            return;
-        }
-        // An observer types without taking the size.
-        if !automatic && !observe {
-            self.apply_size(&mut st, id, index);
-        }
-        if st.reg.terminals.get(&id).is_none_or(|t| !t.is_live() || t.sleeping) {
-            return;
-        }
-        if !automatic {
-            if st.reg.terminals[&id].input_fence.is_some() {
-                let notice = b"Terminal input was not sent: Pi is switching views or using GUI v2.";
-                conn.with(|out| out.control(wire::encode(channel, wire::input_rejected(negotiated), notice)));
+        let negotiated = viewer.size_control;
+        let (bytes, answered) = if automatic {
+            let filtered;
+            let bytes = if negotiated || owns_size_reports(st.viewers.get(&id)) {
+                filtered = crate::relay::without_resize_reports(bytes);
+                &filtered[..]
+            } else {
+                bytes
+            };
+            if bytes.is_empty() {
                 return;
             }
-            // A key received before commit wins. Forward it to the old Pi and make commit fail.
-            if st.gates.get_mut(&id).is_some_and(|gate| gate.fence.take().is_some()) {
-                self.changed.notify_waiters();
-            }
-            st.reg.terminals.get_mut(&id).expect("viewer terminal").activity_ms = crate::runtime::now_ms();
+            st.viewers.get_mut(&id).unwrap()[index].answers.input(bytes, true)
+        } else {
+            let input = viewer.answers.input(bytes, false);
+            self.apply_size(&mut st, id, index);
+            input
+        };
+        if !Self::takes_input(&mut st, id, automatic) {
+            return;
         }
-        let (bytes, answered) = st.viewers.get_mut(&id).unwrap()[index].answers.input(bytes, automatic);
-        let human_forwarded = !automatic && !bytes.is_empty();
         let mut now = Vec::new();
         let mut from = 0;
         let viewer = Some((conn, channel));
@@ -500,13 +451,11 @@ impl Core {
             from = end;
         }
         now.extend(st.gates.entry(id).or_default().viewer_from(&bytes[from..], !automatic, viewer));
-        let held = human_forwarded && st.gates.entry(id).or_default().note_human_input(conn, channel);
-        if let Some(link) = st.link(id)
-            && link.try_input(id, &now)
-            && human_forwarded
-            && !held
-        {
-            self.notify_input_elsewhere(&st, id, &Arc::downgrade(conn), channel);
+        if let Some(link) = st.link(id) {
+            link.input(id, &now);
+        }
+        if !automatic && !bytes.is_empty() {
+            self.person_typed(&mut st, id, conn, channel, !now.is_empty());
         }
     }
 
@@ -538,20 +487,16 @@ impl Core {
     pub fn viewer_focus(&self, conn: &Arc<Conn>, channel: u32, focused: bool) {
         let mut st = self.lock();
         let id = if focused {
-            self.touch(&mut st, conn, channel, |v| v.focused = true)
+            self.touch(&mut st, conn, channel, |_| {})
         } else {
-            Self::viewer(&mut st, conn, channel).filter(|(_, _, v)| !v.observe).map(|(id, _, v)| {
-                v.focused = false;
-                id
-            })
+            Self::viewer(&mut st, conn, channel).filter(|(_, _, v)| !v.observe).map(|(id, _, _)| id)
         };
-        // Focus went to another viewer's window, which may have reported it first: still looked at.
         if let Some(id) = id
-            && (focused || !looked_at(st.viewers.get(&id)))
+            && Self::focus_moved(&mut st, id, conn, channel, focused)
             && st.screens.get(&id).is_some_and(|s| s.dec_mode(1004))
             && let Some(link) = st.link(id)
         {
-            link.input(id, focus_report(focused));
+            link.input(id, if focused { b"\x1b[I" } else { b"\x1b[O" });
         }
     }
 
@@ -559,53 +504,32 @@ impl Core {
     pub fn detach(&self, conn: &Arc<Conn>, channel: Option<u32>) {
         let mut st = self.lock();
         self.unsubscribe(&mut st, conn, channel);
+        let leaving = Self::leaving(&st, conn, channel);
         let mut touched = Vec::new();
         for (id, vs) in st.viewers.iter_mut() {
             let mut answering_left = false;
-            let mut observing_input_left = false;
-            let mut focus_left = false;
             vs.retain(|v| {
                 let leaves = Arc::ptr_eq(&v.conn, conn) && channel.is_none_or(|c| c == v.channel);
                 answering_left |= leaves && !v.observe;
-                observing_input_left |= leaves && v.observer_input;
-                focus_left |= leaves && !v.observe && v.focused;
                 !leaves
             });
-            if answering_left || observing_input_left {
-                touched.push((*id, focus_left && !looked_at(Some(vs))));
+            if answering_left {
+                touched.push(*id);
             }
         }
         st.viewers.retain(|_, vs| !vs.is_empty());
-        for (id, blurred) in touched {
-            // The last focused viewer left: nobody looks at the program any more.
-            if blurred
-                && st.screens.get(&id).is_some_and(|s| s.dec_mode(1004))
-                && let Some(link) = st.link(id)
-            {
-                link.input(id, focus_report(false));
-            }
-            if !self.restore_run_size(&mut st, id) {
-                self.answer_display_change(&mut st, id, false);
-            }
+        for id in self.left(&mut st, leaving, touched) {
+            self.answer_display_change(&mut st, id, false);
         }
-    }
-
-    /// With only observers that type left (a run's own viewer), the terminal goes back to
-    /// the grid its run asked for. Returns whether that applies.
-    fn restore_run_size(&self, st: &mut State, id: u32) -> bool {
-        let here = st.viewers.get(&id).map_or(&[][..], |vs| vs);
-        if here.iter().any(|v| !v.observe) || !here.iter().any(|v| v.observer_input) || !st.screens.contains_key(&id) {
-            return false;
-        }
-        let Some(size) = st.reg.terminals.get(&id).and_then(|t| t.run_size) else { return false };
-        self.apply_grid(st, id, None, size);
-        true
     }
 
     /// Apply the claiming viewer's grid and display facts.
     fn apply_size(&self, st: &mut State, id: u32, leader: usize) {
-        let size = st.viewers[&id][leader].size;
-        self.apply_grid(st, id, Some(leader), size);
+        let Viewer { observe, size, .. } = st.viewers[&id][leader];
+        // An observer can type, but it never takes the size.
+        if !observe {
+            self.apply_grid(st, id, Some(leader), size);
+        }
     }
 
     fn apply_grid(&self, st: &mut State, id: u32, leader: Option<usize>, (cols, rows): (u16, u16)) {
@@ -743,16 +667,6 @@ fn ordered_replies(gate: &mut crate::input::Gate, replies: &[u8]) -> Vec<u8> {
         }
     }
     now
-}
-
-/// What a program with focus reports on (DEC mode 1004) gets for a focus state.
-fn focus_report(focused: bool) -> &'static [u8] {
-    if focused { b"\x1b[I" } else { b"\x1b[O" }
-}
-
-/// Whether a typing viewer's window has focus: the program counts as focused.
-fn looked_at(viewers: Option<&Vec<Viewer>>) -> bool {
-    viewers.is_some_and(|vs| vs.iter().any(|v| v.focused && !v.observe))
 }
 
 fn owns_size_reports(viewers: Option<&Vec<Viewer>>) -> bool {

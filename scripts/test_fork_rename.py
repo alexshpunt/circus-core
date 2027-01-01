@@ -16,11 +16,16 @@ class ForkRename(unittest.TestCase):
             r'"\nhc read"': r'"\ncircus read"',
             r"inst\hc.exe and $d/hc": r"inst\circus.exe and $d/circus",
             "[machine](commands.md#hc-machine), [all](hc-reference.md)":
-                "[machine](commands.md#circus-machine), [all](circus-reference.md)",
+                "[machine](circus-commands.md#circus-machine), [all](circus-reference.md)",
         }.items():
             with self.subTest(old):
                 self.assertEqual(fork_rename.rename(old, "page.md"), new)
                 self.assertEqual(fork_rename.rename(new, "page.md"), new)
+
+    def test_keeps_the_texts_of_herdr_core(self):
+        for path in fork_rename.UPSTREAM_TEXTS:
+            with self.subTest(path):
+                self.assertEqual(fork_rename.rename("Run `hc ls`.", path), "Run `hc ls`.")
 
     def test_renames_the_tag_of_messages(self):
         for old, new in {

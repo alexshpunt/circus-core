@@ -1098,8 +1098,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("machine access", "machine.access"),
     ("machine block", "machine.block"),
 ];
-/// Methods without a command. The input fence is called by a kept process
-/// that replaces itself in place.
+/// Methods without a command.
 pub const API_ONLY: &[&str] = &[
     "hello",
     "doc.get",
@@ -1108,9 +1107,6 @@ pub const API_ONLY: &[&str] = &[
     "doc.list",
     "server.sleep_settings",
     "server.stats",
-    "terminal.input_fence",
-    "terminal.exit_fallback",
-    "terminal.recovery_ready",
     "terminal.sleep_options",
     "terminal.follow",
     "terminal.hand_over",

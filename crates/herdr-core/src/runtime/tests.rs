@@ -77,16 +77,7 @@ async fn wake_returns_the_spawn_acknowledgement_even_if_exit_is_already_recorded
         t.state = "asleep".into();
         t.arm_recovery_command(vec!["sh".into()]);
         st.screens.insert(id, Screen::new(80, 24, 1 << 20));
-        st.holders.push(Link {
-            writer,
-            pid: 0,
-            instance: "fake".into(),
-            current: true,
-            exit_fallback: false,
-            exit_fallback_ready: false,
-            bye,
-            bye_rx: None,
-        });
+        st.holders.push(Link { writer, pid: 0, instance: "fake".into(), current: true, bye, bye_rx: None });
         id
     };
     let wake = tokio::spawn({
@@ -138,16 +129,7 @@ async fn image_streams_share_one_timer_task_and_keep_the_latest_deadline() {
             st.reg.create(crate::terminals::NewTerminal { argv: vec!["sh".into()], ..Default::default() }, 0).unwrap();
         st.reg.terminals.get_mut(&id).unwrap().holder = Some("fake".into());
         st.screens.insert(id, Screen::new(80, 24, 1 << 20));
-        st.holders.push(Link {
-            writer,
-            pid: 0,
-            instance: "fake".into(),
-            current: true,
-            exit_fallback: false,
-            exit_fallback_ready: false,
-            bye,
-            bye_rx: None,
-        });
+        st.holders.push(Link { writer, pid: 0, instance: "fake".into(), current: true, bye, bye_rx: None });
         id
     };
     let viewer = Arc::new(crate::wire::Conn::default());
@@ -158,21 +140,16 @@ async fn image_streams_share_one_timer_task_and_keep_the_latest_deadline() {
             AttachRequest {
                 caller: None,
                 observe: false,
-                observer_input: false,
-                input_notifications: false,
-                loss_notifications: false,
-                paint_end: false,
                 resize_notifications: false,
-                input_rejections: false,
                 size_control: false,
                 history: 0,
                 size: (80, 24),
                 display: Display::default(),
                 resumed: false,
+                extra: Default::default(),
             },
         )
         .unwrap()
-        .0
     };
     let channel = attach();
     while frames.try_recv().is_ok() {}
@@ -286,32 +263,26 @@ async fn handover_carries_held_replies_and_answers_including_final_holder_output
             pid: 0,
             instance: "fake".into(),
             current: true,
-            exit_fallback: false,
-            exit_fallback_ready: false,
             bye: bye.clone(),
             bye_rx: Some(done),
         });
         id
     };
     let viewer = Arc::new(crate::wire::Conn::default());
-    let (channel, _) = core
+    let channel = core
         .attach(
             &viewer,
             id,
             AttachRequest {
                 caller: None,
                 observe: false,
-                observer_input: false,
-                input_notifications: false,
-                loss_notifications: false,
-                paint_end: false,
                 resize_notifications: false,
-                input_rejections: false,
                 size_control: false,
                 history: 0,
                 size: (80, 24),
                 display: Display::default(),
                 resumed: false,
+                extra: Default::default(),
             },
         )
         .unwrap();
@@ -341,16 +312,7 @@ async fn handover_carries_held_replies_and_answers_including_final_holder_output
     let (bye, _) = mpsc::channel();
     {
         let mut st = successor.lock();
-        st.holders.push(Link {
-            writer,
-            pid: 0,
-            instance: "fake".into(),
-            current: true,
-            exit_fallback: false,
-            exit_fallback_ready: false,
-            bye,
-            bye_rx: None,
-        });
+        st.holders.push(Link { writer, pid: 0, instance: "fake".into(), current: true, bye, bye_rx: None });
         let welcome = proto::Welcome {
             version: proto::VERSION,
             instance: "fake".into(),
@@ -358,8 +320,6 @@ async fn handover_carries_held_replies_and_answers_including_final_holder_output
             build: crate::client::build_id(),
             login_session: None,
             draining: false,
-            exit_fallback: false,
-            exit_fallback_ready: false,
             previous: "handover".into(),
             terminals: vec![proto::HeldTerminal {
                 id,
@@ -369,9 +329,6 @@ async fn handover_carries_held_replies_and_answers_including_final_holder_output
                 exit: None,
                 raw_offset: 0,
                 saved_offset: 0,
-                exit_fallback: None,
-                exit_fallback_started: None,
-                ready_ms: None,
             }],
         };
         successor.adopt(&mut st, &welcome, HashMap::new());
@@ -401,16 +358,7 @@ async fn plain_status_reply_precedes_the_rest_of_a_key_batch() {
             st.reg.create(crate::terminals::NewTerminal { argv: vec!["sh".into()], ..Default::default() }, 0).unwrap();
         st.reg.terminals.get_mut(&id).unwrap().holder = Some("fake".into());
         st.screens.insert(id, Screen::new(80, 24, 1 << 20));
-        st.holders.push(Link {
-            writer,
-            pid: 0,
-            instance: "fake".into(),
-            current: true,
-            exit_fallback: false,
-            exit_fallback_ready: false,
-            bye,
-            bye_rx: None,
-        });
+        st.holders.push(Link { writer, pid: 0, instance: "fake".into(), current: true, bye, bye_rx: None });
         id
     };
     {
@@ -447,37 +395,24 @@ async fn keys_pressed_during_a_paste_follow_its_submit() {
             st.reg.create(crate::terminals::NewTerminal { argv: vec!["sh".into()], ..Default::default() }, 0).unwrap();
         st.reg.terminals.get_mut(&id).unwrap().holder = Some("fake".into());
         st.screens.insert(id, Screen::new(80, 24, 1 << 20));
-        st.holders.push(Link {
-            writer,
-            pid: 0,
-            instance: "fake".into(),
-            current: true,
-            exit_fallback: false,
-            exit_fallback_ready: false,
-            bye,
-            bye_rx: None,
-        });
+        st.holders.push(Link { writer, pid: 0, instance: "fake".into(), current: true, bye, bye_rx: None });
         id
     };
     let person = Arc::new(crate::wire::Conn::default());
-    let (channel, _) = core
+    let channel = core
         .attach(
             &person,
             id,
             AttachRequest {
                 caller: None,
                 observe: false,
-                observer_input: false,
-                input_notifications: false,
-                loss_notifications: false,
-                paint_end: false,
                 resize_notifications: false,
-                input_rejections: false,
                 size_control: false,
                 history: 0,
                 size: (80, 24),
                 display: Display::default(),
                 resumed: false,
+                extra: Default::default(),
             },
         )
         .unwrap();
@@ -881,8 +816,6 @@ fn a_new_holder_of_another_build_reports_both_identities() {
             build: "other-build".into(),
             login_session: None,
             draining: false,
-            exit_fallback: false,
-            exit_fallback_ready: false,
             previous: "none".into(),
             terminals: vec![],
         };
@@ -923,18 +856,7 @@ fn on_fake_holder(root: &std::path::Path, answers: &[&str]) -> (Arc<Core>, u32, 
         st.reg.terminals.get_mut(&id).unwrap().holder = Some("fake".into());
         id
     };
-    let held = proto::HeldTerminal {
-        id,
-        pid: 0,
-        cols: 80,
-        rows: 24,
-        exit: None,
-        raw_offset: 0,
-        saved_offset: 0,
-        exit_fallback: None,
-        exit_fallback_started: None,
-        ready_ms: None,
-    };
+    let held = proto::HeldTerminal { id, pid: 0, cols: 80, rows: 24, exit: None, raw_offset: 0, saved_offset: 0 };
     let welcome = proto::Welcome {
         version: proto::VERSION,
         instance: "fake".into(),
@@ -942,8 +864,6 @@ fn on_fake_holder(root: &std::path::Path, answers: &[&str]) -> (Arc<Core>, u32, 
         build: crate::client::build_id(),
         login_session: None,
         draining: false,
-        exit_fallback: false,
-        exit_fallback_ready: false,
         previous: "crash".into(),
         terminals: vec![held],
     };
@@ -1170,8 +1090,6 @@ fn status_events_on_crash_adoption(tail: &[u8]) -> Vec<Value> {
         build: crate::client::build_id(),
         login_session: None,
         draining: false,
-        exit_fallback: false,
-        exit_fallback_ready: false,
         previous: "crash".into(),
         terminals: vec![proto::HeldTerminal {
             id,
@@ -1181,9 +1099,6 @@ fn status_events_on_crash_adoption(tail: &[u8]) -> Vec<Value> {
             exit: None,
             raw_offset: 0,
             saved_offset: 0,
-            exit_fallback: None,
-            exit_fallback_started: None,
-            ready_ms: None,
         }],
     };
     {
@@ -1229,16 +1144,7 @@ async fn cancelled_stitch_restores_viewport_before_releasing_busy_gate() {
     let (bye, bye_rx) = mpsc::channel::<()>();
     let id = {
         let mut st = core.lock();
-        st.holders.push(Link {
-            writer,
-            pid: 1,
-            instance: "fake".into(),
-            current: true,
-            exit_fallback: false,
-            exit_fallback_ready: false,
-            bye,
-            bye_rx: Some(bye_rx),
-        });
+        st.holders.push(Link { writer, pid: 1, instance: "fake".into(), current: true, bye, bye_rx: Some(bye_rx) });
         let id = st
             .reg
             .create(

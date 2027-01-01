@@ -17,8 +17,12 @@ import subprocess
 import sys
 
 KEEP = "fork-rename: keep"
-# The history, the released API and the two programs that know both names.
-UNTOUCHED = {"CHANGELOG.md", "schema/released.openrpc.json", "scripts/fork-rename.py", "scripts/test_fork_rename.py"}
+# The manual and the reference of Herdr Core. The fork has its own in docs/manual.md and docs/circus-commands.md and
+# does not use these, but keeps them unchanged, so that a change in Herdr Core is no conflict.
+UPSTREAM_TEXTS = ["crates/herdr-core/src/SKILL.md", "crates/herdr-core/src/help.txt", "docs/commands.md"]
+# Also the history, the released API and the two programs that know both names.
+UNTOUCHED = {*UPSTREAM_TEXTS, "CHANGELOG.md", "schema/released.openrpc.json", "scripts/fork-rename.py",
+             "scripts/test_fork_rename.py"}
 
 # These stay, because other versions read them: labels such as hc.run, hidden arguments such as --hc-launchd and the
 # name of the schema file. Methods and functions with the name hc stay as in Herdr Core.
@@ -26,13 +30,14 @@ COMMAND = re.compile(r"(?:(?<=\\[nt])|(?<![\w.#<-])(?<!</))hc(?![\w(-])(?!\.(?:o
 TAG = re.compile(r"(?:(?<=<)|(?<=</))hc(?![\w(])")
 ARTICLE = re.compile(r"\b([Aa])n (`?)(?=hc(?![\w(-]))")
 PAGES = re.compile(r"\bhc-(?=(?:reference|extensions)\b)")
+REFERENCE = re.compile(r"(?<![\w-])commands\.md\b")
 ANCHOR = re.compile(r"(?<=#)hc(?=-[a-z])")
 
 
 def rename_line(line, markdown):
     if KEEP in line:
         return line
-    line = TAG.sub("circus", PAGES.sub("circus-", line))
+    line = REFERENCE.sub("circus-commands.md", TAG.sub("circus", PAGES.sub("circus-", line)))
     if markdown:
         line = ANCHOR.sub("circus", line)
     return COMMAND.sub("circus", ARTICLE.sub(r"\1 \2", line))

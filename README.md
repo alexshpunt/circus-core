@@ -191,7 +191,7 @@ Use `circus connect` to carry the protocol over stdin and stdout, including thro
 
 ## Docs
 
-- [Commands](docs/commands.md): generated from the binary's help.
+- [Commands](docs/circus-commands.md): generated from the binary's help.
 - [Machines](docs/machines.md): work across machines.
 - [Templates](docs/templates.md): reusable agent roles.
 - [Extensions](docs/extensions.md): add a command of your own in TypeScript.

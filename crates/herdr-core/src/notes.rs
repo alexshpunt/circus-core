@@ -128,7 +128,7 @@ fn last_lines(text: &str) -> Vec<String> {
 /// (typing could answer it), with a program to type into. Never relies on the
 /// sticky `reported` flag, which stays true after an agent exits back to a shell.
 pub(crate) fn can_take_note(t: &Terminal) -> bool {
-    t.is_live() && t.status.is_some() && t.input_fence.is_none() && !blocked(t) && t.check_program().is_ok()
+    t.is_live() && t.status.is_some() && !blocked(t) && t.check_program().is_ok()
 }
 
 /// A queued remote note for a local parent terminal.
@@ -568,12 +568,8 @@ impl Core {
     async fn deliver_notes(self: Arc<Self>, parent: u32) {
         let enabled = self.notes_on();
         loop {
-            let ready = |st: &State| {
-                st.reg
-                    .terminals
-                    .get(&parent)
-                    .is_none_or(|t| t.state == "finished" || (can_take_note(t) && st.check_input_fence(parent).is_ok()))
-            };
+            let ready =
+                |st: &State| st.reg.terminals.get(&parent).is_none_or(|t| t.state == "finished" || can_take_note(t));
             while !self.wait_for(Duration::from_secs(60), ready).await {}
             let alive = self.lock().reg.terminals.get(&parent).is_some_and(|t| t.state != "finished");
             if !alive || !enabled {

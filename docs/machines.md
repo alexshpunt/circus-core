@@ -15,7 +15,7 @@ at startup, after the core's own enable attempt, and about every minute.
 Until the first check finishes, the result is null.
 This reports logout protection, not survival across a reboot.
 
-[Back to the README](../README.md) · [Command reference](commands.md#circus-machine)
+[Back to the README](../README.md) · [Command reference](circus-commands.md#circus-machine)
 
 ## Add a machine over SSH
 

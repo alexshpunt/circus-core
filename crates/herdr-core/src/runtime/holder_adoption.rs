@@ -32,20 +32,6 @@ impl Core {
             }
             adopted.push(id);
             st.reg.terminals.get_mut(&id).expect("ours").holder = Some(instance.to_string());
-            if let Some(started) = &h.exit_fallback_started
-                && self.fallback_started(st, id, instance, started)
-            {
-                st.reg.drafts.remove(&id);
-                st.reg.replies.remove(&id);
-            }
-            if welcome.exit_fallback {
-                let t = st.reg.terminals.get_mut(&id).expect("ours");
-                if t.keep && !t.sleeping {
-                    t.exit_fallback.clone_from(&h.exit_fallback);
-                } else if h.exit_fallback.is_some() {
-                    st.control_fallback(id, h.pid, proto::FallbackAction::Set(None));
-                }
-            }
             if let Some(saved) = st.reg.drafts.remove(&id)
                 && handover
             {
@@ -78,20 +64,10 @@ impl Core {
             // Through a relay, like live output, so requests the screen doesn't keep are seen.
             let mut relay = Relay::default();
             relay.win32_input = st.reg.terminals[&id].win32_input;
-            let switch = h.exit_fallback_started.as_ref().map_or(replay_from, |started| {
-                (started.raw_offset.saturating_sub(h.raw_offset).min(tail.len() as u64) as usize).max(replay_from)
-            });
-            if switch > replay_from {
-                relay.feed(&mut screen, &tail[replay_from..switch]);
-                relay.flush(&mut screen);
-                screen.take_status_reports();
-                Relay::take_responses(&mut screen);
-                relay = Relay::default(); // the replacement starts without win32 input
-            }
             if exact && let Some(printed) = &mut st.since_restart {
                 printed.insert(id, tail[replay_from..].to_vec());
             }
-            relay.feed(&mut screen, &tail[switch..]);
+            relay.feed(&mut screen, &tail[replay_from..]);
             relay.flush(&mut screen);
             // After a handover the tail is new output nobody answered yet; after a
             // crash it was answered long ago and replies would be typed as garbage.
@@ -140,10 +116,6 @@ impl Core {
             }
             if spawning {
                 self.spawn_result(st, instance, id, Ok(h.pid));
-            }
-            if let Some(at) = h.ready_ms {
-                // The holder may have applied readiness just before the old core went away.
-                self.recovery_stable(st, id, at);
             }
             match h.exit {
                 Some(exit) => exited.push((id, exit)),

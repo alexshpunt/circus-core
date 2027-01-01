@@ -273,12 +273,6 @@
       "Empty": {
         "type": "object"
       },
-      "EnvPolicy": {
-        "enum": [
-          "login"
-        ],
-        "type": "string"
-      },
       "EventStats": {
         "properties": {
           "bytes": {
@@ -375,25 +369,6 @@
         "required": [
           "channel"
         ],
-        "type": "object"
-      },
-      "Exit": {
-        "properties": {
-          "code": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "signal": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
         "type": "object"
       },
       "FileReadResult": {
@@ -689,27 +664,6 @@
         "required": [
           "cols",
           "rows"
-        ],
-        "type": "object"
-      },
-      "InputFence": {
-        "properties": {
-          "nonce": {
-            "type": "string"
-          },
-          "previous_recover": {
-            "description": "Restore the old launch policy if the original process cancels before replacing itself.",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "nonce"
         ],
         "type": "object"
       },
@@ -1578,15 +1532,6 @@
         ],
         "type": "object"
       },
-      "Operation": {
-        "enum": [
-          "prepare",
-          "commit",
-          "cancel",
-          "ready"
-        ],
-        "type": "string"
-      },
       "PendingInviteSummary": {
         "properties": {
           "admin": {
@@ -1718,27 +1663,6 @@
           "text",
           "complete",
           "how"
-        ],
-        "type": "object"
-      },
-      "Record": {
-        "additionalProperties": false,
-        "properties": {
-          "argv": {
-            "description": "Shell argv as executed on the target machine, including the interactive/login options it supports.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "env_policy": {
-            "$ref": "#/components/schemas/EnvPolicy",
-            "description": "Use the core's base terminal environment; let the login shell source startup files."
-          }
-        },
-        "required": [
-          "argv",
-          "env_policy"
         ],
         "type": "object"
       },
@@ -2016,6 +1940,7 @@
           },
           "input_rejections": {
             "default": false,
+            "description": "Accepted from older clients, without effect: this core delivers all input.",
             "type": "boolean"
           },
           "loss_notifications": {
@@ -2123,28 +2048,6 @@
               "integer",
               "null"
             ]
-          },
-          "exit_fallback": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Linux only: replace this kept root's next unexpected exit with a shell on the same PTY."
-          },
-          "exit_fallback_started": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Started"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The previous root's exit. Survives keep policy changes and automatic shell respawn.\nA successful recovery launch, explicit restart or wake clears it."
           },
           "finished_ms": {
             "format": "uint64",
@@ -2522,23 +2425,6 @@
         ],
         "type": "object"
       },
-      "Started": {
-        "properties": {
-          "exit": {
-            "$ref": "#/components/schemas/Exit"
-          },
-          "previous_pid": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "previous_pid",
-          "exit"
-        ],
-        "type": "object"
-      },
       "StatsResult": {
         "properties": {
           "enabled": {
@@ -2877,28 +2763,6 @@
               "null"
             ]
           },
-          "exit_fallback": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Linux only: replace this kept root's next unexpected exit with a shell on the same PTY."
-          },
-          "exit_fallback_started": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Started"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The previous root's exit. Survives keep policy changes and automatic shell respawn.\nA successful recovery launch, explicit restart or wake clears it."
-          },
           "finished_ms": {
             "format": "uint64",
             "minimum": 0,
@@ -3181,8 +3045,6 @@
           "argv",
           "cwd",
           "keep",
-          "exit_fallback",
-          "exit_fallback_started",
           "recovery",
           "state",
           "slept_at",
@@ -4256,22 +4118,6 @@
           }
         },
         {
-          "description": "Linux only (needs `keep`): start this shell on the same PTY when the root exits unexpectedly.",
-          "name": "exit_fallback",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Linux only (needs `keep`): start this shell on the same PTY when the root exits unexpectedly."
-          }
-        },
-        {
           "description": "Recover a lost terminal in place using its OSC 7577 resume command, if available, or a shell.",
           "name": "keep",
           "required": false,
@@ -4715,275 +4561,6 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/GetResult"
-        }
-      }
-    },
-    {
-      "description": "Linux kept root: set the same-PTY exit fallback, clear it with null, or omit the field to refresh the root's current folder before exiting.",
-      "errors": [
-        {
-          "code": -32000,
-          "data": {
-            "kind": "not_found"
-          },
-          "message": "not_found"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "machine_unknown"
-          },
-          "message": "machine_unknown"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "unavailable"
-          },
-          "message": "unavailable"
-        },
-        {
-          "code": -32602,
-          "data": {
-            "kind": "invalid_params"
-          },
-          "message": "invalid_params"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "unsupported"
-          },
-          "message": "unsupported"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "asleep"
-          },
-          "message": "asleep"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "denied"
-          },
-          "message": "denied"
-        }
-      ],
-      "name": "terminal.exit_fallback",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "description": "Shell policy to arm, null to disarm, absent to sample the live root's cwd.",
-          "name": "exit_fallback",
-          "required": false,
-          "schema": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Record"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Shell policy to arm, null to disarm, absent to sample the live root's cwd."
-          }
-        },
-        {
-          "name": "terminal",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/Terminal"
-        }
-      }
-    },
-    {
-      "description": "Linux kept root: end this launch's stabilization delay. On targets advertising exit_fallback_fenced_recovery, this also allows fallback under an inherited committed input fence. Requires an armed exit fallback and the current root's PID and private launch scope. Does not release the raw input fence or bypass a new handoff.",
-      "errors": [
-        {
-          "code": -32000,
-          "data": {
-            "kind": "not_found"
-          },
-          "message": "not_found"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "machine_unknown"
-          },
-          "message": "machine_unknown"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "unavailable"
-          },
-          "message": "unavailable"
-        },
-        {
-          "code": -32602,
-          "data": {
-            "kind": "invalid_params"
-          },
-          "message": "invalid_params"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "unsupported"
-          },
-          "message": "unsupported"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "denied"
-          },
-          "message": "denied"
-        }
-      ],
-      "name": "terminal.recovery_ready",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "description": "PID of the current root process, not a child of that process.",
-          "name": "pid",
-          "required": true,
-          "schema": {
-            "description": "PID of the current root process, not a child of that process.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        {
-          "description": "Private launch token from HC_SCOPE.",
-          "name": "scope",
-          "required": true,
-          "schema": {
-            "description": "Private launch token from HC_SCOPE.",
-            "type": "string"
-          }
-        },
-        {
-          "description": "Terminal address from HC_TERMINAL_ID.",
-          "name": "terminal",
-          "required": true,
-          "schema": {
-            "description": "Terminal address from HC_TERMINAL_ID.",
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/Terminal"
-        }
-      }
-    },
-    {
-      "description": "Fence PTY input for a kept Linux process replacing itself in place. Local terminal owner only. Prepare inserts a marker after already forwarded bytes, commit requires its receipt, and ready releases a committed fence.",
-      "errors": [
-        {
-          "code": -32000,
-          "data": {
-            "kind": "not_found"
-          },
-          "message": "not_found"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "unavailable"
-          },
-          "message": "unavailable"
-        },
-        {
-          "code": -32602,
-          "data": {
-            "kind": "invalid_params"
-          },
-          "message": "invalid_params"
-        },
-        {
-          "code": -32000,
-          "data": {
-            "kind": "denied"
-          },
-          "message": "denied"
-        }
-      ],
-      "name": "terminal.input_fence",
-      "paramStructure": "by-name",
-      "params": [
-        {
-          "name": "nonce",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "operation",
-          "required": true,
-          "schema": {
-            "$ref": "#/components/schemas/Operation"
-          }
-        },
-        {
-          "name": "pid",
-          "required": true,
-          "schema": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        {
-          "description": "Set on commit, not prepare: a rejected handoff leaves the prior recovery policy alone.",
-          "name": "recover",
-          "required": false,
-          "schema": {
-            "description": "Set on commit, not prepare: a rejected handoff leaves the prior recovery policy alone.",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        {
-          "name": "scope",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "name": "terminal",
-          "required": true,
-          "schema": {
-            "type": "string"
-          }
-        }
-      ],
-      "result": {
-        "name": "result",
-        "schema": {
-          "$ref": "#/components/schemas/Empty"
         }
       }
     },
@@ -6087,12 +5664,12 @@
           }
         },
         {
-          "description": "Writable viewer can show INPUT_REJECTED if an in-place switch wins the input race.",
+          "description": "Accepted from older clients, without effect: this core delivers all input.",
           "name": "input_rejections",
           "required": false,
           "schema": {
             "default": false,
-            "description": "Writable viewer can show INPUT_REJECTED if an in-place switch wins the input race.",
+            "description": "Accepted from older clients, without effect: this core delivers all input.",
             "type": "boolean"
           }
         },

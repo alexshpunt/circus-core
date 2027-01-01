@@ -72,8 +72,8 @@ pre-release: check docs-check
     last=$(git describe --tags --abbrev=0 --match 'v*')
     echo; echo "Since $last:"; git log --oneline "$last"..HEAD
     echo
-    if git diff --quiet "$last"..HEAD -- crates/herdr-core/src/SKILL.md; then
-      echo "review: the agent manual (circus --skill, crates/herdr-core/src/SKILL.md) is unchanged since $last. Does it still match the changes above?"
+    if git diff --quiet "$last"..HEAD -- docs/manual.md; then
+      echo "review: the agent manual (circus --skill, docs/manual.md) is unchanged since $last. Does it still match the changes above?"
     else
       echo "review: the agent manual (circus --skill) changed since $last. Read it once more."
     fi
