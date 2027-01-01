@@ -453,7 +453,7 @@ A message stays in `<session>.mail` until the agent takes it, also when the agen
 
 The core types its notes about helpers into the terminal, and also what other agents and scripts send. Before such a message it types `ESC [ = 1 ~`, and only for a keeper. The host remembers the words in the history as a message of the core, so it does not count as an answer of the user, also after a restart. A message of the agent that owns the chat has no mark, because the owner answers its helper in the place of the user. With `notes = false` in the configuration of the core, no message of an agent has a mark.
 
-The core does not put a chat to sleep by itself, because an idle agent can have background work.
+The core puts a chat to sleep after 10 minutes of rest. It stays awake while the agent works or asks something, while a child of its terminal runs, such as a helper or a command of Pi, and while Claude Code or Codex runs work in the background. The next message wakes it. A [terminal of the user](#terminals-of-the-user) goes on without the agent and never sleeps.
 
 ### Limits of kept agents
 

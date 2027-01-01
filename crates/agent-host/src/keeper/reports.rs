@@ -41,6 +41,7 @@ async fn tell(core: &Core, terminal: &str, report: &Report) -> anyhow::Result<()
             timeout(CORE_LIMIT, core.stopped(terminal, stop)).await?
         }
         Report::State { stop: None, .. } => Ok(()),
+        Report::OwnWork(has_work) => timeout(CORE_LIMIT, core.set_own_work(terminal, *has_work)).await?,
         Report::UserWrites => timeout(CORE_LIMIT, core.user_writes(terminal)).await?,
     }
 }
