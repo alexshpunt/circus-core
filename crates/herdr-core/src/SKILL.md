@@ -72,20 +72,22 @@ Owners:
 
 In Codex run `circus` as a command of its own, not in a pipe or after `cd`: only then it may leave the sandbox.
 
-### Name your chat
+### Tell what your chat works on
 
-`circus agents rename "Fix the login"` gives your own chat a title, so that your user finds it among the others. Do it when
-the task is clear and the title does not fit it, or when your user asks. A name that the user chose stays.
+Your user finds your chat by its name, and sees only that you stopped, not why. `circus work` tells both. The app Circus
+adds this command, so a core without the app does not have it.
 
-An app can add the command "circus work", see the end of this manual. It gives the title together with the goal or the task,
-and it also says that you are done. Where you have it, use it in place of this command and the next one.
+```sh
+circus work "Why the cart gets empty"            # a question or a talk: only the name of the chat
+circus work "Keep the cart" --goal "After a reload the cart still has its items"
+circus work --task CIR-1                         # take a task. It gives the name and the goal, and you read all of it
+circus work done                                 # right before your last answer. Your chat lights up
+circus work wait "The shop must send the key"    # you wait for something that Circus does not see
+```
 
-### Say that you are done
-
-When you stop, your user sees only that you stopped. You can also wait for a build, a check or a helper then. So run
-`circus agents done` right before the last answer of a finished task: your chat lights up, and your user knows that there is
-a result to look at. Leave it out when you only wait, when you ask something, and when another agent gave you the task.
-The next message of your user takes the light away.
+A name that the user chose stays. Run `circus work done` also after a question, but leave it out when you only wait for a
+build, a check or a helper, and when you ask something. For a task it needs `--verification`. The next message of your user
+takes the light away. If another agent gave you the task, it hears your stop, so you need none of this.
 
 ### Look into the history
 
@@ -133,11 +135,11 @@ circus todo add "Find the cause" "Fix it" "Test"
 circus todo start 1
 circus todo done 1
 circus tasks edit CIR-1 --state "..." --version 17   # the version is from `circus tasks show`
-circus tasks done --verification "All tests pass"
+circus work done --verification "All tests pass"
 ```
 
 - You have one task at most, and a task has one chat at most. If the chat of a task is closed or its agent crashes, the
-  task is free again with its State and steps, and `circus tasks take` lets another agent go on.
+  task is free again with its State and steps, and another agent goes on with `circus work --task CIR-1`.
 - Without a task the steps belong to your chat. They move into the task that you take.
 - `circus todo clear` removes the finished steps. They also go when all are done and you add new ones. The log of the task
   keeps their texts.
@@ -325,8 +327,7 @@ it goes to a pipe, and `--json` asks for it. `circus` alone lets a person choose
 | `circus agents start --title <title> <task>`, `circus agents last <t>` | Start a helper, print its last answer |
 | `circus agents claim <t>`, `circus agents release <t>`, `circus agents give-back <t>` | Take a helper, let it go, give it back after a person talked with it |
 | `circus agents close <t>` | Ends a helper with its own helpers, and takes their chats away |
-| `circus agents rename <title>` | Names your own chat |
-| `circus agents done` | Tells your user that the task is finished |
+| `circus work [title]`, `circus work done`, `circus work wait <reason>` | Tells what your chat works on, that you finished, or why you wait. The app Circus adds them |
 | `circus clowns new <name> <task>` | Makes a clown in your project, a permanent agent with a chat and a name of its own. Only if your user asks for one |
 | `circus clowns icon <file>` | Gives you an icon of your own, if you are a clown, a permanent agent of your user |
 | `circus routines ls` | Your routines, if you are a clown: work that you do at set times, each run in a chat of its own |
@@ -345,7 +346,7 @@ it goes to a pipe, and `--json` asks for it. `circus` alone lets a person choose
 | `circus tasks ls`, `circus tasks search <words>`, `circus tasks show [number]` | Finds and reads tasks |
 | `circus tasks new <title>`, `circus tasks edit <numbers...>`, `circus tasks note <number> <text>` | Makes and changes tasks |
 | `circus tasks milestone ls`, `circus tasks milestone show <name>`, `circus tasks milestone new <name>`, `circus tasks milestone edit <name>`, `circus tasks milestone rm <name>` | Finds, makes and changes the milestones of a project |
-| `circus tasks take <number>`, `circus tasks leave`, `circus tasks done`, `circus tasks cancel <reason>` | Begins and ends the work on a task |
+| `circus tasks leave`, `circus tasks cancel <reason>`, `circus tasks done <number>` | Lets your task go, ends it without a result, or finishes it. Take one with `circus work --task <number>` |
 | `circus tasks import <project>`, `circus tasks restore <file>`, `circus tasks copy [on\|off\|now]` | Brings the tasks of a Linear project, or their texts from an earlier tool, or gives Linear a copy of yours |
 | `circus todo`, `circus todo add <texts>`, `circus todo start <step>`, `circus todo done <steps>`, `circus todo edit <step> <text>`, `circus todo rm <steps>`, `circus todo clear` | Shows and changes the steps of your work |
 | `circus browser <args>` | Uses web pages in a browser of your own. `circus browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |

@@ -308,6 +308,24 @@ fn extend(s: &Session, name: &str, code: &str) {
     std::fs::write(folder.join("core.ts"), script).unwrap();
 }
 
+/// The app brings `circus work`, which asks the host in this way.
+fn extend_with_work(s: &Session) {
+    let folder = s.root.join(".circus/extensions/asks");
+    std::fs::create_dir_all(&folder).unwrap();
+    let script = "export default (core: any) => {
+        const add = (usage: string, path: string) => core.addCommand(usage, {
+            description: 'Asks the host',
+            async run(args: object, context: object) {
+                const terminal = (await core.ownAgent(context)) ?? '';
+                return { text: 'Asked', json: await core.host('POST', path, { ...args, terminal }) };
+            },
+        });
+        add('take <number>', '/tasks/take');
+        add('finished', '/chats/done');
+    };";
+    std::fs::write(folder.join("core.ts"), script).unwrap();
+}
+
 /// The error of a command, as an agent reads it.
 fn refusal(s: &Session, args: &[&str]) -> Value {
     let output = s.cmd().args(args).output().unwrap();
@@ -430,16 +448,18 @@ fn an_agent_finishes_its_task_from_a_terminal_below_its_own() {
     install_fake_pi(&s);
     let chat = s.json(&["agents", "start", "--agent", "pi", "Go"])["terminal"].as_str().unwrap().to_owned();
     let below = as_parent(&s, &chat, &["run", "--bg", "sh", "-c", "sleep 100"])["address"].as_str().unwrap().to_owned();
-    let done = as_parent(&s, &chat, &["agents", "done"]);
+    extend_with_work(&s);
+    let done = as_parent(&s, &chat, &["finished"]);
     assert_eq!(done["agent"], "pi", "{done}");
-    assert_eq!(as_parent(&s, &below, &["agents", "done"]), done);
-    assert_eq!(refusal(&s, &["agents", "done"])["kind"], "invalid_params");
+    assert_eq!(as_parent(&s, &below, &["finished"]), done);
+    assert_eq!(refusal(&s, &["finished"])["kind"], "invalid_params");
 }
 
 #[tokio::test]
 async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
     let s = Session::new();
     install_fake_pi(&s);
+    extend_with_work(&s);
     let start = || s.json(&["agents", "start", "--agent", "pi", "Go"])["terminal"].as_str().unwrap().to_owned();
     let (first, second) = (start(), start());
     let refused = |agent: &str, args: &[&str]| {
@@ -451,9 +471,9 @@ async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
     as_parent(&s, &first, &["todo", "add", "Look", "Fix it"]);
     let made = as_parent(&s, &first, &["tasks", "new", "Fix the login", "--priority", "high"]);
     let number = made["number"].as_str().unwrap();
-    let taken = as_parent(&s, &first, &["tasks", "take", number]);
+    let taken = as_parent(&s, &first, &["take", number]);
     assert_eq!((taken["is_yours"].clone(), taken["todo"].as_array().unwrap().len()), (json!(true), 2));
-    refused(&second, &["tasks", "take", number]);
+    refused(&second, &["take", number]);
     let half = refused(&first, &["tasks", "new", "Receipts", "--take"])["message"].to_string();
     assert!(half.contains("Made ") && half.contains(number), "it names both tasks: {half}");
     assert_eq!(refused(&second, &["tasks", "show", "NO-1"])["kind"], "not_found");
@@ -474,8 +494,8 @@ async fn agents_keep_their_tasks_and_steps_and_a_helper_hears_of_the_task() {
     let helper = helper["terminal"].as_str().unwrap();
     wait_until("the helper hears of the task", || text(&s, helper).contains(number));
 
-    refused(&first, &["tasks", "done"]);
-    let done = as_parent(&s, &first, &["tasks", "done", "--verification", "The tests pass"]);
+    refused(&first, &["tasks", "done", number]);
+    let done = as_parent(&s, &first, &["tasks", "done", number, "--verification", "The tests pass"]);
     assert_eq!(done["status"], "done");
     assert_eq!(as_parent(&s, &second, &["tasks", "ls"])["count"], 1);
     assert_eq!(as_parent(&s, &second, &["tasks", "search", "login"])["count"], 1);

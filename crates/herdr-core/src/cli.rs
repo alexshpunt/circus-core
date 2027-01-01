@@ -203,8 +203,6 @@ enum AgentsCmd {
     Close { terminal: String },
     /// Give a helper back to its owner after a person talked with it.
     GiveBack { terminal: String },
-    /// Give your own chat a title. Only an agent in a chat of Circus can run this.
-    Rename { title: String },
 }
 
 /// The manual names all commands, so a second list here would only become old.
@@ -718,7 +716,6 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             AgentsCmd::Release { terminal } => agents::release(&paths, &terminal)?,
             AgentsCmd::Close { terminal } => agents::close(&paths, &terminal)?,
             AgentsCmd::GiveBack { terminal } => agents::give_back(&paths, &terminal)?,
-            AgentsCmd::Rename { title } => agents::rename(&paths, &title)?,
         },
         Cmd::Connect { session } => {
             let paths = match session {

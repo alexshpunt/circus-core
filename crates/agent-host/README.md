@@ -423,8 +423,7 @@ The terminal of a chat behaves like the terminal of an ordinary agent, with each
 | --- | --- |
 | `circus ls`, `circus get`, `circus wait` | The keeper tells the core the agent, the title of the chat and its status. It makes them from the output of the agent, so they are right without a host too |
 | `circus send` | The message goes to the host, which sends it as a message from the window. During work it steers the agent |
-| `circus agents rename` | An agent gives its own chat a title. A name that the user chose in the window stays. OpenCode refuses it |
-| `circus agents done` | An agent tells that it finished the task of its user, and the windows light up its chat. It is a command of the extension [Done](./src/extensions/commands/built-in/done/core.ts) |
+| `circus work` | It is a command of the app. An agent gives its own chat a name, with `POST /titles`, and tells that it finished the task of its user, with `POST /chats/done`. A name that the user chose in the window stays. OpenCode refuses a name |
 | `circus clowns new` | An agent makes a [clown](#clowns) in its project |
 | `circus clowns icon` | A [clown](#clowns) gives itself an icon |
 | `circus routines` | A clown keeps its [routines](#routines), and a run says that its result is important or that it failed |

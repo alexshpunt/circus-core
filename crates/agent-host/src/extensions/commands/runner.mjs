@@ -46,7 +46,7 @@ process.on("uncaughtException", (error) => {
   else exit(1);
 });
 
-/** Splits `agents rename <title>` into the words of the command and its arguments. */
+/** Splits `agents last <t>` into the words of the command and its arguments. */
 function parseUsage(usage) {
   const parts = usage.trim().split(/\s+/);
   const first = parts.findIndex((part) => /^[<[]/.test(part));
@@ -223,6 +223,17 @@ async function ownChat({ core, host }, terminal) {
   }
 }
 
+/** Runs the command of any extension for another one, which then needs no copy of its texts. */
+async function runCommand(argv, context) {
+  const command = commands
+    .filter(({ words }) => words.every((word, at) => argv[at] === word))
+    .sort((one, other) => other.words.length - one.words.length)[0];
+  if (!command) throw refusal("not_found", `no extension has the command circus ${argv.join(" ")}`);
+  if (command.isProgram) throw refusal("invalid_params", `circus ${command.words.join(" ")} starts a program`);
+  const values = readArguments(command, argv.slice(command.words.length));
+  return readResult(await running.run(command.extension, () => command.run(values, context)));
+}
+
 async function load({ name, main }, reach) {
   const { core: program, host } = reach;
   tell({ loading: name });
@@ -237,6 +248,7 @@ async function load({ name, main }, reach) {
         host: (method, path, body) => ask(host, method, path, body),
         ownAgent: ({ terminal }) => ownAgent(program, terminal),
         ownChat: ({ terminal }) => ownChat(reach, terminal),
+        run: runCommand,
         answer: (question, run) => answers.set(`${name}/${question}`, run),
         on: (event, hear) => listeners.push({ extension: name, event, hear }),
         keys: keysOf(name),

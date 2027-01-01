@@ -35,9 +35,8 @@ const RUNNER: [(&str, &str); 6] = [
 /// In the home of the user, with a folder for each extension.
 const FOLDER: &str = ".circus/extensions";
 /// They come with `circus`. An extension of the user with the same name stands in place of one.
-const BUILT_IN: [(&str, &str); 9] = [
+const BUILT_IN: [(&str, &str); 8] = [
     ("clowns", include_str!("built-in/clowns/core.ts")),
-    ("done", include_str!("built-in/done/core.ts")),
     ("helpers", include_str!("built-in/helpers/core.ts")),
     ("history", include_str!("built-in/history/core.ts")),
     ("memory", include_str!("built-in/memory/core.ts")),
@@ -54,6 +53,12 @@ const BESIDE: [(&str, &str, &str); 4] = [
     ("memory", "recall.ts", include_str!("built-in/memory/recall.ts")),
 ];
 const NEEDS_NO_COMMAND: [&str; 2] = ["--help", "-h"];
+/// Agents that read an earlier manual still use these commands. Each has the one that took its place.
+const REPLACED: [([&str; 2], &str); 3] = [
+    (["agents", "done"], "circus work done"),
+    (["agents", "rename"], "circus work TITLE"),
+    (["tasks", "take"], "circus work --task NUMBER"),
+];
 
 /// A command as people and agents see it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -209,7 +214,7 @@ impl Commands {
             .filter(|command| argv.starts_with(&command.words))
             .max_by_key(|command| command.words.len())
         else {
-            return group(&node.commands, &argv).unwrap_or(Outcome::Unknown { problems });
+            return replaced(&argv).or_else(|| group(&node.commands, &argv)).unwrap_or(Outcome::Unknown { problems });
         };
         let rest = &argv[command.words.len()..];
         if !command.is_program
@@ -319,6 +324,11 @@ fn broken(command: &Command, source: Option<&Source>, end: End) -> Outcome {
             Outcome::failed("unavailable", message, "run the command again")
         }
     }
+}
+
+fn replaced(argv: &[String]) -> Option<Outcome> {
+    let (words, new) = REPLACED.iter().find(|(words, _)| argv.starts_with(&words.map(str::to_owned)))?;
+    Some(Outcome::failed("usage", format!("`circus {}` is gone", words.join(" ")), format!("use `{new}`")))
 }
 
 /// The commands that begin with these words, for someone who does not know the rest.

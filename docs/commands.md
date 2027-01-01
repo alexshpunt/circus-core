@@ -65,7 +65,6 @@ Commands:
   release    Stop following a helper. It works on, for nobody
   close      Close your helper and all helpers under it for good. Their chats go away from Circus, also after `circus kill`. Their history stays
   give-back  Give a helper back to its owner after a person talked with it
-  rename     Give your own chat a title. Only an agent in a chat of Circus can run this
   help       Print this message or the help of the given subcommand(s)
 
 Options:
@@ -116,18 +115,6 @@ Options:
       --json          JSON output even in a terminal
       --on <MACHINE>  On another machine (see `circus machine ls`)
   -h, --help          Print help
-```
-
-## circus agents done
-
-```text
-Tell your user that the task is finished: your chat lights up when you stop. Leave it out when you stop only to wait
-
-Usage: circus agents done [OPTIONS]
-
-Options:
-  --json  JSON output even in a terminal
-  --help  Print help
 ```
 
 ## circus agents give-back
@@ -181,21 +168,6 @@ Usage: circus agents release [OPTIONS] <TERMINAL>
 
 Arguments:
   <TERMINAL>  
-
-Options:
-      --json  JSON output even in a terminal
-  -h, --help  Print help
-```
-
-## circus agents rename
-
-```text
-Give your own chat a title. Only an agent in a chat of Circus can run this
-
-Usage: circus agents rename [OPTIONS] <TITLE>
-
-Arguments:
-  <TITLE>  
 
 Options:
       --json  JSON output even in a terminal
@@ -1360,7 +1332,7 @@ Options:
 ## circus tasks done
 
 ```text
-Finish your task. It needs a Verification
+Finish your task, named by its number. It needs a Verification. `circus work done` does it without the number and also tells your user
 
 Usage: circus tasks done [OPTIONS] [number]
 
@@ -1599,18 +1571,6 @@ Usage: circus tasks show [OPTIONS] [number]
 
 Options:
   --log   The whole log, not only its end
-  --json  JSON output even in a terminal
-  --help  Print help
-```
-
-## circus tasks take
-
-```text
-Begin to work on a task. Your chat has one task at most, and a task has one chat at most
-
-Usage: circus tasks take [OPTIONS] <number>
-
-Options:
   --json  JSON output even in a terminal
   --help  Print help
 ```

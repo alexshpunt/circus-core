@@ -42,11 +42,12 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
 - `circus agents claim <t>` follows an agent that runs already, `circus agents release <t>` ends that. One agent has one owner,
   and both are on the same machine.
 - When a person writes to a helper in a window, its stops are for that person. `circus agents give-back <t>` returns it.
-- `circus agents rename "<title>"` gives the chat of the agent that runs it a title. It works for Claude Code, Codex and Pi,
-  not for OpenCode. A name that the user chose in the window stays.
-- `circus agents done` marks the chat of the agent that runs it as finished. The windows light it up when the agent stops.
-  A stop without it means that the agent waits. The next message of the user removes the mark, a message of an agent does
-  not. It is a command of the built-in extension [Done](../crates/agent-host/src/extensions/commands/built-in/done/core.ts).
+- `circus work` is from the app Circus and not from the core. It names the chat of the agent that runs it, takes and finishes
+  its task, and marks the chat as finished. It took the place of four commands of the core: "circus agents rename", "circus
+  agents done", "circus tasks take", and "circus tasks done" without a number. They answer with an error that names the new one.
+- The name works for Claude Code, Codex and Pi, not for OpenCode. A name that the user chose in the window stays.
+- The windows light up a finished chat when the agent stops. The next message of the user removes the mark, a message of an
+  agent does not.
 - `circus history search <words>` finds messages and steps in the chats of the user, also in closed and deleted ones and in
   the part of the own chat from before a compaction. All words have to be in the same place. `circus history show <id>`
   shows a result with the steps around it. The user can limit what agents read, and a private project is closed.

@@ -1,4 +1,4 @@
-//! The title that an agent gives its own chat with `circus agents rename`, or a helper with `circus agents start --title`.
+//! The title that an agent gives its own chat with `circus work`, or a helper with `circus agents start --title`.
 
 use std::{sync::Arc, time::Duration};
 

@@ -3,7 +3,7 @@
 
 mod helpers;
 
-pub(super) use helpers::{ask_host, claim, close, give_back, last, release, rename};
+pub(super) use helpers::{ask_host, claim, close, give_back, last, release};
 
 use super::*;
 use crate::attach::read_frame;
