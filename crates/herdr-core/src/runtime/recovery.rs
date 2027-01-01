@@ -136,7 +136,7 @@ impl Core {
         Ended { reason: lost.into(), failed: false }
     }
 
-    /// Mark a running recovery stable once, whether by explicit readiness or elapsed time.
+    /// Mark a running recovery stable once.
     pub(super) fn recovery_stable(&self, st: &mut State, id: u32, at: u64) -> bool {
         let Some(r) = st
             .reg

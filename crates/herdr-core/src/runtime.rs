@@ -18,8 +18,6 @@ use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::{Notify, oneshot};
 
 mod documents;
-mod exit_fallback;
-pub(crate) use exit_fallback::await_fallback;
 mod finish;
 mod holder_adoption;
 mod holder_log;
@@ -83,7 +81,6 @@ pub struct State {
     pub sends: HashMap<u32, Arc<tokio::sync::Mutex<()>>>,
     pub foreground: HashMap<u32, Vec<oneshot::Sender<i32>>>,
     pub process_requests: HashMap<String, oneshot::Sender<proto::ProcessReply>>,
-    fallback_requests: HashMap<String, exit_fallback::Pending>,
     /// Waits matching output: they get every byte viewers get.
     pub output_watch: HashMap<u32, Vec<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>>,
     /// The turn of each caller's last send to a terminal, until a bare wait reports it.
@@ -159,8 +156,6 @@ pub struct Link {
     pub instance: String,
     /// Same build as this core: new terminals go here.
     pub current: bool,
-    pub(crate) exit_fallback: bool,
-    exit_fallback_ready: bool,
     bye: mpsc::Sender<()>,
     bye_rx: Option<mpsc::Receiver<()>>,
 }
@@ -590,11 +585,7 @@ impl Core {
                     let hello = proto::json_frame(
                         proto::HELLO,
                         0,
-                        &proto::Hello {
-                            version: proto::VERSION,
-                            tail_offsets: true,
-                            exit_fallback: platform::EXIT_FALLBACK_SUPPORTED,
-                        },
+                        &proto::Hello { version: proto::VERSION, tail_offsets: true },
                     );
                     if io::Write::write_all(&mut stream, &hello).is_ok()
                         && io::Write::write_all(&mut stream, &proto::json_frame(proto::GOODBYE, 0, &mode)).is_ok()

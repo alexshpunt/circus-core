@@ -120,12 +120,6 @@ fn check_compatibility(line: &Line, m: &Machine, method: &str, params: &Value) -
             crate::machines::update_hint(&m.name, m.is_network()),
         ));
     }
-    if method == "terminal.run"
-        && !params["exit_fallback"].is_null()
-        && !line.features.iter().any(|f| f == crate::exit_fallback::FEATURE)
-    {
-        return Err(RpcError::new("unsupported", format!("{}'s core does not offer exit fallback", m.name), ""));
-    }
     let own_shell = params["argv"].as_array().is_none_or(Vec::is_empty) || params.get("line").is_some();
     if method == "terminal.run" && own_shell && !line.features.iter().any(|f| f == "shell") {
         return Err(RpcError::new(

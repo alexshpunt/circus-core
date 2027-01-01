@@ -1,9 +1,7 @@
 //! The holder: owns every PTY, is every program's parent, always reads output.
-//! Spawn, pump, resize, signal, reap, and run any armed exit fallback. It keeps
-//! a ~1 MB tail per terminal so a core that crashed can rebuild screens, and
-//! restarts a crashed core itself.
-
-mod exit_fallback;
+//! Spawn, pump, resize, signal, reap. No parsing, no policy. It keeps a ~1 MB
+//! tail per terminal so a core that crashed can rebuild screens, and restarts
+//! a crashed core itself.
 
 mod output;
 
@@ -18,7 +16,6 @@ use std::time::{Duration, Instant};
 
 const TAIL_BYTES: usize = 1 << 20;
 const EXIT_DRAIN: Duration = Duration::from_millis(200);
-const CWD_SAMPLE: Duration = Duration::from_millis(100);
 const BYE_DEADLINE: Duration = Duration::from_secs(5);
 
 struct Term {
@@ -26,13 +23,10 @@ struct Term {
     serial: u64,
     pid: u32,
     pty: Arc<Pty>,
-    cwd: String,
-    fallback: exit_fallback::Fallback,
     /// Set before the PID can be reused, even while the old output drains.
     root_exited: bool,
     /// Input goes through its own thread: a program that stops reading blocks only itself.
-    input: Input,
-    input_ready: bool,
+    input: std::sync::mpsc::Sender<Vec<u8>>,
     cols: u16,
     rows: u16,
     tail: VecDeque<u8>,
@@ -48,57 +42,9 @@ struct Term {
 }
 
 impl Term {
-    /// Adds output to the tail that the next core recovers from.
-    fn keep(&mut self, bytes: &[u8]) {
-        self.tail.extend(bytes);
-        let excess = self.tail.len().saturating_sub(TAIL_BYTES);
-        self.tail.drain(..excess);
-        self.raw_offset += excess as u64;
-    }
-
-    fn signal(&mut self, signal: i32) {
-        self.fallback.stop();
+    fn signal(&self, signal: i32) {
         if !self.root_exited {
             self.pty.signal(self.pid, signal);
-        }
-    }
-
-    fn root_exited(&mut self, at: Instant) {
-        self.root_exited = true;
-        if self.fallback.root_exited(at) {
-            // End jobs still in the dead root's group before reusing its PTY.
-            // Unix hasn't reaped the leader yet, so the group id can't be reused.
-            self.pty.hang_up(self.pid, !self.reader_done);
-        }
-    }
-}
-
-struct Input {
-    queue: std::sync::mpsc::Sender<Vec<u8>>,
-    cancellation: Option<(Stream, std::thread::JoinHandle<()>)>,
-}
-
-impl Input {
-    fn new(pty: &Pty) -> io::Result<Self> {
-        let (mut writer, cancel) = pty.writer()?;
-        let (queue, queued) = std::sync::mpsc::channel::<Vec<u8>>();
-        let worker = std::thread::spawn(move || {
-            for bytes in queued {
-                if writer.write_all(&bytes).is_err() {
-                    break;
-                }
-            }
-        });
-        Ok(Self { queue, cancellation: cancel.map(|stop| (stop, worker)) })
-    }
-
-    fn retire(self) {
-        // A blocked write on Linux wakes when the peer closes. Join before
-        // flushing the kernel queue, so no old bytes arrive after the flush.
-        drop(self.queue);
-        if let Some((stop, worker)) = self.cancellation {
-            drop(stop);
-            let _ = worker.join();
         }
     }
 }
@@ -107,7 +53,6 @@ impl Input {
 /// that stops reading must never block anyone holding the state lock.
 struct Core {
     generation: u64,
-    exit_fallback: bool,
     output: Arc<OutputQueue>,
     stream: Stream,
 }
@@ -289,10 +234,6 @@ impl Holder {
                 return Ok(());
             }
             st.generation += 1;
-            // A new connection must adopt the replacement before it can type.
-            for term in st.terms.values_mut().filter(|t| t.fallback.started.is_some()) {
-                term.input_ready = !hello.exit_fallback;
-            }
             let mut ids: Vec<u32> = st.terms.keys().copied().collect();
             ids.sort();
             let legacy_handover = !hello.tail_offsets && st.previous == "handover";
@@ -311,8 +252,6 @@ impl Holder {
                 login_session: self.login_session,
                 draining: self.draining.load(std::sync::atomic::Ordering::SeqCst),
                 previous: st.previous.into(),
-                exit_fallback: platform::EXIT_FALLBACK_SUPPORTED,
-                exit_fallback_ready: platform::EXIT_FALLBACK_SUPPORTED,
                 terminals: ids
                     .iter()
                     .map(|id| {
@@ -325,9 +264,6 @@ impl Holder {
                             exit: t.exit,
                             raw_offset: t.raw_offset + tail_start(t) as u64,
                             saved_offset: t.saved_offset,
-                            exit_fallback: t.fallback.record(),
-                            exit_fallback_started: t.fallback.started.clone(),
-                            ready_ms: t.fallback.ready_ms(),
                         }
                     })
                     .collect(),
@@ -340,8 +276,7 @@ impl Holder {
             }
             let output = Arc::new(OutputQueue::new(out));
             let generation = st.generation;
-            st.core =
-                Some(Core { generation, exit_fallback: hello.exit_fallback, output: output.clone(), stream: kept });
+            st.core = Some(Core { generation, output: output.clone(), stream: kept });
             (generation, output)
         };
         let holder = self.clone();
@@ -364,8 +299,8 @@ impl Holder {
             match kind {
                 proto::SPAWN => self.spawn(&mut st, id, proto::parse(&payload)?),
                 proto::INPUT => {
-                    if let Some(t) = st.terms.get(&id).filter(|t| t.input_ready && !t.root_exited) {
-                        let _ = t.input.queue.send(payload);
+                    if let Some(t) = st.terms.get(&id).filter(|t| !t.root_exited) {
+                        let _ = t.input.send(payload);
                     }
                 }
                 proto::RESIZE => {
@@ -380,21 +315,15 @@ impl Holder {
                 }
                 proto::SIGNAL => {
                     let sig: proto::Signal = proto::parse(&payload)?;
-                    if let Some(t) = st.terms.get_mut(&id) {
-                        t.fallback.stop();
-                        if !t.root_exited {
-                            let (pty, pid) = (t.pty.clone(), t.pid);
-                            // A Windows interrupt can block on the PTY input pipe. On Unix the
-                            // lock keeps the PID from being reaped and reused before the signal.
-                            if cfg!(windows) {
-                                drop(st);
-                            }
-                            pty.signal(pid, sig.signal);
+                    if let Some(t) = st.terms.get(&id).filter(|t| !t.root_exited) {
+                        let (pty, pid) = (t.pty.clone(), t.pid);
+                        // A Windows interrupt can block on the PTY input pipe. On Unix the
+                        // lock keeps the PID from being reaped and reused before the signal.
+                        if cfg!(windows) {
+                            drop(st);
                         }
+                        pty.signal(pid, sig.signal);
                     }
-                }
-                proto::FALLBACK_CONTROL => {
-                    self.fallback_control(&mut st, id, proto::parse(&payload)?);
                 }
                 proto::FOREGROUND => {
                     let pgid = st.terms.get(&id).filter(|t| !t.root_exited).map_or(-1, |t| t.pty.foreground());
@@ -445,7 +374,7 @@ impl Holder {
                         st.stopping = true;
                         // A spawn may have completed after the core gave up waiting.
                         // End its program and foreground job, not detached descendants.
-                        for t in st.terms.values_mut() {
+                        for t in st.terms.values() {
                             t.signal(platform::signal::KILL);
                         }
                     } else {
@@ -493,30 +422,36 @@ impl Holder {
             );
         }
         let started =
-            platform::spawn_pty(&spec.argv, &spec.env, &spec.cwd, spec.cols, spec.rows, spec.exit_fallback.is_some())
-                .and_then(|(pty, mut child, lease)| {
-                    let io = pty.reader().and_then(|reader| Ok((reader, Input::new(&pty)?)));
-                    match io {
-                        Ok((reader, input)) => Ok((reader, input, pty, child, lease)),
-                        Err(error) => {
-                            // Even an EMFILE after spawn must not strand an untracked root.
-                            pty.signal(child.id(), platform::signal::KILL);
-                            std::thread::spawn(move || {
-                                let _ = platform::wait(&mut child, || {});
-                            });
-                            Err(error)
-                        }
+            platform::spawn_pty(&spec.argv, &spec.env, &spec.cwd, spec.cols, spec.rows).and_then(|(pty, mut child)| {
+                let io = pty.reader().and_then(|reader| Ok((reader, pty.writer()?)));
+                match io {
+                    Ok((reader, writer)) => Ok((reader, writer, pty, child)),
+                    Err(error) => {
+                        // Even an EMFILE after spawn must not strand an untracked root.
+                        pty.signal(child.id(), platform::signal::KILL);
+                        std::thread::spawn(move || {
+                            let _ = platform::wait(&mut child, || {});
+                        });
+                        Err(error)
                     }
-                });
+                }
+            });
         let frame = match started {
             Err(e) => {
                 let error = format!("cannot start {:?}: {e}", spec.argv.first().map_or("", |s| s.as_str()));
                 let _ = writeln!(io::stderr(), "holder: {}: {error}", crate::terminals::address(id));
                 proto::json_frame(proto::SPAWN_FAILED, id, &proto::SpawnFailed { error })
             }
-            Ok((reader, input, pty, child, lease)) => {
+            Ok((reader, mut writer, pty, child)) => {
                 let pid = child.id();
-                let pty = Arc::new(pty);
+                let (input, queued) = std::sync::mpsc::channel::<Vec<u8>>();
+                std::thread::spawn(move || {
+                    for bytes in queued {
+                        if writer.write_all(&bytes).is_err() {
+                            break;
+                        }
+                    }
+                });
                 st.next_term += 1;
                 let serial = st.next_term;
                 st.terms.insert(
@@ -525,10 +460,7 @@ impl Holder {
                         serial,
                         pid,
                         input,
-                        input_ready: true,
-                        pty,
-                        cwd: spec.cwd,
-                        fallback: exit_fallback::Fallback::new(spec.exit_fallback, lease, pid, spec.inherited_fence),
+                        pty: Arc::new(pty),
                         root_exited: false,
                         cols: spec.cols,
                         rows: spec.rows,
@@ -562,7 +494,10 @@ impl Holder {
             };
             let mut st = self.lock();
             let Some(t) = st.terms.get_mut(&id).filter(|t| t.serial == serial) else { return };
-            t.keep(&buf[..n]);
+            t.tail.extend(&buf[..n]);
+            let excess = t.tail.len().saturating_sub(TAIL_BYTES);
+            t.tail.drain(..excess);
+            t.raw_offset += excess as u64;
             if t.exit.is_some() {
                 continue;
             }
@@ -585,88 +520,19 @@ impl Holder {
         self.changed.notify_all();
     }
 
-    /// Waits for the output of a dead root, held back at most by a core that reads slowly.
-    fn drain_output(&self, id: u32, serial: u64, exited: Instant) -> MutexGuard<'_, State> {
-        let mut st = self.lock();
-        while let Some(t) = st.terms.get(&id).filter(|t| t.serial == serial && !t.reader_done) {
-            // Its output goes first: time a slow core holds the reader back doesn't count.
-            let Some(since) = t.drains_since else {
-                st = self.changed.wait(st).unwrap_or_else(|p| p.into_inner());
-                continue;
-            };
-            let deadline = since.max(exited) + EXIT_DRAIN;
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                break;
-            }
-            st = self.changed.wait_timeout(st, left).unwrap_or_else(|p| p.into_inner()).0;
-        }
-        st
-    }
-
-    /// A dead root either yields its PTY to a replacement or ends the pane.
-    fn reap(&self, id: u32, serial: u64, mut child: Process) {
-        let address = crate::terminals::address(id);
-        loop {
-            let mut exited = Instant::now();
-            let ended = platform::wait(&mut child, || {
-                exited = Instant::now();
-                if let Some(t) = self.lock().terms.get_mut(&id).filter(|t| t.serial == serial) {
-                    t.root_exited(exited);
-                }
-            });
-            let (code, signal) = match ended {
-                Ok(status) => status,
-                Err(e) => {
-                    let _ = writeln!(io::stderr(), "holder: wait {address}: {e}");
-                    return;
-                }
-            };
-            let exit = Exit { code, signal };
-            let mut st = self.drain_output(id, serial, exited);
-            if st.terms.get(&id).is_none_or(|t| t.serial != serial) {
-                return;
-            }
-            match self.start_fallback(&mut st, id, exit) {
-                Ok(Some(replacement)) => {
-                    child = replacement;
-                    continue;
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    let _ = writeln!(io::stderr(), "holder: {address}: cannot start exit fallback: {e}");
-                }
-            }
-            let t = st.terms.get_mut(&id).expect("exited terminal is still held");
-            // A descendant can still hold the PTY after the drain deadline.
-            // Setting exit seals this terminal against any further output.
-            t.exit = Some(exit);
-            t.processes.clear();
-            if let Some(core) = &st.core {
-                core.output.exited(id, proto::json_frame(proto::EXITED, id, &exit));
-            }
-            return;
-        }
-    }
+    /// The exit code comes from here, after the last output has been forwarded.
 
     /// Starts a core when the last one crashed and none came back in time.
     fn supervise(&self) {
         let mut process_sweep = Instant::now();
-        let mut cwd_sweep = Instant::now();
         loop {
-            std::thread::sleep(self.grace.min(CWD_SAMPLE));
+            std::thread::sleep(self.grace.min(Duration::from_millis(100)));
             let mut st = self.lock();
             if process_sweep.elapsed() >= Duration::from_secs(1) {
                 for term in st.terms.values_mut() {
                     term.processes.retain(|_, (_, identity)| identity.is_alive());
                 }
                 process_sweep = Instant::now();
-            }
-            if cwd_sweep.elapsed() >= CWD_SAMPLE {
-                for term in st.terms.values_mut().filter(|t| !t.root_exited) {
-                    term.fallback.sample();
-                }
-                cwd_sweep = Instant::now();
             }
             if st.stopping || st.core.is_some() || st.handover.is_some() || st.core_left.elapsed() < self.grace {
                 continue;

@@ -41,7 +41,6 @@ pub struct Gate {
     last_human: Option<Instant>,
     /// An agent's input is going in right now: viewer input waits.
     busy: bool,
-    pub(crate) fence: Option<(String, tokio::time::Instant)>,
     /// Dropped with the gate when the program is restarted.
     delivery: Option<oneshot::Sender<()>>,
     held: Vec<u8>,
@@ -73,9 +72,6 @@ pub struct SavedGate {
 }
 
 impl Gate {
-    pub(crate) fn can_fence(&self) -> bool {
-        !self.busy && !self.pasting && self.sequence.is_empty()
-    }
     pub(crate) fn busy(&self) -> bool {
         self.busy
     }
@@ -409,10 +405,6 @@ pub fn paste(bracketed: bool, text: &str) -> Vec<u8> {
     if bracketed { format!("\x1b[200~{text}\x1b[201~").into_bytes() } else { text.into_bytes() }
 }
 
-fn root_replaced() -> RpcError {
-    RpcError::new("unavailable", "the terminal switched to its fallback shell", "nothing was typed into the shell")
-}
-
 pub struct Sent {
     pub status: Option<String>,
     pub turn: u64,
@@ -466,11 +458,9 @@ impl Core {
         prepare: impl FnOnce(&State, &Terminal) -> Result<(T, Vec<Step>), RpcError>,
     ) -> Result<T, RpcError> {
         let draft = draft_timeout(&self.paths.config);
-        let (queue, sends, root) = {
+        let (queue, sends) = {
             let mut st = self.lock();
-            st.check_input_fence(id)?;
-            let root = st.reg.terminals.get(&id).map_or(0, |t| t.fallback_epoch);
-            (st.queues.entry(id).or_default().clone(), st.sends.entry(id).or_default().clone(), root)
+            (st.queues.entry(id).or_default().clone(), st.sends.entry(id).or_default().clone())
         };
         let _send_turn = if submits { Some(sends.lock().await) } else { None };
         let mut prepare = Some(prepare);
@@ -492,7 +482,6 @@ impl Core {
                 }
                 let ready = {
                     let mut st = self.lock();
-                    st.check_input_fence(id)?;
                     let finished = |hint| {
                         let address = crate::terminals::address(id);
                         RpcError::new("finished", format!("{address} has finished"), hint)
@@ -502,9 +491,6 @@ impl Core {
                     t.check_program()?;
                     if !t.is_live() {
                         return Err(finished(crate::notes::hint_after_end(t)));
-                    }
-                    if t.fallback_epoch != root {
-                        return Err(root_replaced());
                     }
                     let left = st.gates.get(&id).map_or(Duration::ZERO, |g| g.wait(quiet, submits, draft));
                     if left.is_zero() {
@@ -631,18 +617,12 @@ impl Core {
         only_if: Option<&str>,
         first_task: bool,
     ) -> Result<Sent, RpcError> {
-        let root = if let Some(t) = self.lock().reg.terminals.get(&id) {
+        if let Some(t) = self.lock().reg.terminals.get(&id) {
             t.check_program()?;
-            t.fallback_epoch
-        } else {
-            0
-        };
+        }
         self.settle(id).await?;
         let (status, turn, reported) = self
             .type_in(id, quiet(), true, |st, t| {
-                if t.fallback_epoch != root {
-                    return Err(root_replaced());
-                }
                 let word = state_word(t);
                 if word.as_deref() == Some("blocked") && !force {
                     return Err(RpcError::new(

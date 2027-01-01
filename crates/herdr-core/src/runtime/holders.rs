@@ -144,11 +144,7 @@ impl Core {
         path: &std::path::Path,
         answered: Option<mpsc::Sender<()>>,
     ) -> io::Result<Option<Vec<u32>>> {
-        let mut hello = serde_json::to_vec(&proto::Hello {
-            version: proto::VERSION,
-            tail_offsets: true,
-            exit_fallback: platform::EXIT_FALLBACK_SUPPORTED,
-        })?;
+        let mut hello = serde_json::to_vec(&proto::Hello { version: proto::VERSION, tail_offsets: true })?;
         // Trailing JSON whitespace lets an aliased line-based core reply without changing holder compatibility.
         if platform::HOLDER_CAN_ALIAS_CORE {
             hello.push(b'\n');
@@ -202,16 +198,8 @@ impl Core {
                 }
             }
         });
-        let link = Link {
-            writer,
-            pid: welcome.pid,
-            instance: welcome.instance.clone(),
-            current,
-            exit_fallback: welcome.exit_fallback,
-            exit_fallback_ready: welcome.exit_fallback_ready,
-            bye,
-            bye_rx: Some(bye_rx),
-        };
+        let link =
+            Link { writer, pid: welcome.pid, instance: welcome.instance.clone(), current, bye, bye_rx: Some(bye_rx) };
         if !current {
             // Another build/login or already draining: retain its programs, take no new work.
             link.send(&proto::frame(proto::DRAIN, 0, &[]));
@@ -272,7 +260,6 @@ impl Core {
         let Some(at) = st.holders.iter().position(|l| l.instance == instance) else { return };
         // Kept to the end: dropping it wakes a goodbye, which must find the sweep below counted.
         let link = st.holders.remove(at);
-        st.drop_fallback_requests(&instance);
         let current = link.current;
         let pid = link.pid;
         let cause = match &ended {
@@ -422,16 +409,11 @@ impl Core {
                         let _ = tx.send(reply);
                     }
                 }
-                proto::FALLBACK_CONTROL_IS => self.fallback_reply(&mut st, id, instance, proto::parse(&payload)?),
-                proto::FALLBACK_STARTED => {
-                    self.fallback_started(&mut st, id, instance, &proto::parse(&payload)?);
-                }
                 proto::BYE => {
                     // It said goodbye: it takes no more work from us.
                     if let Some(at) = st.holders.iter().position(|l| l.instance == instance) {
                         let _ = st.holders.remove(at).bye.send(());
                     }
-                    st.drop_fallback_requests(instance);
                     return Ok(true);
                 }
                 _ => {}
@@ -454,7 +436,6 @@ impl Core {
                     t.activity_ms = now_ms();
                     t.reason = None;
                     t.recovery_woke();
-                    t.exit_fallback_started = None;
                     let wake_attempt_id = t.wake_attempt_id.take();
                     let started = t.clone();
                     self.emit(st, "woke", id, serde_json::json!({"pid": pid, "wake_attempt_id": wake_attempt_id}));
@@ -498,10 +479,6 @@ impl Core {
                 t.reason = None;
                 t.exit_code = None;
                 t.signal = None;
-                // Only a confirmed recovery launch supersedes the fallback shell's history.
-                if t.recovering {
-                    t.exit_fallback_started = None;
-                }
                 let created = t.clone();
                 let public = serde_json::to_value(crate::terminals::Public(created.clone())).unwrap_or_default();
                 self.emit(st, if restarted { "restarted" } else { "created" }, id, public);

@@ -222,9 +222,6 @@ async fn start<'a>(
     attach: Option<(&Arc<crate::wire::Conn>, RunAttach)>,
 ) -> Result<(Terminal, Option<u32>, Option<bool>, Option<RemoveAfterRun<'a>>), RpcError> {
     not_stopping(&core.lock())?;
-    if let Some(fallback) = &p.exit_fallback {
-        fallback.validate(p.keep)?;
-    }
     if let Some(recovery) = &p.recovery {
         if !p.keep {
             return Err(RpcError::invalid_params("a recovery command needs keep"));
@@ -250,7 +247,6 @@ async fn start<'a>(
     let from_afar = p.caller.as_deref().is_some_and(|c| c.contains('/'));
     let cwd = crate::exec::folder(p.cwd.as_deref(), from_afar);
     let base = crate::platform::program_env().await;
-    let fallback_env = p.exit_fallback.as_ref().map(|_| base.clone());
     let env = child_env_with_policy(base, p.env.clone(), p.env_replace);
     let identity = terminal_identity(&env);
     // Set once, at start: an explicit parent, else the calling terminal.
@@ -320,11 +316,6 @@ async fn start<'a>(
             terminal.arm_recovery(recovery.command, recovery.folder, recovery.env);
         }
         terminal.holder = Some(instance);
-        let exit_fallback = p.exit_fallback.zip(fallback_env).map(|(record, base)| {
-            let plan = record.plan(core, id, base, terminal, 0);
-            terminal.exit_fallback = Some(record);
-            plan
-        });
         let (channel, resize_notifications) = if let Some((conn, req)) = attach.as_ref() {
             let resize = req.observe && req.resize_notifications;
             let request = crate::viewers::AttachRequest {
@@ -353,7 +344,7 @@ async fn start<'a>(
         if p.wait && p.rm {
             st.waited_removals.insert(id);
         }
-        let spawn = proto::Spawn { argv: p.argv, env, cwd, cols, rows, exit_fallback, inherited_fence: false };
+        let spawn = proto::Spawn { argv: p.argv, env, cwd, cols, rows };
         // Queue the snapshot before spawning; the next start kills any unrecorded spawn.
         core.save(&st);
         st.link(id).expect("assigned holder").send(&proto::json_frame(proto::SPAWN, id, &spawn));

@@ -35,7 +35,6 @@ pub const FEATURES: &[&str] = &[
     "exec_stream",
     "terminal_get_fields",
     "terminal_label_return_record",
-    "terminal_input_fence",
     "recovery_record",
     crate::network::FEATURE,
     crate::stream::FEATURE,
@@ -46,9 +45,7 @@ pub const FINISHED_LINES: usize = 1000;
 pub const IDENTITY_VARS: &[&str] = &["TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLORTERM"];
 
 mod doc;
-mod exit_fallback;
 mod follow;
-mod input_fence;
 mod keep;
 mod put;
 mod run;
@@ -162,15 +159,6 @@ methods! { Ctx<'_>;
     "terminal.get" => terminal_get, GetParams => GetResult,
         "One terminal's facts, including its state and effective sleep timeout. With fields, return only those public fields present in the record.",
         errors ["not_found", "machine_unknown", "invalid_params", "denied"];
-    "terminal.exit_fallback" => exit_fallback::terminal_exit_fallback, exit_fallback::Params => Public,
-        "Linux kept root: set the same-PTY exit fallback, clear it with null, or omit the field to refresh the root's current folder before exiting.",
-        errors ["not_found", "machine_unknown", "unavailable", "invalid_params", "unsupported", "asleep", "denied"];
-    "terminal.recovery_ready" => exit_fallback::terminal_recovery_ready, exit_fallback::ReadyParams => Public,
-        "Linux kept root: end this launch's stabilization delay. On targets advertising exit_fallback_fenced_recovery, this also allows fallback under an inherited committed input fence. Requires an armed exit fallback and the current root's PID and private launch scope. Does not release the raw input fence or bypass a new handoff.",
-        errors ["not_found", "machine_unknown", "unavailable", "invalid_params", "unsupported", "denied"];
-    "terminal.input_fence" => input_fence::terminal_input_fence, input_fence::Params => Empty,
-        "Fence PTY input for a kept Linux process replacing itself in place. Local terminal owner only. Prepare inserts a marker after already forwarded bytes, commit requires its receipt, and ready releases a committed fence.",
-        errors ["not_found", "unavailable", "invalid_params", "denied"];
     "terminal.process" => terminal_process, ProcessParams => ProcessResult,
         "Register a live process instance or check whether a registered process is in a terminal's foreground. A null result means observation was unavailable.",
         errors ["not_found", "machine_unknown", "invalid_params", "denied"];
@@ -343,22 +331,7 @@ async fn hello(core: Ctx<'_>, p: HelloParams) -> Result<HelloResult, RpcError> {
         core: core.info.clone(),
         framed: p.framed,
         methods: METHOD_NAMES.iter().map(|m| m.to_string()).collect(),
-        features: FEATURES
-            .iter()
-            .copied()
-            .chain(
-                crate::platform::EXIT_FALLBACK_SUPPORTED
-                    .then_some([
-                        crate::exit_fallback::FEATURE,
-                        crate::exit_fallback::READY_FEATURE,
-                        crate::exit_fallback::FENCED_RECOVERY_FEATURE,
-                    ])
-                    .into_iter()
-                    .flatten(),
-            )
-            .chain([crate::agents::FEATURE])
-            .map(str::to_owned)
-            .collect(),
+        features: FEATURES.iter().copied().chain([crate::agents::FEATURE]).map(str::to_owned).collect(),
         login_session: core.login_session,
         keeps_running_after_logout,
         logout_linger_user,

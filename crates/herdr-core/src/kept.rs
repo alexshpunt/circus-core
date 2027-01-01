@@ -194,11 +194,6 @@ impl Core {
         // The record's command takes precedence over an OSC 7577 report.
         let recover = recovery.as_ref().map(|r| r.command.clone());
         let recovering = recover.is_some();
-        if !recovering {
-            // A fallback shell is not the successor of a committed Pi handoff.
-            t.input_fence = None;
-        }
-        let inherited_fence = recovering && t.input_fence.is_some();
         let mut resume = crate::resume::Resume::new(&self.paths.state);
         let attempt = t
             .resume
@@ -240,12 +235,7 @@ impl Core {
         if let Some(r) = &mut t.recovery {
             r.launching(now);
         }
-        let exit_fallback =
-            t.exit_fallback.as_ref().filter(|_| crate::platform::EXIT_FALLBACK_SUPPORTED).map(|record| {
-                let delay = if recovering { pass.stable_after_ms } else { 0 };
-                record.plan(self, id, pass.base_env.clone(), t, delay)
-            });
-        let spawn = proto::Spawn { argv, env, cwd, cols: t.cols, rows: t.rows, exit_fallback, inherited_fence };
+        let spawn = proto::Spawn { argv, env, cwd, cols: t.cols, rows: t.rows };
         let identity = t.identity.clone();
         if !pass.restore_screen {
             let _ = std::fs::remove_file(self.snapshot_path(id));

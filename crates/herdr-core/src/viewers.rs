@@ -165,9 +165,6 @@ impl Core {
                 format!("read what it left: circus read {}", crate::terminals::address(id)),
             ));
         }
-        if (!req.observe || req.observer_input) && !req.input_rejections {
-            st.check_input_fence(id)?;
-        }
         Ok(self.attach_locked(&mut st, conn, id, req))
     }
 
@@ -475,15 +472,6 @@ impl Core {
             return;
         }
         if !automatic {
-            if st.reg.terminals[&id].input_fence.is_some() {
-                let notice = b"Terminal input was not sent: Pi is switching views or using GUI v2.";
-                conn.with(|out| out.control(wire::encode(channel, wire::input_rejected(negotiated), notice)));
-                return;
-            }
-            // A key received before commit wins. Forward it to the old Pi and make commit fail.
-            if st.gates.get_mut(&id).is_some_and(|gate| gate.fence.take().is_some()) {
-                self.changed.notify_waiters();
-            }
             st.reg.terminals.get_mut(&id).expect("viewer terminal").activity_ms = crate::runtime::now_ms();
         }
         let (bytes, answered) = st.viewers.get_mut(&id).unwrap()[index].answers.input(bytes, automatic);

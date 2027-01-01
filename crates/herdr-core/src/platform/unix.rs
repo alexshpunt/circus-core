@@ -918,8 +918,6 @@ pub struct Pty {
     master: File,
     stop: std::os::unix::net::UnixStream,
     _stop_sender: std::os::unix::net::UnixStream,
-    #[cfg(target_os = "linux")]
-    initial_mode: libc::termios,
     signaled_foreground: AtomicI32,
 }
 
@@ -983,19 +981,15 @@ impl Write for PtyIo {
 
 pub type Process = Child;
 
-/// Starts `argv` on a new terminal of `cols`x`rows`. An armed terminal
-/// keeps a slave reference before the first root can possibly exit.
-pub(crate) fn spawn_pty(
+/// Starts `argv` on a new terminal of `cols`x`rows`.
+pub fn spawn_pty(
     argv: &[String],
     env: &std::collections::BTreeMap<String, String>,
     cwd: &str,
     cols: u16,
     rows: u16,
-    pin_slave: bool,
-) -> io::Result<(Pty, Process, Option<super::PtyLease>)> {
-    if pin_slave && !super::EXIT_FALLBACK_SUPPORTED {
-        return Err(io::ErrorKind::Unsupported.into());
-    }
+) -> io::Result<(Pty, Process)> {
+    let program = argv.first().ok_or_else(|| io::Error::other("empty argv"))?;
     let (mut master, mut slave) = (0, 0);
     let mut size = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
     if unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut size) } != 0
@@ -1011,32 +1005,6 @@ pub(crate) fn spawn_pty(
         return Err(io::Error::last_os_error());
     }
     let (stop, stop_sender) = std::os::unix::net::UnixStream::pair()?;
-    #[cfg(target_os = "linux")]
-    let initial_mode = super::PtyLease::initial_mode(&slave)?;
-    #[cfg(target_os = "linux")]
-    let lease = if pin_slave { Some(super::PtyLease::new(slave.try_clone()?, initial_mode)) } else { None };
-    #[cfg(not(target_os = "linux"))]
-    let lease = None;
-
-    let child = spawn_on_slave(argv, env, Path::new(cwd), slave)?;
-    let pty = Pty {
-        master,
-        stop,
-        _stop_sender: stop_sender,
-        #[cfg(target_os = "linux")]
-        initial_mode,
-        signaled_foreground: AtomicI32::new(0),
-    };
-    Ok((pty, child, lease))
-}
-
-pub(super) fn spawn_on_slave(
-    argv: &[String],
-    env: &std::collections::BTreeMap<String, String>,
-    cwd: &Path,
-    slave: File,
-) -> io::Result<Process> {
-    let program = argv.first().ok_or_else(|| io::Error::other("empty argv"))?;
     let mut cmd = Command::new(program);
     cmd.args(&argv[1..])
         .env_clear()
@@ -1053,7 +1021,8 @@ pub(super) fn spawn_on_slave(
             Ok(())
         });
     }
-    cmd.spawn()
+    let child = cmd.spawn()?;
+    Ok((Pty { master, stop, _stop_sender: stop_sender, signaled_foreground: AtomicI32::new(0) }, child))
 }
 
 fn same_session(pgid: i32, sid: i32) -> bool {
@@ -1061,24 +1030,13 @@ fn same_session(pgid: i32, sid: i32) -> bool {
 }
 
 impl Pty {
-    #[cfg(target_os = "linux")]
-    pub(crate) fn pin_slave(&self) -> io::Result<super::PtyLease> {
-        super::PtyLease::open(&self.master, self.initial_mode)
-    }
-
     /// Its output, read until the slave closes or this PTY is released.
     pub fn reader(&self) -> io::Result<PtyIo> {
         Ok(PtyIo { master: self.master.try_clone()?, stop: self.stop.try_clone()? })
     }
 
-    pub(crate) fn writer(&self) -> io::Result<(PtyIo, Option<Stream>)> {
-        if !super::EXIT_FALLBACK_SUPPORTED {
-            return Ok((self.reader()?, None));
-        }
-        // On Linux the writer can be retired without interrupting the reader
-        // or closing the master when ownership changes.
-        let (stop, sender) = std::os::unix::net::UnixStream::pair()?;
-        Ok((PtyIo { master: self.master.try_clone()?, stop }, Some(Stream::Unix(sender))))
+    pub fn writer(&self) -> io::Result<PtyIo> {
+        self.reader()
     }
 
     pub fn resize(&self, cols: u16, rows: u16) {

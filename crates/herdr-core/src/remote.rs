@@ -960,14 +960,6 @@ const RECOVERY_FACTS: [&str; 7] =
 fn apply(record: &mut Value, kind: &str, data: &Value) {
     let set = |record: &mut Value, keys: &[&str]| keys.iter().for_each(|k| record[*k] = data[*k].clone());
     match kind {
-        "exit_fallback_started" => *record = data["record"].clone(),
-        "exit_fallback" => {
-            if data["exit_fallback"].is_null() {
-                record.as_object_mut().map(|r| r.remove("exit_fallback"));
-            } else {
-                set(record, &["exit_fallback"]);
-            }
-        }
         "finished" | "lost" => {
             record["state"] = if kind == "lost" { "live" } else { "finished" }.into();
             if kind == "lost" {
@@ -976,9 +968,6 @@ fn apply(record: &mut Value, kind: &str, data: &Value) {
             set(record, &["reason", "exit_code", "signal", "finished_ms"]);
             if let Some(record) = record.as_object_mut() {
                 record.remove("foreground");
-                if kind == "finished" {
-                    record.remove("exit_fallback");
-                }
             }
         }
         "status" => {
@@ -1004,9 +993,6 @@ fn apply(record: &mut Value, kind: &str, data: &Value) {
         }
         "keep" => {
             set(record, &["keep"]);
-            if data["keep"] == false {
-                record.as_object_mut().map(|r| r.remove("exit_fallback"));
-            }
             if let Some(recover) = data.get("recover") {
                 if recover.is_null() {
                     record.as_object_mut().map(|r| r.remove("recover"));
@@ -1048,7 +1034,6 @@ fn apply(record: &mut Value, kind: &str, data: &Value) {
         }
         "woke" => {
             record["state"] = "live".into();
-            record.as_object_mut().map(|r| r.remove("exit_fallback_started"));
             // Older cores omit the new PID. Do not retain the pre-sleep PID.
             set(record, &["pid"]);
             record["reason"] = Value::Null;

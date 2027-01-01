@@ -437,7 +437,6 @@ impl Core {
             // The record's own overrides win over what the launcher sent.
             let mut overrides = t.restart_env.clone();
             overrides.extend(recovery.env.clone());
-            let fallback_env = t.exit_fallback.as_ref().map(|_| base.clone());
             let env = crate::api::child_env_with_policy(base, overrides, t.restart_env_replace);
             let resume = crate::resume::Resume::new(&self.paths.state);
             let (env, scope) = crate::api::terminal_env(self, id, &cwd, env, resume.as_ref());
@@ -456,14 +455,8 @@ impl Core {
             t.holder = Some(holder);
             t.scope = Some(scope);
             t.resume = resume;
-            let exit_fallback = t
-                .exit_fallback
-                .as_ref()
-                .zip(fallback_env)
-                .filter(|_| crate::platform::EXIT_FALLBACK_SUPPORTED)
-                .map(|(record, base)| record.plan(self, id, base, t, 0));
             self.save(&st);
-            proto::Spawn { argv, env, cwd, cols, rows, exit_fallback, inherited_fence: false }
+            proto::Spawn { argv, env, cwd, cols, rows }
         };
         self.flush_saved().await?;
         let st = self.lock();
