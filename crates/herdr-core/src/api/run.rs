@@ -321,19 +321,20 @@ async fn start<'a>(
             let request = crate::viewers::AttachRequest {
                 caller: p.caller.as_deref().and_then(crate::terminals::parse_id),
                 observe: req.observe,
-                observer_input: req.observer_input,
-                input_notifications: req.input_notifications,
-                loss_notifications: req.loss_notifications,
-                paint_end: req.paint_end,
                 resize_notifications: req.resize_notifications,
-                input_rejections: req.input_rejections,
                 size_control: false,
                 history: req.history,
                 size: (req.cols, req.rows),
                 display: req.display.clone(),
                 resumed: req.resumed,
+                extra: crate::viewers::fork::AttachExtra {
+                    observer_input: req.observer_input,
+                    input_notifications: req.input_notifications,
+                    loss_notifications: req.loss_notifications,
+                    paint_end: req.paint_end,
+                },
             };
-            let (channel, _) = core.attach_locked(&mut st, conn, id, request);
+            let channel = core.attach_locked(&mut st, conn, id, request);
             (Some(channel), Some(resize))
         } else {
             (None, None)

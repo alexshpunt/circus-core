@@ -562,17 +562,6 @@ impl Core {
         Ok(out)
     }
 
-    /// Notify other opted-in streams after human input was queued to the holder.
-    pub(crate) fn notify_input_elsewhere(&self, st: &State, id: u32, source: &Weak<Conn>, channel: u32) {
-        for viewer in st.viewers.get(&id).into_iter().flatten() {
-            if viewer.input_notifications
-                && !(viewer.channel == channel && Weak::ptr_eq(&Arc::downgrade(&viewer.conn), source))
-            {
-                viewer.conn.with(|out| out.ordered_input_elsewhere(viewer.channel));
-            }
-        }
-    }
-
     /// Release a busy gate, then announce the held human sources only if its
     /// combined bytes were successfully queued to the holder. Extra bytes are
     /// terminal-generated replies and have no source of their own. Returns true

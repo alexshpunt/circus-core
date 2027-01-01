@@ -698,19 +698,21 @@ async fn terminal_attach(core: Ctx<'_>, p: AttachParams) -> Result<AttachResult,
     let req = crate::viewers::AttachRequest {
         caller: p.caller.as_deref().and_then(crate::terminals::parse_id),
         observe: p.observe,
-        observer_input: p.observer_input,
-        input_notifications: p.input_notifications,
-        loss_notifications: p.loss_notifications,
-        paint_end: p.paint_end,
         resize_notifications: p.resize_notifications,
-        input_rejections: p.input_rejections,
         size_control: p.size_control,
         history: p.history,
         size: (p.cols, p.rows),
         display: p.display,
         resumed: p.resumed,
+        extra: crate::viewers::fork::AttachExtra {
+            observer_input: p.observer_input,
+            input_notifications: p.input_notifications,
+            loss_notifications: p.loss_notifications,
+            paint_end: p.paint_end,
+        },
     };
-    let (channel, terminal) = core.attach(conn, id, req)?;
+    let channel = core.attach(conn, id, req)?;
+    let terminal = record(core, id)?;
     Ok(AttachResult {
         observer_input: p.observe && p.observer_input,
         input_notifications: p.input_notifications,
@@ -718,7 +720,7 @@ async fn terminal_attach(core: Ctx<'_>, p: AttachParams) -> Result<AttachResult,
         loss_notifications: p.loss_notifications,
         paint_end: p.paint_end,
         automatic_input: !matches!(terminal.state.as_str(), "asleep" | "waking"),
-        terminal: Public(record(core, id)?),
+        terminal: Public(terminal),
         resize_notifications: p.observe && p.resize_notifications && !p.size_control,
         size_control: p.size_control,
     })

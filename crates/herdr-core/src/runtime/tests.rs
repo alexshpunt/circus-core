@@ -140,21 +140,16 @@ async fn image_streams_share_one_timer_task_and_keep_the_latest_deadline() {
             AttachRequest {
                 caller: None,
                 observe: false,
-                observer_input: false,
-                input_notifications: false,
-                loss_notifications: false,
-                paint_end: false,
                 resize_notifications: false,
-                input_rejections: false,
                 size_control: false,
                 history: 0,
                 size: (80, 24),
                 display: Display::default(),
                 resumed: false,
+                extra: Default::default(),
             },
         )
         .unwrap()
-        .0
     };
     let channel = attach();
     while frames.try_recv().is_ok() {}
@@ -281,17 +276,13 @@ async fn handover_carries_held_replies_and_answers_including_final_holder_output
             AttachRequest {
                 caller: None,
                 observe: false,
-                observer_input: false,
-                input_notifications: false,
-                loss_notifications: false,
-                paint_end: false,
                 resize_notifications: false,
-                input_rejections: false,
                 size_control: false,
                 history: 0,
                 size: (80, 24),
                 display: Display::default(),
                 resumed: false,
+                extra: Default::default(),
             },
         )
         .unwrap();
@@ -415,17 +406,13 @@ async fn keys_pressed_during_a_paste_follow_its_submit() {
             AttachRequest {
                 caller: None,
                 observe: false,
-                observer_input: false,
-                input_notifications: false,
-                loss_notifications: false,
-                paint_end: false,
                 resize_notifications: false,
-                input_rejections: false,
                 size_control: false,
                 history: 0,
                 size: (80, 24),
                 display: Display::default(),
                 resumed: false,
+                extra: Default::default(),
             },
         )
         .unwrap();
@@ -513,6 +500,7 @@ async fn a_wait_leaves_nothing_registered_however_it_ends() {
         timeout: Duration::ZERO,
         after_turn: None,
         resumed: false,
+        extra: Default::default(),
     };
     let new = || crate::terminals::NewTerminal { argv: vec!["sh".into()], ..Default::default() };
     let (done, quiet) = {

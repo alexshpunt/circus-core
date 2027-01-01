@@ -657,6 +657,7 @@ pub struct RunAttach {
     pub paint_end: bool,
     #[serde(default)]
     pub resize_notifications: bool,
+    /// Accepted from older clients, without effect: this core delivers all input.
     #[serde(default)]
     pub input_rejections: bool,
     #[serde(default)]
@@ -700,7 +701,7 @@ pub struct AttachParams {
     #[arg(skip)]
     #[serde(default)]
     pub resize_notifications: bool,
-    /// Writable viewer can show INPUT_REJECTED if an in-place switch wins the input race.
+    /// Accepted from older clients, without effect: this core delivers all input.
     #[arg(skip)]
     #[serde(default)]
     pub input_rejections: bool,

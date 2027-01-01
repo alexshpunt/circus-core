@@ -58,7 +58,7 @@ most 16 MiB.
 | 4 | FOCUS | viewer → core: 1 gained focus, 0 lost it |
 | 5 | FACTS | viewer → core: JSON display facts (`Display` in the schema) |
 | 6 | AUTOMATIC_INPUT | viewer → core: terminal-generated reply bytes, not human activity |
-| 7 | INPUT_REJECTED | core → viewer: input was not delivered, with a UTF-8 explanation (a stream without `size_control`) |
+| 7 | INPUT_REJECTED | older core → viewer: input was not delivered, with a UTF-8 explanation (a stream without `size_control`) |
 | 7 | SIZE_CONTROL | core → viewer: u16 LE cols, u16 LE rows, u8 flags (bit 0 means this viewer leads); only on a stream with confirmed `size_control` |
 | 8 | OUTPUT_LOST | core → viewer: output was dropped; empty payload |
 | 9 | INPUT_ELSEWHERE | core → viewer: another viewer's human input was forwarded; empty payload |
