@@ -747,7 +747,9 @@ mod tests {
         assert_eq!(
             line,
             format!(
-                "cmd /d /c \"if exist {WINDOWS_HC} (set HC_SCOPE=remote-connect& {WINDOWS_HC} connect --session s1) else (echo {NOT_HERE} 1>&2 & exit /b 127)\""
+                "cmd /d /c \"if exist {WINDOWS_HC} (set HC_SCOPE=remote-connect& {WINDOWS_HC} connect --session s1) else \
+                 (({WINDOWS_FORMER} __is-circus-core >nul 2>nul || {WINDOWS_FORMER} --version 2>nul | findstr /c:-fork. >nul) \
+                 & if errorlevel 1 (echo {NOT_HERE} 1>&2 & exit /b 127) else (set HC_SCOPE=remote-connect& {WINDOWS_FORMER} connect --session s1))\""
             )
         );
     }

@@ -286,7 +286,7 @@ pub fn program_now(exe: PathBuf) -> PathBuf {
     if new.exists() { new } else { exe }
 }
 
-/// Whether the file is a Circus Core and not the Herdr Core that it came from. Both say "hc" with the same versions.
+/// Whether the file is a Circus Core and not the Herdr Core that it came from. Both answer the question for the version alike.
 pub fn is_circus_core(program: &Path, version: &str) -> bool {
     // The cores before this question have a version that tells it.
     version.contains("-fork.")
@@ -306,8 +306,13 @@ mod tests {
     impl Folder {
         fn new() -> Self {
             let path = std::env::temp_dir().join(format!("circus-place-{}", platform::random_hex()));
-            fs::create_dir_all(&path).unwrap();
+            // settle() makes it for its lock.
+            fs::create_dir_all(path.join("state").join(OWN)).unwrap();
             Self(path)
+        }
+        /// A session that no core of this computer has.
+        fn session(&self) -> String {
+            self.0.file_name().unwrap().to_string_lossy().into_owned()
         }
         fn homes(&self) -> Homes {
             Homes { state: self.0.join("state"), config: self.0.join("config") }
@@ -358,7 +363,7 @@ mod tests {
     fn the_move_keeps_the_former_paths_and_names_the_new_program() {
         let folder = Folder::new();
         let homes = folder.homes();
-        let (former, own) = (homes.session(FORMER, "default"), homes.session(OWN, "default"));
+        let (former, own) = (homes.session(FORMER, &folder.session()), homes.session(OWN, &folder.session()));
         fs::create_dir_all(former.join("agents/sessions")).unwrap();
         fs::create_dir_all(former.join("files/t1")).unwrap();
         fs::write(former.join("files/t1/note.txt"), "a note").unwrap();
@@ -370,7 +375,7 @@ mod tests {
         assert_eq!(fs::read_to_string(former.join("agents/history")).unwrap(), "a chat");
         assert_eq!(fs::read_to_string(former.join("files/t1/note.txt")).unwrap(), "a note");
         assert!(homes.config.join(OWN).join("config.toml").exists());
-        assert_eq!(homes.name_with("default", true), OWN);
+        assert_eq!(homes.name_with(&folder.session(), true), OWN);
         assert!(homes.sessions_to_move(true).is_empty());
 
         let (from, to) = (folder.0.join("old/herdr-core"), folder.0.join("new/circus-core"));
@@ -385,14 +390,14 @@ mod tests {
     fn a_running_core_keeps_everything_in_place() {
         let folder = Folder::new();
         let homes = folder.homes();
-        let former = homes.session(FORMER, "default");
+        let former = homes.session(FORMER, &folder.session());
         fs::create_dir_all(former.join("agents")).unwrap();
         let lock = File::create(former.join("core.lock")).unwrap();
         assert!(platform::try_lock(&lock));
         move_all(&homes).unwrap();
-        assert!(former.join("agents").is_dir() && !homes.session(OWN, "default").exists());
+        assert!(former.join("agents").is_dir() && !homes.session(OWN, &folder.session()).exists());
         drop(lock);
         move_all(&homes).unwrap();
-        assert!(homes.session(OWN, "default").exists());
+        assert!(homes.session(OWN, &folder.session()).exists());
     }
 }

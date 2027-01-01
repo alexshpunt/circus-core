@@ -303,6 +303,7 @@ ERROR
   'uname -sm') [ -n '{uname}' ] || {{ echo '無法辨識 uname' >&2; exit 1; }}; echo '{uname}'; exit 0;;
   'cmd /d /c "echo herdr-core-windows"') echo herdr-core-windows; exit 0;;
   powershell\ *) [ -f '{root}/copied' ] || exit 1; touch '{root}/installed'; exit 0;;
+  *' connect'*) ;;
   *--version*) echo 'circus test'; exit 0;;
 esac
 if [ ! -f '{root}/installed' ]; then

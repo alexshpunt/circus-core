@@ -5,6 +5,7 @@ mod common;
 use common::*;
 use std::fs;
 use std::path::Path;
+use std::process::Stdio;
 
 fn copy(program: &Path) {
     fs::create_dir_all(program.parent().unwrap()).unwrap();
@@ -24,9 +25,13 @@ fn an_older_core_moves_when_nothing_runs() {
     fs::create_dir_all(s.root.join("config/herdr-core")).unwrap();
     fs::write(s.root.join("config/herdr-core/config.toml"), "").unwrap();
 
+    // As after an update by an older core, which starts the new one at the former place.
+    let mut core = s.cmd().arg("serve").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    wait_until("the core", || s.root.join("run/herdr-core/test.sock").exists());
     let terminal = s.json(&["run", "--bg", "--", "sleep", "60"])["address"].as_str().unwrap().to_owned();
     assert!(s.root.join("run/herdr-core/test.sock").exists());
     s.json(&["server", "restart"]);
+    core.wait().unwrap();
     assert_eq!(s.json(&["get", &terminal])["state"], "live");
     assert!(former.exists() && state.is_dir(), "nothing moves while a terminal runs");
 
