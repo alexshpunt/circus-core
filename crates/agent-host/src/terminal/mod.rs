@@ -1,4 +1,4 @@
-//! The session in the terminal of its keeper, for `circus` and for a person who attaches to it. Herdr Core learns from it
+//! The session in the terminal of its keeper, for `circus` and for a person who attaches to it. Circus Core learns from it
 //! the title and the state of the agent.
 
 mod answer;

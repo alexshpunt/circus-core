@@ -8,7 +8,7 @@ Run `just docs` to refresh it and `just docs-check` to check it.
 ## circus
 
 ```text
-herdr-core: a terminal runtime for coding agents
+Circus Core: a terminal runtime for coding agents
 
 Usage: circus [OPTIONS] [COMMAND]
 
@@ -38,7 +38,7 @@ Commands:
   server     Start, stop or inspect the core
   machine    Other machines
   events     Follow fact changes as they happen (one JSON line each when piped)
-  templates  Templates you can run by name (~/.config/herdr-core/templates)
+  templates  Templates you can run by name (~/.config/circus-core/templates)
   update     Swap this circus for another build and restart (terminals keep running)
   schema     Every API method with its JSON Schema, for app builders
   connect    Speak the protocol over stdin/stdout (`ssh box circus connect`)
@@ -1578,7 +1578,7 @@ Options:
 ## circus templates
 
 ```text
-Templates you can run by name (~/.config/herdr-core/templates)
+Templates you can run by name (~/.config/circus-core/templates)
 
 Usage: circus templates [OPTIONS]
 
@@ -1682,7 +1682,7 @@ Swap this circus for another build and restart (terminals keep running)
 Usage: circus update [OPTIONS]
 
 Options:
-      --from <FILE>      A herdr-core binary to use (default: download the latest release)
+      --from <FILE>      A Circus Core binary to use (default: download the latest release)
       --json             JSON output even in a terminal
       --version <X.Y.Z>  At least this release (`0.1.4`): nothing changes when this circus is already that or newer
       --force            Allow an older version (saved state only moves forward), or a release of another protocol generation

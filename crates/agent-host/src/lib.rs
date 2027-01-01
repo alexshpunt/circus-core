@@ -1,5 +1,5 @@
 //! The agent host: it starts agents, passes ACP v2 messages between them and the interface,
-//! and writes every message to a journal. Herdr Core runs it as its child.
+//! and writes every message to a journal. Circus Core runs it as its child.
 
 pub mod acp;
 mod acp_v1;

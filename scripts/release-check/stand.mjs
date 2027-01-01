@@ -21,7 +21,7 @@ const LOOK_AGAIN_MS = 50;
 export class Stand {
   // Short, because a socket has a path of 108 bytes at most.
   home = mkdtempSync("/tmp/hc-check-");
-  hcPath = join(this.home, ".local/bin/herdr-core");
+  hcPath = join(this.home, ".local/bin/circus-core");
   environment = {
     HOME: this.home,
     PATH: "/usr/local/bin:/usr/bin:/bin",
@@ -144,7 +144,7 @@ export class Stand {
 
   /** What helps to find the cause of a failure. */
   logs() {
-    const folder = join(this.home, "state/herdr-core/check");
+    const folder = join(this.home, "state/circus-core/check");
     const names = existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(".log")) : [];
     return names.map((name) => `--- ${name}\n${readFileSync(join(folder, name), "utf8").slice(-4000)}`).join("\n");
   }

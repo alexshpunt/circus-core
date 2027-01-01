@@ -193,7 +193,7 @@ pub fn machine_start() -> String {
     id.trim().to_owned()
 }
 
-/// Tells when the system or Herdr Core ends this program.
+/// Tells when the system or Circus Core ends this program.
 pub struct Stop {
     terminate: Signal,
     hang_up: Signal,

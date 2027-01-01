@@ -1,4 +1,4 @@
-//! The commands of Herdr Core that the host and the keepers need.
+//! The commands of Circus Core that the host and the keepers need.
 
 use std::{path::Path, process::Stdio};
 
@@ -14,7 +14,7 @@ use crate::{platform, terminal::Stop};
 const LABEL: &str = "circus";
 const OUTPUT_LINES: &str = "1000";
 
-/// The command line of Herdr Core.
+/// The command line of Circus Core.
 #[derive(Clone, Debug)]
 pub struct Core(String);
 
@@ -162,7 +162,7 @@ impl Core {
         let output = child.wait_with_output().await?;
         let answer: Value = serde_json::from_slice(&output.stdout).context("read the answer")?;
         if let Some(error) = answer.get("error") {
-            bail!("Herdr Core refused {method}: {error}");
+            bail!("Circus Core refused {method}: {error}");
         }
         Ok(())
     }
@@ -199,7 +199,7 @@ async fn find(mut get: Command, label: &str) -> Result<Option<Value>> {
         if refusal["error"]["kind"] == "not_found" {
             return Ok(None);
         }
-        bail!("Herdr Core refused: {}", refusal["error"]);
+        bail!("Circus Core refused: {}", refusal["error"]);
     }
     let found: Value = serde_json::from_slice(&output.stdout).context("read the terminal")?;
     Ok(Some(found).filter(|found| found["labels"][LABEL] == label))
@@ -208,7 +208,7 @@ async fn find(mut get: Command, label: &str) -> Result<Option<Value>> {
 async fn answer(mut command: Command) -> Result<Vec<u8>> {
     let output = command.output().await.with_context(|| format!("run {}", command.as_std().get_program().display()))?;
     if !output.status.success() {
-        bail!("Herdr Core refused: {}", String::from_utf8_lossy(&output.stderr).trim());
+        bail!("Circus Core refused: {}", String::from_utf8_lossy(&output.stderr).trim());
     }
     Ok(output.stdout)
 }

@@ -40,14 +40,14 @@ pub use serve::serve;
 pub use shells::ListedShell;
 pub use terminals::{Command, CommandTerminal, Terminals, background_of};
 
-/// The newest program that has the `keep` command. The path stays when a build goes away. Herdr Core is this program
+/// The newest program that has the `keep` command. The path stays when a build goes away. Circus Core is this program
 /// too, under this name.
 const PROGRAM: &str = if cfg!(windows) { "circus-host.exe" } else { "circus-host" };
 
 const CONTROL: char = '=';
 
 /// The interface knows the end of an agent by its first word.
-const STOPPED: &str = "Exited: Herdr Core stopped the terminal";
+const STOPPED: &str = "Exited: Circus Core stopped the terminal";
 const LOST: &str = "Lost the connection to the keeper";
 
 type SocketLines = Lines<BufReader<Reader>>;

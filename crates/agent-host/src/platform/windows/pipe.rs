@@ -52,7 +52,7 @@ pub struct Listener {
     next: NamedPipeServer,
 }
 
-/// Takes the place of a program that was killed and left its file. Herdr Core gives the name of a pipe without a file.
+/// Takes the place of a program that was killed and left its file. Circus Core gives the name of a pipe without a file.
 pub fn listen(socket: &Path) -> io::Result<Listener> {
     if is_pipe(socket) {
         return Listener::open(socket.to_owned());

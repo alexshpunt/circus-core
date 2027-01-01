@@ -91,7 +91,7 @@ struct Frame {
 impl Attachment {
     /// Nothing if the program ended.
     async fn open(core: &Core, terminal: &str, size: Size) -> Result<Option<Self>> {
-        let mut process = core.connect().stderr(Stdio::null()).spawn().context("connect to Herdr Core")?;
+        let mut process = core.connect().stderr(Stdio::null()).spawn().context("connect to Circus Core")?;
         let mut keys = process.stdin.take().expect("the input is a pipe");
         let mut output = BufReader::new(process.stdout.take().expect("the output is a pipe"));
 
@@ -99,7 +99,7 @@ impl Attachment {
         keys.write_all(format!("{hello}\n").as_bytes()).await?;
         let mut greeting = String::new();
         output.read_line(&mut greeting).await?;
-        result_of(&serde_json::from_str(&greeting).context("read the greeting of Herdr Core")?)?;
+        result_of(&serde_json::from_str(&greeting).context("read the greeting of Circus Core")?)?;
 
         let Size { cols, rows } = size;
         let viewer = json!({
@@ -124,7 +124,7 @@ impl Attachment {
             process,
             keys,
             output,
-            channel: channel.context("Herdr Core gave no channel")?,
+            channel: channel.context("Circus Core gave no channel")?,
             has_sizes: attached["size_control"] == true,
             has_automatic_input: attached["automatic_input"] == true,
         }))
@@ -220,7 +220,7 @@ async fn write_frame(keys: &mut ChildStdin, channel: u32, kind: u8, payload: &[u
 }
 
 fn result_of(answer: &Value) -> Result<&Value> {
-    ensure!(answer["error"].is_null(), "Herdr Core refused: {}", answer["error"]["message"]);
+    ensure!(answer["error"].is_null(), "Circus Core refused: {}", answer["error"]["message"]);
     Ok(&answer["result"])
 }
 

@@ -276,7 +276,7 @@ pub fn machine_start() -> String {
     if result == 0 { number.to_string() } else { String::new() }
 }
 
-/// Tells when Windows or Herdr Core ends this program: its console closes, and Windows waits some seconds.
+/// Tells when Windows or Circus Core ends this program: its console closes, and Windows waits some seconds.
 pub struct Stop {
     close: CtrlClose,
     shutdown: CtrlShutdown,

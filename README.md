@@ -12,7 +12,7 @@ It began as a fork of [Herdr Core](https://github.com/herdrdev/herdr-core) and s
 | Notes between agents | The manual for agents, and recovery commands for kept terminals |
 
 More than half of the Rust code is from Circus. [The fork](docs/FORK.md) describes each difference.
-The program file is still `herdr-core`, and the variables still begin with `HC_`: running cores and the updates of Herdr Core need these names.
+The program file is `circus-core`, so Circus Core works beside an original Herdr Core. The variables still begin with `HC_`: running cores and the updates of Herdr Core need these names.
 The licence and the notices of Herdr Core stay in force.
 
 `circus` runs programs and coding agents in terminals that stay alive after you leave.
@@ -102,8 +102,8 @@ saves nothing starts blank.
 
 With no program, `circus run --bg` starts the machine's shell: `$SHELL` (or
 `/bin/sh`) on Unix, PowerShell 7 on Windows if available, else Windows PowerShell.
-Override it in `~/.config/herdr-core/config.toml` (Windows:
-`%APPDATA%\herdr-core\config.toml`, or `$XDG_CONFIG_HOME/herdr-core/config.toml`
+Override it in `~/.config/circus-core/config.toml` (Windows:
+`%APPDATA%\circus-core\config.toml`, or `$XDG_CONFIG_HOME/circus-core/config.toml`
 when set):
 
 ```toml

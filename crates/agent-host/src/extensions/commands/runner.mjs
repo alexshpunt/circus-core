@@ -149,7 +149,7 @@ function readProgram({ file, args = [], env = {} } = {}) {
   return { file, args, env };
 }
 
-/** Calls a method of Herdr Core. `circus schema` lists them. */
+/** Calls a method of Circus Core. `circus schema` lists them. */
 async function call(program, method, params = {}) {
   const output = await new Promise((resolve, reject) => {
     const child = spawn(program, ["connect"], { stdio: ["pipe", "pipe", "inherit"] });
@@ -161,7 +161,7 @@ async function call(program, method, params = {}) {
     child.on("close", () => resolve(output));
     child.stdin.end(`${JSON.stringify({ id: 1, method, params })}\n`);
   });
-  if (!output) throw refusal("unavailable", `Herdr Core gave no answer to ${method}`);
+  if (!output) throw refusal("unavailable", `Circus Core gave no answer to ${method}`);
   const { result, error } = JSON.parse(output.split("\n", 1)[0]);
   if (error) throw refusal(error.data?.kind ?? "internal", error.message, error.data?.hint);
   return result;

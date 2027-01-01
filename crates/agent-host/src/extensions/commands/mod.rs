@@ -86,7 +86,7 @@ pub struct Context {
     pub folder: PathBuf,
     /// The terminal with the caller, if it has one.
     pub terminal: Option<String>,
-    /// How Herdr Core names the caller.
+    /// How Circus Core names the caller.
     pub caller: String,
 }
 
@@ -136,7 +136,7 @@ pub struct Listed {
 /// What an extension can ask.
 #[derive(Clone, Debug)]
 pub struct Reach {
-    /// The program of Herdr Core.
+    /// The program of Circus Core.
     pub core: PathBuf,
     /// The socket of the agent host.
     pub host: PathBuf,
