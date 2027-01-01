@@ -232,8 +232,9 @@ impl Shared {
     async fn resume(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let session = session_of(message);
         let _opening = self.opening.lock(session).await;
+        self.agent.resumes_after_others(session, &message["params"]).await?;
         if let Some(member) = self.members.of_session(session) {
-            member.open(message.clone(), cause);
+            member.open(without_ours(message), cause);
             return Ok(());
         }
         let member = self.start_process(session, &message["params"]).await?;
@@ -247,27 +248,22 @@ impl Shared {
     /// Adds the instructions of the extensions to a request that opens a session. A process that already works keeps
     /// the ones from its start, because Codex refuses others during a turn.
     async fn instruct(&self, member: &Member, session: Option<&str>, message: &Value) -> Value {
-        let outfit = self.agent.outfit_of_clown(session, &message["params"]).await;
+        let params = &message["params"];
+        let outfit = self.agent.outfit_of_clown(session, params).await;
         let (clown, far_home) = outfit.map(|outfit| (outfit.instructions, outfit.far_home)).unzip();
-        let mut message = message.clone();
+        let mut message = without_ours(message);
         if let Some(home) = far_home.flatten()
             && member.takes_folders()
         {
             message["params"]["additionalDirectories"] = json!([home]);
         }
-        // They are for the host.
-        let params = message["params"].clone();
-        if let Some(meta) = message["params"]["_meta"].as_object_mut() {
-            meta.remove(CLOWN);
-            meta.remove(FOLLOWS);
-        }
         let takes_instructions = member.takes_instructions();
         if session.is_none()
-            && let Some((clowns, clown)) = self.agent.clowns.as_ref().zip(clown.as_deref())
+            && let Some(clowns) = &self.agent.clowns
         {
             // A fork keeps the instructions of its source.
             let is_new = message["method"] == "session/new" && takes_instructions;
-            let opening = Opening::new(&params, is_new.then_some(clown));
+            let opening = Opening::new(params, clown.as_deref().filter(|_| is_new));
             clowns.opens(&self.agent.id, &message["id"], opening);
         }
         if takes_instructions && let Some(text) = self.switches.telling(clowns::NAME, clown).instructions() {
@@ -281,6 +277,7 @@ impl Shared {
     async fn close(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let session = session_of(message);
         let _opening = self.opening.lock(session).await;
+        self.agent.hand_over(&message["params"]).await?;
         if let Some(member) = self.members.of_session(session) {
             member.close(session, cause).await;
         } else if let Some(keepers) = &self.agent.keepers {
@@ -409,6 +406,16 @@ impl Shared {
     fn hello(&self) -> MutexGuard<'_, Value> {
         self.hello.lock().expect("no code panics while it holds the parameters")
     }
+}
+
+/// The request without what is only for the host.
+fn without_ours(message: &Value) -> Value {
+    let mut message = message.clone();
+    if let Some(meta) = message["params"]["_meta"].as_object_mut() {
+        meta.remove(CLOWN);
+        meta.remove(FOLLOWS);
+    }
+    message
 }
 
 fn session_of(message: &Value) -> &str {

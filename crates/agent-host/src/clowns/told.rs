@@ -11,10 +11,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::{CLOWNS, Clowns, FOLLOWS, working_in};
+use super::{
+    CLOWNS, Clowns,
+    follows::{follows_in, owe},
+    working_in,
+};
 use crate::{
     asides::{self, prompt_of},
-    list::Chat,
+    list::Former,
 };
 
 /// `began` is the mark of the instructions that the agent itself has for the conversation, and `told` the mark of the
@@ -49,16 +53,18 @@ pub struct Opening {
     source: Option<String>,
     /// The mark of the instructions that the agent takes.
     began: Option<String>,
-    /// The former chats of the clown whose conversation the session needs.
-    follows: Vec<Chat>,
+    /// The former sessions of the chat whose conversation the session needs.
+    follows: Vec<Former>,
 }
 
 impl Opening {
     /// `params` are the ones of the request that opens the session.
     pub fn new(params: &Value, instructions: Option<&str>) -> Self {
-        // A wrong list counts as none: the session opens without the past.
-        let follows = serde_json::from_value(params["_meta"][FOLLOWS].clone()).unwrap_or_default();
-        Self { source: params["sessionId"].as_str().map(str::to_owned), began: instructions.map(mark), follows }
+        Self {
+            source: params["sessionId"].as_str().map(str::to_owned),
+            began: instructions.map(mark),
+            follows: follows_in(params),
+        }
     }
 }
 
@@ -88,6 +94,10 @@ impl Clowns {
 
     /// The agent has this session with these instructions now.
     pub fn opened(&self, agent: &str, session: &str, Opening { source, began, follows }: &Opening) -> Result<()> {
+        let source = source.as_deref().filter(|source| *source != session);
+        if source.is_none() && began.is_none() && follows.is_empty() {
+            return Ok(());
+        }
         self.work.change(&CLOWNS, |change| {
             if let Some(source) = source {
                 change.execute(
@@ -104,10 +114,7 @@ impl Clowns {
                 )?;
             }
             if !follows.is_empty() {
-                change.execute(
-                    "INSERT OR REPLACE INTO clown_follows (agent, session, follows) VALUES (?, ?, ?)",
-                    params![agent, session, serde_json::to_string(follows)?],
-                )?;
+                owe(change, agent, session, follows)?;
             }
             if began.is_some() {
                 change.execute(

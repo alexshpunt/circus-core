@@ -29,7 +29,7 @@ use tokio::net::TcpListener;
 use common::{
     Run, ask, empty_history, exchange, fake_agent,
     hosts::{CORE, Folder, Hosts, until},
-    records,
+    records, update,
 };
 
 const PICTURE: &str = "data:image/svg+xml;base64,PHN2Zy8+";
@@ -355,6 +355,65 @@ fn store_message(store: &Store, agent: &str, session: &str, text: &str) {
     let update = json!({ "sessionUpdate": "user_message", "messageId": "u", "content": content });
     let item = Item::new("messageId/u".to_owned(), &update, None);
     store.save(Conversation { agent, session }, &[item]).unwrap();
+}
+
+#[tokio::test]
+async fn an_ordinary_chat_goes_on_with_another_agent_and_comes_back_to_the_first() {
+    let circus = Circus::without_agents("chat-agents").await;
+    let agents = [fake_agent(Protocol::AcpV2, "fake-codex.mjs"), fake_agent(Protocol::PiRpc, "fake-pi.mjs")];
+    for (number, agent) in agents.into_iter().enumerate() {
+        let is_pi = agent.protocol == Protocol::PiRpc;
+        let store = empty_history();
+        let agent = agent.with_clowns(circus.clowns.clone());
+        let run = Run::start_with_history(&format!("chat-agents-{number}"), agent, store.clone()).await;
+        // The run before this one can leave its prompts.
+        let _ = fs::remove_file(run.folder.join("prompts"));
+        // What the agent got as messages.
+        let prompts = || -> Vec<String> {
+            if is_pi {
+                let commands = run.records().into_iter().filter(|record| record["native"]["type"] == "prompt");
+                let messages = commands.filter_map(|record| record["native"]["message"].as_str().map(str::to_owned));
+                return messages.filter(|message| !message.starts_with("/circus-")).collect();
+            }
+            fs::read_to_string(run.folder.join("prompts")).unwrap_or_default().lines().map(str::to_owned).collect()
+        };
+        fs::write(run.folder.join("go-on"), "").unwrap();
+        fs::write(run.folder.join("large-context"), "").unwrap();
+        let ended = || run.records().iter().filter(|record| update(record)["stopReason"].is_string()).count();
+        let say = async |id: u64, session: &Value, count: usize| {
+            let prompt = json!([{ "type": "text", "text": if is_pi { "say<<Yes.>>" } else { "alone" } }]);
+            let before = ended();
+            run.request(id, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
+            // A message during the turn would go into it.
+            until("the end of the turn", || prompts().len() == count && ended() > before).await;
+            prompts().pop().unwrap()
+        };
+
+        let former = |agent: &str, session: &Value, second: u32| {
+            let until = format!("2027-01-01T10:00:{second:02}Z");
+            json!({ "agent": agent, "session": session, "until": until })
+        };
+        store_message(&store, "other", "first", "The word is plum.");
+        let first = former("other", &json!("first"), 10);
+        let meta = json!({ FOLLOWS: [first] });
+        let opening = json!({ "cwd": run.folder, "mcpServers": [], "_meta": meta });
+        let session = run.request(1, "session/new", opening).await["sessionId"].clone();
+        let told = say(2, &session, 1).await;
+        assert!(told.contains("The word is plum."), "{told}");
+
+        // Another agent had the chat in between, and the session is still open here.
+        store_message(&store, "other", "second", "Now it is pear.");
+        let follows = [first, former("fake", &session, 20), former("other", &json!("second"), 30)];
+        let resume = json!({
+            "sessionId": session, "cwd": run.folder, "mcpServers": [], "_meta": { FOLLOWS: follows },
+        });
+        run.request(3, "session/resume", resume).await;
+        let told = say(4, &session, 2).await;
+        assert!(told.contains("Now it is pear.") && !told.contains("plum"), "{told}");
+        let told = say(5, &session, 3).await;
+        assert!(!told.contains("pear"), "{told}");
+        run.agent.stop().await;
+    }
 }
 
 #[tokio::test]

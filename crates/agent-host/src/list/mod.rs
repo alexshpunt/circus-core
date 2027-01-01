@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 pub use self::{
-    access::{Access, CLOWNS, Caller, Chat, ClownChat, Home, LEFT_OUT, Reads, View, private_clown},
+    access::{Access, CLOWNS, Caller, Chat, ClownChat, Former, Home, LEFT_OUT, Reads, View, private_clown},
     folder::Folder,
     merge::{Copy, Import},
     standing::{Known, Standing},

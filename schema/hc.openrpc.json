@@ -5698,6 +5698,65 @@
       }
     },
     {
+      "description": "Another agent goes on with the work of this one: the one in `to` gets its children with their news, and its owner if it has none. Children on other machines stay. Returns `to`.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "not_found"
+          },
+          "message": "not_found"
+        },
+        {
+          "code": -32602,
+          "data": {
+            "kind": "invalid_params"
+          },
+          "message": "invalid_params"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        }
+      ],
+      "name": "terminal.hand_over",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "terminal",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "description": "The terminal of the agent that goes on.",
+          "name": "to",
+          "required": true,
+          "schema": {
+            "description": "The terminal of the agent that goes on.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/Terminal"
+        }
+      }
+    },
+    {
       "description": "For the program of a followed child: its last answer and what it waits for, sent before the status that ends the turn, and whether a person talks with it. Changes nothing for other terminals.",
       "errors": [
         {

@@ -81,6 +81,14 @@ async fn the_windows_hear_who_a_helper_works_for_and_who_talks_with_it() {
     shown(8, Some(&owner), true).await;
     hosts.tell(&json!({ "method": "missed", "params": { "terminals": [known(&helper, &Value::Null, Value::Null)] } }));
     shown(9, None, false).await;
+
+    // Another agent goes on with the chat of the owner.
+    follow(&owner["terminal"], false);
+    shown(10, Some(&owner), false).await;
+    let params = json!({ "sessionId": owner["session"], "_meta": { "app.circus/goesOnIn": other["session"] } });
+    let close = json!({ "jsonrpc": "2.0", "id": 1, "method": "session/close", "params": params });
+    ask(address, "POST", "/agents/fake/messages", &close.to_string()).await;
+    shown(11, Some(&other), false).await;
     ask(address, "POST", "/agents/fake/stop", "").await;
 }
 

@@ -62,6 +62,23 @@ impl Keepers {
         self.files(session).transcript().metadata().is_ok_and(|file| file.len() > 0)
     }
 
+    /// The agent of `next` goes on with the work of the one of `session`: it gets the helpers and the programs in the
+    /// background, and the owner.
+    pub async fn hand_over(&self, session: &str, next: &str) -> Result<()> {
+        let (Some(terminal), Some(to)) = (self.address_of(session), self.address_of(next)) else {
+            return Ok(());
+        };
+        let (files, new) = (self.files(session), self.files(next));
+        // Otherwise the host takes the next agent for a chat that its owner did not start.
+        if !files.is_claimed()
+            && new.owner().is_none()
+            && let Some(owner) = files.owner().filter(|owner| !owner.is_empty())
+        {
+            new.write_owner(&owner).context("write the owner of the helper")?;
+        }
+        self.core.hand_over(&terminal, &to).await.context("give the helpers to the next agent")
+    }
+
     /// Ends the terminal of the chat for its owner. The core also ends one that sleeps.
     pub async fn end_for(&self, owner: &str, member: &Member) -> Result<()> {
         // Another command can have ended it meanwhile.

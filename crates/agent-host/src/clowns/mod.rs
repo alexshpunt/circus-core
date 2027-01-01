@@ -22,7 +22,7 @@ pub use told::Opening;
 use told::Told;
 
 use crate::{
-    list::{self, Chat, ClownChat},
+    list::{self, Chat, ClownChat, Former},
     server::from_home,
     waiting::waiting,
     work::{New, Topic, Work},
@@ -125,7 +125,7 @@ pub struct About {
     pub project: Option<String>,
     /// The chats that the clown had with its former agents, the oldest first. It reads them as its present one.
     #[serde(default)]
-    pub former: Vec<Chat>,
+    pub former: Vec<Former>,
     /// It came out of a private project: while it is bound to none, its chat and the chats under it stay closed to other
     /// agents.
     #[serde(default)]

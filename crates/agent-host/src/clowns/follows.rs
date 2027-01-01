@@ -1,8 +1,8 @@
-//! A clown can change its agent. The new one goes on in a session of its own, and the first message there brings it the
-//! conversation so far.
+//! A chat can change its agent, that of a clown too. A new agent goes on in a session of its own, and an agent that was
+//! there before in its former one. The first message there brings it what it does not know of the conversation.
 
 use anyhow::Result;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 use super::{CLOWNS, Clowns};
@@ -10,17 +10,19 @@ use crate::{
     asides::{self, prompt_of},
     context::CHARACTERS_PER_TOKEN,
     history::Store,
-    list::Chat,
+    list::{Chat, Former},
 };
 
-/// An interface names with it the former chats of the clown, the oldest first, when it opens a session for a new agent.
+/// An interface names with it the former sessions of the chat, the oldest first, when it opens or resumes a session for
+/// another agent. Each is a [Former]. A session that goes on is in the list itself, and it gets what came after it.
 pub const FOLLOWS: &str = "app.circus/follows";
-/// The size of a context if nobody knows it. The smallest of the models that the agents of clowns have by default is
-/// larger.
+/// The size of a context if nobody knows it. The smallest of the models that the agents have by default is larger.
 pub const UNKNOWN_SIZE: u64 = 128_000;
+/// Codex refuses a message with more than 2^20 characters, and the user wrote a part of it.
+const MAX_CHARS: usize = 900_000;
 
-/// `clown_follows` has the sessions that still need the conversation. `context_sizes` has the last size that an agent
-/// told for each model.
+/// `clown_follows` has the sessions that still need the conversation, of all chats. `context_sizes` has the last size
+/// that an agent told for each model.
 pub(super) const TABLE: &str = "CREATE TABLE clown_follows (
         agent TEXT NOT NULL,
         session TEXT NOT NULL,
@@ -49,10 +51,13 @@ impl Clowns {
         };
         #[expect(clippy::cast_possible_truncation, reason = "no context is that long")]
         let half = (size / 2) as usize * CHARACTERS_PER_TOKEN as usize;
-        let room = half.saturating_sub(asides::HISTORY.block("").chars().count());
-        match store.carried(&follows, room)? {
+        let own = Chat { agent: agent.to_owned(), session: session.clone() };
+        let known = follows.iter().rposition(|former| former.chat == own).map_or(0, |last| last + 1);
+        let aside = if known > 0 { asides::MEANTIME } else { asides::HISTORY };
+        let room = half.min(MAX_CHARS).saturating_sub(aside.block("").chars().count());
+        match store.carried(&follows, known, room)? {
             Some(text) => {
-                asides::HISTORY.add(message, &text);
+                aside.add(message, &text);
                 self.told.send_history((agent.to_owned(), message["id"].to_string()), session);
                 Ok(())
             }
@@ -60,7 +65,16 @@ impl Clowns {
         }
     }
 
-    pub(super) fn follows(&self, agent: &str, session: &str) -> Result<Option<Vec<Chat>>> {
+    /// The agent goes on with a session that it had in the chat before. `params` are the ones of the request.
+    pub fn resumes(&self, agent: &str, session: &str, params: &Value) -> Result<()> {
+        let follows = follows_in(params);
+        if follows.is_empty() {
+            return Ok(());
+        }
+        self.work.change(&CLOWNS, |change| owe(change, agent, session, &follows))
+    }
+
+    pub(super) fn follows(&self, agent: &str, session: &str) -> Result<Option<Vec<Former>>> {
         let text: Option<String> = self.work.read(|database| {
             let find = "SELECT follows FROM clown_follows WHERE agent = ? AND session = ?";
             Ok(database.query_row(find, [agent, session], |row| row.get(0)).optional()?)
@@ -97,6 +111,19 @@ impl Clowns {
             Ok(())
         })
     }
+}
+
+/// A wrong list counts as none: the session opens without the past.
+pub(super) fn follows_in(params: &Value) -> Vec<Former> {
+    serde_json::from_value(params["_meta"][FOLLOWS].clone()).unwrap_or_default()
+}
+
+pub(super) fn owe(database: &Connection, agent: &str, session: &str, follows: &[Former]) -> Result<()> {
+    database.execute(
+        "INSERT OR REPLACE INTO clown_follows (agent, session, follows) VALUES (?, ?, ?)",
+        params![agent, session, serde_json::to_string(follows)?],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

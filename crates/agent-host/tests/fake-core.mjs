@@ -180,6 +180,16 @@ const commands = {
       console.log(JSON.stringify({ id, result: {} }));
       return;
     }
+    if (method === "terminal.hand_over") {
+      const last = new Map();
+      for (const line of linesOf(eventsOf(dirname(params.terminal)))) {
+        const { terminal, type, data } = JSON.parse(line).params;
+        if (type === "follow") last.set(terminal, data);
+      }
+      for (const [terminal, data] of last) {
+        if (data.parent === params.terminal) tell(terminal, "follow", { ...data, parent: params.to });
+      }
+    }
     if (params.with_user === false) {
       const events = eventsOf(dirname(params.terminal));
       const { data } = linesOf(events)

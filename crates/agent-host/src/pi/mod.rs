@@ -218,6 +218,7 @@ impl Shared {
             "session/list" => done(json!({ "sessions": self.list(params).await? })),
             "session/close" => {
                 let id = params["sessionId"].as_str().unwrap_or_default();
+                self.agent.hand_over(params).await?;
                 let open = self.sessions().remove(id);
                 // A session without a process is closed already.
                 if let Some(session) = open {
@@ -314,6 +315,7 @@ impl Shared {
         let id = params["sessionId"].as_str().unwrap_or_default();
         let session = {
             let _opening = self.opening.lock(id).await;
+            self.agent.resumes_after_others(id, params).await?;
             let open = self.session(params).ok();
             match open {
                 Some(session) => session,
@@ -430,11 +432,12 @@ impl Shared {
         program.toolset.has_record_hook = self.agent.hooks.is_some();
         let started = open_pi(self.agent.keepers.as_ref(), &program, &id, self.log.clone()).await?;
         let clown = self.agent.outfit_of_clown(Some(&id), params).await.map(|outfit| outfit.instructions);
-        if let Some((clowns, text)) = self.agent.clowns.clone().zip(clown.as_deref()) {
+        if let Some(clowns) = self.agent.clowns.clone() {
             // Pi takes new instructions each time.
-            let (opening, agent, session) = (Opening::new(params, Some(text)), self.agent.id.clone(), id.clone());
+            let opening = Opening::new(params, clown.as_deref());
+            let (agent, session) = (self.agent.id.clone(), id.clone());
             if let Err(error) = waiting(move || clowns.opened(&agent, &session, &opening)).await {
-                self.log.note(format!("A clown gets its instructions again: {error:#}"));
+                self.log.note(format!("The instructions and the past of {id} are not stored: {error:#}"));
             }
         }
         let keepers = self.agent.keepers.clone();
