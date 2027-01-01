@@ -3,11 +3,15 @@
 import argparse
 import json
 import os
+from pathlib import Path
 import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
+
+RENAME = Path(__file__).resolve().with_name("fork-rename.py")
 
 
 def git(*args, check=True):
@@ -46,7 +50,19 @@ def resolve_conflicts(command):
     markers = marker_check.stdout.strip()
     if left or markers:
         raise RuntimeError("The conflict resolver left conflicts unresolved:\n" + (markers or "\n".join(left)))
-    git("commit", "--no-edit")
+
+
+def merge(upstream):
+    """Start the merge, with the command of both sides under our name for it."""
+    with tempfile.TemporaryDirectory() as folder:
+        attributes = Path(folder) / "attributes"
+        attributes.write_text("* merge=fork-rename\n")
+        driver = f"{shlex.quote(sys.executable)} {shlex.quote(str(RENAME))} --merge %O %A %B %L %P"
+        merged = git("-c", f"core.attributesFile={attributes}", "-c", f"merge.fork-rename.driver={driver}",
+                     "merge", "--no-ff", "--no-commit", upstream, check=False)
+    # Git calls the driver only for a file that both sides changed.
+    subprocess.run([sys.executable, str(RENAME)], check=True)
+    return merged
 
 
 def prepare(args):
@@ -57,11 +73,13 @@ def prepare(args):
     if ancestor(upstream, "HEAD"):
         return {"changed": False}
     git("switch", "-c", args.branch)
-    merged = git("merge", "--no-edit", upstream, check=False)
+    merged = merge(upstream)
     if merged.returncode:
         if not args.resolver:
             raise RuntimeError(merged.stderr.strip() or merged.stdout.strip())
         resolve_conflicts(args.resolver)
+    git("add", "--update")
+    git("commit", "--no-edit")
     sha = git("rev-parse", "HEAD").stdout.strip()
     return {"changed": True, "branch": args.branch, "sha": sha, "base_sha": base_sha}
 

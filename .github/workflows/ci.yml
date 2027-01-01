@@ -64,6 +64,8 @@ jobs:
           save-if: ${{ env.SAVE_CACHES }}
       - name: Test fork automation
         run: |
+          python3 scripts/test_fork_rename.py
+          python3 scripts/fork-rename.py --check
           python3 scripts/test_fork_sync.py
           python3 scripts/test_fork_release.py
       - run: cargo fmt --all -- --check
