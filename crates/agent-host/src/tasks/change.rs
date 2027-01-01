@@ -78,8 +78,6 @@ pub struct EditedAll {
 #[serde(tag = "as", rename_all = "snake_case")]
 pub enum End {
     Done {
-        /// The task that the agent thinks it has. It can only be its own.
-        number: Option<String>,
         /// Replaces the one of the task.
         verification: Option<String>,
     },
@@ -170,10 +168,7 @@ impl Tasks {
         self.work.change(&TASKS, |change| {
             let (id, number) = own_task(change, reader)?;
             let (status, what) = match end {
-                End::Done { number: named, verification } => {
-                    if let Some(named) = named.as_ref().filter(|named| !named.trim().eq_ignore_ascii_case(&number)) {
-                        return Err(Refused::wrong(format!("You work on {number} and not on {named}")));
-                    }
+                End::Done { verification } => {
                     if let Some(text) = verification {
                         change.execute("UPDATE tasks SET verification = ? WHERE id = ?", [text.trim(), &id])?;
                         renew_texts(change, &id)?;

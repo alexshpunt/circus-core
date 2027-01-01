@@ -346,7 +346,7 @@ it goes to a pipe, and `--json` asks for it. `circus` alone lets a person choose
 | `circus tasks ls`, `circus tasks search <words>`, `circus tasks show [number]` | Finds and reads tasks |
 | `circus tasks new <title>`, `circus tasks edit <numbers...>`, `circus tasks note <number> <text>` | Makes and changes tasks |
 | `circus tasks milestone ls`, `circus tasks milestone show <name>`, `circus tasks milestone new <name>`, `circus tasks milestone edit <name>`, `circus tasks milestone rm <name>` | Finds, makes and changes the milestones of a project |
-| `circus tasks leave`, `circus tasks cancel <reason>`, `circus tasks done <number>` | Lets your task go, ends it without a result, or finishes it. Take one with `circus work --task <number>` |
+| `circus tasks leave`, `circus tasks cancel <reason>` | Lets your task go, or ends it without a result. Take one with `circus work --task <number>`, and finish it with `circus work done` |
 | `circus tasks import <project>`, `circus tasks restore <file>`, `circus tasks copy [on\|off\|now]` | Brings the tasks of a Linear project, or their texts from an earlier tool, or gives Linear a copy of yours |
 | `circus todo`, `circus todo add <texts>`, `circus todo start <step>`, `circus todo done <steps>`, `circus todo edit <step> <text>`, `circus todo rm <steps>`, `circus todo clear` | Shows and changes the steps of your work |
 | `circus browser <args>` | Uses web pages in a browser of your own. `circus browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
