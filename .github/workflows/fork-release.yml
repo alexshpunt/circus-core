@@ -127,7 +127,7 @@ jobs:
           expected=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/herdr-core/Cargo.toml)
           actual=$("$bin" --version)
           printf '%s\n' "$actual"
-          [[ -n "$expected" && "$actual" == "circus $expected" ]]
+          [[ -n "$expected" && "${actual#* }" == "$expected" ]]
           mkdir -p dist
           sh scripts/package "$bin" 'dist/herdr-core-${{ matrix.name }}.tar.gz'
       - name: Checksum

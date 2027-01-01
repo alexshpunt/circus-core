@@ -14,11 +14,23 @@ pub(super) fn update_installed(exe: &std::ffi::OsStr, from: &std::ffi::OsStr) ->
     Ok(0)
 }
 
-/// What a binary says it is (`circus 0.2.0`), if it is a working circus.
+/// The cores before the name `circus` install only a program that calls itself so.
+const OLD_ANSWER: &str = "hc "; // fork-rename: keep
+
+/// The answer to `--version`. An update asks the file `herdr-core`, and people ask `circus`.
+pub(super) fn version_line(program: Option<&std::ffi::OsStr>) -> String {
+    let is_circus = program
+        .and_then(|program| std::path::Path::new(program).file_stem())
+        .is_some_and(|name| name.eq_ignore_ascii_case("circus"));
+    format!("{}{}", if is_circus { "circus " } else { OLD_ANSWER }, env!("CARGO_PKG_VERSION"))
+}
+
+/// What a binary says it is (`circus 0.2.0`), if it is a working core of any age.
 pub(super) fn version_of(path: &std::path::Path) -> Option<String> {
     let out = std::process::Command::new(path).arg("--version").stdin(std::process::Stdio::null()).output().ok()?;
-    let v = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    (out.status.success() && v.starts_with("circus ")).then_some(v)
+    let answer = String::from_utf8_lossy(&out.stdout);
+    let version = answer.trim().strip_prefix(OLD_ANSWER).or_else(|| answer.trim().strip_prefix("circus "))?;
+    out.status.success().then(|| format!("circus {version}"))
 }
 
 /// A numeric release or one exact fork build.

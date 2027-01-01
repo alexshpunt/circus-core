@@ -65,7 +65,7 @@ try {
     & $tar -xf "$tmp\circus.zip" -C "$tmp\circus"
     $new = "$tmp\circus\herdr-core.exe"
     if ($LASTEXITCODE -or -not (Test-Path "$tmp\circus\conpty\conpty.dll")) { Fail "the download holds no complete circus" }
-    $version = (& $new --version) -replace "^circus ", ""
+    $version = (& $new --version) -replace "^\w+ ", ""
     if ($LASTEXITCODE) { Fail "the downloaded circus does not run on this machine" }
 
     New-Item -ItemType Directory -Force $dir | Out-Null

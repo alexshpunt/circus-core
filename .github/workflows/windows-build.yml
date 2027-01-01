@@ -53,7 +53,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $bin = "target/$env:TARGET/release/herdr-core.exe"
           $versionLine = & $bin --version
-          if ($LASTEXITCODE -or $versionLine -notmatch '^circus (\d+\.\d+\.\d+-fork\.\d+\.1)$') { throw 'core has an invalid build version' }
+          if ($LASTEXITCODE -or $versionLine -notmatch '^\w+ (\d+\.\d+\.\d+-fork\.\d+\.1)$') { throw 'core has an invalid build version' }
           $version = $Matches[1]
           $api = Get-Content -Raw crates/herdr-core/src/api.rs
           if ($api -notmatch '(?m)^pub const GENERATION: u32 = (\d+);\r?$') { throw 'missing protocol generation' }
@@ -129,7 +129,7 @@ jobs:
           python3 -c '
           import hashlib, json, os, pathlib, re
           line = os.environ["CORE_VERSION_LINE"]
-          match = re.fullmatch(r"circus (\d+\.\d+\.\d+-fork\.\d+\.1)", line)
+          match = re.fullmatch(r"\w+ (\d+\.\d+\.\d+-fork\.\d+\.1)", line)
           if not match:
               raise ValueError("core has an invalid build version")
           generation = re.search(r"(?m)^pub const GENERATION: u32 = (\d+);$", pathlib.Path("crates/herdr-core/src/api.rs").read_text())

@@ -91,7 +91,7 @@ if [ "$bundle" = 1 ] && [ -x "$tmp/Herdr Core.app/Contents/MacOS/herdr-core" ]; 
     installed=$("$bin/herdr-core" --version)
     candidate=$("$bundled" --version)
     awk -v old="$installed" -v new="$candidate" 'BEGIN {
-      sub(/^circus /, "", old); sub(/^circus /, "", new)
+      sub(/^[a-z]+ /, "", old); sub(/^[a-z]+ /, "", new)
       split(old, a, /[.-]/); split(new, b, /[.-]/)
       for (i=1; i<=3; i++) { if (a[i]+0 > b[i]+0) exit 1; if (a[i]+0 < b[i]+0) exit 0 }
     }' || fail "$candidate is older than $installed; use circus update --from with --force to downgrade"

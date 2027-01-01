@@ -244,6 +244,10 @@ pub fn main() -> i32 {
             print!("{}", extensions::help());
             return 0;
         }
+        [Some("--version" | "-V")] => {
+            println!("{}", update::version_line(std::env::args_os().next().as_deref()));
+            return 0;
+        }
         [Some("--skill")] => {
             print!("{}", extensions::skill());
             return 0;
