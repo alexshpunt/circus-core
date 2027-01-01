@@ -215,6 +215,9 @@ fn own_core(paths: &Paths, stream: Stream, explicit: bool) -> Result<Stream, Rpc
     ))
 }
 
+/// The file in the state folder that is locked while a core starts.
+pub(crate) const START_LOCK: &str = "start.lock";
+
 /// Serialize client and holder starts so login hooks run once per core.
 pub(crate) fn spawn_core(paths: &Paths, explicit: bool) -> Result<Stream, RpcError> {
     paths.create_dirs().map_err(|e| unavailable(format!("cannot start core: {e}")))?;
@@ -222,7 +225,7 @@ pub(crate) fn spawn_core(paths: &Paths, explicit: bool) -> Result<Stream, RpcErr
         .create(true)
         .truncate(false)
         .write(true)
-        .open(paths.state.join("start.lock"))
+        .open(paths.state.join(START_LOCK))
         .map_err(|e| unavailable(format!("cannot open core start lock: {e}")))?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
@@ -241,6 +244,10 @@ pub(crate) fn spawn_core(paths: &Paths, explicit: bool) -> Result<Stream, RpcErr
             if !starting && platform::capturing_login() {
                 return Err(unavailable("cannot start core from its login environment capture".into()));
             }
+        }
+        // Another command moved the state before this one had the lock, which stops a move.
+        if crate::place::has_moved(&paths.state) {
+            return spawn_core(&Paths::from_env()?, explicit);
         }
         // A closing connection does not mean serve has released its lock yet.
         // Starting its replacement early would make that process exit immediately.
