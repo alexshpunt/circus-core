@@ -1,6 +1,7 @@
 //! The file with the conversations. It belongs to the machine with the project, as the agents do.
 
 use std::{
+    collections::BTreeMap,
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},

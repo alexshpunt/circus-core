@@ -101,6 +101,7 @@ pub struct AgentSpec {
     #[serde(skip)]
     pub recall: Option<Arc<dyn Recall>>,
     /// The extensions that hear of the sessions.
+    #[serde(skip)]
     pub listeners: Option<Arc<dyn Listeners>>,
     /// Bring the records that come later than their message.
     #[serde(skip)]
