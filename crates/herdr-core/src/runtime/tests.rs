@@ -269,7 +269,7 @@ async fn handover_carries_held_replies_and_answers_including_final_holder_output
         id
     };
     let viewer = Arc::new(crate::wire::Conn::default());
-    let (channel, _) = core
+    let channel = core
         .attach(
             &viewer,
             id,
@@ -399,7 +399,7 @@ async fn keys_pressed_during_a_paste_follow_its_submit() {
         id
     };
     let person = Arc::new(crate::wire::Conn::default());
-    let (channel, _) = core
+    let channel = core
         .attach(
             &person,
             id,
@@ -500,7 +500,6 @@ async fn a_wait_leaves_nothing_registered_however_it_ends() {
         timeout: Duration::ZERO,
         after_turn: None,
         resumed: false,
-        extra: Default::default(),
     };
     let new = || crate::terminals::NewTerminal { argv: vec!["sh".into()], ..Default::default() };
     let (done, quiet) = {
