@@ -284,16 +284,15 @@ impl Switches {
     }
 
     pub fn current(&self) -> Vec<Switch> {
-        let off = self.settings.get().extensions_off;
+        let Settings { extensions_off: off, instructions, .. } = self.settings.get();
+        // An extension name cannot contain an underscore. Send the off switch too: Pi can outlive its host.
+        let common = Switch { name: "user_instructions".to_owned(), on: !instructions.trim().is_empty(), instructions };
         let known = self.extensions.known.borrow();
-        known
-            .iter()
-            .map(|extension| {
-                let name = extension.name.to_string();
-                Switch { on: !off.contains(&name), name, instructions: self.instructions_of(extension) }
-            })
-            .chain(self.own.clone())
-            .collect()
+        let extensions = known.iter().map(|extension| {
+            let name = extension.name.to_string();
+            Switch { on: !off.contains(&name), name, instructions: self.instructions_of(extension) }
+        });
+        std::iter::once(common).chain(extensions).chain(self.own.clone()).collect()
     }
 
     pub fn wants_limits(&self) -> bool {
@@ -314,7 +313,7 @@ impl Switches {
         }
     }
 
-    /// The instructions of all extensions that are on. Nothing if they have none.
+    /// The instructions of the user, the active extensions and this session. Nothing if they have none.
     pub fn instructions(&self) -> Option<String> {
         let switches = self.current().into_iter();
         let texts: Vec<_> = switches
