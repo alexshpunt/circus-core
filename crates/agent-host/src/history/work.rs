@@ -43,49 +43,114 @@ impl Work {
     }
 }
 
+/// What decides which work needs a line.
+pub struct Rules<'a> {
+    /// The last block of the conversation is finished too: no message comes after it.
+    pub is_over: bool,
+    /// A block with more calls has parts. They get their lines also while the agent works.
+    pub part_size: NonZeroUsize,
+    pub skipped: &'a HashSet<WorkId>,
+}
+
+/// Where the next look begins. Everything before it has its line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Next {
+    /// The first step of a block.
+    pub block: String,
+    /// The last message of the user before this block.
+    pub request: Option<String>,
+    last_activity: Option<Timestamp>,
+    /// The first step of the newest part with a line. While the block goes on, only what follows it is new.
+    pub part: Option<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Look {
+    pub work: Option<Work>,
+    pub next: Option<Next>,
+}
+
 struct Block {
     request: Option<Item>,
+    /// The end of what happened before the block.
+    last_activity: Option<Timestamp>,
     steps: Vec<Item>,
     is_finished: bool,
 }
 
-/// Finds the work that needs a line next: in the newest block first its parts, then the block itself. `is_over`
-/// tells whether the last block of the conversation is finished too: no message comes after it.
-///
-/// A block with more than `part_size` calls has parts. They get their lines also while the agent works.
-pub fn next_without_line(
-    session: &str,
-    items: Vec<Item>,
-    is_over: bool,
-    part_size: NonZeroUsize,
-    skipped: &HashSet<WorkId>,
-) -> Option<Work> {
-    let of_block = |block: Block| {
-        let work = |extent, steps: &[Item]| Work {
-            session: session.to_owned(),
-            extent,
-            request: block.request.clone(),
-            steps: steps.to_vec(),
-        };
-        let parts = parts_without_line(&block, part_size).into_iter().map(|steps| work(Extent::Part, steps));
-        let needs_line = block.is_finished && block.steps[0].line().is_none();
-        let whole = needs_line.then(|| work(Extent::Block, &block.steps));
-        parts.chain(whole).find(|work| !skipped.contains(&work.id()))
-    };
-    blocks(items, is_over).into_iter().rev().find_map(of_block)
+impl Block {
+    /// Finds the steps that need a line next: first the parts, then the block itself.
+    fn without_line(&self, rules: &Rules) -> Option<(Extent, &[Item])> {
+        let parts = parts_without_line(self, rules.part_size).into_iter().map(|steps| (Extent::Part, steps));
+        let needs_line = self.is_finished && self.steps[0].line().is_none();
+        let whole = needs_line.then_some((Extent::Block, &self.steps[..]));
+        parts.chain(whole).find(|(extent, steps)| !rules.skipped.contains(&WorkId(*extent, steps[0].key.clone())))
+    }
+
+    fn work(&self, session: &str, rules: &Rules) -> Option<Work> {
+        let (extent, steps) = self.without_line(rules)?;
+        Some(Work { session: session.to_owned(), extent, request: self.request.clone(), steps: steps.to_vec() })
+    }
+
+    fn newest_told_part(&self) -> Option<String> {
+        let (mut at, mut newest) = (0, None);
+        while at < self.steps.len() {
+            let length = told_part_length(&self.steps[at..]);
+            if length.is_some() {
+                newest = Some(at);
+            }
+            at += length.unwrap_or(1);
+        }
+        newest.map(|at| self.steps[at].key.clone())
+    }
 }
 
-fn blocks(items: Vec<Item>, is_over: bool) -> Vec<Block> {
-    let mut blocks = Vec::new();
-    let mut request = None;
-    let mut steps: Vec<Item> = Vec::new();
-    let mut last_activity: Option<Timestamp> = None;
-    let mut end = |steps: &mut Vec<Item>, request: &Option<Item>, is_finished: bool| {
-        if !steps.is_empty() {
-            blocks.push(Block { request: request.clone(), steps: std::mem::take(steps), is_finished });
-        }
-    };
+/// Finds the work that needs a line next, in the newest block that has some. `items` go to the end of the
+/// conversation. They begin at the block of `from`, whose request is `request`.
+pub fn look(session: &str, items: Vec<Item>, from: Option<&Next>, request: Option<Item>, rules: &Rules) -> Look {
+    let blocks = blocks(items, request, from.and_then(|next| next.last_activity), rules.is_over);
+    let work = blocks.iter().rev().find_map(|block| block.work(session, rules));
+    // More steps can still join the last block, also if it has its line.
+    let oldest = blocks.iter().find(|block| block.without_line(rules).is_some()).or(blocks.last());
+    let next = oldest.map(|block| Next {
+        block: block.steps[0].key.clone(),
+        request: block.request.as_ref().map(|request| request.key.clone()),
+        last_activity: block.last_activity,
+        // With work left, an older block can need a line too.
+        part: if work.is_none() { block.newest_told_part() } else { None },
+    });
+    Look { work, next }
+}
 
+/// Like [`look`], but `items` begin at the part of `from`. Returns nothing if the block ended, because then the block
+/// needs a look from its beginning.
+pub fn look_at_part(
+    session: &str,
+    items: Vec<Item>,
+    from: &Next,
+    request: Option<Item>,
+    rules: &Rules,
+) -> Option<Look> {
+    let blocks = blocks(items, request, None, rules.is_over);
+    let [block] = &blocks[..] else {
+        return None;
+    };
+    if block.is_finished {
+        return None;
+    }
+    let part = block.newest_told_part().or_else(|| from.part.clone());
+    Some(Look { work: block.work(session, rules), next: Some(Next { part, ..from.clone() }) })
+}
+
+fn blocks(
+    items: Vec<Item>,
+    mut request: Option<Item>,
+    mut last_activity: Option<Timestamp>,
+    is_over: bool,
+) -> Vec<Block> {
+    let mut blocks: Vec<Block> = Vec::new();
+    // Whether the next step joins the last block.
+    let mut is_open = false;
     for item in items {
         let role = item.role();
         if role == Role::Detail {
@@ -93,17 +158,26 @@ fn blocks(items: Vec<Item>, is_over: bool) -> Vec<Block> {
         }
         let is_after_pause =
             item.time().zip(last_activity).is_some_and(|(start, last)| start.duration_since(last) >= PAUSE);
-        if role != Role::Step || is_after_pause {
-            end(&mut steps, &request, true);
-        }
+        let before = last_activity;
         last_activity = last_activity.max(item.end());
         match role {
-            Role::Step => steps.push(item),
+            Role::Step => match blocks.last_mut().filter(|_| is_open && !is_after_pause) {
+                Some(block) => block.steps.push(item),
+                None => blocks.push(Block {
+                    request: request.clone(),
+                    last_activity: before,
+                    steps: vec![item],
+                    is_finished: true,
+                }),
+            },
             Role::Request => request = Some(item),
             Role::Reply | Role::Detail => {}
         }
+        is_open = role == Role::Step;
     }
-    end(&mut steps, &request, is_over);
+    if let Some(last) = blocks.last_mut().filter(|_| is_open) {
+        last.is_finished = is_over;
+    }
     blocks
 }
 
@@ -185,7 +259,8 @@ mod tests {
     fn next(items: &[Item], is_over: bool, skipped: &[(Extent, &str)]) -> Option<(Extent, String)> {
         let skipped = skipped.iter().map(|(extent, key)| WorkId(*extent, (*key).to_owned())).collect();
         let part_size = NonZeroUsize::new(2).unwrap();
-        let work = next_without_line("s", items.to_vec(), is_over, part_size, &skipped)?;
+        let rules = Rules { is_over, part_size, skipped: &skipped };
+        let work = look("s", items.to_vec(), None, None, &rules).work?;
         let ids: Vec<_> = work.steps.iter().map(Item::id).collect();
         Some((work.extent, ids.join(" ")))
     }
@@ -308,5 +383,77 @@ mod tests {
         let first = (Extent::Part, "toolCallId/c1");
         assert_eq!(next(&items, true, &[first]), part("c3 c4"));
         assert_eq!(next(&items, true, &[first, (Extent::Part, "toolCallId/c3")]), block("c1 c2 c3 c4"));
+    }
+
+    /// Looks as the host does, and tells from which step it read.
+    fn look_from(items: &[Item], next: &Option<Next>, is_over: bool) -> (String, Look) {
+        let skipped = HashSet::new();
+        let rules = Rules { is_over, part_size: NonZeroUsize::new(2).unwrap(), skipped: &skipped };
+        let since = |key: &str| items.iter().skip_while(|item| item.key != key).cloned().collect::<Vec<_>>();
+        let Some(next) = next else {
+            return ("all".to_owned(), look("s", items.to_vec(), None, None, &rules));
+        };
+        let request = next.request.as_ref().and_then(|key| items.iter().find(|item| item.key == *key).cloned());
+        if let Some(part) = &next.part
+            && let Some(look) = look_at_part("s", since(part), next, request.clone(), &rules)
+        {
+            return (part.clone(), look);
+        }
+        (next.block.clone(), look("s", since(&next.block), Some(next), request, &rules))
+    }
+
+    #[test]
+    fn next_look_finds_the_same_work_as_a_look_at_everything() {
+        let script = [
+            message("user_message", "u1", "10:00:00"),
+            call("c1", "10:00:01"),
+            call("c2", "10:00:02"),
+            call("c3", "10:00:03"),
+            call("c4", "10:00:04"),
+            call("c5", "10:00:05"),
+            message("agent_message", "a1", "10:00:06"),
+            call("d1", "10:00:07"),
+            call("d2", "10:03:00"),
+            message("user_message", "u2", "10:03:01"),
+            message("agent_message", "a2", "10:03:02"),
+            call("e1", "10:03:03"),
+            call("e2", "10:03:04"),
+            call("e3", "10:03:05"),
+        ];
+        let (mut items, mut next) = (Vec::new(), None);
+        for (at, item) in script.iter().enumerate() {
+            items.push(item.clone());
+            let is_over = at + 1 == script.len();
+            loop {
+                let all = look_from(&items, &None, is_over).1.work;
+                let (_, found) = look_from(&items, &next, is_over);
+                assert_eq!(found.work, all, "after {}", item.id());
+                next = found.next.or(next);
+                let Some(work) = all else { break };
+                let step = items.iter_mut().find(|item| item.key == work.key()).unwrap();
+                match work.extent {
+                    Extent::Block => step.set_line("Done"),
+                    Extent::Part => step.set_part_line("Done", work.steps.last().unwrap().id()),
+                };
+            }
+        }
+    }
+
+    #[test]
+    fn next_look_leaves_out_what_has_its_line() {
+        let mut items = vec![message("user_message", "u1", "10:00:00"), call("c1", "10:00:01")];
+        items[1].set_line("Done");
+        items.push(message("agent_message", "a1", "10:00:02"));
+        items.extend((3..=7).map(|n| call(&format!("d{n}"), &format!("10:00:0{n}"))));
+        let (_, found) = look_from(&items, &None, false);
+        assert_eq!(found.next.as_ref().unwrap().block, "toolCallId/d3");
+        assert_eq!(found.next.unwrap().request.as_deref(), Some("messageId/u1"));
+
+        items[3].set_part_line("Done", "d4");
+        items[5].set_part_line("Done", "d6");
+        let next = look_from(&items, &None, false).1.next;
+        assert_eq!(look_from(&items, &next, false).0, "toolCallId/d5");
+        // The line of the whole block needs all of its steps.
+        assert_eq!(look_from(&items, &next, true).0, "toolCallId/d3");
     }
 }

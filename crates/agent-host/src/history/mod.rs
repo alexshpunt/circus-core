@@ -51,7 +51,7 @@ use crate::{
 use item::{key_of, key_of_call};
 use rewind::rewound_to;
 use told::{Replay, Told};
-use work::{Extent, WorkId};
+use work::{Extent, Look, Next, Rules, WorkId};
 
 /// `_meta` of `replay_complete`: where the older part of the conversation ends.
 const HISTORY: &str = "app.circus/history";
@@ -149,6 +149,8 @@ struct Session {
     is_over: bool,
     /// Something changed since the last look for work without a line.
     may_have_work: bool,
+    /// Where the next look for work begins. Without it, the look begins at `start`.
+    next_look: Option<Next>,
 }
 
 impl Session {
@@ -368,7 +370,7 @@ impl Recorder {
         let page = self.store.page(self.of(session), before)?;
         if let Some(known) = self.state().sessions.get_mut(session) {
             known.start.clone_from(&page.before);
-            self.look_for_work(known);
+            self.look_for_all_work(known);
         }
         Ok(page)
     }
@@ -412,7 +414,7 @@ impl Recorder {
     /// `part_size` has parts.
     pub fn next_work(&self, part_size: NonZeroUsize) -> Option<Work> {
         loop {
-            let (id, start, is_over, failed) = {
+            let (id, start, next, is_over, failed) = {
                 let mut state = self.state();
                 let State { sessions, failed_work, .. } = &mut *state;
                 let mut changed = sessions.iter_mut().filter(|(_, session)| session.replay.is_none());
@@ -421,19 +423,44 @@ impl Recorder {
                 session.may_have_work = false;
                 // Under the same lock as `is_over`: else the turn can end between them, and its last steps are missing.
                 self.save_session(id, session);
-                (id.clone(), session.start.clone(), session.is_over, failed_work.clone())
+                (id.clone(), session.start.clone(), session.next_look.clone(), session.is_over, failed_work.clone())
             };
-            let items = self
-                .store
-                .since(self.of(&id), start.as_deref())
-                .unwrap_or_else(|error| self.failed(&error).unwrap_or_default());
-            if let Some(work) = work::next_without_line(&id, items, is_over, part_size, &failed) {
-                if let Some(session) = self.state().sessions.get_mut(&id) {
-                    session.may_have_work = true;
+            let rules = Rules { is_over, part_size, skipped: &failed };
+            let look = self.look(&id, start.as_deref(), next.as_ref(), &rules);
+            if let Some(session) = self.state().sessions.get_mut(&id) {
+                // Else something changed meanwhile, perhaps also where to begin.
+                if !session.may_have_work {
+                    session.next_look = look.next;
                 }
-                return Some(work);
+                session.may_have_work |= look.work.is_some();
+            }
+            if look.work.is_some() {
+                return look.work;
             }
         }
+    }
+
+    /// Reads only what can still need a line: a working agent adds a step every few seconds, and its conversation can
+    /// have many megabytes.
+    fn look(&self, id: &str, start: Option<&str>, next: Option<&Next>, rules: &Rules) -> Look {
+        let of = self.of(id);
+        let since = |key| self.store.since(of, key).unwrap_or_else(|error| self.failed(&error).unwrap_or_default());
+        if let Some(next) = next {
+            let request = next.request.as_deref().and_then(|key| {
+                let request = self.store.find(of, key);
+                request.unwrap_or_else(|error| self.failed(&error))
+            });
+            if let Some(part) = next.part.as_deref().filter(|_| !rules.is_over)
+                && let Some(look) = work::look_at_part(id, since(Some(part)), next, request.clone(), rules)
+            {
+                return look;
+            }
+            let items = since(Some(&next.block));
+            if !items.is_empty() {
+                return work::look(id, items, Some(next), request, rules);
+            }
+        }
+        work::look(id, since(start), None, None, rules)
     }
 
     /// Keeps the line of a block or a part. Returns the message that tells it to the interface.
@@ -465,13 +492,19 @@ impl Recorder {
         state.failed_work.clear();
         // The settings also tell how long a part is.
         for session in state.sessions.values_mut() {
-            session.may_have_work = true;
+            self.look_for_all_work(session);
         }
     }
 
     fn look_for_work(&self, session: &mut Session) {
         session.may_have_work = true;
         self.work_changed.notify_one();
+    }
+
+    /// Other items than the newest ones changed.
+    fn look_for_all_work(&self, session: &mut Session) {
+        session.next_look = None;
+        self.look_for_work(session);
     }
 
     /// Forgets what the agent does not know any more.
@@ -485,6 +518,7 @@ impl Recorder {
         let removed =
             self.store.rewind(self.of(id), cursor).unwrap_or_else(|error| self.failed(&error).unwrap_or_default());
         session.seen.retain(|key| !removed.contains(key));
+        session.next_look = None;
         if session.start.as_ref().is_some_and(|start| removed.contains(start)) {
             session.start = None;
         }
@@ -555,7 +589,7 @@ impl Recorder {
         });
         let Page { updates, before, .. } = page.unwrap_or_else(|error| self.failed(&error).unwrap_or_default());
         session.start.clone_from(&before);
-        self.look_for_work(session);
+        self.look_for_all_work(session);
 
         let complete = json!({
             "sessionUpdate": "replay_complete",
