@@ -9,7 +9,7 @@ mod text;
 use std::{
     collections::HashMap,
     io::{self, Read, Write},
-    thread,
+    mem, thread,
     time::Duration,
 };
 
@@ -66,6 +66,8 @@ pub enum Report {
     },
     /// The last background work of an agent that stopped before ended.
     WorkEnded(Stop),
+    /// Whether work runs in the background in the process of the agent. It would end with the process.
+    OwnWork(bool),
     /// The user wrote to the agent in a window.
     UserWrites,
 }
@@ -95,6 +97,8 @@ pub struct Screen {
     works: bool,
     /// Work in the background starts the next turn.
     has_own_work: bool,
+    /// The last [`Report::OwnWork`].
+    runs_own_work: bool,
     accepted: bool,
     /// A message waits for the host.
     delivers: bool,
@@ -115,6 +119,7 @@ impl Screen {
             title,
             works: false,
             has_own_work: false,
+            runs_own_work: false,
             accepted: false,
             delivers: false,
             questions: HashMap::new(),
@@ -122,6 +127,7 @@ impl Screen {
             reports,
         };
         write(&format!("{PASTE_MODE}{}", screen.input_line()));
+        let _ = screen.reports.send(Report::OwnWork(false));
         screen
     }
 
@@ -191,8 +197,11 @@ impl Screen {
         if update["sessionUpdate"] == "state_update" {
             self.works = update["state"] != "idle";
             let had_own_work = self.has_own_work;
-            self.has_own_work =
-                self.name == STARTS_AGAIN && update["background"].as_array().is_some_and(|work| !work.is_empty());
+            let runs_own_work = update["background"].as_array().is_some_and(|work| !work.is_empty());
+            if mem::replace(&mut self.runs_own_work, runs_own_work) != runs_own_work {
+                let _ = self.reports.send(Report::OwnWork(runs_own_work));
+            }
+            self.has_own_work = self.name == STARTS_AGAIN && runs_own_work;
             let is_idle = matches!(self.reported, Some((Status::Idle, _)));
             if !self.works && is_idle && had_own_work && !self.has_own_work {
                 let _ = self.reports.send(Report::WorkEnded(self.stop()));
@@ -329,10 +338,27 @@ mod tests {
             told.push(match report {
                 Report::State { stop, .. } => stop.map(|stop| stop.has_own_work),
                 Report::WorkEnded(stop) => Some(stop.has_own_work),
+                Report::OwnWork(_) => continue,
                 Report::UserWrites => panic!("nobody wrote"),
             });
         }
         told
+    }
+
+    #[test]
+    fn an_agent_does_not_sleep_while_its_own_work_runs() {
+        let (sender, mut reports) = mpsc::unbounded_channel();
+        let mut screen = Screen::open("codex", None, sender);
+        let build = json!([{ "type": "terminal", "terminalId": "t1" }]);
+        for background in [json!([]), build.clone(), build, json!([])] {
+            screen.show(Sign::Update(
+                json!({ "sessionUpdate": "state_update", "state": "idle", "background": background }),
+            ));
+        }
+        let told = std::iter::from_fn(|| reports.try_recv().ok());
+        let told: Vec<_> =
+            told.filter_map(|report| if let Report::OwnWork(runs) = report { Some(runs) } else { None }).collect();
+        assert_eq!(told, [false, true, false]);
     }
 
     #[test]

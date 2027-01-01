@@ -1,6 +1,6 @@
 //! The commands of Circus Core that the host and the keepers need.
 
-use std::{path::Path, process::Stdio};
+use std::{path::Path, process::Stdio, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -13,6 +13,10 @@ use crate::{platform, terminal::Stop};
 
 const LABEL: &str = "circus";
 const OUTPUT_LINES: &str = "1000";
+/// An agent without work sleeps after this time.
+const REST: Duration = Duration::from_mins(10);
+/// The core takes no time for never.
+const NEVER: Duration = Duration::ZERO;
 
 /// The command line of Circus Core.
 #[derive(Clone, Debug)]
@@ -49,8 +53,8 @@ impl Core {
         run.arg("--keep");
         let started: Value = serde_json::from_slice(&answer(run).await?).context("read the new terminal")?;
         let address = started["address"].as_str().context("the new terminal has no address")?;
-        // An agent that the user starts in it must not go to sleep either.
-        self.sleep_only_on_command(address).await
+        // An agent that the user starts in it does not tell its background work.
+        self.sleep_after(address, NEVER).await
     }
 
     /// Runs the recovery command of a terminal that sleeps. One that is awake stays as it is.
@@ -121,10 +125,15 @@ impl Core {
         Ok(())
     }
 
-    /// By default, the core puts an idle agent to sleep. In Circus only the user does this, because an agent
-    /// without a turn can still wait for its background work.
-    pub async fn sleep_only_on_command(&self, terminal: &str) -> Result<()> {
-        self.ask("terminal.sleep_options", &json!({ "terminal": terminal, "sleep_after": 0 })).await
+    /// Lets the core put the agent in this terminal to sleep when it rests. The core waits for the children of the
+    /// terminal, but it does not see the work that the agent runs in its own process.
+    pub async fn set_own_work(&self, terminal: &str, has_work: bool) -> Result<()> {
+        self.sleep_after(terminal, if has_work { NEVER } else { REST }).await
+    }
+
+    async fn sleep_after(&self, terminal: &str, rest: Duration) -> Result<()> {
+        let options = json!({ "terminal": terminal, "sleep_after": rest.as_secs() });
+        self.ask("terminal.sleep_options", &options).await
     }
 
     /// Tells the agent that follows the one in this terminal about its stop.

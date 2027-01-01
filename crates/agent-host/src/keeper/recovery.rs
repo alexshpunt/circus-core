@@ -24,11 +24,7 @@ impl Recovery {
         let last = self.last.take();
         self.last = Some(tokio::spawn(async move {
             wait_for(last).await;
-            let prepared = async {
-                core.recover_with(&terminal, &command).await?;
-                core.sleep_only_on_command(&terminal).await
-            };
-            if let Err(error) = prepared.await {
+            if let Err(error) = core.recover_with(&terminal, &command).await {
                 terminal::note(&format!("The terminal cannot sleep: {error:#}"));
             }
         }));
