@@ -108,7 +108,7 @@ fn label_bursts_persist_without_replacing_the_registry_or_emitting_no_ops() {
     let s = Session::new();
     let t = run(&s, &["--label", "team=red", "true"]);
     wait_until("finished", || get(&s, &t)["state"] == "finished");
-    let registry = s.root.join("state/herdr-core/test/terminals.json");
+    let registry = s.root.join("state/circus-core/test/terminals.json");
     // Barrier for the finish's save, before recording the inode.
     s.json(&["label", &t, "team=red"]);
     let mut events = s.connect();

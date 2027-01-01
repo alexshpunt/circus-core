@@ -9,7 +9,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 #[test]
 fn the_registry_is_private_even_with_a_leftover_temp_file() {
     let s = Session::new();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     run(&s, &["sleep", "600"]);
     let registry = state.join("terminals.json");
     assert_eq!(fs::metadata(&registry).unwrap().permissions().mode() & 0o777, 0o600);
@@ -23,7 +23,7 @@ fn the_registry_is_private_even_with_a_leftover_temp_file() {
 #[test]
 fn a_linked_registry_temp_file_is_replaced_without_changing_its_target() {
     let s = Session::new();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     let tmp = state.join("terminals.tmp");
     let other = s.root.join("other");
     run(&s, &["sleep", "600"]);
@@ -65,7 +65,7 @@ fn terminal_reports_persist_without_rewriting_the_checkpoint() {
     for keep_holder in [true, false] {
         let mut s = Session::new();
         s.env.push(("HC_HOLDER_GRACE_MS".into(), "60000".into()));
-        let state = s.root.join("state/herdr-core/test");
+        let state = s.root.join("state/circus-core/test");
         let body = script(
             &s,
             "w start; r state=working; w progress; r state=working:progress=50; w finish; r state=done; sleep 600",
@@ -124,7 +124,7 @@ fn notifying_and_acknowledging_a_parent_keep_the_same_checkpoint() {
     let child_program = script(&s, "w block; r state=working; r state=blocked; sleep 600");
     let child = run(&s, &["--parent", &parent, "sh", "-c", &child_program]);
     let id = child.strip_prefix('t').unwrap();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     let registry = state.join("terminals.json");
     let snapshot = fs::read(&registry).unwrap();
     let overlay = state.join("facts").join(format!("{id}.json"));
@@ -158,7 +158,7 @@ fn clean_stop_folds_terminal_facts_for_a_previous_core() {
     let body = script(&s, "w start; r state=working; r state=done; sleep 600");
     let t = run(&s, &["sh", "-c", &body]);
     let id = t.strip_prefix('t').unwrap();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     let registry = state.join("terminals.json");
     let overlay = state.join("facts").join(format!("{id}.json"));
     touch(&s, "start");
@@ -194,7 +194,7 @@ fn clean_stop_folds_terminal_facts_for_a_previous_core() {
 #[test]
 fn failed_registry_and_stderr_writes_do_not_stop_persistence() {
     let s = Session::new();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     fs::create_dir_all(&state).unwrap();
     symlink("/dev/full", state.join("core.log")).unwrap();
     let before = run(&s, &["sleep", "600"]);
@@ -221,7 +221,7 @@ fn failed_registry_and_stderr_writes_do_not_stop_persistence() {
 #[test]
 fn failed_environment_and_stderr_writes_do_not_block_restart() {
     let s = Session::new();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     fs::create_dir_all(&state).unwrap();
     symlink("/dev/full", state.join("core.log")).unwrap();
     let t = run(&s, &["sleep", "600"]);
@@ -236,7 +236,7 @@ fn failed_environment_and_stderr_writes_do_not_block_restart() {
 fn server_stop_replies_when_its_registry_flush_times_out() {
     let mut s = Session::new();
     s.env.push(("HC_REGISTRY_WAIT_MS".into(), "2000".into()));
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     fs::create_dir_all(&state).unwrap();
     symlink("/dev/full", state.join("core.log")).unwrap();
     s.json(&["server", "status"]);

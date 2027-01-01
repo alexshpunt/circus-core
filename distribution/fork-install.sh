@@ -3,9 +3,10 @@
 #
 #   curl -fsSL https://github.com/alexshpunt/circus-core/releases/latest/download/fork-install.sh | sh
 #
-# It goes into ~/.local/bin/herdr-core, with `circus` beside it only if no `circus`
+# It goes into ~/.local/bin/circus-core, with `circus` beside it only if no `circus`
 # exists. A core that is already there is updated with `update --from`, so
-# running terminals keep running. HC_INSTALL_DIR sets another folder.
+# running terminals keep running. A core from before this name keeps the file
+# herdr-core until it runs no terminal. An original Herdr Core stays as it is. HC_INSTALL_DIR sets another folder.
 # HC_FORK_RELEASE_BASE names another release or a mirror (tests).
 set -eu
 
@@ -24,7 +25,7 @@ case "$(uname -s)-$(uname -m)" in
 esac
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp" "$bin/herdr-core.staged"' EXIT
+trap 'rm -rf "$tmp" "$bin/circus-core.staged"' EXIT
 
 curl -fsSL "$base/manifest.json" -o "$tmp/manifest.json" || fail "cannot reach $base/manifest.json"
 # Read without jq: the manifest is flat enough for sed once spaces are gone.
@@ -41,19 +42,27 @@ tar -xzf "$tmp/circus.tar.gz" -C "$tmp"
 
 # Staged beside its final place: the folder for temporary files can forbid programs.
 mkdir -p "$bin"
-staged=$bin/herdr-core.staged
+staged=$bin/circus-core.staged
 cp "$tmp/herdr-core" "$staged" && chmod 755 "$staged" || fail "cannot write to $bin"
 "$staged" --version >/dev/null 2>&1 || fail "the downloaded circus does not run here (it needs glibc 2.35 or later)"
 
-if [ -x "$bin/herdr-core" ]; then
-  "$bin/herdr-core" update --from "$staged" >/dev/null || fail "updating $bin/herdr-core failed (see above)"
+# Herdr Core and the former Circus Core have the same file. Only Circus Core answers the question or has a version of the fork.
+is_ours() {
+  [ -x "$1" ] && { "$1" __is-circus-core >/dev/null 2>&1 || "$1" --version 2>/dev/null | grep -q -e '-fork\.'; }
+}
+name=circus-core
+if [ ! -e "$bin/$name" ] && is_ours "$bin/herdr-core"; then name=herdr-core; fi
+if [ -x "$bin/$name" ]; then
+  "$bin/$name" update --from "$staged" >/dev/null || fail "updating $bin/$name failed (see above)"
   say "circus updated to $version."
 else
-  mv -f "$staged" "$bin/herdr-core"
-  say "circus $version installed into $bin/herdr-core."
+  mv -f "$staged" "$bin/$name"
+  say "circus $version installed into $bin/$name."
 fi
 if ! command -v circus >/dev/null 2>&1 && [ ! -e "$bin/circus" ]; then
-  ln -s herdr-core "$bin/circus"
+  # The update can have moved the core to its new file.
+  [ -e "$bin/$name" ] || name=circus-core
+  ln -s "$name" "$bin/circus"
 fi
 
 case ":$PATH:" in

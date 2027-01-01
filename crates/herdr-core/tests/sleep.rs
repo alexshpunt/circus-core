@@ -331,7 +331,7 @@ fn older_records_without_activity_get_a_full_idle_period_after_upgrade() {
     let pid = s.json(&["server", "status"])["pid"].as_i64().unwrap();
     assert_eq!(unsafe { libc::kill(pid as i32, libc::SIGKILL) }, 0);
     wait_until("core stopped", || !pid_alive(pid));
-    let registry = s.root.join("state/herdr-core/test/terminals.json");
+    let registry = s.root.join("state/circus-core/test/terminals.json");
     let mut state: serde_json::Value = serde_json::from_slice(&std::fs::read(&registry).unwrap()).unwrap();
     for record in state["terminals"].as_object_mut().unwrap().values_mut() {
         record.as_object_mut().unwrap().remove("activity_ms");

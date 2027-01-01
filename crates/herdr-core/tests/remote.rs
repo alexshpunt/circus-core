@@ -219,7 +219,7 @@ fn remote_sends_outlive_a_draft_but_not_a_lost_or_frozen_line() {
     let (ssh, line_pid) = recording_ssh(&s, &rohan);
     s.env.push(("HC_SSH".into(), ssh));
     s.env.extend([("HC_RECONNECT_MS", "200"), ("HC_HEARTBEAT_MS", "100")].map(|(k, v)| (k.into(), v.into())));
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(config, "machine_timeout = 0.5\n").unwrap();
     s.json(&["machine", "add", "rohan"]);
@@ -300,10 +300,10 @@ fn a_reverse_send_waits_for_a_draft_but_bounds_a_stuck_peer() {
     s.env.extend(
         [("HC_DRAFT_MS", "2500"), ("HC_QUIET_MS", "0"), ("HC_STARTED_MS", "0")].map(|(k, v)| (k.into(), v.into())),
     );
-    let config = rohan.root.join("config/herdr-core/config.toml");
+    let config = rohan.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(config, "machine_timeout = 0.5\ndraft_wait = 0\n").unwrap();
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(config, "draft_wait = 3\n").unwrap();
     rohan.json(&["server", "start"]);
@@ -341,7 +341,7 @@ fn a_reverse_send_waits_for_a_draft_but_bounds_a_stuck_peer() {
     eprintln!("reverse disconnected: caller failed after {:?}", start.elapsed());
     wait_until("reconnected", || s.json(&["machine", "ls"])["machines"][0]["state"] == "connected");
     let pid = s.json(&["server", "status"])["pid"].as_i64().unwrap() as i32;
-    std::fs::write(s.root.join("config/herdr-core/config.toml"), "draft_wait = 10\n").unwrap();
+    std::fs::write(s.root.join("config/circus-core/config.toml"), "draft_wait = 10\n").unwrap();
     person.typed(b"another draft");
     let sender = {
         let mut cmd = rohan.cmd();
@@ -373,7 +373,7 @@ fn a_frozen_machine_never_freezes_hc() {
     let mut s = Session::new();
     s.env.push(fake_ssh(&s, &[("rohan", &rohan)]));
     s.env.extend([("HC_RECONNECT_MS", "200"), ("HC_HEARTBEAT_MS", "200")].map(|(k, v)| (k.into(), v.into())));
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(config, "machine_timeout = 2\n").unwrap();
     s.json(&["machine", "add", "rohan"]);
@@ -418,7 +418,7 @@ fn a_big_answer_on_a_slow_link_is_not_mistaken_for_a_frozen_machine() {
     std::fs::write(&slow, format!("#!/bin/sh\n{fake} \"$@\" | python3 -c '{throttle}'\n")).unwrap();
     std::fs::set_permissions(&slow, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     s.env.push((var, slow.display().to_string()));
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(config, "machine_timeout = 2\n").unwrap();
     s.env.push(("HC_HEARTBEAT_MS".into(), "200".into()));
@@ -734,11 +734,11 @@ fn a_remote_templates_readiness_wait_leaves_its_child_able_to_report_back() {
         [("HC_READY_MS", "3000"), ("HC_STARTED_MS", "0"), ("HC_QUIET_MS", "0"), ("HC_HEARTBEAT_MS", "100")]
             .map(|(k, v)| (k.into(), v.into())),
     );
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     // Readiness must exceed the base call timeout, with room for normal scheduling gaps.
     std::fs::write(config, "machine_timeout = 2\n").unwrap();
-    let templates = rohan.root.join("config/herdr-core/templates");
+    let templates = rohan.root.join("config/circus-core/templates");
     std::fs::create_dir_all(&templates).unwrap();
     rohan.json(&["server", "start"]);
     s.json(&["machine", "add", "rohan"]);

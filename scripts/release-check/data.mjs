@@ -165,6 +165,10 @@ async function check() {
     await stop();
     stand.replaceCore(candidate);
     await open();
+    // Nothing ran, so the core moved to its own names.
+    assert.match(stand.hcPath, /circus-core$/);
+    assert.match(stand.stateFolder, /circus-core/);
+    assert.deepEqual(stand.commands(), ["circus"]);
     await everythingIsThere();
     assert.match(JSON.stringify(await window.get("/tasks")), /Sweep the ring/);
     assert.ok((await search("giraffe-in-a-hat")) >= 1);

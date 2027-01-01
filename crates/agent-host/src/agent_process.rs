@@ -53,7 +53,7 @@ pub async fn start(keepers: Option<&Keepers>, session: &str, program: &Program, 
         return Ok(Started { toolset: program.toolset.clone(), ..started });
     };
     let opened = keepers.start(session, program).await?;
-    log.note(format!("Started in Herdr Core: {}", program.command.join(" ")));
+    log.note(format!("Started in Circus Core: {}", program.command.join(" ")));
     Ok(kept(opened, program.toolset.clone()))
 }
 

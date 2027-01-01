@@ -1,4 +1,4 @@
-//! Who an agent works for, who talks with it and which terminals it has, as Herdr Core knows it. Agents change this
+//! Who an agent works for, who talks with it and which terminals it has, as Circus Core knows it. Agents change this
 //! without the host, so the host listens to the core.
 
 use std::{collections::HashSet, time::Duration};
@@ -46,7 +46,7 @@ impl Keepers {
     pub(super) async fn relations_known(&self) -> Result<()> {
         let mut knows = self.knows_relations.subscribe();
         let known = timeout(KNOW_LIMIT, knows.wait_for(|knows| *knows)).await;
-        known.context("Herdr Core did not tell its terminals")?.context("the host ends")?;
+        known.context("Circus Core did not tell its terminals")?.context("the host ends")?;
         Ok(())
     }
 

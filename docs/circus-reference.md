@@ -133,8 +133,8 @@ Wait can return before all children finish:
   status, so it normally waits for exit. `circus read <t>` gets output afterward.
 
 Sends and parent notes wait for an unfinished draft, up to 60 seconds since the person's last key.
-Set `draft_wait = 5` (seconds) in `~/.config/herdr-core/config.toml` (Windows:
-`%APPDATA%\herdr-core\config.toml`) to change that limit; `0` keeps only the quiet pause.
+Set `draft_wait = 5` (seconds) in `~/.config/circus-core/config.toml` (Windows:
+`%APPDATA%\circus-core\config.toml`) to change that limit; `0` keeps only the quiet pause.
 Like `notes_quiet`, it is read for each delivery and takes precedence over the test environment
 fallback (`HC_DRAFT_MS`). Both settings take finite seconds (a negative value means 0) that fit
 in a duration. Invalid config uses defaults and logs the error once in `core.log`. Reverse sends
@@ -332,8 +332,8 @@ cannot observe them.
 - `circus run` without a command starts this machine's own shell. On macOS,
   this is a login shell so it loads the login environment; explicit commands
   are unchanged. Recovery shells use the same rule.
-- `shell = ["nu"]` in `~/.config/herdr-core/config.toml` (Windows:
-  `%APPDATA%\herdr-core\config.toml`) overrides the shell for new terminals
+- `shell = ["nu"]` in `~/.config/circus-core/config.toml` (Windows:
+  `%APPDATA%\circus-core\config.toml`) overrides the shell for new terminals
   and recovery. Each list item is one argument. Changes apply on the next
   launch; running programs stay running. A missing executable reports
   `spawn_failed`; recovery retries and logs launch errors in `holder.log`.
@@ -357,7 +357,7 @@ cannot observe them.
   shutdown (macOS preserves kept programs on shutdown warnings even if they
   catch the signal and exit with a code; systemd stops core before holders).
   Ordinary exits and explicit kills are final. `restore_screen = true` in
-  `~/.config/herdr-core/config.toml` (Windows: `%APPDATA%\herdr-core\config.toml`)
+  `~/.config/circus-core/config.toml` (Windows: `%APPDATA%\circus-core\config.toml`)
   restores the saved screen above the replacement, in Windows scrollback.
   It defaults to false and applies at next recovery. Reads may match restored
   text. The screen is consumed once and starts blank if nothing was saved.

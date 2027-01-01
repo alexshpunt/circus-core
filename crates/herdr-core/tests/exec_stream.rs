@@ -147,7 +147,7 @@ fn helper(mode: &str) -> ! {
                 .map(|(a, b)| (a.to_owned(), b.to_owned()))
                 .unwrap();
             let line = std::env::args().next_back().unwrap_or_default();
-            if !line.starts_with("sh -c 'p=$(command -v herdr-core)") {
+            if !line.starts_with("sh -c 'p=$(command -v circus-core)") {
                 // Not the line that opens the core there: a program for its shell (no exec streams there).
                 let status = Command::new("sh").args(["-c", &line]).status().unwrap();
                 std::process::exit(status.code().unwrap_or(1));

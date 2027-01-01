@@ -6,7 +6,7 @@ use common::*;
 use std::io::BufRead;
 
 fn config(s: &Session, toml: &str) {
-    let path = s.root.join("config/herdr-core/config.toml");
+    let path = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, toml).unwrap();
 }

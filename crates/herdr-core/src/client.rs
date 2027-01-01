@@ -27,14 +27,15 @@ pub fn remember_exe() {
 
 /// The program that this core starts for itself. After an update it is the new one.
 pub(crate) fn own_exe() -> std::io::Result<std::path::PathBuf> {
-    UPDATE_EXE.get().or_else(|| EXE.get()).cloned().map_or_else(std::env::current_exe, Ok)
+    let exe = UPDATE_EXE.get().or_else(|| EXE.get()).cloned().map_or_else(std::env::current_exe, Ok)?;
+    Ok(crate::place::program_now(exe))
 }
 
 /// The package manager this circus came from, or "system package manager" as a
 /// compatibility marker when its folder isn't writable. None for a replaceable install.
 pub fn installed_by() -> Option<&'static str> {
     let exe = EXE.get().cloned().or_else(|| std::env::current_exe().ok())?;
-    installed_by_path(&exe)
+    installed_by_path(&crate::place::program_now(exe))
 }
 
 pub(crate) fn installed_by_path(exe: &std::path::Path) -> Option<&'static str> {

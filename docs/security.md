@@ -60,15 +60,15 @@ See [machines](machines.md).
 
 | Item | Default |
 | --- | --- |
-| Unix state | `~/.local/state/herdr-core/<session>/` |
-| Unix config | `~/.config/herdr-core/config.toml` |
-| Windows state | `%LOCALAPPDATA%\herdr-core\<session>\` |
-| Windows config | `%APPDATA%\herdr-core\config.toml` |
+| Unix state | `~/.local/state/circus-core/<session>/` |
+| Unix config | `~/.config/circus-core/config.toml` |
+| Windows state | `%LOCALAPPDATA%\circus-core\<session>\` |
+| Windows config | `%APPDATA%\circus-core\config.toml` |
 | Templates | A templates directory beside the config file |
 
 `XDG_STATE_HOME` and `XDG_CONFIG_HOME` override the state and config homes on both platforms.
-On Unix, sockets live under `$XDG_RUNTIME_DIR/herdr-core/` when set.
-Otherwise core uses `/run/user/<uid>/herdr-core/` if that runtime directory exists, then falls back to the session's state directory.
+On Unix, sockets live under `$XDG_RUNTIME_DIR/circus-core/` when set.
+Otherwise core uses `/run/user/<uid>/circus-core/` if that runtime directory exists, then falls back to the session's state directory.
 The client socket is named `<session>.sock`; holder sockets sit beside it.
 On Windows, pipe names include the account name and session.
 

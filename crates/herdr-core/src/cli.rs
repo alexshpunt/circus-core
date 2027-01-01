@@ -35,7 +35,7 @@ use server::*;
 use update::*;
 
 #[derive(Parser)]
-#[command(name = "circus", version, about = "herdr-core: a terminal runtime for coding agents")]
+#[command(name = "circus", version, about = "Circus Core: a terminal runtime for coding agents")]
 struct Cli {
     /// JSON output even in a terminal.
     #[arg(long, global = true)]
@@ -142,11 +142,11 @@ enum Cmd {
     },
     /// Follow fact changes as they happen (one JSON line each when piped).
     Events(SubscribeParams),
-    /// Templates you can run by name (~/.config/herdr-core/templates).
+    /// Templates you can run by name (~/.config/circus-core/templates).
     Templates,
     /// Swap this circus for another build and restart (terminals keep running).
     Update {
-        /// A herdr-core binary to use (default: download the latest release).
+        /// A Circus Core binary to use (default: download the latest release).
         #[arg(long, value_name = "FILE", conflicts_with = "version")]
         from: Option<std::path::PathBuf>,
         /// At least this release (`0.1.4`): nothing changes when this circus is
@@ -237,6 +237,10 @@ pub fn main() -> i32 {
             Err(error) => fail(&error, true),
         };
     }
+    if args.len() == 1 && args[0] == crate::place::QUESTION {
+        println!("{}", crate::place::OWN);
+        return 0;
+    }
     match args.iter().map(|a| a.to_str()).collect::<Vec<_>>().as_slice() {
         [Some("--help" | "-h" | "help")] => {
             print!("{}", extensions::help());
@@ -263,6 +267,10 @@ pub fn main() -> i32 {
             return crate::resume::helper(std::path::Path::new(file), true);
         }
         _ => {}
+    }
+    // Whoever started a core or a holder waits at the place that it knows.
+    if !args.first().is_some_and(|word| word == "serve" || word == "hold") {
+        crate::place::settle();
     }
     // Before parsing we can only guess (for how to print a parse error).
     let piped = !std::io::stdout().is_terminal();
@@ -439,7 +447,7 @@ fn bare(paths: &Paths, json: bool) -> Result<Option<Out>, RpcError> {
         .into_iter()
         .map(|(name, ts)| (name, choices.iter().cloned().chain(items(&ts, false)).collect()))
         .collect();
-    let chosen = picker::pick("herdr-core", &orders).ok_or_else(cancelled)?;
+    let chosen = picker::pick("circus", &orders).ok_or_else(cancelled)?;
     let address = if chosen.is_empty() {
         // Our shell if we have one, else the machine's own (Windows has no $SHELL).
         let argv: Vec<String> = std::env::var("SHELL").into_iter().filter(|s| !s.is_empty()).collect();

@@ -1,4 +1,4 @@
-// Helpers: the agents that an agent starts for its own work, each in a chat of its own. Herdr Core keeps who follows
+// Helpers: the agents that an agent starts for its own work, each in a chat of its own. Circus Core keeps who follows
 // whom, delivers the messages and ends the helpers. Here is only how one starts, and by which profile.
 import { resolve } from "node:path";
 

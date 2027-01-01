@@ -10,7 +10,7 @@ A core can refuse input, for example while a program in the terminal is replaced
 
 `circus --skill` prints the only manual, [SKILL.md](../crates/herdr-core/src/SKILL.md). The fork wrote it again, and `circus --help` only leads to it: upstream has a second list of the commands there, and it became old. A test refuses a command that the manual does not name. After a merge from upstream, take what is new in its `SKILL.md` and `help.txt` into the manual, and leave `help.txt` deleted. More details are in [the circus reference](circus-reference.md).
 
-A change of these texts needs no new build. A file in `~/.local/share/herdr-core/manual/<version of circus>/` with its path in the repository, such as `crates/herdr-core/src/SKILL.md`, replaces the built-in text. The folder belongs to one version, so a new program uses its own text again.
+A change of these texts needs no new build. A file in `~/.local/share/circus-core/manual/<version of circus>/` with its path in the repository, such as `crates/herdr-core/src/SKILL.md`, replaces the built-in text. The folder belongs to one version, so a new program uses its own text again.
 
 An agent uses the manual when its instructions, such as `AGENTS.md` or `CLAUDE.md`, have this line:
 
@@ -21,11 +21,29 @@ The second half of the first sentence is needed: without it, an agent with a sub
 ## The name of the command
 
 The command is `circus`. In Herdr Core it is `hc`, and it was so in the fork until 2027. The same is true for the tag of messages, `<circus from="...">`. <!-- fork-rename: keep -->
-The program file `herdr-core`, the variables `HC_*`, the crates, the protocol and the state folder keep their names, because running cores, older cores and the updates of Herdr Core need them.
+The variables `HC_*`, the crates and the protocol keep their names, because running cores, older cores and the updates of Herdr Core need them.
 
 - A core that starts gives its installed command the new name ([former_command.rs](../crates/herdr-core/src/former_command.rs)). An older core cannot do this in its update, because it knows only the former name.
 - `herdr-core --version` answers with the former name, because older cores install only a program that does. `circus --version` answers `circus`.
 - [fork-rename.py](../scripts/fork-rename.py) renames the command in the files of the repository. CI runs it in its check mode. A line that needs the former name has the words "fork-rename: keep".
+
+## Beside Herdr Core
+
+Circus Core and Herdr Core work on one machine at the same time. Each has its own program file, folders and socket:
+
+| | Circus Core | Herdr Core and Circus Core until January 2027 |
+|---|---|---|
+| Program on Linux | `~/.local/bin/circus-core` | `~/.local/bin/herdr-core` |
+| Program on Windows | `%LOCALAPPDATA%\Programs\circus-core\circus-core.exe` | `%LOCALAPPDATA%\Programs\herdr-core\herdr-core.exe` |
+| State, config and sockets | folders with the name `circus-core` | folders with the name `herdr-core` |
+| Pipes of Windows | `circus-core-<user>-<session>` | `herdr-core-<user>-<session>` |
+
+- [place.rs](../crates/herdr-core/src/place.rs) selects the names. An older Circus Core stays at the former place until no core, terminal or agent of it runs, such as after a restart of the computer. Then the next command moves the state, the config and the program.
+- The former state folder keeps links to `agents` and to the folders in `files`, because the history and the terminals have full paths.
+- A session in the former folder is of Circus Core if it has the folder `agents`. A program is Circus Core if its version has `-fork.` or if it answers `__is-circus-core`. `circus update` and the installers do not replace another program.
+- Until the move, a Herdr Core in another folder reaches the socket of Circus Core.
+- The archive of a release still has the file `herdr-core`, because older cores look for it there.
+- The cargo package and its program are `herdr-core` too, so the updates of Herdr Core merge.
 
 ## Agent host
 

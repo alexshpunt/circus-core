@@ -329,7 +329,7 @@ fn machine_installs_keep_the_complete_bundle_and_both_aliases() {
     for cross_arch in [false, true] {
         use std::os::unix::fs::PermissionsExt;
         let mut remote = Session::new();
-        remote.bin = remote.root.join(".local/bin/herdr-core");
+        remote.bin = remote.root.join(".local/bin/circus-core");
         let mut local = Session::new();
         let target = if cross_arch { "macos-x86_64" } else { &here() };
         let r = Releases::new(&local, THIS, &[target]);
@@ -388,7 +388,7 @@ fn machine_installs_keep_the_complete_bundle_and_both_aliases() {
 fn a_root_remote_gets_the_independently_signed_standalone_release() {
     use std::os::unix::fs::PermissionsExt;
     let mut remote = Session::new();
-    remote.bin = remote.root.join(".local/bin/herdr-core");
+    remote.bin = remote.root.join(".local/bin/circus-core");
     let tools = remote.root.join("fakebin");
     std::fs::create_dir(&tools).unwrap();
     std::fs::write(tools.join("id"), "#!/bin/sh\necho 0\n").unwrap();
@@ -642,8 +642,8 @@ fn hc_update_downloads_checks_and_swaps() {
     let r = Releases::new(&s, NEWER, &[&here()]);
     let dir = s.root.join(".local/bin");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy(BIN, dir.join("herdr-core")).unwrap();
-    s.bin = dir.join("herdr-core");
+    std::fs::copy(BIN, dir.join("circus-core")).unwrap();
+    s.bin = dir.join("circus-core");
     s.env.push(("PATH".into(), "/usr/bin:/bin".into()));
     s.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
     let pid = s.json(&["server", "status"])["pid"].clone();
@@ -665,8 +665,8 @@ fn hc_update_repeats_a_download_that_hangs() {
     let r = Releases::new(&s, NEWER, &[&here()]);
     let dir = s.root.join(".local/bin");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy(BIN, dir.join("herdr-core")).unwrap();
-    s.bin = dir.join("herdr-core");
+    std::fs::copy(BIN, dir.join("circus-core")).unwrap();
+    s.bin = dir.join("circus-core");
     s.env.push(("PATH".into(), "/usr/bin:/bin".into()));
     s.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
     s.env.push(("HC_DOWNLOAD_STALL_S".into(), "2".into()));
@@ -795,8 +795,8 @@ fn hc_update_to_a_version_takes_at_least_that_one() {
     let r = Releases::new(&s, NEWER, &[&here()]);
     let dir = s.root.join(".local/bin");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::copy(BIN, dir.join("herdr-core")).unwrap();
-    s.bin = dir.join("herdr-core");
+    std::fs::copy(BIN, dir.join("circus-core")).unwrap();
+    s.bin = dir.join("circus-core");
     s.env.push(("PATH".into(), "/usr/bin:/bin".into()));
     s.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
     s.json(&["server", "status"]);
@@ -854,7 +854,7 @@ fn a_machine_of_another_cpu_gets_the_released_build_for_it() {
     s.json(&["send", &t, "y"]);
     // Packs, sends and unpacks the whole debug build: long on a busy machine, so the limit only stops a hang.
     wait_until_for("added", std::time::Duration::from_secs(60), || text(&s, &t).contains("added-0"));
-    assert!(odd.root.join(".local/bin/herdr-core").is_file());
-    odd.bin = odd.root.join(".local/bin/herdr-core");
+    assert!(odd.root.join(".local/bin/circus-core").is_file());
+    odd.bin = odd.root.join(".local/bin/circus-core");
     drop(r);
 }

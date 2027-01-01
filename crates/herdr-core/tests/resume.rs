@@ -130,7 +130,7 @@ impl Fixture {
     }
 
     fn state(&self) -> PathBuf {
-        self.session.root.join("state/herdr-core/test")
+        self.session.root.join("state/circus-core/test")
     }
 
     fn has_word(&self, t: &str) -> bool {

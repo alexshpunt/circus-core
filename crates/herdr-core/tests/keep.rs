@@ -81,7 +81,7 @@ fn lost_kept_terminal_restarts_in_place_in_its_last_folder() {
 fn kept_terminal_survives_core_crash_and_recovers_if_its_holder_is_also_lost() {
     let s = Session::new();
     let t = run(&s, &["--keep", "sleep", "100"]);
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(&config, r#"shell = ["/bin/sh", "-c", "echo configured-restore; exec /bin/sh"]"#).unwrap();
     let old = get(&s, &t)["pid"].as_i64().unwrap();
@@ -140,7 +140,7 @@ fn recovery_saves_only_client_overrides_and_refreshes_the_core_environment() {
         }),
     );
     let t = started["result"]["address"].as_str().unwrap();
-    let state = std::fs::read_to_string(s.root.join("state/herdr-core/test/terminals.json")).unwrap();
+    let state = std::fs::read_to_string(s.root.join("state/circus-core/test/terminals.json")).unwrap();
     assert!(!state.contains("HC_KEEP_BASE") && !state.contains("old-secret"), "{state}");
     let state: serde_json::Value = serde_json::from_str(&state).unwrap();
     assert_eq!(
@@ -206,7 +206,7 @@ fn paused_replacement() -> (Session, String, PausedHolder) {
     // about 5 s here, past wait_until's 10 s on a slow runner.
     let claimed = || {
         let state: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(s.root.join("state/herdr-core/test/terminals.json")).unwrap())
+            serde_json::from_slice(&std::fs::read(s.root.join("state/circus-core/test/terminals.json")).unwrap())
                 .unwrap();
         state["terminals"]["1"]["holder"].is_string()
     };
@@ -405,7 +405,7 @@ fn keep_off_on_a_lost_terminal_reports_it_finished() {
     let s = Session::new();
     let t = run(&s, &["--keep", "sleep", "100"]);
     // A bad shell setting holds recovery, so the record stays lost without a holder.
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(&config, "shell = []").unwrap();
     let holder = s.json(&["server", "status"])["holder"]["pid"].as_i64().unwrap();
@@ -455,7 +455,7 @@ fn screen_restore_is_opt_in_and_enabling_it_later_does_not_replay_a_discarded_sc
 
 fn shows_what_was_left(setting: Option<bool>, lose: impl Fn(&Session, &serde_json::Value)) {
     let s = Session::new();
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     let shell = "shell = ['/bin/sh']\n";
     let restore = setting.map_or_else(String::new, |setting| format!("restore_screen = {setting}\n"));
@@ -497,7 +497,7 @@ fn shows_what_was_left(setting: Option<bool>, lose: impl Fn(&Session, &serde_jso
 #[test]
 fn a_saved_screen_comes_back_once_not_after_a_later_loss_that_saved_nothing() {
     let s = Session::new();
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(&config, "shell = ['/bin/sh']\nrestore_screen = true\n").unwrap();
     let t = run(&s, &["--keep", "sh", "-c", "printf 'before-the-update\\n'; exec sleep 100"]);
@@ -552,7 +552,7 @@ fn a_recovery_command_survives_every_loss_and_is_never_replaced_by_a_shell() {
 #[test]
 fn a_restored_screen_names_the_recovery_command_not_a_shell() {
     let s = Session::new();
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(&config, "restore_screen = true\n").unwrap();
     let t = run(&s, &["--keep", "sh", "-c", "printf 'left-on-screen\\n'; exec sleep 100"]);

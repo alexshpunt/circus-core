@@ -9,6 +9,9 @@ pub(super) fn update_installed(exe: &std::ffi::OsStr, from: &std::ffi::OsStr) ->
     let dest = std::path::Path::new(exe).canonicalize().map_err(|error| RpcError::internal(error.to_string()))?;
     let was = version_of(&dest)
         .ok_or_else(|| RpcError::new("refused", format!("{} is not a working circus", dest.display()), ""))?;
+    if !crate::place::is_circus_core(&dest, &was) {
+        return Err(another_core(&dest));
+    }
     client::set_update_exe(&dest)?;
     update_to(&Paths::from_env()?, std::path::Path::new(from), false, &dest, was)?;
     Ok(0)
@@ -17,11 +20,11 @@ pub(super) fn update_installed(exe: &std::ffi::OsStr, from: &std::ffi::OsStr) ->
 /// The cores before the name `circus` install only a program that calls itself so.
 const OLD_ANSWER: &str = "hc "; // fork-rename: keep
 
-/// The answer to `--version`. An update asks the file `herdr-core`, and people ask `circus`.
+/// The answer to `--version`. An update by an older core asks the file `herdr-core`, and people ask `circus`.
 pub(super) fn version_line(program: Option<&std::ffi::OsStr>) -> String {
     let is_circus = program
         .and_then(|program| std::path::Path::new(program).file_stem())
-        .is_some_and(|name| name.eq_ignore_ascii_case("circus"));
+        .is_some_and(|name| ["circus", crate::place::OWN].iter().any(|own| name.eq_ignore_ascii_case(own)));
     format!("{}{}", if is_circus { "circus " } else { OLD_ANSWER }, env!("CARGO_PKG_VERSION"))
 }
 
@@ -31,6 +34,15 @@ pub(super) fn version_of(path: &std::path::Path) -> Option<String> {
     let answer = String::from_utf8_lossy(&out.stdout);
     let version = answer.trim().strip_prefix(OLD_ANSWER).or_else(|| answer.trim().strip_prefix("circus "))?;
     out.status.success().then(|| format!("circus {version}"))
+}
+
+/// Herdr Core answers like an old Circus Core. Without this, each one could replace the other.
+fn another_core(program: &std::path::Path) -> RpcError {
+    RpcError::new(
+        "refused",
+        format!("{} is not Circus Core: it is Herdr Core or a build of it", program.display()),
+        "nothing was changed. Circus Core and Herdr Core work side by side when each has its own program file",
+    )
 }
 
 /// A numeric release or one exact fork build.
@@ -55,7 +67,9 @@ pub(super) fn up_to_date(paths: &Paths, release: &str, human: String, hold: bool
         let status = client::call(&stream, "server.status", json!({}))?;
         let running = format!("circus {}", status["version"].as_str().unwrap_or_default());
         if older(&running, &this) || (hold && older(&this, &running)) {
-            let exe = std::env::current_exe().map_err(|error| RpcError::internal(error.to_string()))?;
+            let exe = std::env::current_exe()
+                .map(crate::place::program_now)
+                .map_err(|error| RpcError::internal(error.to_string()))?;
             let status = match restart_existing(paths, &stream, json!({}), &exe)? {
                 Some(status) => status,
                 None => call(paths, "server.status", json!({}))?,
@@ -86,6 +100,7 @@ fn find_installed_other_than(paths: &Paths, exclude: &std::path::Path) -> Option
             && canon.is_file()
             && canon != exclude
             && let Some(version) = version_of(&canon)
+            && crate::place::is_circus_core(&canon, &version)
         {
             return Some((canon, version));
         }
@@ -97,7 +112,10 @@ fn find_installed_other_than(paths: &Paths, exclude: &std::path::Path) -> Option
 /// the planned way: every terminal keeps running. One swap path, for people
 /// and for apps that bundle circus.
 pub(super) fn update(paths: &Paths, from: &std::path::Path, force: bool) -> Result<Out, RpcError> {
-    let exe = std::env::current_exe().and_then(|e| e.canonicalize()).map_err(|e| RpcError::internal(e.to_string()))?;
+    let exe = std::env::current_exe()
+        .map(crate::place::program_now)
+        .and_then(|e| e.canonicalize())
+        .map_err(|e| RpcError::internal(e.to_string()))?;
     let source = crate::platform::update_source(from);
     if source.canonicalize().ok().as_deref() != Some(exe.as_path()) {
         return update_to(paths, from, force, &exe, format!("circus {}", env!("CARGO_PKG_VERSION")));
@@ -133,13 +151,16 @@ fn update_to(
             _ => {
                 return Err(refused(
                     format!("{} isn't writable by you", dest.parent().unwrap().display()),
-                    "update herdr-core the way it was installed (package manager, or sudo)",
+                    "update Circus Core the way it was installed (package manager, or sudo)",
                 ));
             }
         };
         return Err(refused(format!("{shown} belongs to {manager}"), how));
     }
     let now = version_of(from).ok_or_else(|| refused(format!("{} is not a working circus", from.display()), ""))?;
+    if !crate::place::is_circus_core(from, &now) {
+        return Err(another_core(from));
+    }
     if older(&now, &was) && !force {
         return Err(refused(format!("{now} is older than this {was}"), "--force to go back anyway"));
     }

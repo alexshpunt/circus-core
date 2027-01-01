@@ -24,6 +24,7 @@ pub mod network;
 pub mod notes;
 pub mod paths;
 pub mod picker;
+pub mod place;
 pub mod platform;
 pub mod put;
 pub mod recovery;
