@@ -29,7 +29,7 @@ use tokio::net::TcpListener;
 use common::{
     Run, ask, empty_history, exchange, fake_agent,
     hosts::{CORE, Folder, Hosts, until},
-    records,
+    records, update,
 };
 
 const PICTURE: &str = "data:image/svg+xml;base64,PHN2Zy8+";
@@ -377,10 +377,12 @@ async fn an_ordinary_chat_goes_on_with_another_agent_and_comes_back_to_the_first
         };
         fs::write(run.folder.join("go-on"), "").unwrap();
         fs::write(run.folder.join("large-context"), "").unwrap();
+        let ended = || run.records().iter().filter(|record| update(record)["stopReason"].is_string()).count();
         let say = async |id: u64, session: &Value, count: usize| {
             let prompt = json!([{ "type": "text", "text": if is_pi { "say<<Yes.>>" } else { "alone" } }]);
             run.request(id, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
-            until("the prompt", || prompts().len() == count).await;
+            // A message during the turn would go into it.
+            until("the end of the turn", || prompts().len() == count && ended() == count).await;
             prompts().pop().unwrap()
         };
 
