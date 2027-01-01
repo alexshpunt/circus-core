@@ -112,11 +112,11 @@ async fn subscriptions_follow_renames_before_and_after_the_first_mirror() {
     }))
     .unwrap();
     core.lock().machines.push(machine.clone());
-    let slot = Mutex::new(None);
+    let slot = crate::api::PlainSubscription { pid: None, pending: Mutex::new(None) };
     let call = crate::api::Call { core: &core, conn: None, peer: None, plain: Some(&slot), can_wait: true };
     let params = json!({"terminal":"core:remote/t7","children_of":"core:remote/t1"});
     crate::api::dispatch(&call, "events.subscribe", params).await.unwrap();
-    let mut rx = lock(&slot).take().unwrap().rx;
+    let mut rx = lock(&slot.pending).take().unwrap().rx;
     let rename = |old, new: &str| {
         let mut st = core.lock();
         st.machines[0].name = new.into();
