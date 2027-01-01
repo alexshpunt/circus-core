@@ -1369,6 +1369,7 @@ dependencies = [
  "clap",
  "ghostty-vt",
  "h2",
+ "herdr-net",
  "http",
  "http-body-util",
  "hyper",
@@ -1394,6 +1395,19 @@ dependencies = [
  "webpki-roots",
  "windows-support",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "herdr-net"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "iroh-base",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

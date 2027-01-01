@@ -234,6 +234,8 @@ printf 'text' | hc file write --on vps /srv/app/note.txt
 - `hc machine login <name>` signs in again if the machine asks for it. `hc machine update <name>` copies this hc there.
 - On a Herdr Network machine, `hc stream --on box -- cat` pipes binary stdin and stdout, with stderr and the exit code
   apart. `hc forward box 8080:80` connects 127.0.0.1:8080 to port 80 there. Both end with ctrl+c.
+- To follow a machine across renames, use its `route_id` from `hc machine ls --json` with `--on`, or as the prefix in
+  `<route_id>/t7`.
 - If a host of ssh and a network device share a name, `hc machine rm --ssh <name>` removes the host of ssh.
 
 ## Keep a terminal, sleep and restart

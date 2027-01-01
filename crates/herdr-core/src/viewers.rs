@@ -32,6 +32,8 @@ pub struct Display {
 pub struct Viewer {
     pub conn: Arc<Conn>,
     pub channel: u32,
+    /// The terminal here that this viewer runs in, which shows what it receives.
+    caller: Option<u32>,
     pub observe: bool,
     observer_input: bool,
     pub(crate) input_notifications: bool,
@@ -91,6 +93,7 @@ fn rgb(hex: &Option<String>) -> Option<Rgb> {
 }
 
 pub struct AttachRequest {
+    pub caller: Option<u32>,
     pub observe: bool,
     pub observer_input: bool,
     pub input_notifications: bool,
@@ -105,6 +108,32 @@ pub struct AttachRequest {
     pub resumed: bool,
 }
 
+/// Refuses to show `id` in `caller` if `id` already shows `caller`, itself or through others.
+fn refuse_loop(st: &State, id: u32, caller: u32) -> Result<(), RpcError> {
+    let mut showing = vec![caller];
+    let mut next = 0;
+    while let Some(&t) = showing.get(next) {
+        next += 1;
+        for by in st.viewers.get(&t).into_iter().flatten().filter_map(|v| v.caller) {
+            if !showing.contains(&by) {
+                showing.push(by);
+            }
+        }
+    }
+    if !showing.contains(&id) {
+        return Ok(());
+    }
+    let address = crate::terminals::address(id);
+    let message = if id == caller {
+        format!("{address} is the terminal you are in: attached to itself, it would show its own output forever")
+    } else {
+        format!(
+            "{address} already shows the terminal you are in: attached to each other, they would repeat their output forever"
+        )
+    };
+    Err(RpcError::new("refused", message, "attach from another terminal"))
+}
+
 impl Core {
     /// Adds a viewer: queues the first paint, then every live byte follows in order.
     pub fn attach(
@@ -114,6 +143,9 @@ impl Core {
         req: AttachRequest,
     ) -> Result<(u32, crate::terminals::Terminal), RpcError> {
         let mut st = self.lock();
+        if let Some(caller) = req.caller {
+            refuse_loop(&st, id, caller)?;
+        }
         let asleep = st.reg.terminals.get(&id).is_some_and(|t| matches!(t.state.as_str(), "asleep" | "waking"));
         if !asleep && let Some(t) = st.reg.terminals.get(&id) {
             t.check_program()?;
@@ -160,6 +192,7 @@ impl Core {
         viewers.push(Viewer {
             conn: conn.clone(),
             channel,
+            caller: req.caller,
             observe: req.observe,
             observer_input: req.observe && req.observer_input,
             input_notifications: req.input_notifications,

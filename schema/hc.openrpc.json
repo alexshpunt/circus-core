@@ -1014,6 +1014,10 @@
               "null"
             ]
           },
+          "route_id": {
+            "description": "Stable selector for `on` and terminal addresses: `net:<member key>` or `core:<core id>`.",
+            "type": "string"
+          },
           "session": {
             "description": "The hc session there (null: its default).",
             "type": [
@@ -1072,6 +1076,7 @@
           "id",
           "host",
           "version",
+          "route_id",
           "state",
           "features"
         ],
@@ -1333,6 +1338,10 @@
             "minimum": 0,
             "type": "integer"
           },
+          "fingerprint": {
+            "description": "This device's own fingerprint, to compare with the one the browser shows.",
+            "type": "string"
+          },
           "url": {
             "type": "string"
           },
@@ -1343,6 +1352,7 @@
         "required": [
           "url",
           "user_code",
+          "fingerprint",
           "expires_in_secs"
         ],
         "type": "object"
