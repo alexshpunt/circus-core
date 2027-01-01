@@ -284,6 +284,11 @@ pub fn program_now(exe: PathBuf) -> PathBuf {
     if exe.exists() {
         return exe;
     }
+    // Linux names the program so if its file went away before the program asked for its name.
+    let exe = exe.to_str().and_then(|path| path.strip_suffix(" (deleted)")).map_or(exe.clone(), PathBuf::from);
+    if exe.exists() {
+        return exe;
+    }
     let Some([own, former]) = platform::program_places() else { return exe };
     if exe.parent() != former.parent() {
         return exe;
@@ -394,6 +399,14 @@ mod tests {
         name_new_program(start.parent().unwrap(), &from, &to).unwrap();
         let read: serde_json::Value = serde_json::from_slice(&fs::read(&start).unwrap()).unwrap();
         assert_eq!(read, serde_json::json!({"core": to, "path": to.parent()}));
+    }
+
+    #[test]
+    fn a_program_whose_file_went_away_finds_the_new_one() {
+        let folder = Folder::new();
+        let program = folder.0.join(OWN);
+        File::create(&program).unwrap();
+        assert_eq!(program_now(folder.0.join(format!("{OWN} (deleted)"))), program);
     }
 
     #[test]
