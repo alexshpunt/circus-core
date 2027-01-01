@@ -97,8 +97,17 @@ pub(crate) fn apply_handoff(paths: &Paths, cmd: &mut std::process::Command) -> b
     true
 }
 
+/// A core stopped a moment ago, and the next one is to start in its place.
+pub(crate) fn is_pending(state: &Path) -> bool {
+    load_from(state).is_ok_and(|environment| environment.is_some())
+}
+
 fn load(paths: &Paths) -> io::Result<Option<Environment>> {
-    let bytes = match std::fs::read(paths.state.join(ENVIRONMENT)) {
+    load_from(&paths.state)
+}
+
+fn load_from(state: &Path) -> io::Result<Option<Environment>> {
+    let bytes = match std::fs::read(state.join(ENVIRONMENT)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         result => result?,
     };

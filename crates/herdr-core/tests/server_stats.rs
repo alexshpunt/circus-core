@@ -23,7 +23,7 @@ impl Session {
         let root = tmp.join(&name);
         std::fs::create_dir(&root).unwrap();
         let socket = if cfg!(windows) {
-            let (dir, prefix) = platform::endpoints(&root);
+            let (dir, prefix) = platform::endpoints(&root, herdr_core::place::OWN);
             dir.join(format!("{prefix}{name}.sock"))
         } else {
             root.join("core.sock")

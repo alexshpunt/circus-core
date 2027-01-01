@@ -329,7 +329,7 @@ fn machine_installs_keep_the_complete_bundle_and_both_aliases() {
     for cross_arch in [false, true] {
         use std::os::unix::fs::PermissionsExt;
         let mut remote = Session::new();
-        remote.bin = remote.root.join(".local/bin/herdr-core");
+        remote.bin = remote.root.join(".local/bin/circus-core");
         let mut local = Session::new();
         let target = if cross_arch { "macos-x86_64" } else { &here() };
         let r = Releases::new(&local, THIS, &[target]);
@@ -388,7 +388,7 @@ fn machine_installs_keep_the_complete_bundle_and_both_aliases() {
 fn a_root_remote_gets_the_independently_signed_standalone_release() {
     use std::os::unix::fs::PermissionsExt;
     let mut remote = Session::new();
-    remote.bin = remote.root.join(".local/bin/herdr-core");
+    remote.bin = remote.root.join(".local/bin/circus-core");
     let tools = remote.root.join("fakebin");
     std::fs::create_dir(&tools).unwrap();
     std::fs::write(tools.join("id"), "#!/bin/sh\necho 0\n").unwrap();
@@ -854,7 +854,7 @@ fn a_machine_of_another_cpu_gets_the_released_build_for_it() {
     s.json(&["send", &t, "y"]);
     // Packs, sends and unpacks the whole debug build: long on a busy machine, so the limit only stops a hang.
     wait_until_for("added", std::time::Duration::from_secs(60), || text(&s, &t).contains("added-0"));
-    assert!(odd.root.join(".local/bin/herdr-core").is_file());
-    odd.bin = odd.root.join(".local/bin/herdr-core");
+    assert!(odd.root.join(".local/bin/circus-core").is_file());
+    odd.bin = odd.root.join(".local/bin/circus-core");
     drop(r);
 }

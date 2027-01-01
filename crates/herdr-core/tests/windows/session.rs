@@ -103,12 +103,12 @@ impl Session {
     }
 
     pub fn state(&self) -> PathBuf {
-        self.root.join("state/herdr-core").join(&self.name)
+        self.root.join("state/circus-core").join(&self.name)
     }
 
     /// Calls a method of a running core that has no command.
     pub fn ask(&self, method: &str, params: Value) -> Result<Value, RpcError> {
-        let (run, prefix) = platform::endpoints(&self.state());
+        let (run, prefix) = platform::endpoints(&self.state(), herdr_core::place::OWN);
         let stream = platform::connect(&run.join(format!("{prefix}{}.sock", self.name))).unwrap();
         herdr_core::client::call(&stream, method, params)
     }

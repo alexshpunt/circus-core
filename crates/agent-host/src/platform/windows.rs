@@ -141,6 +141,11 @@ pub fn point_to_folder(name: &str, link: &Path) -> io::Result<()> {
     fs::rename(next, link)
 }
 
+/// Makes a link to a folder that can be anywhere on this computer.
+pub fn link_folder(folder: &Path, link: &Path) -> io::Result<()> {
+    junction::create(folder, link)
+}
+
 fn remove_junction(link: &Path) -> io::Result<()> {
     match fs::symlink_metadata(link) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),

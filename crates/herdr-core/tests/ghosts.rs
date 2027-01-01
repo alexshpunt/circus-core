@@ -252,7 +252,7 @@ fn a_replacement_whose_holder_was_lost_is_recovered_and_cleaned_up() {
     s.json(&["server", "stop"]);
     // What a crash leaves: a holder had claimed the replacement program but
     // never reported it started, and something it launched is still running.
-    let path = s.root.join("state/herdr-core/test/terminals.json");
+    let path = s.root.join("state/circus-core/test/terminals.json");
     let mut reg: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let token = format!("0-replacement-{}", std::process::id());
     let rec = reg["terminals"].as_object_mut().unwrap().values_mut().next().unwrap();
@@ -283,7 +283,7 @@ fn a_lost_holder_takes_its_programs_with_it() {
     let instance = holder["instance"].as_str().unwrap();
     unsafe { libc::kill(pid as i32, libc::SIGKILL) };
     wait_until("holder lost", || s.json(&["get", &t])["reason"] == "holder_lost");
-    let log = std::fs::read_to_string(s.root.join("state/herdr-core/test/core.log")).unwrap();
+    let log = std::fs::read_to_string(s.root.join("state/circus-core/test/core.log")).unwrap();
     let prefix = format!("core: holder pid={pid} instance={instance}: ");
     assert_eq!(
         log.lines()

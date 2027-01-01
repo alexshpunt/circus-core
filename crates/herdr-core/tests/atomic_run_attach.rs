@@ -284,7 +284,7 @@ fn wait_and_attach_is_rejected_before_start() {
 fn template_first_message_and_attach_is_rejected_before_start() {
     let session = Session::new();
     let marker = session.root.join("unexpected-template-start");
-    let templates = session.root.join("config/herdr-core/templates");
+    let templates = session.root.join("config/circus-core/templates");
     std::fs::create_dir_all(&templates).unwrap();
     std::fs::write(templates.join("test.md"), format!("---\ncommand: touch '{}'\n---\n", marker.display())).unwrap();
     let mut conn = Framed::open(&session);

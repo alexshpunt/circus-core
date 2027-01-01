@@ -1,13 +1,12 @@
 //! The command was `hc` before it was `circus`. // fork-rename: keep
 //! An older core cannot make the new name during its update, so the new one does it when it starts.
 
-use crate::platform;
+use crate::{place, platform};
 use std::io;
 use std::path::{Path, PathBuf};
 
 pub const COMMAND: &str = if cfg!(windows) { "circus.exe" } else { "circus" };
 pub const FORMER: &str = if cfg!(windows) { "hc.exe" } else { "hc" }; // fork-rename: keep
-const PROGRAM: &str = if cfg!(windows) { "herdr-core.exe" } else { "herdr-core" };
 
 /// Gives the command of this core its new name, in its folder and where the installers put it.
 pub fn rename(exe: &Path) {
@@ -21,9 +20,11 @@ pub fn rename(exe: &Path) {
 
 /// `exe`, or the program beside it if `exe` is the former command, which goes away.
 pub fn lasting(exe: PathBuf) -> PathBuf {
-    let program = exe.with_file_name(PROGRAM);
-    let is_former = exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case(FORMER));
-    if is_former && same_file(&exe, &program) { program } else { exe }
+    if !exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case(FORMER)) {
+        return exe;
+    }
+    let beside = [place::OWN, place::FORMER].map(|name| exe.with_file_name(place::program_file(name)));
+    beside.into_iter().find(|program| same_file(&exe, program)).unwrap_or(exe)
 }
 
 fn rename_in(dir: &Path, exe: &Path) -> io::Result<()> {
@@ -44,7 +45,7 @@ fn rename_in(dir: &Path, exe: &Path) -> io::Result<()> {
     })
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     let identity = |path: &Path| std::fs::metadata(path).ok().map(|m| platform::file_identity(&m));
     identity(a).is_some_and(|a| Some(a) == identity(b))
 }

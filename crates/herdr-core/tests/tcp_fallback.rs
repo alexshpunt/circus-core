@@ -33,7 +33,7 @@ fn loopback_tcp_transport_runs_terminals_survives_restart_and_ignores_stalled_pe
     let run = s.json(&["run", "--bg", "--name", "tcp-box", "--", "sh", "-c", "echo tcp-ready; sleep 60"]);
     let id = run["address"].as_str().expect("terminal address").to_string();
 
-    let run_dir = s.root.join("run/herdr-core");
+    let run_dir = s.root.join("run/circus-core");
     let core_sock = run_dir.join("test.sock");
     let core_port = parse_tcp_endpoint(&core_sock);
 

@@ -20,7 +20,7 @@ fn stable_after(s: &Session, secs: u32) {
 }
 
 fn configure(s: &Session, settings: &str) {
-    let config = s.root.join("config/herdr-core/config.toml");
+    let config = s.root.join("config/circus-core/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(&config, format!("{settings}recovery_stagger_ms = 50\n")).unwrap();
 }
@@ -126,7 +126,7 @@ fn cold_start_after_everything_died_relaunches_from_the_saved_record() {
         unsafe { libc::kill(p as i32, libc::SIGKILL) };
     }
     wait_until("core gone", || !s.connect_ok());
-    let _ = std::fs::remove_dir_all(s.root.join("run/herdr-core"));
+    let _ = std::fs::remove_dir_all(s.root.join("run/circus-core"));
     std::fs::create_dir_all(s.root.join("run")).unwrap();
     // The next command starts the core, which finds the record and relaunches it.
     let r = get(&s, &t);
@@ -342,7 +342,7 @@ fn the_recovery_environment_is_applied_and_its_values_stay_out_of_events_and_log
     let attempt = next_event(&mut events, |e| e["params"]["type"] == "recovery.attempt");
     assert!(!attempt.to_string().contains(secret), "{attempt}");
     // The shared logs never carry it either.
-    let logs = s.root.join("state/herdr-core");
+    let logs = s.root.join("state/circus-core");
     for entry in std::fs::read_dir(&logs).into_iter().flatten().flatten() {
         let path = entry.path();
         if path.extension().is_some_and(|e| e == "log") {

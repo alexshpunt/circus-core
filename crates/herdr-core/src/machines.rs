@@ -249,14 +249,20 @@ fn is_windows(target: &str) -> bool {
 /// Where install.ps1 puts circus, from the home folder an ssh session starts in.
 /// Not PATH: sessions riding a shared login keep the PATH from before an
 /// install. `.\` reads the same in cmd and PowerShell.
-const WINDOWS_HC: &str = r".\AppData\Local\Programs\herdr-core\herdr-core.exe";
+const WINDOWS_HC: &str = r".\AppData\Local\Programs\circus-core\circus-core.exe";
+/// Where it is until the first start without running terminals. Herdr Core uses the same file, see [crate::place].
+const WINDOWS_FORMER: &str = r".\AppData\Local\Programs\herdr-core\herdr-core.exe"; // fork-rename: keep
+
+/// For `sh`: succeeds if the program in `$p` is Circus Core and not Herdr Core.
+const IS_OURS: &str =
+    "{ \"$p\" __is-circus-core > /dev/null 2>&1 || \"$p\" --version 2> /dev/null | grep -q -e -fork.; }";
 
 // Use a reserved scope instead of a new flag or variable. Older cores already
 // strip HC_SCOPE before starting services, and real cleanup tokens are random.
 pub(crate) const REMOTE_SCOPE: &str = "remote-connect";
 
-/// The pipe to the core there: `herdr-core connect`, found on PATH, else in
-/// ~/.local/bin. On Windows, whose shell may be cmd or PowerShell, one line
+/// The pipe to the core there: `circus-core connect`, found on PATH, else in
+/// ~/.local/bin. A core from before this name is the file `herdr-core` there. On Windows, whose shell may be cmd or PowerShell, one line
 /// both read alike; the installer put circus on PATH. Never prompts: a login a
 /// person must type fails fast.
 fn pipe(
@@ -269,12 +275,16 @@ fn pipe(
     let remote = if windows {
         let session = session.map(|s| format!(" --session {s}")).unwrap_or_default();
         format!(
-            "cmd /d /c \"if exist {WINDOWS_HC} (set {scope}={REMOTE_SCOPE}& {WINDOWS_HC} connect{session}) else (echo {NOT_HERE} 1>&2 & exit /b 127)\""
+            "cmd /d /c \"if exist {WINDOWS_HC} (set {scope}={REMOTE_SCOPE}& {WINDOWS_HC} connect{session}) else \
+             (({WINDOWS_FORMER} __is-circus-core >nul 2>nul || {WINDOWS_FORMER} --version 2>nul | findstr /c:-fork. >nul) \
+             & if errorlevel 1 (echo {NOT_HERE} 1>&2 & exit /b 127) else (set {scope}={REMOTE_SCOPE}& {WINDOWS_FORMER} connect{session}))\""
         )
     } else {
         let session = session.map(|s| format!("HC_SESSION={s} ")).unwrap_or_default();
         format!(
-            "sh -c 'p=$(command -v herdr-core) || p=$HOME/.local/bin/herdr-core; [ -x \"$p\" ] || {{ echo \"{NOT_HERE}\" >&2; exit 127; }}; {session}{scope}={REMOTE_SCOPE} exec \"$p\" connect'"
+            "sh -c 'p=$(command -v circus-core) || p=$HOME/.local/bin/circus-core; \
+             [ -x \"$p\" ] || {{ p=$(command -v herdr-core) || p=$HOME/.local/bin/herdr-core; [ -x \"$p\" ] && {IS_OURS}; }} || \
+             {{ echo \"{NOT_HERE}\" >&2; exit 127; }}; {session}{scope}={REMOTE_SCOPE} exec \"$p\" connect'"
         )
     };
     let options = ["BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=15", "ServerAliveCountMax=4"];
@@ -301,7 +311,7 @@ pub fn transport_argv(paths: &crate::paths::Paths, to: Reach, line: &str) -> Res
 }
 
 /// What the pipe's line says when there is no circus there.
-const NOT_HERE: &str = "herdr-core is not installed here";
+const NOT_HERE: &str = "Circus Core is not installed here";
 
 fn unreachable(to: Reach, why: &str) -> RpcError {
     let target = to.target;
@@ -513,11 +523,11 @@ fn run_raw(
 }
 
 /// Copies this very circus to `target` (same OS and CPU only), swaps it in at
-/// ~/.local/bin/herdr-core (adding `circus` beside it only if there is none),
+/// ~/.local/bin/circus-core (adding `circus` beside it only if there is none),
 /// and restarts circus there in `session`, so terminals there keep running.
 /// Returns what the installed one is, such as `circus 0.2.0`.
 pub fn install(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) -> Result<String, RpcError> {
-    // The file `herdr-core` answers with the name that older cores know.
+    // A file with the former name answers with the name that older cores know.
     let answer = copy_core(paths, to, session)?;
     Ok(answer.split_once(' ').map_or_else(|| answer.clone(), |(_, version)| format!("circus {version}")))
 }
@@ -598,11 +608,13 @@ fn copy_core(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) -> R
     };
     // Into a temp file beside the target, checked whole and running, then swapped.
     let script = format!(
-        "set -e; d=$HOME/.local/bin; mkdir -p $d; {guard}rm -f $d/.herdr-core.new.*; t=$d/.herdr-core.new.$$; \
+        "set -e; d=$HOME/.local/bin; mkdir -p $d; {guard}n=circus-core; p=$d/herdr-core; \
+         if [ ! -e $d/$n ] && [ -x $p ] && {IS_OURS}; then n=herdr-core; fi; \
+         rm -f $d/.circus-core.new.*; t=$d/.circus-core.new.$$; \
          head -c {n} > $t; [ $(($(wc -c < $t))) -eq {n} ] || {{ rm -f $t; echo \"the copy arrived incomplete\" >&2; exit 3; }}; \
-         chmod 755 $t; $t --version > /dev/null || {{ rm -f $t; echo \"this circus does not run there\" >&2; exit 4; }}; \
-         mv -f $t $d/herdr-core; command -v circus > /dev/null 2>&1 || [ -e $d/circus ] || ln -s herdr-core $d/circus; \
-         {session}$d/herdr-core server restart > /dev/null; $d/herdr-core --version"
+         chmod 755 $t; v=$($t --version) || {{ rm -f $t; echo \"this circus does not run there\" >&2; exit 4; }}; \
+         mv -f $t $d/$n; command -v circus > /dev/null 2>&1 || [ -e $d/circus ] || ln -s $n $d/circus; \
+         {session}$d/$n server restart > /dev/null; echo \"$v\""
     );
     run_there(paths, to, &format!("sh -c '{script}'"), &exe)
 }
@@ -675,7 +687,13 @@ fn install_windows(paths: &crate::paths::Paths, target: &str, session: Option<&s
         &format!("powershell -NoProfile -ExecutionPolicy Bypass -File hc-install.ps1 hc-install.zip{session}"),
         b"",
     )?;
-    run_there(paths, to, &format!("{WINDOWS_HC} --version"), b"")
+    // A core that runs there keeps its former file for now.
+    run_there(
+        paths,
+        to,
+        &format!("cmd /d /c \"if exist {WINDOWS_HC} ({WINDOWS_HC} --version) else ({WINDOWS_FORMER} --version)\""),
+        b"",
+    )
 }
 
 #[cfg(test)]

@@ -68,6 +68,10 @@ pub fn serve() -> io::Result<()> {
     if !platform::try_lock(&lock) {
         return Ok(());
     }
+    // A command moved the state since this core chose its place. That command starts a core in the new one.
+    if Paths::from_env().is_ok_and(|now| now.state != paths.state) {
+        return Ok(());
+    }
     // A core of another state on this socket (another HOME or XDG_STATE_HOME):
     // adopting would take its holders and end their programs.
     if crate::client::connect_existing(&paths).is_some() {

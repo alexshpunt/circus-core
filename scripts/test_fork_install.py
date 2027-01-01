@@ -26,7 +26,8 @@ class ForkInstallTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
         self.bin = self.root / 'home/.local/bin'
-        self.core = self.bin / 'herdr-core'
+        self.core = self.bin / 'circus-core'
+        self.former = self.bin / 'herdr-core'
         self.release = self.root / 'release'
         self.release.mkdir()
         program = self.root / 'herdr-core'
@@ -55,7 +56,7 @@ class ForkInstallTest(unittest.TestCase):
         self.assertIn(f'circus {VERSION} installed', done.stdout)
         self.assertIn('to your PATH', done.stdout)
         self.assertEqual(subprocess.check_output([self.bin / 'circus', '--version'], text=True), f'circus {VERSION}\n')
-        self.assertEqual(sorted(os.listdir(self.bin)), ['circus', 'herdr-core'])
+        self.assertEqual(sorted(os.listdir(self.bin)), ['circus', 'circus-core'])
 
     def test_installed_core_updates_itself_from_the_download(self):
         self.bin.mkdir(parents=True)
@@ -65,6 +66,25 @@ class ForkInstallTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual((self.bin / 'update-call').read_text(), f'update --from {self.core}.staged\n')
         self.assertIn('fork.17.1', self.core.read_text())
+
+    def test_core_from_before_the_name_updates_in_its_file(self):
+        self.bin.mkdir(parents=True)
+        self.former.write_text(CORE.format(version='0.1.21-fork.17.1'))
+        self.former.chmod(0o755)
+        done = self.install()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.bin / 'update-call').read_text(), f'update --from {self.core}.staged\n')
+        self.assertFalse(self.core.exists())
+
+    def test_herdr_core_stays_as_it_is(self):
+        self.bin.mkdir(parents=True)
+        theirs = '#!/bin/sh\n[ "$1" = --version ] && echo "hc 0.1.24"\n'  # fork-rename: keep
+        self.former.write_text(theirs)
+        self.former.chmod(0o755)
+        done = self.install()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.former.read_text(), theirs)
+        self.assertEqual(subprocess.check_output([self.bin / 'circus', '--version'], text=True), f'circus {VERSION}\n')
 
     def test_damaged_download_installs_nothing(self):
         self.publish('0' * 64)

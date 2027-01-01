@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 
 /// In the home of the user. It has a folder for each version, and in it the files have their paths in the repository.
-const FOLDER: &str = ".local/share/herdr-core/manual";
+const FOLDER: &str = ".local/share/circus-core/manual";
 
 pub(super) fn manual() -> Cow<'static, str> {
     text("crates/herdr-core/src/SKILL.md", include_str!("../SKILL.md"))

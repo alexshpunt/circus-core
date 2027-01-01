@@ -2,7 +2,7 @@
 #[test]
 fn the_installable_skills_are_valid() {
     let skills = [
-        ("herdr-core", include_str!("../../../skills/herdr-core/SKILL.md"), "circus --skill"),
+        ("circus-core", include_str!("../../../skills/circus-core/SKILL.md"), "circus --skill"),
         ("circus-extensions", include_str!("../../../skills/circus-extensions/SKILL.md"), "circus --skill extensions"),
     ];
     for (name, skill, command) in skills {

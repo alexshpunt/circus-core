@@ -27,7 +27,7 @@ fn an_up_to_date_binary_restarts_only_an_older_running_core() {
     {
         let listener = UnixListener::bind(s.socket()).unwrap();
         let socket = s.socket();
-        let identity = s.root.join("state/herdr-core/test/core.json");
+        let identity = s.root.join("state/circus-core/test/core.json");
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
             stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
@@ -92,7 +92,7 @@ fn an_install_in_a_read_only_folder_explains_how_to_update_it() {
     assert!(!update.status.success());
     assert_eq!(error["error"]["kind"], "refused", "{error}");
     assert_eq!(error["error"]["message"], format!("{} isn't writable by you", dir.canonicalize().unwrap().display()));
-    assert_eq!(error["error"]["hint"], "update herdr-core the way it was installed (package manager, or sudo)");
+    assert_eq!(error["error"]["hint"], "update Circus Core the way it was installed (package manager, or sudo)");
 }
 
 #[test]

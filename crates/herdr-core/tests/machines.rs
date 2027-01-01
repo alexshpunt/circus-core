@@ -198,7 +198,7 @@ fn a_missing_unix_core_does_not_try_the_windows_line() {
     std::fs::write(
         &wrapper,
         format!(
-            "#!/bin/sh\necho call >> '{}'\necho 'herdr-core is not installed here' >&2\nexit 127\n",
+            "#!/bin/sh\necho call >> '{}'\necho 'Circus Core is not installed here' >&2\nexit 127\n",
             calls.display()
         ),
     )
@@ -303,11 +303,11 @@ ERROR
   'uname -sm') [ -n '{uname}' ] || {{ echo '無法辨識 uname' >&2; exit 1; }}; echo '{uname}'; exit 0;;
   'cmd /d /c "echo herdr-core-windows"') echo herdr-core-windows; exit 0;;
   powershell\ *) [ -f '{root}/copied' ] || exit 1; touch '{root}/installed'; exit 0;;
-  *--version) echo 'herdr-core test'; exit 0;;
+  *--version*) echo 'circus test'; exit 0;;
 esac
 if [ ! -f '{root}/installed' ]; then
   case "$2" in
-    'cmd /d /c '*"if exist "*"herdr-core is not installed here"*"exit /b 127"*) echo 'herdr-core is not installed here' >&2; exit 127;;
+    'cmd /d /c '*"if exist "*"Circus Core is not installed here"*"exit /b 127"*) echo 'Circus Core is not installed here' >&2; exit 127;;
   esac
   echo '{missing_error}' >&2
   exit 1
@@ -372,7 +372,7 @@ fn a_machine_shows_the_version_its_line_last_saw() {
     s.env.push(fake_ssh(&s, &[("rohan", &rohan)]));
     s.json(&["machine", "add", "rohan"]);
     s.hc(&["server", "stop"]);
-    let saved = s.root.join("state/herdr-core/test/machines.json");
+    let saved = s.root.join("state/circus-core/test/machines.json");
     let stale = std::fs::read_to_string(&saved).unwrap().replace(env!("CARGO_PKG_VERSION"), "0.0.1");
     std::fs::write(&saved, stale).unwrap();
     wait_until("version refreshed", || {
@@ -417,7 +417,7 @@ fn interactive_add_uses_the_same_ssh_target_for_login_and_install() {
     let screen = text(&s, &t);
     assert!(screen.contains("added-0"), "{screen}");
     assert_eq!(s.json(&["machine", "ls"])["machines"][0]["target"], "ssh://can@bare:2222");
-    bare.bin = bare.root.join(".local/bin/herdr-core");
+    bare.bin = bare.root.join(".local/bin/circus-core");
     assert!(bare.bin.exists(), "installed through the normalized target");
 }
 
@@ -469,7 +469,7 @@ fn a_box_without_hc_gets_this_one_when_you_say_yes() {
     s.json(&["send", &t, "y"]);
     // It packs, sends and unpacks the whole debug build.
     wait_until_for("added", std::time::Duration::from_secs(60), || text(&s, &t).contains("added-0"));
-    bare.bin = bare.root.join(".local/bin/herdr-core");
+    bare.bin = bare.root.join(".local/bin/circus-core");
     assert!(bare.bin.exists() && bare.root.join(".local/bin/circus").exists(), "installed, with circus beside it");
     wait_until("connected", || s.json(&["machine", "ls"])["machines"][0]["state"] == "connected");
 
@@ -509,7 +509,7 @@ fn a_machine_reached_through_any_command_works_like_one_over_ssh() {
     let (_, missing) = s.err(&["--json", "machine", "add", "--via", &bare_via, "--name", "bare"]);
     assert_eq!(missing["error"]["kind"], "hc_missing", "{missing}");
     s.json(&["machine", "add", "--via", &bare_via, "--name", "bare", "--install"]);
-    bare.bin = bare.root.join(".local/bin/herdr-core"); // so it is stopped at the end
+    bare.bin = bare.root.join(".local/bin/circus-core"); // so it is stopped at the end
     assert!(bare.bin.exists());
     s.json(&["machine", "rm", "box"]);
 }

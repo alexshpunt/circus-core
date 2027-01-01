@@ -11,6 +11,26 @@ function Hash($path) {
     finally { $stream.Close() }
 }
 
+# Herdr Core and the former Circus Core have the same file. Only Circus Core answers the question or has a version of the fork.
+function Test-CircusCore($program) {
+    if (-not (Test-Path $program)) { return $false }
+    try {
+        $ErrorActionPreference = 'Continue'
+        if ("$(& $program __is-circus-core 2>$null)" -eq 'circus-core') { return $true }
+        return "$(& $program --version 2>$null)" -match '-fork\.'
+    } catch { return $false } finally { $ErrorActionPreference = 'Stop' }
+}
+# A core that is there already keeps its folder. It moves to the new one itself, when none of its terminals runs.
+function Find-Core($folder) {
+    if ($env:HC_INSTALL_DIR) { $former = $folder } else { $former = Join-Path $env:LOCALAPPDATA 'Programs\circus-core' }
+$exe = Find-Core $dir
+$dir = Split-Path $exe
+    $own = Join-Path $folder 'circus-core.exe'
+    $old = Join-Path $former 'herdr-core.exe'
+    if (-not (Test-Path $own) -and (Test-CircusCore $old)) { return $old }
+    return $own
+}
+
 # A missing core can be started by update. Give it the login environment,
 # not variables injected into the installer by the current agent.
 function Invoke-ForkCoreUpdate($existing, $new) {
@@ -85,10 +105,9 @@ try {
     & $new --version | Out-Null
     if ($LASTEXITCODE) { Fail 'the downloaded core does not run' }
     New-Item -ItemType Directory -Force $dir | Out-Null
-    $exe = Join-Path $dir 'herdr-core.exe'
-    $same = Test-Path $exe
+    $same = (Test-Path $exe) -and (Hash $exe) -eq (Hash $new)
     if ($same) {
-        foreach ($file in @('herdr-core.exe', 'conpty\conpty.dll', 'conpty\x64\OpenConsole.exe')) {
+        foreach ($file in @('conpty\conpty.dll', 'conpty\x64\OpenConsole.exe')) {
             $installed = Join-Path $dir $file
             $incoming = Join-Path "$tmp\circus" $file
             if (-not (Test-Path $installed) -or (Hash $installed) -ne (Hash $incoming)) { $same = $false; break }
@@ -104,6 +123,11 @@ try {
         Copy-Item -Force "$tmp\circus\conpty\conpty.dll" (Join-Path $dir 'conpty\conpty.dll')
         Copy-Item -Force "$tmp\circus\conpty\x64\OpenConsole.exe" (Join-Path $dir 'conpty\x64\OpenConsole.exe')
         Write-Host "Fork core installed into $dir."
+    }
+    # The update can have moved the core to its own folder.
+    if (-not (Test-Path $exe)) {
+        $exe = Find-Core (Join-Path $env:LOCALAPPDATA 'Programs\circus-core')
+        $dir = Split-Path $exe
     }
     Copy-Item -Recurse -Force "$tmp\circus\THIRD-PARTY-NOTICES" $dir -ErrorAction SilentlyContinue
     # A folder of the user's choice is not added to PATH, so its circus cannot hide another one.

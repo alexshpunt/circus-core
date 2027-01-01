@@ -135,13 +135,14 @@ pub const MAX_SOCKET_PATH: usize = {
     addr.sun_path.len() - 1
 };
 
-pub fn endpoints(state: &Path) -> (PathBuf, String) {
+/// `name` is the folder of the core there.
+pub fn endpoints(state: &Path, name: &str) -> (PathBuf, String) {
     let run = std::env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         // Logins without XDG_RUNTIME_DIR (some ssh setups) must still find the core.
         .or_else(|| Some(PathBuf::from(format!("/run/user/{}", unsafe { libc::getuid() }))).filter(|p| p.is_dir()));
-    (run.map_or_else(|| state.to_path_buf(), |run| run.join("herdr-core")), String::new())
+    (run.map_or_else(|| state.to_path_buf(), |run| run.join(name)), String::new())
 }
 
 pub(crate) fn open_secret_temp(path: &Path) -> io::Result<File> {
@@ -375,7 +376,7 @@ pub fn swap_in(from: &Path, dest: &Path, works: impl Fn(&Path) -> bool) -> io::R
             ));
         }
     }
-    let tmp = dest.with_file_name(format!(".herdr-core.new.{}", std::process::id()));
+    let tmp = dest.with_file_name(format!(".circus-core.new.{}", std::process::id()));
     let staged = std::fs::copy(from, &tmp).and_then(|_| make_executable(&tmp));
     if staged.is_err() || !works(&tmp) {
         let _ = std::fs::remove_file(&tmp);
@@ -815,11 +816,23 @@ pub fn process_exe(pid: u32) -> Option<PathBuf> {
     }
 }
 
-/// Default user-level install locations (never PATH).
-pub fn default_install_candidates() -> Vec<PathBuf> {
-    let Some(home) = std::env::var_os("HOME") else { return Vec::new() };
-    let dir = PathBuf::from(home).join(".local/bin");
-    vec![dir.join("herdr-core"), dir.join("circus")]
+/// The program where the installers put it, under its own name and the former one.
+pub fn program_places() -> Option<[PathBuf; 2]> {
+    let dir = PathBuf::from(std::env::var_os("HOME")?).join(".local/bin");
+    Some([crate::place::OWN, crate::place::FORMER].map(|name| dir.join(name)))
+}
+
+/// Gives the program its own name. The commands that are links to it follow.
+pub fn move_program(former: &Path, own: &Path) -> io::Result<()> {
+    std::fs::rename(former, own)?;
+    for command in [crate::former_command::COMMAND, crate::former_command::FORMER] {
+        let link = former.with_file_name(command);
+        let Ok(target) = std::fs::read_link(&link) else { continue };
+        if former.with_file_name(target) == former {
+            agent_host::platform::point_to_program(Path::new(crate::place::OWN), &link)?;
+        }
+    }
+    Ok(())
 }
 
 /// A live OS reference to one process instance, retained until its report ends.

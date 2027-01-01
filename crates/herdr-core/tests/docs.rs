@@ -65,7 +65,7 @@ fn documents_are_versioned_persisted_and_evented() {
 #[test]
 fn updating_one_legacy_document_leaves_the_rest_untouched() {
     let s = Session::new();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     std::fs::create_dir_all(&state).unwrap();
     let legacy = json!({"app": {"value": "before", "version": 4}, "other": {"value": null, "version": 3}});
     let path = state.join("docs.json");
@@ -104,7 +104,7 @@ fn a_failed_document_checkpoint_does_not_prevent_stop_or_lose_the_document() {
         c.call(1, "doc.set", json!({"name": "app", "value": "new", "version": 0}))["result"],
         json!({"version": 1})
     );
-    let blocked = s.root.join("state/herdr-core/test/docs.tmp");
+    let blocked = s.root.join("state/circus-core/test/docs.tmp");
     std::fs::create_dir(&blocked).unwrap();
     assert_eq!(s.json(&["server", "stop"])["stopped"], true);
     std::fs::remove_dir(blocked).unwrap();
@@ -123,7 +123,7 @@ fn deletion_forgets_the_name_but_never_reuses_its_old_version() {
 
     // An older release can update only the checkpoint, leaving a stale per-name file.
     s.json(&["server", "stop"]);
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     let checkpoint_path = state.join("docs.json");
     let checkpoint = || serde_json::from_slice::<serde_json::Value>(&std::fs::read(&checkpoint_path).unwrap()).unwrap();
     assert_eq!(checkpoint()["app"]["version"], overlay_version);
@@ -199,7 +199,7 @@ fn deletion_forgets_the_name_but_never_reuses_its_old_version() {
 #[test]
 fn listing_a_prefix_includes_legacy_and_null_documents_until_they_are_deleted() {
     let s = Session::new();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     std::fs::create_dir_all(&state).unwrap();
     let file = state.join("docs.json");
     let other = json!({"value": "keep", "version": 6});
@@ -232,7 +232,7 @@ fn listing_a_prefix_includes_legacy_and_null_documents_until_they_are_deleted() 
 #[test]
 fn corrupt_documents_are_quarantined_without_stopping_the_core() {
     let s = Session::new();
-    let state = s.root.join("state/herdr-core/test");
+    let state = s.root.join("state/circus-core/test");
     std::fs::create_dir_all(&state).unwrap();
     std::fs::write(state.join("docs.json"), b"{broken").unwrap();
     s.json(&["server", "status"]);

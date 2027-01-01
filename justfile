@@ -78,7 +78,7 @@ pre-release: check docs-check
       echo "review: the agent manual (circus --skill) changed since $last. Read it once more."
     fi
     echo "review: README.md and docs/ describe the changes above."
-    echo "review: skills/herdr-core/SKILL.md only says when to use circus; change it only if that changed."
+    echo "review: skills/circus-core/SKILL.md only says when to use circus; change it only if that changed."
 
 # Bump the version, refresh the schema snapshots, commit. Tags nothing.
 [unix]
