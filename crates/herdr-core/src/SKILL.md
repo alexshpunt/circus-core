@@ -77,6 +77,9 @@ In Codex run `circus` as a command of its own, not in a pipe or after `cd`: only
 `circus agents rename "Fix the login"` gives your own chat a title, so that your user finds it among the others. Do it when
 the task is clear and the title does not fit it, or when your user asks. A name that the user chose stays.
 
+An app can add the command "circus work", see the end of this manual. It gives the title together with the goal or the task,
+and it also says that you are done. Where you have it, use it in place of this command and the next one.
+
 ### Say that you are done
 
 When you stop, your user sees only that you stopped. You can also wait for a build, a check or a helper then. So run
