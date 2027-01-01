@@ -7,6 +7,8 @@ use std::process::{Command, Stdio};
 
 type Reference = BTreeMap<String, String>;
 
+const READS_ITS_ARGUMENTS: &str = "The program reads its arguments itself.";
+
 fn read_help(words: &[&str]) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_herdr-core"))
         .args(words)
@@ -142,6 +144,10 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
                 if !is_group && !reference.contains_key(&path) {
                     return Err(format!("unknown command circus {path}"));
                 }
+                // The help of a command such as `circus browser` does not list what its program knows.
+                if reference.get(&path).is_some_and(|help| help.contains(READS_ITS_ARGUMENTS)) {
+                    break;
+                }
             } else if matches!(path.as_str(), "run" | "exec") {
                 break;
             }
@@ -231,6 +237,7 @@ fn checker_catches_drift_without_treating_program_arguments_as_hc_flags() {
     for good in [
         "circus machine add --via 'ssh -p 2222 host' --name box",
         "circus run --bg pi --provider whatever",
+        "circus browser --auto-connect tab",
         "circus exec --on box git diff --stat",
         "circus file read --on box /srv/app/a.rs --limit 10",
         "circus send review 'check circus nonsense --not-an-hc-flag'",
