@@ -295,6 +295,22 @@ async fn the_core_knows_an_agent_by_its_terminal_and_a_helper_by_its_owner() {
 }
 
 #[test]
+fn the_former_sessions_of_a_chat_are_in_its_place_and_count_as_its_own() {
+    let core = Core::new("former-sessions");
+    let identity = json!(["", "pi", "now"]).to_string();
+    let former = json!([{ "harness": "pi", "session": "before", "until": "2027-01-01T10:00:00Z" }]);
+    core.change(json!({
+        "op": "add", "id": "row-now", "kind": "chat", "parent": "secret", "identity": identity,
+        "fields": { "former": former },
+    }));
+    let view = core.view();
+    assert_eq!(view.chat(&agent("in-other"), &chat("before")), Private);
+    assert_eq!(view.chat(&agent("in-secret"), &chat("before")), Open);
+    assert!(view.lets_read(&agent("now"), &chat("before"), Reads::Own));
+    assert!(!view.lets_read(&agent("in-secret"), &chat("before"), Reads::Own));
+}
+
+#[test]
 fn a_clown_reads_its_former_chats_as_its_own_one() {
     let core = Core::new("former");
     let of = |session: &str, present| ClownChat { chat: chat(session), project: CLOWNS.to_owned(), present };

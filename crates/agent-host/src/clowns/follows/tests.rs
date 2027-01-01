@@ -63,6 +63,15 @@ fn a_new_agent_gets_the_conversation_once_also_after_a_refusal_and_a_restart() {
     assert!(says(&second, &store, "new", "Hello", ok()).unwrap().contains("Plum"));
     assert_eq!(says(&second, &store, "new", "And?", ok()), None);
 
+    // It was in the chat before, so it knows the beginning itself.
+    let back = |former: Value| json!({ "_meta": { FOLLOWS: former } });
+    let (own, pi) = (json!({ "agent": "fake", "session": "new" }), json!({ "agent": "pi", "session": "old" }));
+    second.resumes("fake", "new", &back(json!([own, pi]))).unwrap();
+    second.resumes("fake", "new", &json!({})).unwrap();
+    assert!(says(&second, &store, "new", "I am back", ok()).unwrap().contains("Plum"), "a later resume takes it away");
+    second.resumes("fake", "new", &back(json!([pi, own]))).unwrap();
+    assert_eq!(says(&second, &store, "new", "I am back", ok()), None, "nobody said anything after it");
+
     second.opened("fake", "plain", &Opening::new(&json!({}), None)).unwrap();
     assert_eq!(says(&second, &store, "plain", "Hello", ok()), None);
 }

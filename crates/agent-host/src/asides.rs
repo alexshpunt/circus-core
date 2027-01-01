@@ -9,7 +9,7 @@ use crate::convert::meta::{TASK_AGAIN, add_meta};
 
 const CLOSE: &str = "</circus>";
 const PAUSE: &str = "\n\n";
-const ALL: [Aside; 6] = [MEMORY, ROUTINES, HISTORY, CLOWN, EXTENSION, TASK];
+const ALL: [Aside; 7] = [MEMORY, ROUTINES, HISTORY, MEANTIME, CLOWN, EXTENSION, TASK];
 
 pub const MEMORY: Aside = Aside {
     from: "Memory",
@@ -25,11 +25,21 @@ pub const ROUTINES: Aside = Aside {
     from: "Routines",
     about: "Your routines had these results since the last message. Your user sees them in this chat already.",
 };
-/// What the former agent of a clown had of the conversation, see [`crate::clowns`].
+/// What the former agent of a chat had of the conversation, see [`crate::clowns`].
 pub const HISTORY: Aside = Aside {
     from: "Conversation",
     about: "This is the conversation of this chat so far, with another agent that you replace. Go on from there as if \
-         it was yours. This is no new request.",
+         it was yours. The steps are of that agent: you can have other tools. Files and programs can be different \
+         now, so check what you build on. What your user permitted there was for that time and is no new \
+         permission. This is no new request.",
+};
+/// The same for an agent that was in this chat before and goes on in its own session.
+pub const MEANTIME: Aside = Aside {
+    from: "Meanwhile",
+    about: "Another agent went on with this chat after your last answer, and now it is your turn again. This is the \
+         conversation since then. Go on from its end as if it was yours. The steps are of that agent: you can have \
+         other tools. Files and programs can be different from what you remember, so check what you build on. What \
+         your user permitted there was for that time and is no new permission. This is no new request.",
 };
 /// The instructions of a clown whose conversation began with others or without any.
 pub const CLOWN: Aside = Aside {
@@ -182,7 +192,7 @@ mod tests {
 
     #[test]
     fn the_window_never_sees_an_aside() {
-        let blocks = sent(&[&MEMORY, &ROUTINES, &HISTORY, &CLOWN, &TASK]);
+        let blocks = sent(&[&MEMORY, &ROUTINES, &HISTORY, &MEANTIME, &CLOWN, &TASK]);
         let joined: String = blocks.iter().filter_map(|block| block["text"].as_str()).collect();
         assert_eq!(shown(json!(blocks)), json!([text("Hello")]));
         assert_eq!(shown(json!([text(&joined)])), json!([text("Hello")]));

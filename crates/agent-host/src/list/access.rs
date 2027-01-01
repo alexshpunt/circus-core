@@ -4,6 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
+use jiff::Timestamp;
 use rusqlite::Row;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -21,11 +22,11 @@ pub const LEFT_OUT: &str = "Private projects were left out.";
 /// The later one of two rows with the same chat counts: the one in the list, or else the one that was removed last.
 const PLACES: &str = "
     SELECT id, parent, identity, private, 0 AS is_there, rev, 0 AS is_project, NULL AS name,
-        NULL AS recall
+        NULL AS recall, NULL AS former
     FROM removed
     UNION ALL
     SELECT id, parent, identity, kind = 'project' AND COALESCE(fields ->> 'private' = 1, 0), 1, rev, kind = 'project',
-        fields ->> 'name', fields ->> 'recall' = 'on'
+        fields ->> 'name', fields ->> 'recall' = 'on', fields -> 'former'
     FROM rows
     ORDER BY is_there, rev
 ";
@@ -44,6 +45,17 @@ pub fn private_clown(id: &str) -> String {
 pub struct Chat {
     pub agent: String,
     pub session: String,
+}
+
+/// The session that a chat had with another agent before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Former {
+    #[serde(flatten)]
+    pub chat: Chat,
+    /// When the chat went on with another agent. A session to which a chat comes back is there once for each time, and
+    /// this tells which of its turns belong to which time. Nothing for a session that the chat left before it had this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<Timestamp>,
 }
 
 /// A chat of a clown, or of a run of its routines.
@@ -96,8 +108,15 @@ pub struct View {
     owners: HashMap<Chat, Chat>,
     /// The projects of clowns.
     homes: HashMap<Chat, String>,
-    /// The present chat of the clown of each former one.
+    /// The present session of the chat of each former one.
     present: HashMap<Chat, Chat>,
+}
+
+/// A former session as the windows write it into the row of its chat.
+#[derive(Deserialize)]
+struct InRow {
+    harness: String,
+    session: String,
 }
 
 struct Place {
@@ -177,8 +196,12 @@ impl List {
             };
             let mut find = database.prepare_cached(PLACES)?;
             let mut rows = find.query([])?;
+            let mut former = Vec::new();
             while let Some(row) = rows.next()? {
-                view.take(row)?;
+                view.take(row, &mut former)?;
+            }
+            for (chat, of) in former {
+                view.take_former(&chat, &of);
             }
             Ok(view)
         })
@@ -225,10 +248,17 @@ impl View {
         self
     }
 
-    fn take(&mut self, row: &Row) -> Result<()> {
+    /// `former` gets the former sessions of the row, each with the identity of the row.
+    fn take(&mut self, row: &Row, former: &mut Vec<(Chat, String)>) -> Result<()> {
         let id: String = row.get(0)?;
-        if let Some(identity) = row.get(2)? {
-            self.chats.insert(identity, id.clone());
+        let sessions: Option<String> = row.get(9)?;
+        if let Some(identity) = row.get::<_, Option<String>>(2)? {
+            self.chats.insert(identity.clone(), id.clone());
+            // A window of a later version can write another list.
+            let sessions = sessions.and_then(|sessions| serde_json::from_str::<Vec<InRow>>(&sessions).ok());
+            let chats =
+                sessions.into_iter().flatten().map(|InRow { harness, session }| Chat { agent: harness, session });
+            former.extend(chats.map(|chat| (chat, identity.clone())));
         }
         let place = Place {
             parent: row.get(1)?,
@@ -240,6 +270,17 @@ impl View {
         };
         self.places.insert(id, place);
         Ok(())
+    }
+
+    /// The session counts as the chat with this identity now.
+    fn take_former(&mut self, chat: &Chat, of: &str) {
+        let Some(present) = Chat::of_identity(of).filter(|present| present != chat) else { return };
+        if self.is_listed(chat) {
+            return;
+        }
+        let row = self.chats[of].clone();
+        self.chats.insert(chat.identity(), row);
+        self.present.insert(chat.clone(), present);
     }
 
     /// `id` is the row of the project in the list.

@@ -1,7 +1,8 @@
-//! The conversation of a chat as text for an agent that goes on with it in a session of its own: what its last agent
-//! has in its context, as far as it fits. See [`Store::carried`].
+//! The conversation of a chat as text for an agent that goes on with it after another one: what the last agent has in
+//! its context, or only what came while the agent was away, as far as it fits. See [`Store::carried`].
 
 use anyhow::Result;
+use jiff::Timestamp;
 use serde_json::Value;
 
 use super::{
@@ -10,8 +11,12 @@ use super::{
     search::{Writer, writer_of},
     store::{Conversation, core_messages},
 };
-use crate::{convert::meta::FIRST_KEPT, list::Chat};
+use crate::{
+    convert::meta::FIRST_KEPT,
+    list::{Chat, Former},
+};
 
+/// What stays of a long step when not all of them fit.
 const MAX_INPUT_CHARS: usize = 300;
 const MAX_RESULT_CHARS: usize = 500;
 const PAUSE: &str = "\n\n";
@@ -20,47 +25,88 @@ struct Entry {
     /// The step for `circus history show`.
     id: String,
     text: String,
-    /// What a step gave. It goes before anything else.
+    /// What a step got and gave. Both become short before anything else goes, and then the result goes first.
+    input: Option<String>,
     result: Option<String>,
     is_summary: bool,
 }
 
 impl Entry {
     fn chars(&self) -> usize {
-        let result = self.result.as_ref().map_or(0, |result| result.chars().count());
-        self.text.chars().count() + result + PAUSE.len()
+        let parts = [Some(&self.text), self.input.as_ref(), self.result.as_ref()];
+        parts.into_iter().flatten().map(|part| part.chars().count()).sum::<usize>() + PAUSE.len()
+    }
+
+    fn shorten(&mut self) {
+        for (part, max) in [(&mut self.input, MAX_INPUT_CHARS), (&mut self.result, MAX_RESULT_CHARS)] {
+            *part = part.take().map(|text| start_of(&text, max));
+        }
+    }
+}
+
+/// The turns of a session that belong to one time of the chat there.
+struct Stay<'a> {
+    chat: &'a Chat,
+    /// The turns that began until then belong to an earlier time.
+    after: Option<Timestamp>,
+    until: Option<Timestamp>,
+}
+
+fn stays(former: &[Former]) -> Vec<Stay<'_>> {
+    let stay = |(number, Former { chat, until }): (usize, &'_ Former)| {
+        let earlier = former[..number].iter().filter(|earlier| earlier.chat == *chat);
+        (earlier.filter_map(|earlier| earlier.until).max(), *until)
+    };
+    let times: Vec<_> = former.iter().enumerate().map(stay).collect();
+    former.iter().zip(times).map(|(Former { chat, .. }, (after, until))| Stay { chat, after, until }).collect()
+}
+
+impl Stay<'_> {
+    /// Where its items begin and end. A turn with all its items belongs to the time when it began.
+    fn range(&self, items: &[Item]) -> (usize, usize) {
+        let first_later = |than: Timestamp| {
+            let later = |item: &Item| item.is_user_message() && item.time().is_some_and(|time| time > than);
+            items.iter().position(later).unwrap_or(items.len())
+        };
+        let start = self.after.map_or(0, first_later);
+        (start, self.until.map_or(items.len(), first_later).max(start))
     }
 }
 
 impl Store {
-    /// The last of these chats from its last compaction on, with the summary of this compaction. Without one, the chat
-    /// before it comes first, and so on. The oldest chat is the first of `chats`. The end stays if the whole has more
-    /// than `max_chars`: the results of the steps go first, then the oldest messages. Nothing if no chat has anything.
-    pub fn carried(&self, chats: &[Chat], max_chars: usize) -> Result<Option<String>> {
+    /// The last of these sessions from its last compaction on, with the summary of this compaction. Without one, the
+    /// session before it comes first, and so on. The oldest is the first of `former`, and the agent knows the first
+    /// `known` ones itself. If the whole has more than `max_chars`, the oldest steps become short, then their results go,
+    /// and then the oldest messages. Nothing if no session has anything.
+    pub fn carried(&self, former: &[Former], known: usize, max_chars: usize) -> Result<Option<String>> {
         let mut entries = Vec::new();
         let mut chars = 0;
         // Whether something older is not even read.
         let mut is_cut = false;
-        for (number, chat) in chats.iter().enumerate().rev() {
-            let (mut found, has_summary) = self.context_of(chat)?;
+        for (number, stay) in stays(former).iter().enumerate().skip(known).rev() {
+            let (mut found, has_summary) = self.context_of(stay)?;
             chars += found.iter().map(|entry| entry.text.chars().count() + PAUSE.len()).sum::<usize>();
             found.append(&mut entries);
             entries = found;
             if has_summary || chars > max_chars {
-                is_cut = !has_summary && number > 0;
+                is_cut = !has_summary && number > known;
                 break;
             }
         }
         Ok(fit(entries, max_chars, is_cut))
     }
 
-    /// What the agent of this chat has in its context, and whether a summary stands for what is older.
-    fn context_of(&self, chat: &Chat) -> Result<(Vec<Entry>, bool)> {
+    /// What its agent got into its context in this time, and whether a summary stands for all that is older.
+    fn context_of(&self, stay: &Stay) -> Result<(Vec<Entry>, bool)> {
+        let chat = stay.chat;
         let of = Conversation { agent: &chat.agent, session: &chat.session };
         let items = self.since(of, None)?;
         let from_core = core_messages(&self.database(), of)?;
-        let compaction = items.iter().rposition(|item| item.is_compaction() && !item.summary().trim().is_empty());
+        let (first, end) = stay.range(&items);
+        let is_summary = |item: &Item| item.is_compaction() && !item.summary().trim().is_empty();
+        let compaction = items[first..end].iter().rposition(is_summary).map(|at| first + at);
         let mut entries = Vec::new();
+        let mut stands_for_all = compaction.is_some();
         let start = match compaction {
             Some(at) => {
                 entries.push(entry(
@@ -71,14 +117,16 @@ impl Store {
                 entries[0].is_summary = true;
                 // Some agents keep their last messages as they were, and the summary stands before them.
                 let kept = items[at].update["_meta"][FIRST_KEPT].as_str();
-                kept.and_then(|kept| {
+                let kept = kept.and_then(|kept| {
                     items[..at].iter().position(|item| !item.key.is_empty() && id_of(item) == Some(kept))
-                })
-                .unwrap_or(at + 1)
+                });
+                // Then neither the summary nor this time has what other agents said in between.
+                stands_for_all = kept.is_none_or(|kept| kept >= first);
+                kept.map_or(at + 1, |kept| kept.max(first))
             }
-            None => 0,
+            None => first,
         };
-        for item in &items[start..] {
+        for item in &items[start..end] {
             match item.role() {
                 Role::Request | Role::Reply => {
                     let who = match writer_of(item, &from_core) {
@@ -96,7 +144,7 @@ impl Store {
                 Role::Step | Role::Detail => {}
             }
         }
-        Ok((entries, compaction.is_some()))
+        Ok((entries, stands_for_all))
     }
 }
 
@@ -107,15 +155,11 @@ fn id_of(item: &Item) -> Option<&str> {
 
 fn entry(chat: &Chat, item: &Item, text: String) -> Entry {
     let id = format!("{}/{}/{}", chat.agent, chat.session, item.id());
-    Entry { id, text: quoted(&text), result: None, is_summary: false }
+    Entry { id, text: quoted(&text), input: None, result: None, is_summary: false }
 }
 
 fn step(chat: &Chat, item: &Item, items: &[Item]) -> Entry {
     let mut text = format!("- {} ran: {}", chat.agent, item.title().unwrap_or("a tool"));
-    let input = &item.update["rawInput"];
-    if !input.is_null() {
-        text.push_str(&format!(" {}", start_of(&input.to_string(), MAX_INPUT_CHARS)));
-    }
     if item.has_failed() {
         text.push_str(" (failed)");
     }
@@ -124,8 +168,10 @@ fn step(chat: &Chat, item: &Item, items: &[Item]) -> Entry {
         result.extend(items.iter().filter(|item| item.key == terminal).map(Item::output));
     }
     let mut step = entry(chat, item, text);
+    let input = &item.update["rawInput"];
+    step.input = (!input.is_null()).then(|| quoted(&format!("\n  Input: {input}")));
     let result = result.trim();
-    step.result = (!result.is_empty()).then(|| quoted(&format!("\n  Result: {}", start_of(result, MAX_RESULT_CHARS))));
+    step.result = (!result.is_empty()).then(|| quoted(&format!("\n  Result: {result}")));
     step
 }
 
@@ -183,6 +229,14 @@ fn fit(mut entries: Vec<Entry>, max_chars: usize, mut is_cut: bool) -> Option<St
             if chars <= max {
                 break;
             }
+            chars -= entry.chars();
+            entry.shorten();
+            chars += entry.chars();
+        }
+        for entry in &mut entries {
+            if chars <= max {
+                break;
+            }
             if let Some(result) = entry.result.take() {
                 chars -= result.chars().count();
                 is_cut = true;
@@ -212,7 +266,9 @@ fn fit(mut entries: Vec<Entry>, max_chars: usize, mut is_cut: bool) -> Option<St
             text.push_str(PAUSE);
         }
         text.push_str(&entry.text);
-        text.push_str(entry.result.as_deref().unwrap_or_default());
+        for part in [&entry.input, &entry.result].into_iter().flatten() {
+            text.push_str(part);
+        }
     }
     Some(text)
 }
