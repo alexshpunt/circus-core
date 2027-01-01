@@ -376,6 +376,7 @@ async fn an_ordinary_chat_goes_on_with_another_agent_and_comes_back_to_the_first
             fs::read_to_string(run.folder.join("prompts")).unwrap_or_default().lines().map(str::to_owned).collect()
         };
         fs::write(run.folder.join("go-on"), "").unwrap();
+        fs::write(run.folder.join("large-context"), "").unwrap();
         let say = async |id: u64, session: &Value, count: usize| {
             let prompt = json!([{ "type": "text", "text": if is_pi { "say<<Yes.>>" } else { "alone" } }]);
             run.request(id, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;

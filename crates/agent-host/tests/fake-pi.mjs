@@ -87,7 +87,7 @@ const statistics = () => {
   const spent = entries.flatMap(({ message }) => message?.usage ?? []);
   const sum = (count) => spent.reduce((total, usage) => total + count(usage), 0);
   const tokens = { input: sum((usage) => usage.input), output: sum((usage) => usage.output), cacheRead: sum((usage) => usage.cacheRead), cacheWrite: 0, total: sum((usage) => usage.totalTokens) };
-  return { sessionFile: `${process.cwd()}/${openSession}.jsonl`, tokens, cost: sum((usage) => usage.cost.total), contextUsage: { tokens: 10, contextWindow: 100 } };
+  return { sessionFile: `${process.cwd()}/${openSession}.jsonl`, tokens, cost: sum((usage) => usage.cost.total), contextUsage: { tokens: 10, contextWindow: existsSync("large-context") ? 200_000 : 100 } };
 };
 const show = (message) => {
   print({ type: "message_start", message });
