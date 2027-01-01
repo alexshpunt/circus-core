@@ -515,8 +515,15 @@ fn run_raw(
 /// Copies this very circus to `target` (same OS and CPU only), swaps it in at
 /// ~/.local/bin/herdr-core (adding `circus` beside it only if there is none),
 /// and restarts circus there in `session`, so terminals there keep running.
-/// Returns what the installed one says it is.
+/// Returns what the installed one is, such as `circus 0.2.0`.
 pub fn install(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) -> Result<String, RpcError> {
+    // The file `herdr-core` answers with the name that older cores know.
+    let answer = copy_core(paths, to, session)?;
+    Ok(answer.split_once(' ').map_or_else(|| answer.clone(), |(_, version)| format!("circus {version}")))
+}
+
+/// Returns what the installed file answers to `--version`.
+fn copy_core(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) -> Result<String, RpcError> {
     check_target(to)?;
     let target = to.target;
     if let Some(s) = session {

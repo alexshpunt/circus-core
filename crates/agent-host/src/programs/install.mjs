@@ -24,10 +24,10 @@ export const PROGRAMS = {
   browser: { folder: "agent-browser-0.45.1", install: installBrowser },
   // For a new version, change also the lists of the packages in `adapters`.
   "claude-agent-acp": { folder: "claude-agent-acp-0.120.1", install: installAdapter },
-  codemode: { folder: "codemode-0.11.0", install: installCodemode },
+  codemode: { folder: "codemode-0.11.1", install: installCodemode },
   "codex-acp": { folder: "codex-acp-2.18.0", install: installAdapter },
-  desktop: { folder: "desktop-axi-0.2.0", install: installDesktop },
-  github: { folder: "gh-axi-0.4.0", install: installGitHub },
+  desktop: { folder: "desktop-axi-0.2.1", install: installDesktop },
+  github: { folder: "gh-axi-0.4.1", install: installGitHub },
   linear: { folder: "linear-axi-0.4.6", install: installLinear },
   websearch: { folder: "websearch-axi-0.2.2", install: installWebsearch },
 };
@@ -46,16 +46,16 @@ const FILES = {
     sha256: "a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526",
   },
   codemode: {
-    url: "https://github.com/alexshpunt/pi-agent-ide/releases/download/codemode-v0.11.0/hc-codemode.tgz",
-    sha256: "d3f64fb77d7bf67a0bf002ea5acc35dd2e3d12a646d604fae9a77218dca225bc",
+    url: "https://github.com/alexshpunt/pi-agent-ide/releases/download/codemode-v0.11.1/circus-codemode.tgz",
+    sha256: "723e30d88127764b24afb17a58f1ca43c88fc282b29cb46e9365eed5a5e63d4a",
   },
   desktop: {
-    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.2.0/hc-desktop.tgz",
-    sha256: "c0593ecf166561c2b916dd4433747ae79edd0cf3de069c7916715617fa00d355",
+    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.2.1/circus-desktop.tgz",
+    sha256: "61cdfbc3bf5a4c28cbe114f5c039efe2d6533e46af7d819c1659569c2f8ed7e6",
   },
   github: {
-    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.0/hc-github.tgz",
-    sha256: "cae9de5b1b8ce2318f7c74f773405750fc601bbd012ad9d69b9338b94a73c545",
+    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.1/circus-github.tgz",
+    sha256: "dd4e35db9d1c4b2276ad41962845a8c7abbcc8f7342503ca0ee1948e7f824371",
   },
   gh: IS_WINDOWS
     ? {
