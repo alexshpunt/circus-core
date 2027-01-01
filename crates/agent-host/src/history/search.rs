@@ -111,7 +111,7 @@ pub enum Writer {
 }
 
 /// The commands that an agent searches the history with.
-const HISTORY_COMMAND: &str = "hc history ";
+const HISTORY_COMMAND: &str = "circus history ";
 
 const ONLY_MESSAGES: &str = "AND key GLOB 'messageId/*'";
 /// The messages are a fiftieth of the file and stand between the long results of the calls. This copy has them

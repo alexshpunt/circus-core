@@ -1,4 +1,4 @@
-//! The tasks of the agents and the steps of their work, through the requests of `hc tasks` and `hc todo`.
+//! The tasks of the agents and the steps of their work, through the requests of `circus tasks` and `circus todo`.
 
 mod common;
 
@@ -374,7 +374,7 @@ async fn state_takes_no_steps() {
     let steps = json!({ "state": OLD, "append": true });
     let (status, message) = core.edit(&pay, "SHO-1", steps.clone()).await.unwrap_err();
     assert_eq!(status, 400);
-    assert!(message.contains("[x] Build") && message.contains("hc todo add"), "{message}");
+    assert!(message.contains("[x] Build") && message.contains("circus todo add"), "{message}");
     let facts = json!({ "state": "Clean up:\n- /tmp/shop", "findings": "[ ] is a box", "append": true });
     let task = core.edit(&pay, "SHO-1", facts).await.unwrap();
     assert_eq!(task["state"], "Begun\nClean up:\n- /tmp/shop");

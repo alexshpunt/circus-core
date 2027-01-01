@@ -1,4 +1,4 @@
-//! What the agents find in the history of all chats, through the requests of `hc history`.
+//! What the agents find in the history of all chats, through the requests of `circus history`.
 
 mod common;
 
@@ -216,7 +216,7 @@ async fn an_agent_does_not_find_its_searches_but_the_output_of_a_terminal() {
     let output = json!({
         "sessionUpdate": "terminal_update", "terminalId": "x1", "output": { "data": "cG9ydCA1NDMy" }, // port 5432
     });
-    let search = call("h1", "hc history search 5432", "in_progress", "", time);
+    let search = call("h1", "circus history search 5432", "in_progress", "", time);
     core.save(&core.own, &[in_terminal, Item::new("terminalId/x1".to_owned(), &output, Some(time)), search]);
     assert_eq!(core.find(&["port", "5432"], json!({ "own": true })).await, ["own/t1", "own/c2"]);
     let shown = core.post("/history/show", json!({ "id": format!("fake/{}/t1", core.own) })).await.unwrap();

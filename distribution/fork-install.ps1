@@ -4,7 +4,7 @@
 & {
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-function Fail($why) { throw "hc: $why" }
+function Fail($why) { throw "circus: $why" }
 function Hash($path) {
     $stream = [IO.File]::OpenRead($path)
     try { -join ([Security.Cryptography.SHA256]::Create().ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) }
@@ -75,13 +75,13 @@ try {
     if ($LASTEXITCODE) { Fail 'cannot download checksum' }
     $want = (([IO.File]::ReadAllText("$tmp\sha256")) -split '\s+')[0].ToLowerInvariant()
     if ($want -notmatch '^[0-9a-f]{64}$') { Fail 'invalid checksum' }
-    curl.exe -fsSL "$base/$name" -o "$tmp\hc.zip"
+    curl.exe -fsSL "$base/$name" -o "$tmp\circus.zip"
     if ($LASTEXITCODE) { Fail 'cannot download core' }
-    if ((Hash "$tmp\hc.zip") -ne $want) { Fail 'checksum mismatch' }
-    New-Item -ItemType Directory -Force "$tmp\hc" | Out-Null
-    & $tar -xf "$tmp\hc.zip" -C "$tmp\hc"
-    $new = "$tmp\hc\herdr-core.exe"
-    if ($LASTEXITCODE -or -not (Test-Path $new) -or -not (Test-Path "$tmp\hc\conpty\conpty.dll") -or -not (Test-Path "$tmp\hc\conpty\x64\OpenConsole.exe")) { Fail 'the archive is incomplete' }
+    if ((Hash "$tmp\circus.zip") -ne $want) { Fail 'checksum mismatch' }
+    New-Item -ItemType Directory -Force "$tmp\circus" | Out-Null
+    & $tar -xf "$tmp\circus.zip" -C "$tmp\circus"
+    $new = "$tmp\circus\herdr-core.exe"
+    if ($LASTEXITCODE -or -not (Test-Path $new) -or -not (Test-Path "$tmp\circus\conpty\conpty.dll") -or -not (Test-Path "$tmp\circus\conpty\x64\OpenConsole.exe")) { Fail 'the archive is incomplete' }
     & $new --version | Out-Null
     if ($LASTEXITCODE) { Fail 'the downloaded core does not run' }
     New-Item -ItemType Directory -Force $dir | Out-Null
@@ -90,7 +90,7 @@ try {
     if ($same) {
         foreach ($file in @('herdr-core.exe', 'conpty\conpty.dll', 'conpty\x64\OpenConsole.exe')) {
             $installed = Join-Path $dir $file
-            $incoming = Join-Path "$tmp\hc" $file
+            $incoming = Join-Path "$tmp\circus" $file
             if (-not (Test-Path $installed) -or (Hash $installed) -ne (Hash $incoming)) { $same = $false; break }
         }
     }
@@ -101,15 +101,15 @@ try {
     } else {
         New-Item -ItemType Directory -Force (Join-Path $dir 'conpty\x64') | Out-Null
         Copy-Item -Force $new $exe
-        Copy-Item -Force "$tmp\hc\conpty\conpty.dll" (Join-Path $dir 'conpty\conpty.dll')
-        Copy-Item -Force "$tmp\hc\conpty\x64\OpenConsole.exe" (Join-Path $dir 'conpty\x64\OpenConsole.exe')
+        Copy-Item -Force "$tmp\circus\conpty\conpty.dll" (Join-Path $dir 'conpty\conpty.dll')
+        Copy-Item -Force "$tmp\circus\conpty\x64\OpenConsole.exe" (Join-Path $dir 'conpty\x64\OpenConsole.exe')
         Write-Host "Fork core installed into $dir."
     }
-    Copy-Item -Recurse -Force "$tmp\hc\THIRD-PARTY-NOTICES" $dir -ErrorAction SilentlyContinue
-    # A folder of the user's choice is not added to PATH, so its hc cannot hide another one.
-    $isFree = $env:HC_INSTALL_DIR -or -not (Get-Command hc -ErrorAction SilentlyContinue)
-    if ($isFree -and -not (Test-Path (Join-Path $dir 'hc.exe'))) {
-        New-Item -ItemType HardLink -Path (Join-Path $dir 'hc.exe') -Target $exe | Out-Null
+    Copy-Item -Recurse -Force "$tmp\circus\THIRD-PARTY-NOTICES" $dir -ErrorAction SilentlyContinue
+    # A folder of the user's choice is not added to PATH, so its circus cannot hide another one.
+    $isFree = $env:HC_INSTALL_DIR -or -not (Get-Command circus -ErrorAction SilentlyContinue)
+    if ($isFree -and -not (Test-Path (Join-Path $dir 'circus.exe'))) {
+        New-Item -ItemType HardLink -Path (Join-Path $dir 'circus.exe') -Target $exe | Out-Null
     }
     if (-not $env:HC_INSTALL_DIR) {
         $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)

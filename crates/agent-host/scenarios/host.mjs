@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 
-/** The host is a part of hc. The path must be absolute, because the keepers of the agents start through a link to it. */
+/** The host is a part of circus. The path must be absolute, because the keepers of the agents start through a link to it. */
 export const program = resolve(process.env.HC ?? fileURLToPath(new URL("../../../target/debug/herdr-core", import.meta.url)));
 
 /** An agent that starts from here must not think that it runs inside another agent. */

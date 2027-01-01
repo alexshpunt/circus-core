@@ -1,16 +1,16 @@
 ---
-name: hc-extensions
-description: "Use when the user wants a command of their own in hc, or wants to change, fix or remove one: a script, a shortcut or a tool that all agents and terminals of the machine can run."
+name: circus-extensions
+description: "Use when the user wants a command of their own in circus, or wants to change, fix or remove one: a script, a shortcut or a tool that all agents and terminals of the machine can run."
 ---
 
-# Add your own command to hc
+# Add your own command to circus
 
 The command is a TypeScript file, `~/.circus/extensions/<name>/core.ts`. It works in the next call, without a build and without a restart of the core.
 
-1. Run `hc --skill extensions` and read its part Extensions. It has the interface and an example for the installed version of hc.
-2. Look at the commands in `hc --skill` and at the folders in `~/.circus/extensions`. If an extension for the same subject exists, add the command to it.
-3. Choose words that no command has. If `hc` itself has a command with these words, that one runs, and nothing tells you about it.
-4. Write the file. In `description`, tell what the command does and when to use it: `hc --skill` shows this line to all agents.
+1. Run `circus --skill extensions` and read its part Extensions. It has the interface and an example for the installed version of circus.
+2. Look at the commands in `circus --skill` and at the folders in `~/.circus/extensions`. If an extension for the same subject exists, add the command to it.
+3. Choose words that no command has. If `circus` itself has a command with these words, that one runs, and nothing tells you about it.
+4. Write the file. In `description`, tell what the command does and when to use it: `circus --skill` shows this line to all agents.
 5. Run the command with real arguments, with a wrong argument and with `--help`. Add `--json` to see what an agent gets.
 6. Tell the user the command and the path of the file.
 
@@ -24,7 +24,7 @@ All extensions run in one Node.js process in the background, not in the terminal
 - The command has no input and cannot ask a question. Take all that it needs as arguments and options.
 - The caller sees the result only when `run` returns. What `console.log` prints goes to the log.
 - For a program that runs long or that a person must see, open a terminal: `core.call("terminal.run", { argv: ["npm", "test"], cwd: folder, parent: terminal })`. Return its `address`, so that the caller can read it.
-- Compare the names of the parameters of `core.call` with `hc schema`. The core ignores a parameter that it does not know.
+- Compare the names of the parameters of `core.call` with `circus schema`. The core ignores a parameter that it does not know.
 - Wait with `await` and use the asynchronous functions, such as `execFile` and not `execFileSync`. Code that blocks Node.js for 5 seconds stops the commands of all extensions.
 - Catch the errors in timers, events and promises that `run` does not wait for. Such an error ends Node.js for all extensions.
 
@@ -35,6 +35,6 @@ All extensions run in one Node.js process in the background, not in the terminal
 
 ## If it does not work
 
-- The error of `hc` names the extension and the reason. If a command is missing, run it: the error lists the extensions that did not load.
+- The error of `circus` names the extension and the reason. If a command is missing, run it: the error lists the extensions that did not load.
 - The full error is at the end of `~/.local/state/herdr-core/default/agents.log`.
 - An extension that ended or blocked Node.js stays off until one of its files changes. Correct the file and run the command again.

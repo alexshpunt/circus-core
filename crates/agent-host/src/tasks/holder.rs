@@ -25,7 +25,7 @@ const DEAD: &str = "dead";
 /// Another chat took the task meanwhile, so it does not come back by itself, also when it is free again.
 const TAKEN: &str = "taken";
 const HELPER: &str = "You have no task of your own. The one of the agent that you work for stays with that agent: \
-    tell it what you found. For a task that is only yours, use `hc tasks take NUMBER`";
+    tell it what you found. For a task that is only yours, use `circus tasks take NUMBER`";
 
 /// A chat that has a task, had one or has steps of its own.
 struct Record {
@@ -226,7 +226,7 @@ impl Tasks {
                 if own == task.number {
                     return Ok(());
                 }
-                let way = "Finish it with `hc tasks done`, or let it go with `hc tasks leave`";
+                let way = "Finish it with `circus tasks done`, or let it go with `circus tasks leave`";
                 return Err(Refused::wrong(format!("You work on {own}, and a chat has one task at most. {way}")));
             }
             if let Some(holder) = &task.chat {
@@ -235,7 +235,7 @@ impl Tasks {
                 return Err(Refused { why: Why::Stale, message }.into());
             }
             if !task.status.is_open() {
-                let way = format!("Open it again with `hc tasks edit {} --status next`", task.number);
+                let way = format!("Open it again with `circus tasks edit {} --status next`", task.number);
                 return Err(Refused::wrong(format!("{} is finished. {way}", task.number)));
             }
             change.execute(
@@ -274,6 +274,7 @@ pub fn own_task(change: &Change, reader: &Reader) -> Result<(String, String)> {
     let find = "SELECT tasks.id, number FROM tasks JOIN task_chats ON tasks.chat = task_chats.id
         WHERE agent = ? AND session = ?";
     let own = change.query_row(find, [&chat.agent, &chat.session], |row| Ok((row.get(0)?, row.get(1)?)));
-    let none = if reader.owner.is_some() { HELPER } else { "You have no task. Take one with `hc tasks take NUMBER`" };
+    let none =
+        if reader.owner.is_some() { HELPER } else { "You have no task. Take one with `circus tasks take NUMBER`" };
     own.optional()?.ok_or_else(|| Refused::wrong(none))
 }

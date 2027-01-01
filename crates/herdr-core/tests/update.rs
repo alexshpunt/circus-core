@@ -102,9 +102,9 @@ fn update_from_a_file_swaps_hc_and_keeps_everything_running() {
     let dir = s.root.join("bin");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(BIN, dir.join("herdr-core")).unwrap();
-    std::os::unix::fs::symlink("herdr-core", dir.join("hc")).unwrap();
+    std::os::unix::fs::symlink("herdr-core", dir.join("circus")).unwrap();
     s.env.push(("PATH".into(), format!("{}:/usr/bin:/bin", dir.display())));
-    s.bin = dir.join("hc"); // run as `hc`, the way people do
+    s.bin = dir.join("circus"); // run as `circus`, the way people do
     s.json(&["server", "start"]);
     let t = run(&s, &["sh", "-c", "echo before; while read l; do echo got-$l; done"]);
     let pid = s.json(&["server", "status"])["pid"].clone();
@@ -120,11 +120,14 @@ fn update_from_a_file_swaps_hc_and_keeps_everything_running() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     let r: Value = serde_json::from_slice(&out.stdout).unwrap();
     let real = std::fs::canonicalize(dir.join("herdr-core")).unwrap(); // macOS: /var is /private/var
-    assert_eq!(r["path"], real.display().to_string(), "the file hc runs from, not the link: {r}");
-    assert!(r["was"].as_str().unwrap().starts_with("hc ") && r["now"].as_str().unwrap().starts_with("hc "), "{r}");
+    assert_eq!(r["path"], real.display().to_string(), "the file circus runs from, not the link: {r}");
+    assert!(
+        r["was"].as_str().unwrap().starts_with("circus ") && r["now"].as_str().unwrap().starts_with("circus "),
+        "{r}"
+    );
     assert_eq!(r["restarted"], true);
     assert_ne!(s.json(&["server", "status"])["pid"], pid, "a new core runs");
-    assert!(dir.join("hc").is_symlink(), "the link stays a link");
+    assert!(dir.join("circus").is_symlink(), "the link stays a link");
     s.json(&["send", &t, "after"]);
     wait_until("the terminal still answers", || text(&s, &t).contains("got-after"));
     let probe = "printf 'ENV:%s|%s|%s\\n' \"${NO_COLOR-unset}\" \"$HC_SESSION_VALUE\" \"${HC_UPDATER_ONLY-unset}\"";
@@ -146,7 +149,7 @@ fn update_from_a_file_swaps_hc_and_keeps_everything_running() {
     });
 
     let older = s.root.join("older");
-    std::fs::write(&older, "#!/bin/sh\necho 'hc 0.0.1'\n").unwrap();
+    std::fs::write(&older, "#!/bin/sh\necho 'circus 0.0.1'\n").unwrap();
     std::fs::set_permissions(&older, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let (_, e) = s.err(&["--json", "update", "--from", older.to_str().unwrap()]);
     assert_eq!(e["error"]["kind"], "refused", "never older by accident: {e}");
@@ -159,20 +162,66 @@ fn update_from_a_file_swaps_hc_and_keeps_everything_running() {
     );
 }
 
+/// Cores before the name `circus` were installed with this command.
+const FORMER: &str = "hc"; // fork-rename: keep
+
+#[test]
+fn a_core_gives_its_command_the_new_name_when_it_starts() {
+    let mut s = Session::new();
+    let dir = s.root.join("bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(BIN, dir.join("herdr-core")).unwrap();
+    let former = dir.join(FORMER);
+    std::os::unix::fs::symlink("herdr-core", &former).unwrap();
+    s.bin = former.clone();
+    s.json(&["server", "start"]);
+    assert_eq!(std::fs::read_link(dir.join("circus")).unwrap(), std::path::Path::new("herdr-core"));
+    assert!(former.symlink_metadata().is_err(), "the former command is gone");
+
+    s.bin = dir.join("circus");
+    let t = run(&s, &["sh", "-c", "while read l; do echo got-$l; done"]);
+    std::os::unix::fs::symlink("herdr-core", &former).unwrap();
+    s.json(&["update", "--from", BIN]);
+    assert!(former.symlink_metadata().is_err(), "an update removes it beside the new one");
+    s.json(&["send", &t, "after"]);
+    wait_until("the terminal still answers", || text(&s, &t).contains("got-after"));
+}
+
+#[test]
+fn a_core_leaves_the_commands_of_others_alone() {
+    let mut s = Session::new();
+    let dir = s.root.join("bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    s.bin = dir.join("herdr-core");
+    std::fs::copy(BIN, &s.bin).unwrap();
+    let former = dir.join(FORMER);
+    std::os::unix::fs::symlink("/bin/true", &former).unwrap();
+    s.json(&["server", "start"]);
+    assert!(former.is_symlink() && dir.join("circus").symlink_metadata().is_err());
+
+    // Another program has the new name: the former one is the only way to this core.
+    std::fs::remove_file(&former).unwrap();
+    std::os::unix::fs::symlink("herdr-core", &former).unwrap();
+    std::os::unix::fs::symlink("/bin/true", dir.join("circus")).unwrap();
+    s.json(&["server", "restart"]);
+    assert!(former.is_symlink());
+    assert_eq!(std::fs::read_link(dir.join("circus")).unwrap(), std::path::Path::new("/bin/true"));
+}
+
 #[test]
 fn running_the_new_binary_with_from_itself_updates_installed_hc_or_refuses() {
     use std::os::unix::fs::PermissionsExt;
     let mut s = Session::new();
     let fake_bin = s.root.join("fake-bin");
     std::fs::create_dir_all(&fake_bin).unwrap();
-    let unrelated_path = fake_bin.join("hc");
+    let unrelated_path = fake_bin.join("circus");
     std::fs::write(&unrelated_path, "#!/bin/sh\necho not-hc\n").unwrap();
     std::fs::set_permissions(&unrelated_path, PermissionsExt::from_mode(0o755)).unwrap();
     s.env.push(("PATH".into(), format!("{}:/usr/bin:/bin", fake_bin.display())));
 
     let installed_dir = s.root.join(".local/bin");
     std::fs::create_dir_all(&installed_dir).unwrap();
-    let unrelated_local = installed_dir.join("hc");
+    let unrelated_local = installed_dir.join("circus");
     std::fs::write(&unrelated_local, "#!/bin/sh\necho also-not-hc\n").unwrap();
     std::fs::set_permissions(&unrelated_local, PermissionsExt::from_mode(0o755)).unwrap();
 
@@ -181,7 +230,7 @@ fn running_the_new_binary_with_from_itself_updates_installed_hc_or_refuses() {
     std::fs::copy(BIN, &staged).unwrap();
     s.bin = staged.clone();
 
-    // Case 1: no running core and no real hc in $HOME/.local/bin -> refuses (never overwrites --from or unrelated hc).
+    // Case 1: no running core and no real circus in $HOME/.local/bin -> refuses (never overwrites --from or unrelated circus).
     let (_, refused) = s.err(&["--json", "update", "--from", staged.to_str().unwrap()]);
     assert_eq!(refused["error"]["kind"], "refused", "{refused}");
     assert!(refused["error"]["message"].as_str().unwrap().contains("refusing to replace it in place"), "{refused}");
@@ -213,7 +262,7 @@ fn running_the_new_binary_with_from_itself_updates_installed_hc_or_refuses() {
     assert!(String::from_utf8_lossy(&run_out.stdout).contains("after-delete"));
     s.json(&["server", "stop"]);
 
-    // Case 3: core stopped, real hc exists in $HOME/.local/bin -> updates that binary and starts core from it.
+    // Case 3: core stopped, real circus exists in $HOME/.local/bin -> updates that binary and starts core from it.
     let installed = installed_dir.join("herdr-core");
     std::fs::copy(BIN, &installed).unwrap();
     std::fs::copy(BIN, &staged).unwrap();

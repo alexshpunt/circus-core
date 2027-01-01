@@ -145,7 +145,7 @@ fn apply(mut steps: Vec<Stored>, wanted: StepsChange) -> Result<Vec<Stored>> {
     let count = steps.len();
     let place = |number: usize| match number {
         1.. if number <= count => Ok(number - 1),
-        _ => Err(Refused::wrong(format!("There is no step {number}. `hc todo` shows all {count}"))),
+        _ => Err(Refused::wrong(format!("There is no step {number}. `circus todo` shows all {count}"))),
     };
     let places = |numbers: Vec<usize>| numbers.into_iter().map(place).collect::<Result<Vec<_>>>();
     let filled = |text: String| match text.trim() {

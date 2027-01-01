@@ -1,4 +1,4 @@
-//! The texts that `hc --skill` prints. A newer text can come without a new program: a file in the folder of this
+//! The texts that `circus --skill` prints. A newer text can come without a new program: a file in the folder of this
 //! version replaces the built-in text. Another version has another folder, so a text never outlives its program.
 
 use std::borrow::Cow;
@@ -12,7 +12,7 @@ pub(super) fn manual() -> Cow<'static, str> {
 
 /// How to add a command. It is also a skill that can be installed, so it begins with the header of one.
 pub(super) fn extension_steps() -> Cow<'static, str> {
-    text("skills/hc-extensions/SKILL.md", include_str!("../../../../skills/hc-extensions/SKILL.md"))
+    text("skills/circus-extensions/SKILL.md", include_str!("../../../../skills/circus-extensions/SKILL.md"))
 }
 
 pub(super) fn extension_interface() -> Cow<'static, str> {

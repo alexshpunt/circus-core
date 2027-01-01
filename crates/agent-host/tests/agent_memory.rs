@@ -1,4 +1,4 @@
-//! The memory that all chats share, through the requests of `hc memory` and of the windows.
+//! The memory that all chats share, through the requests of `circus memory` and of the windows.
 
 mod common;
 
@@ -103,10 +103,10 @@ impl Core {
         let schema = Arc::new(Schema::pinned());
         fs::create_dir_all(folder.join("extensions/memory")).unwrap();
         fs::write(folder.join("extensions/memory/core.ts"), MODELS).unwrap();
-        let reach = Reach { core: folder.join("hc"), host: folder.join("host.sock") };
+        let reach = Reach { core: folder.join("circus"), host: folder.join("host.sock") };
         let commands = Commands::open_in(folder.join("extensions"), &folder, settings.clone(), reach).unwrap();
         let memory = Memory::new(work.clone());
-        let hooks = Arc::new(Hooks::open("hc", &folder.join("host.sock"), &folder).unwrap());
+        let hooks = Arc::new(Hooks::open("circus", &folder.join("host.sock"), &folder).unwrap());
         let recaller = Arc::new(Recaller::new(Arc::new(commands), memory.clone(), hooks.clone()));
         let agent = hosts.agent().with_recall(recaller.clone());
         let agents = vec![if has_hook { agent.with_hooks(hooks) } else { agent }];

@@ -242,7 +242,7 @@ pub(crate) async fn join_network(
     {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            "this session is already in a network; run `hc network leave` first",
+            "this session is already in a network; run `circus network leave` first",
         ));
     }
 

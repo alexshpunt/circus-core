@@ -1,4 +1,4 @@
-//! What a person or `hc send` types into the terminal.
+//! What a person or `circus send` types into the terminal.
 
 use std::mem;
 

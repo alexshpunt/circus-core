@@ -20,7 +20,7 @@ pub(crate) fn set_update_exe(path: &std::path::Path) -> Result<(), RpcError> {
 /// asking the OS again would name the deleted old binary.
 pub fn remember_exe() {
     if let Ok(exe) = std::env::current_exe() {
-        let _ = EXE.set(exe);
+        let _ = EXE.set(crate::former_command::lasting(exe));
     }
     build_id();
 }
@@ -30,7 +30,7 @@ pub(crate) fn own_exe() -> std::io::Result<std::path::PathBuf> {
     UPDATE_EXE.get().or_else(|| EXE.get()).cloned().map_or_else(std::env::current_exe, Ok)
 }
 
-/// The package manager this hc came from, or "system package manager" as a
+/// The package manager this circus came from, or "system package manager" as a
 /// compatibility marker when its folder isn't writable. None for a replaceable install.
 pub fn installed_by() -> Option<&'static str> {
     let exe = EXE.get().cloned().or_else(|| std::env::current_exe().ok())?;
@@ -110,7 +110,7 @@ pub fn no_server(paths: &Paths) -> RpcError {
     RpcError::new(
         "no_server",
         format!("no core is listening at {}", paths.socket.display()),
-        "start the core explicitly with hc server start",
+        "start the core explicitly with circus server start",
     )
 }
 
@@ -167,11 +167,11 @@ fn unnamed_endpoint(paths: &Paths, connecting: bool) -> Result<(), RpcError> {
     Err(RpcError::new(
         "usage",
         format!(
-            "this environment may move hc's state to {}, but names no session: the default endpoint {} may belong to a different core",
+            "this environment may move circus's state to {}, but names no session: the default endpoint {} may belong to a different core",
             paths.state.display(),
             paths.socket.display()
         ),
-        "set HC_SESSION to a name of your own, or use hc server start to start explicitly",
+        "set HC_SESSION to a name of your own, or use circus server start to start explicitly",
     ))
 }
 
@@ -431,9 +431,9 @@ pub fn reconnect(paths: &Paths) -> Option<Stream> {
 /// What to do before a cut off call that starts or sends something is made again. None: just make it.
 fn look_first(method: &str) -> Option<&'static str> {
     match method {
-        "terminal.run" => Some("it may have started: look for it with hc ls before you run it again"),
+        "terminal.run" => Some("it may have started: look for it with circus ls before you run it again"),
         "terminal.send" | "terminal.keys" => {
-            Some("it may have arrived: read the terminal with hc read before you send it again")
+            Some("it may have arrived: read the terminal with circus read before you send it again")
         }
         _ => None,
     }
@@ -482,7 +482,7 @@ pub fn call(stream: &Stream, method: &str, params: Value) -> Result<Value, RpcEr
     }
 }
 
-/// The hc terminal we run in, if it belongs to the core we talk to: its id
+/// The circus terminal we run in, if it belongs to the core we talk to: its id
 /// means nothing to another session's core.
 pub fn terminal_id() -> Option<String> {
     let own_core = std::env::var_os("HC_TERMINAL_SOCKET")

@@ -20,7 +20,7 @@ pub use invite::{Invite, InviteMode};
 pub use iroh_base::{EndpointId, SecretKey};
 pub use peer_auth::{EXPORTER_LABEL, PeerChannel, Purpose, Role};
 
-pub const VERSION_MISMATCH: &str = "this needs a newer Herdr, run hc update";
+pub const VERSION_MISMATCH: &str = "this needs a newer Herdr, run circus update";
 pub const DEFAULT_CLOUD_URL: &str = "https://cloud.herdr.dev";
 
 fn invalid_data(msg: impl Into<String>) -> std::io::Error {

@@ -19,9 +19,9 @@ use tokio::time::{sleep, timeout};
 
 use super::{Run, empty_history, fake_agent};
 
-/// What `hc send` types for the message "Go".
+/// What `circus send` types for the message "Go".
 pub const GO: &str = "\x1b[200~Go\x1b[201~\r";
-/// What `hc interrupt` types.
+/// What `circus interrupt` types.
 pub const ESCAPE: &str = "\x1b";
 pub const PATIENCE: Duration = Duration::from_secs(15);
 

@@ -33,6 +33,8 @@ jobs:
           persist-credentials: false
       - name: Test fork sync and release manifest
         run: |
+          python3 scripts/test_fork_rename.py
+          python3 scripts/fork-rename.py --check
           python3 scripts/test_fork_sync.py
           python3 scripts/test_fork_release.py
           python3 scripts/test_fork_install.py
@@ -125,7 +127,7 @@ jobs:
           expected=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/herdr-core/Cargo.toml)
           actual=$("$bin" --version)
           printf '%s\n' "$actual"
-          [[ -n "$expected" && "$actual" == "hc $expected" ]]
+          [[ -n "$expected" && "${actual#* }" == "$expected" ]]
           mkdir -p dist
           sh scripts/package "$bin" 'dist/herdr-core-${{ matrix.name }}.tar.gz'
       - name: Checksum

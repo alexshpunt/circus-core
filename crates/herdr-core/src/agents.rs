@@ -1,4 +1,4 @@
-//! The agent host: the part of hc that talks with agents in their own protocols, for windows that show chats. It is
+//! The agent host: the part of circus that talks with agents in their own protocols, for windows that show chats. It is
 //! this very program as a child of the core, so its failure never reaches the core or a terminal. It starts when a
 //! window first asks for it, and with the core from then on. Its stdin is a pipe from the core that never carries
 //! anything: when the core ends, the pipe ends, and so does the host. The agents run in terminals and outlive both.
@@ -20,9 +20,9 @@ use std::time::{Duration, Instant};
 use tokio::process::Command;
 use tokio::time::{sleep, timeout};
 
-/// How hc runs as the host.
+/// How circus runs as the host.
 pub const HOST: &str = "agent-host";
-/// The name under which a terminal runs hc as the keeper of one agent (a link in the host's folder).
+/// The name under which a terminal runs circus as the keeper of one agent (a link in the host's folder).
 const KEEPER: &str = if cfg!(windows) { "circus-host.exe" } else { "circus-host" };
 /// A profile can take seconds before the host itself starts.
 pub const START_LIMIT: Duration = Duration::from_secs(20);
@@ -92,7 +92,7 @@ fn keep_running(core: &Arc<Core>) {
 
 pub async fn start(core: &Arc<Core>) -> Result<AgentsStartResult, RpcError> {
     crate::api::not_stopping(&core.lock())?;
-    let program = crate::client::own_exe().map_err(|e| RpcError::internal(format!("cannot find hc: {e}")))?;
+    let program = crate::client::own_exe().map_err(|e| RpcError::internal(format!("cannot find circus: {e}")))?;
     keep_running(core);
     let socket = socket(&core.paths);
     let listens = async {
@@ -205,9 +205,9 @@ mod tests {
     #[test]
     fn hc_is_the_agent_host_by_its_first_argument_and_a_keeper_by_its_name() {
         let arguments = |line: &str| super::arguments(line.split(' ').map(String::from));
-        assert_eq!(arguments("/bin/hc agent-host host a b c").unwrap(), ["host", "a", "b", "c"]);
+        assert_eq!(arguments("/bin/circus agent-host host a b c").unwrap(), ["host", "a", "b", "c"]);
         assert_eq!(arguments(&format!("/state/agents/sessions/{KEEPER} keep a b")).unwrap(), ["keep", "a", "b"]);
-        assert_eq!(arguments("/bin/hc agents connect"), None);
-        assert_eq!(arguments("/bin/hc"), None);
+        assert_eq!(arguments("/bin/circus agents connect"), None);
+        assert_eq!(arguments("/bin/circus"), None);
     }
 }

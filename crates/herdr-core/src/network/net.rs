@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 pub(crate) const SHARED_CORE_ALPN: &[u8] = b"herdr-core/1";
 pub(crate) const NET_SYNC_ALPN: &[u8] = b"herdr-net/1";
-pub(crate) const KX_UPDATE: &str = "that device needs hc update";
+pub(crate) const KX_UPDATE: &str = "that device needs circus update";
 
 mod resolver;
 

@@ -113,7 +113,7 @@ fn bail_late() -> Result<Vec<Record>> {
     bail!("the search took longer than {} s", LIMIT.as_secs())
 }
 
-/// The records as `hc memory search` prints them.
+/// The records as `circus memory search` prints them.
 fn tell(records: &[Record]) -> String {
     let line = |record: &Record| {
         let content = &record.content;

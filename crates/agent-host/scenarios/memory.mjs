@@ -1,4 +1,4 @@
-// What the chats of a project know from each other through `hc memory`.
+// What the chats of a project know from each other through `circus memory`.
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,7 +34,7 @@ export const memoryScenarios = {
     includes(other.lastAnswer(before), "Tuesday");
     // The instructions of an agent name the command too.
     const steps = talk.host.lines.filter((line) => line.seq > before && updateOf(line)?.rawInput);
-    equal(steps.some((line) => JSON.stringify(updateOf(line).rawInput).includes("hc memory s")), true);
+    equal(steps.some((line) => JSON.stringify(updateOf(line).rawInput).includes("circus memory s")), true);
     await other.call("session/close", { sessionId: other.sessionId });
   },
 
@@ -42,7 +42,7 @@ export const memoryScenarios = {
     await inProject(talk, "garden");
     await allowed(talk, () =>
       talk.turn(
-        "Use only `hc memory` for this, one step after the other. Store the fact that the roses need water on Mondays in a " +
+        "Use only `circus memory` for this, one step after the other. Store the fact that the roses need water on Mondays in a " +
           "new catalog plants. Correct the record: they need it on Fridays. Move it to a new catalog flowers. Delete it. " +
           "Undo the deletion. Then say done.",
       ),
@@ -61,7 +61,7 @@ export const memoryScenarios = {
     includes((await talk.host.hcAs(await terminalOf(talk), "memory", "search", "rose")).records[0].name.toLowerCase(), "rose");
   },
 
-  // MEMORY_MODEL names another decision model of `hc memory model`. Each message goes to its service.
+  // MEMORY_MODEL names another decision model of `circus memory model`. Each message goes to its service.
   "memory: records come after a tool": async (talk) => {
     const { host, agent } = talk;
     await inProject(talk, "florist");

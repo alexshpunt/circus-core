@@ -186,7 +186,7 @@ fn a_list_without_machines_still_has_them() {
     // The schema says `machines` is required: no machines is an empty list.
     let list = s.connect().call(1, "terminal.list", json!({}));
     assert_eq!(list["result"]["machines"], json!([]), "{list}");
-    // hc ls stays short for agents: no empty key there.
+    // circus ls stays short for agents: no empty key there.
     let ls = s.json(&["ls"]);
     assert!(ls.get("machines").is_none(), "{ls}");
 }
@@ -272,7 +272,7 @@ fn help_leads_to_the_one_manual() {
     let out = |args: &[&str]| String::from_utf8(s.hc(args).stdout).unwrap();
     let help = out(&["--help"]);
     assert_eq!(help.lines().count(), 1, "{help}");
-    assert!(help.contains("hc --skill") && help.contains("hc <command> --help"), "{help}");
+    assert!(help.contains("circus --skill") && help.contains("circus <command> --help"), "{help}");
     assert_eq!(out(&["help"]), help);
     assert_eq!(out(&["-h"]), help);
     let agent = out(&["--skill"]);
@@ -280,7 +280,7 @@ fn help_leads_to_the_one_manual() {
     // The manual is read, not installed: only its embedded stub is a skill.
     assert!(!agent.starts_with("---"), "manual has no skill frontmatter");
     let extensions = out(&["--skill", "extensions"]);
-    assert!(extensions.starts_with("# Add your own command to hc\n"), "{extensions}");
+    assert!(extensions.starts_with("# Add your own command to circus\n"), "{extensions}");
     assert!(extensions.contains("\n# Extensions\n") && extensions.contains("core.addCommand("), "{extensions}");
     assert!(!extensions.contains("](../"), "a link that works only in the repository: {extensions}");
     // Per-command help is still there.
@@ -302,7 +302,7 @@ fn a_newer_text_replaces_the_built_in_one_only_for_its_version() {
     assert_eq!(manual(), built_in);
 
     write(env!("CARGO_PKG_VERSION"), "crates/herdr-core/src/SKILL.md", "# Newer\n");
-    write(env!("CARGO_PKG_VERSION"), "skills/hc-extensions/SKILL.md", "---\nname: x\n---\n\n# Newer steps\n");
+    write(env!("CARGO_PKG_VERSION"), "skills/circus-extensions/SKILL.md", "---\nname: x\n---\n\n# Newer steps\n");
     assert_eq!(manual(), "# Newer\n");
     let extensions = String::from_utf8(s.hc(&["--skill", "extensions"]).stdout).unwrap();
     assert!(extensions.starts_with("# Newer steps\n\n# Extensions\n"), "the other text stays built in: {extensions}");

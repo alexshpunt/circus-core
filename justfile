@@ -26,7 +26,7 @@ test:
     cargo nextest run --locked
     cargo test --locked --doc
 
-# Windows' own ConPTY swallows answers to programs: hc's tests need the one it ships.
+# Windows' own ConPTY swallows answers to programs: circus's tests need the one it ships.
 [windows]
 test:
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/fetch-conpty.ps1 -Dest target/debug
@@ -50,7 +50,7 @@ lint:
 fmt:
     cargo fmt --all
 
-# After a dependency change: the licenses hc carries (`hc --licenses`).
+# After a dependency change: the licenses circus carries (`circus --licenses`).
 [unix]
 notices:
     scripts/notices
@@ -73,12 +73,12 @@ pre-release: check docs-check
     echo; echo "Since $last:"; git log --oneline "$last"..HEAD
     echo
     if git diff --quiet "$last"..HEAD -- crates/herdr-core/src/SKILL.md; then
-      echo "review: the agent manual (hc --skill, crates/herdr-core/src/SKILL.md) is unchanged since $last. Does it still match the changes above?"
+      echo "review: the agent manual (circus --skill, crates/herdr-core/src/SKILL.md) is unchanged since $last. Does it still match the changes above?"
     else
-      echo "review: the agent manual (hc --skill) changed since $last. Read it once more."
+      echo "review: the agent manual (circus --skill) changed since $last. Read it once more."
     fi
     echo "review: README.md and docs/ describe the changes above."
-    echo "review: skills/herdr-core/SKILL.md only says when to use hc; change it only if that changed."
+    echo "review: skills/herdr-core/SKILL.md only says when to use circus; change it only if that changed."
 
 # Bump the version, refresh the schema snapshots, commit. Tags nothing.
 [unix]

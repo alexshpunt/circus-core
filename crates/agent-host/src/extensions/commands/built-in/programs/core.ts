@@ -1,4 +1,4 @@
-// The programs that Circus brings to all agents, as commands of `hc`. The agent host installs them after its start:
+// The programs that Circus brings to all agents, as commands of `circus`. The agent host installs them after its start:
 // src/programs of its crate has the list. The extension `websearch` has the one that searches the web.
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -24,7 +24,7 @@ export default function programs(core: Core) {
     start: async () => {
       // The installer does not bring it there.
       if (process.platform === "win32")
-        throw unavailable("hc codemode does not work on Windows", "Use the tools of your own for files and commands");
+        throw unavailable("circus codemode does not work on Windows", "Use the tools of your own for files and commands");
       return { ...(await installed("codemode")), args: ["codemode"], env: { CODEMODE_MCP_SERVERS: MCP_SERVERS } };
     },
   });
@@ -83,8 +83,8 @@ export async function installed(name: string): Promise<Program> {
   }
   const reason = await readFile(`${file}.failed`, "utf8").catch(() => undefined);
   throw reason === undefined
-    ? unavailable(`hc ${name} is not installed yet`, "Circus installs it in the background after its start. Try again in some minutes")
-    : unavailable(`hc ${name} is not here: ${reason}`, "Circus tries the install again by itself, also after its next start");
+    ? unavailable(`circus ${name} is not installed yet`, "Circus installs it in the background after its start. Try again in some minutes")
+    : unavailable(`circus ${name} is not here: ${reason}`, "Circus tries the install again by itself, also after its next start");
 }
 
 function unavailable(message: string, hint: string) {

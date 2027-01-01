@@ -21,16 +21,16 @@ pub struct Machine {
     #[serde(default)]
     pub via: bool,
     /// Short-lived (a sandbox for a task): clients may show it apart from the
-    /// machines that stay. hc treats it like any other.
+    /// machines that stay. circus treats it like any other.
     #[serde(default)]
     pub temporary: bool,
-    /// The hc session there (null: its default).
+    /// The circus session there (null: its default).
     pub session: Option<String>,
     /// The other core's permanent id.
     pub id: String,
     /// What that core calls itself (its hostname).
     pub host: String,
-    /// Its hc version when last seen.
+    /// Its circus version when last seen.
     pub version: String,
     /// Last observed systemd logout protection; null for old or unsupported cores.
     #[serde(default)]
@@ -51,10 +51,10 @@ impl Machine {
 }
 
 pub(crate) fn update_hint(name: &str, network: bool) -> String {
-    if network { "run `hc update` on that machine".into() } else { format!("hc machine update {name}") }
+    if network { "run `circus update` on that machine".into() } else { format!("circus machine update {name}") }
 }
 
-/// How hc gets there: `ssh <target> <line>`, or `<target> <line>` (`via`).
+/// How circus gets there: `ssh <target> <line>`, or `<target> <line>` (`via`).
 #[derive(Clone, Copy)]
 pub struct Reach<'a> {
     pub target: &'a str,
@@ -66,7 +66,7 @@ impl Reach<'_> {
     fn add(&self) -> String {
         match self.via {
             true => crate::platform::via_add_hint(self.target),
-            false => format!("hc machine add {}", self.target),
+            false => format!("circus machine add {}", self.target),
         }
     }
 
@@ -99,7 +99,7 @@ impl Reach<'_> {
 pub fn unknown(machines: &[Machine], name: &str) -> crate::rpc::RpcError {
     let names: Vec<&str> = machines.iter().map(|m| m.name.as_str()).collect();
     let hint = if names.is_empty() {
-        "no machines yet: hc machine add <ssh-target>".into()
+        "no machines yet: circus machine add <ssh-target>".into()
     } else {
         format!("machines: {}", names.join(", "))
     };
@@ -188,7 +188,7 @@ fn control_path(paths: &crate::paths::Paths, target: &str) -> std::path::PathBuf
 /// `$HC_SSH` in its place (tests), which takes only the target and the remote
 /// command. Only `login` creates the shared login: one made by the line (or
 /// an install) would end with it, and take every connection riding it along
-/// (an update restarting hc there ended its own upload that way).
+/// (an update restarting circus there ended its own upload that way).
 fn ssh(paths: &crate::paths::Paths, target: &str, extra: &[&str]) -> std::process::Command {
     if let Some(fake) = std::env::var_os("HC_SSH") {
         return std::process::Command::new(fake);
@@ -246,7 +246,7 @@ fn is_windows(target: &str) -> bool {
     WINDOWS.lock().unwrap_or_else(|p| p.into_inner()).iter().any(|t| t == target)
 }
 
-/// Where install.ps1 puts hc, from the home folder an ssh session starts in.
+/// Where install.ps1 puts circus, from the home folder an ssh session starts in.
 /// Not PATH: sessions riding a shared login keep the PATH from before an
 /// install. `.\` reads the same in cmd and PowerShell.
 const WINDOWS_HC: &str = r".\AppData\Local\Programs\herdr-core\herdr-core.exe";
@@ -257,7 +257,7 @@ pub(crate) const REMOTE_SCOPE: &str = "remote-connect";
 
 /// The pipe to the core there: `herdr-core connect`, found on PATH, else in
 /// ~/.local/bin. On Windows, whose shell may be cmd or PowerShell, one line
-/// both read alike; the installer put hc on PATH. Never prompts: a login a
+/// both read alike; the installer put circus on PATH. Never prompts: a login a
 /// person must type fails fast.
 fn pipe(
     paths: &crate::paths::Paths,
@@ -291,7 +291,7 @@ pub fn transport_argv(paths: &crate::paths::Paths, to: Reach, line: &str) -> Res
         return Err(RpcError::new(
             "needs_update",
             format!("{} is a Windows machine whose core has no exec streams", to.target),
-            "update hc there",
+            "update circus there",
         ));
     }
     let options = ["BatchMode=yes", "ConnectTimeout=10", "ServerAliveInterval=15", "ServerAliveCountMax=4"];
@@ -300,7 +300,7 @@ pub fn transport_argv(paths: &crate::paths::Paths, to: Reach, line: &str) -> Res
     Ok(std::iter::once(text(cmd.get_program())).chain(cmd.get_args().map(text)).collect())
 }
 
-/// What the pipe's line says when there is no hc there.
+/// What the pipe's line says when there is no circus there.
 const NOT_HERE: &str = "herdr-core is not installed here";
 
 fn unreachable(to: Reach, why: &str) -> RpcError {
@@ -415,8 +415,8 @@ async fn dial_once(
             if status == Some(127) || err.contains(NOT_HERE) {
                 return Err(RpcError::new(
                     "hc_missing",
-                    format!("hc is not installed on {target}"),
-                    format!("in a terminal, `{}` offers to copy this hc there", to.add()),
+                    format!("circus is not installed on {target}"),
+                    format!("in a terminal, `{}` offers to copy this circus there", to.add()),
                 ));
             }
             if wants_login(&err) {
@@ -443,7 +443,7 @@ async fn dial_once(
     match reply.get("error") {
         Some(e) if e["data"]["kind"] == "unsupported_generation" => Err(RpcError::new(
             "incompatible",
-            format!("hc on {target} speaks another protocol generation"),
+            format!("circus on {target} speaks another protocol generation"),
             format!("in a terminal, `{}` offers to update it", to.add()),
         )),
         Some(e) => Err(RpcError::from_json(e)),
@@ -512,11 +512,18 @@ fn run_raw(
     Ok(out)
 }
 
-/// Copies this very hc to `target` (same OS and CPU only), swaps it in at
-/// ~/.local/bin/herdr-core (adding `hc` beside it only if there is none),
-/// and restarts hc there in `session`, so terminals there keep running.
-/// Returns what the installed one says it is.
+/// Copies this very circus to `target` (same OS and CPU only), swaps it in at
+/// ~/.local/bin/herdr-core (adding `circus` beside it only if there is none),
+/// and restarts circus there in `session`, so terminals there keep running.
+/// Returns what the installed one is, such as `circus 0.2.0`.
 pub fn install(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) -> Result<String, RpcError> {
+    // The file `herdr-core` answers with the name that older cores know.
+    let answer = copy_core(paths, to, session)?;
+    Ok(answer.split_once(' ').map_or_else(|| answer.clone(), |(_, version)| format!("circus {version}")))
+}
+
+/// Returns what the installed file answers to `--version`.
+fn copy_core(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) -> Result<String, RpcError> {
     check_target(to)?;
     let target = to.target;
     if let Some(s) = session {
@@ -533,7 +540,11 @@ pub fn install(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) ->
     };
     if windows {
         if to.via {
-            return Err(RpcError::new("install_failed", format!("{target} runs Windows"), "install hc there yourself"));
+            return Err(RpcError::new(
+                "install_failed",
+                format!("{target} runs Windows"),
+                "install circus there yourself",
+            ));
         }
         WINDOWS.lock().unwrap_or_else(|p| p.into_inner()).push(target.to_string());
         return install_windows(paths, target, session);
@@ -545,13 +556,13 @@ pub fn install(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) ->
             "nothing was changed there",
         ));
     }
-    // Same OS and CPU: this very hc. Else this version's released build for it.
+    // Same OS and CPU: this very circus. Else this version's released build for it.
     let scratch = crate::releases::Scratch::new()?;
     let macos = there.starts_with("macos ");
     let bundle = !macos || run_there(paths, to, "id -u", b"")? != "0";
     let current = std::env::current_exe()
         .and_then(|path| path.canonicalize())
-        .map_err(|e| RpcError::internal(format!("cannot find this hc: {e}")))?;
+        .map_err(|e| RpcError::internal(format!("cannot find this circus: {e}")))?;
     let bin = if there == here && (bundle || !current.ends_with("Herdr Core.app/Contents/MacOS/herdr-core")) {
         current
     } else {
@@ -559,8 +570,8 @@ pub fn install(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) ->
         let not_released = |_| {
             RpcError::new(
                 "install_failed",
-                format!("{target} is {there}, and hc {version} has no release to download"),
-                "install hc there yourself",
+                format!("{target} is {there}, and circus {version} has no release to download"),
+                "install circus there yourself",
             )
         };
         let m = crate::releases::manifest(Some(version), &scratch.0).map_err(not_released)?;
@@ -581,7 +592,7 @@ pub fn install(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) ->
     }
     let guard = if macos {
         "case $(readlink \"$d/herdr-core\" || true) in */Contents/MacOS/herdr-core) \
-         echo \"a bundled remote core needs a complete bundle; run hc update on that machine\" >&2; exit 5;; esac; "
+         echo \"a bundled remote core needs a complete bundle; run circus update on that machine\" >&2; exit 5;; esac; "
     } else {
         ""
     };
@@ -589,8 +600,8 @@ pub fn install(paths: &crate::paths::Paths, to: Reach, session: Option<&str>) ->
     let script = format!(
         "set -e; d=$HOME/.local/bin; mkdir -p $d; {guard}rm -f $d/.herdr-core.new.*; t=$d/.herdr-core.new.$$; \
          head -c {n} > $t; [ $(($(wc -c < $t))) -eq {n} ] || {{ rm -f $t; echo \"the copy arrived incomplete\" >&2; exit 3; }}; \
-         chmod 755 $t; $t --version > /dev/null || {{ rm -f $t; echo \"this hc does not run there\" >&2; exit 4; }}; \
-         mv -f $t $d/herdr-core; command -v hc > /dev/null 2>&1 || [ -e $d/hc ] || ln -s herdr-core $d/hc; \
+         chmod 755 $t; $t --version > /dev/null || {{ rm -f $t; echo \"this circus does not run there\" >&2; exit 4; }}; \
+         mv -f $t $d/herdr-core; command -v circus > /dev/null 2>&1 || [ -e $d/circus ] || ln -s herdr-core $d/circus; \
          {session}$d/herdr-core server restart > /dev/null; $d/herdr-core --version"
     );
     run_there(paths, to, &format!("sh -c '{script}'"), &exe)
@@ -623,15 +634,15 @@ fn install_payload(bin: &Path, scratch: &Path) -> Result<(Vec<u8>, bool), RpcErr
 
 /// Windows there: this version's release zip and the installer go to its
 /// home folder, and the installer runs from them (no download there). It
-/// swaps an hc already there the planned way, so its terminals keep running.
+/// swaps a circus already there the planned way, so its terminals keep running.
 fn install_windows(paths: &crate::paths::Paths, target: &str, session: Option<&str>) -> Result<String, RpcError> {
     let scratch = crate::releases::Scratch::new()?;
     let version = env!("CARGO_PKG_VERSION");
     let m = crate::releases::manifest(Some(version), &scratch.0).map_err(|_| {
         RpcError::new(
             "install_failed",
-            format!("{target} runs Windows, and hc {version} has no release to download"),
-            "install hc there yourself",
+            format!("{target} runs Windows, and circus {version} has no release to download"),
+            "install circus there yourself",
         )
     })?;
     let zip = crate::releases::fetch(&m, "windows-x86_64", &scratch.0)?;
@@ -652,7 +663,7 @@ fn install_windows(paths: &crate::paths::Paths, target: &str, session: Option<&s
     if !out.status.success() {
         return Err(RpcError::new(
             "install_failed",
-            format!("copying hc to {target}: {}", String::from_utf8_lossy(&out.stderr).trim()),
+            format!("copying circus to {target}: {}", String::from_utf8_lossy(&out.stderr).trim()),
             "nothing was changed there",
         ));
     }

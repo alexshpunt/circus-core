@@ -1,4 +1,4 @@
-//! The end of a helper that its owner needs no more. The agent asks for it with `hc agents close`. The chat of
+//! The end of a helper that its owner needs no more. The agent asks for it with `circus agents close`. The chat of
 //! the helper leaves the windows, and its history stays without the pictures of its steps.
 
 use std::{
@@ -141,7 +141,9 @@ async fn read_rest(connection: &Connection, Knock { session, folder, .. }: &Knoc
 /// An agent must not take a chat from the user or from another agent, so one such chat stops everything.
 fn check(family: &[Member], terminal: &str, asks: &str) -> Result<(), Failure> {
     let Some(helper) = family.first() else {
-        return Err(Failure::refused(format!("{terminal} has no chat of Circus. End it with `hc kill {terminal}`")));
+        return Err(Failure::refused(format!(
+            "{terminal} has no chat of Circus. End it with `circus kill {terminal}`"
+        )));
     };
     match &helper.owner {
         None => return Err(Failure::refused(format!("{terminal} is not your helper"))),
@@ -152,7 +154,7 @@ fn check(family: &[Member], terminal: &str, asks: &str) -> Result<(), Failure> {
     }
     for Member { terminal, with_user, is_claimed, .. } in family {
         if *is_claimed {
-            let way = format!("Let it go with `hc agents release {terminal}`");
+            let way = format!("Let it go with `circus agents release {terminal}`");
             return Err(Failure::refused(format!("{terminal} is no chat that an agent started. {way}")));
         }
         if *with_user {

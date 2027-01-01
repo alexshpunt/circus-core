@@ -1,4 +1,4 @@
-//! Which programs `hc` has for the agents, and which ones the agents hear about.
+//! Which programs `circus` has for the agents, and which ones the agents hear about.
 // Circus has programs only for these systems.
 #![cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 
@@ -46,11 +46,11 @@ fn the_text_names_only_programs_that_are_there_and_work_on_this_system() {
     let command = |name| folder.0.join("programs/bin").join(format!("{name}{ENDING}"));
     add(&command("desktop"), "");
     assert_eq!(text(&folder.0, System::Other), "");
-    assert!(text(&folder.0, System::WindowsOrWsl).contains("hc desktop"));
-    assert!(!text(&folder.0, System::WindowsOrWsl).contains("hc linear"));
+    assert!(text(&folder.0, System::WindowsOrWsl).contains("circus desktop"));
+    assert!(!text(&folder.0, System::WindowsOrWsl).contains("circus linear"));
 
     add(&command("linear"), "");
-    assert!(text(&folder.0, System::Other).contains("hc linear"));
+    assert!(text(&folder.0, System::Other).contains("circus linear"));
 }
 
 #[cfg(unix)]

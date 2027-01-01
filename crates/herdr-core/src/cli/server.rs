@@ -1,4 +1,4 @@
-//! `hc server …`: starting, stopping and restarting the core.
+//! `circus server …`: starting, stopping and restarting the core.
 
 use super::*;
 /// Request a planned restart, preparing a desktop-session successor first when
@@ -85,7 +85,7 @@ pub(super) enum ServerCmd {
 pub(super) fn restart(paths: &Paths, fresh: bool) -> Result<(), RpcError> {
     if fresh && std::env::var_os("HC_TERMINAL_ID").is_some() {
         eprintln!(
-            "hc: this shell carries Herdr's environment; run --fresh from a terminal outside Herdr or unset unwanted variables first"
+            "circus: this shell carries Herdr's environment; run --fresh from a terminal outside Herdr or unset unwanted variables first"
         );
     }
     let environment: std::collections::BTreeMap<_, _> =
@@ -93,7 +93,11 @@ pub(super) fn restart(paths: &Paths, fresh: bool) -> Result<(), RpcError> {
     let Some(stream) = client::connect_existing_checked(paths)? else {
         if fresh {
             crate::restart::prepare_start(paths, environment).map_err(|e| {
-                RpcError::new("unavailable", e.to_string(), "retry hc server restart --fresh once the core is running")
+                RpcError::new(
+                    "unavailable",
+                    e.to_string(),
+                    "retry circus server restart --fresh once the core is running",
+                )
             })?;
         }
         return Ok(());
@@ -104,7 +108,7 @@ pub(super) fn restart(paths: &Paths, fresh: bool) -> Result<(), RpcError> {
             return Err(RpcError::new(
                 "refused",
                 "--fresh needs a newer running core",
-                "run hc update, then retry hc server restart --fresh",
+                "run circus update, then retry circus server restart --fresh",
             ));
         }
         json!({"environment": environment})

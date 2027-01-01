@@ -1,9 +1,9 @@
-// The skills that can be installed. They lead to the texts that `hc` prints, because those fit its version.
+// The skills that can be installed. They lead to the texts that `circus` prints, because those fit its version.
 #[test]
 fn the_installable_skills_are_valid() {
     let skills = [
-        ("herdr-core", include_str!("../../../skills/herdr-core/SKILL.md"), "hc --skill"),
-        ("hc-extensions", include_str!("../../../skills/hc-extensions/SKILL.md"), "hc --skill extensions"),
+        ("herdr-core", include_str!("../../../skills/herdr-core/SKILL.md"), "circus --skill"),
+        ("circus-extensions", include_str!("../../../skills/circus-extensions/SKILL.md"), "circus --skill extensions"),
     ];
     for (name, skill, command) in skills {
         let mut lines = skill.lines();

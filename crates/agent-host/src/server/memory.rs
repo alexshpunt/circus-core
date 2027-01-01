@@ -1,4 +1,4 @@
-//! What the agents know, for `hc memory` and for the windows. The memory itself is in [crate::memory]. Here is who can read
+//! What the agents know, for `circus memory` and for the windows. The memory itself is in [crate::memory]. Here is who can read
 //! and write what.
 
 use std::{collections::HashMap, path::Path, sync::Arc};
@@ -40,7 +40,7 @@ const MAX_HITS: usize = 100;
 const STEPS: u32 = 100;
 const MAX_STEPS: u32 = 1000;
 const GLOBAL: &str = "global";
-const NO_OWN_CATALOG: &str = "Your project has no catalog yet. `hc memory add` makes one from the name in --catalog and \
+const NO_OWN_CATALOG: &str = "Your project has no catalog yet. `circus memory add` makes one from the name in --catalog and \
      the description in --about.";
 
 pub(super) struct Shared {
@@ -364,7 +364,7 @@ async fn export(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedExpo
     waiting(move || shared.export(&wanted)).await.map(Json)
 }
 
-/// The decision models that can choose the records for a message, for the settings and for `hc memory model`.
+/// The decision models that can choose the records for a message, for the settings and for `circus memory model`.
 async fn tell_models(State(shared): State<Arc<Shared>>) -> Result<Json<Value>, Failure> {
     shared.recaller.tell().await.map(Json).map_err(refused)
 }
@@ -725,7 +725,7 @@ impl Shared {
         self.memory.catalog(&step.now.catalog).is_ok_and(|catalog| (rights.reads)(&catalog.place))
     }
 
-    /// The chat, with an ID that `hc history` takes. A private chat is only an agent.
+    /// The chat, with an ID that `circus history` takes. A private chat is only an agent.
     fn tell_source(&self, reader: &Reader, chat: Option<&Chat>) -> Result<Value> {
         let Some(chat) = chat else { return Ok(json!("the user")) };
         if reader.caller != Caller::User && !reader.can_read(chat) {
@@ -756,6 +756,6 @@ fn failure(Target { number, .. }: Target, error: anyhow::Error) -> Failure {
     let id = format!("m{number}");
     let now = stale.current.map(|version| format!(" Its version is now {version}.")).unwrap_or_default();
     let message =
-        format!("{id} changed after you read it, so nothing is stored.{now} Read it again: hc memory show {id}");
+        format!("{id} changed after you read it, so nothing is stored.{now} Read it again: circus memory show {id}");
     Failure { status: StatusCode::CONFLICT, message }
 }

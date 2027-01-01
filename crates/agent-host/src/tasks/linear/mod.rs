@@ -86,7 +86,7 @@ pub struct Copied {
     pub fault: Option<String>,
 }
 
-/// What `hc tasks copy` wants. Without a value it only reads.
+/// What `circus tasks copy` wants. Without a value it only reads.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CopyChange {
@@ -258,7 +258,7 @@ impl Tasks {
                 let (mut state, changed) = CopyState::read(database, &reader, &links, &place.project, &place.name)?;
                 let Some(copies) = change.copies else { return Ok(state) };
                 if copies && state.linear.is_none() {
-                    let way = "Name one with --to, or import one with `hc tasks import`";
+                    let way = "Name one with --to, or import one with `circus tasks import`";
                     return Err(Refused::wrong(format!("{} has no project in Linear. {way}", place.name)));
                 }
                 if copies && !state.copies && change.confirm != Some(changed.len()) {

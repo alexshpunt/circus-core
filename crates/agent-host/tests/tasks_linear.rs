@@ -1,4 +1,4 @@
-//! The tasks that come from Linear, and the copy that Linear gets. A script stands in for `hc linear`.
+//! The tasks that come from Linear, and the copy that Linear gets. A script stands in for `circus linear`.
 
 mod common;
 

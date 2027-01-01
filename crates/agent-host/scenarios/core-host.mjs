@@ -41,7 +41,7 @@ export class CoreHost extends Host {
   }
 
   async #hc(env, args) {
-    // First, because `hc run` gives everything after its program to that program.
+    // First, because `circus run` gives everything after its program to that program.
     const { stdout } = await run(program, ["--json", ...args], { env });
     return JSON.parse(stdout);
   }

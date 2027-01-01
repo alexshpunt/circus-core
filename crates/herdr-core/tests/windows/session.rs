@@ -79,7 +79,7 @@ impl Session {
         self.cmd().args(args).stdin(Stdio::null()).output().unwrap()
     }
 
-    /// Runs `hc` with `input` piped into it.
+    /// Runs `circus` with `input` piped into it.
     pub fn hc_input(&self, args: &[&str], input: &[u8]) -> Output {
         let mut command = self.cmd();
         command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());

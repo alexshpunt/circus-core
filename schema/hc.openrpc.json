@@ -4,7 +4,7 @@
       "AgentsStartResult": {
         "properties": {
           "program": {
-            "description": "The hc program of that machine's core.",
+            "description": "The circus program of that machine's core.",
             "type": "string"
           },
           "socket": {
@@ -887,7 +887,7 @@
             "type": "string"
           },
           "session": {
-            "description": "The hc session there (null: its default).",
+            "description": "The circus session there (null: its default).",
             "type": [
               "string",
               "null"
@@ -899,11 +899,11 @@
           },
           "temporary": {
             "default": false,
-            "description": "Short-lived (a sandbox for a task): clients may show it apart from the\nmachines that stay. hc treats it like any other.",
+            "description": "Short-lived (a sandbox for a task): clients may show it apart from the\nmachines that stay. circus treats it like any other.",
             "type": "boolean"
           },
           "version": {
-            "description": "Its hc version when last seen.",
+            "description": "Its circus version when last seen.",
             "type": "string"
           },
           "via": {
@@ -1019,7 +1019,7 @@
             "type": "string"
           },
           "session": {
-            "description": "The hc session there (null: its default).",
+            "description": "The circus session there (null: its default).",
             "type": [
               "string",
               "null"
@@ -1051,11 +1051,11 @@
           },
           "temporary": {
             "default": false,
-            "description": "Short-lived (a sandbox for a task): clients may show it apart from the\nmachines that stay. hc treats it like any other.",
+            "description": "Short-lived (a sandbox for a task): clients may show it apart from the\nmachines that stay. circus treats it like any other.",
             "type": "boolean"
           },
           "version": {
-            "description": "Its hc version when last seen.",
+            "description": "Its circus version when last seen.",
             "type": "string"
           },
           "via": {
@@ -2636,7 +2636,7 @@
             "type": "array"
           },
           "installed_by": {
-            "description": "The package manager this hc came from (homebrew, nix, mise, or\nsystem package manager): it updates hc, `hc update` won't.\nNull for a replaceable plain install.",
+            "description": "The package manager this circus came from (homebrew, nix, mise, or\nsystem package manager): it updates circus, `circus update` won't.\nNull for a replaceable plain install.",
             "type": [
               "string",
               "null"
@@ -3363,7 +3363,7 @@
     }
   },
   "info": {
-    "description": "Terminal runtime for coding agents. JSON-RPC 2.0, one message per line on the hc socket (or framed after `hello`). Protocol generation 1. Errors carry a stable `data.kind`.",
+    "description": "Terminal runtime for coding agents. JSON-RPC 2.0, one message per line on the circus socket (or framed after `hello`). Protocol generation 1. Errors carry a stable `data.kind`.",
     "license": {
       "name": "Apache-2.0"
     },
@@ -4195,11 +4195,11 @@
           }
         },
         {
-          "description": "Working directory (default: where hc runs; through the API, the core's;\nwith --on, that machine's home).",
+          "description": "Working directory (default: where circus runs; through the API, the core's;\nwith --on, that machine's home).",
           "name": "cwd",
           "required": false,
           "schema": {
-            "description": "Working directory (default: where hc runs; through the API, the core's;\nwith --on, that machine's home).",
+            "description": "Working directory (default: where circus runs; through the API, the core's;\nwith --on, that machine's home).",
             "type": [
               "string",
               "null"
@@ -4339,11 +4339,11 @@
           }
         },
         {
-          "description": "Run it on another machine (see `hc machine ls`); its address is `machine/t7`.",
+          "description": "Run it on another machine (see `circus machine ls`); its address is `machine/t7`.",
           "name": "on",
           "required": false,
           "schema": {
-            "description": "Run it on another machine (see `hc machine ls`); its address is `machine/t7`.",
+            "description": "Run it on another machine (see `circus machine ls`); its address is `machine/t7`.",
             "type": [
               "string",
               "null"
@@ -4620,11 +4620,11 @@
           }
         },
         {
-          "description": "List terminals on another machine (see `hc machine ls`).",
+          "description": "List terminals on another machine (see `circus machine ls`).",
           "name": "on",
           "required": false,
           "schema": {
-            "description": "List terminals on another machine (see `hc machine ls`).",
+            "description": "List terminals on another machine (see `circus machine ls`).",
             "type": [
               "string",
               "null"
@@ -7228,11 +7228,11 @@
           }
         },
         {
-          "description": "Working directory (default: where hc runs; through the API, the core's;\nwith --on, that machine's home).",
+          "description": "Working directory (default: where circus runs; through the API, the core's;\nwith --on, that machine's home).",
           "name": "cwd",
           "required": false,
           "schema": {
-            "description": "Working directory (default: where hc runs; through the API, the core's;\nwith --on, that machine's home).",
+            "description": "Working directory (default: where circus runs; through the API, the core's;\nwith --on, that machine's home).",
             "type": [
               "string",
               "null"
@@ -7277,11 +7277,11 @@
           }
         },
         {
-          "description": "Run it on another machine (see `hc machine ls`).",
+          "description": "Run it on another machine (see `circus machine ls`).",
           "name": "on",
           "required": false,
           "schema": {
-            "description": "Run it on another machine (see `hc machine ls`).",
+            "description": "Run it on another machine (see `circus machine ls`).",
             "type": [
               "string",
               "null"
@@ -7403,11 +7403,11 @@
           }
         },
         {
-          "description": "Run it on another machine (see `hc machine ls`).",
+          "description": "Run it on another machine (see `circus machine ls`).",
           "name": "on",
           "required": false,
           "schema": {
-            "description": "Run it on another machine (see `hc machine ls`).",
+            "description": "Run it on another machine (see `circus machine ls`).",
             "type": [
               "string",
               "null"
@@ -7423,7 +7423,7 @@
       }
     },
     {
-      "description": "Start the agent host here or on a machine (`on`), if it does not run, and answer when it listens. It talks with agents such as Codex, Claude Code, Pi and OpenCode in their own protocols and serves HTTP/2 without TLS on a Unix socket. `hc agents connect` leads there, also on another machine. From then on the core starts it with itself, and again after a crash. Its agents run in terminals and outlive it.",
+      "description": "Start the agent host here or on a machine (`on`), if it does not run, and answer when it listens. It talks with agents such as Codex, Claude Code, Pi and OpenCode in their own protocols and serves HTTP/2 without TLS on a Unix socket. `circus agents connect` leads there, also on another machine. From then on the core starts it with itself, and again after a crash. Its agents run in terminals and outlive it.",
       "errors": [
         {
           "code": -32000,
@@ -7472,11 +7472,11 @@
       "paramStructure": "by-name",
       "params": [
         {
-          "description": "Start it on another machine (see `hc machine ls`).",
+          "description": "Start it on another machine (see `circus machine ls`).",
           "name": "on",
           "required": false,
           "schema": {
-            "description": "Start it on another machine (see `hc machine ls`).",
+            "description": "Start it on another machine (see `circus machine ls`).",
             "type": [
               "string",
               "null"
@@ -7555,11 +7555,11 @@
       "paramStructure": "by-name",
       "params": [
         {
-          "description": "Where a relative path starts (default: where hc runs; through the API,\nthe core's; with --on, that machine's home).",
+          "description": "Where a relative path starts (default: where circus runs; through the API,\nthe core's; with --on, that machine's home).",
           "name": "cwd",
           "required": false,
           "schema": {
-            "description": "Where a relative path starts (default: where hc runs; through the API,\nthe core's; with --on, that machine's home).",
+            "description": "Where a relative path starts (default: where circus runs; through the API,\nthe core's; with --on, that machine's home).",
             "type": [
               "string",
               "null"
@@ -7595,11 +7595,11 @@
           }
         },
         {
-          "description": "On another machine (see `hc machine ls`).",
+          "description": "On another machine (see `circus machine ls`).",
           "name": "on",
           "required": false,
           "schema": {
-            "description": "On another machine (see `hc machine ls`).",
+            "description": "On another machine (see `circus machine ls`).",
             "type": [
               "string",
               "null"
@@ -7673,11 +7673,11 @@
       "paramStructure": "by-name",
       "params": [
         {
-          "description": "Where a relative path starts (default: where hc runs; through the API,\nthe core's; with --on, that machine's home).",
+          "description": "Where a relative path starts (default: where circus runs; through the API,\nthe core's; with --on, that machine's home).",
           "name": "cwd",
           "required": false,
           "schema": {
-            "description": "Where a relative path starts (default: where hc runs; through the API,\nthe core's; with --on, that machine's home).",
+            "description": "Where a relative path starts (default: where circus runs; through the API,\nthe core's; with --on, that machine's home).",
             "type": [
               "string",
               "null"
@@ -7694,11 +7694,11 @@
           }
         },
         {
-          "description": "On another machine (see `hc machine ls`).",
+          "description": "On another machine (see `circus machine ls`).",
           "name": "on",
           "required": false,
           "schema": {
-            "description": "On another machine (see `hc machine ls`).",
+            "description": "On another machine (see `circus machine ls`).",
             "type": [
               "string",
               "null"
@@ -7793,11 +7793,11 @@
       "paramStructure": "by-name",
       "params": [
         {
-          "description": "Where a relative path starts (default: where hc runs; through the API,\nthe core's; with --on, that machine's home).",
+          "description": "Where a relative path starts (default: where circus runs; through the API,\nthe core's; with --on, that machine's home).",
           "name": "cwd",
           "required": false,
           "schema": {
-            "description": "Where a relative path starts (default: where hc runs; through the API,\nthe core's; with --on, that machine's home).",
+            "description": "Where a relative path starts (default: where circus runs; through the API,\nthe core's; with --on, that machine's home).",
             "type": [
               "string",
               "null"
@@ -7817,11 +7817,11 @@
           }
         },
         {
-          "description": "On another machine (see `hc machine ls`).",
+          "description": "On another machine (see `circus machine ls`).",
           "name": "on",
           "required": false,
           "schema": {
-            "description": "On another machine (see `hc machine ls`).",
+            "description": "On another machine (see `circus machine ls`).",
             "type": [
               "string",
               "null"
@@ -8263,7 +8263,7 @@
       }
     },
     {
-      "description": "Add another machine: dial it over ssh, check that hc answers there, and keep it under a name.",
+      "description": "Add another machine: dial it over ssh, check that circus answers there, and keep it under a name.",
       "errors": [
         {
           "code": -32602,
@@ -8331,11 +8331,11 @@
           }
         },
         {
-          "description": "The hc session on that machine (default: its default).",
+          "description": "The circus session on that machine (default: its default).",
           "name": "session",
           "required": false,
           "schema": {
-            "description": "The hc session on that machine (default: its default).",
+            "description": "The circus session on that machine (default: its default).",
             "type": [
               "string",
               "null"
@@ -8355,12 +8355,12 @@
           }
         },
         {
-          "description": "Hide from interactive pickers and client sidebars (e.g. short-lived\nsandboxes). hc treats it like any other machine; remove it with\n`hc machine rm`.",
+          "description": "Hide from interactive pickers and client sidebars (e.g. short-lived\nsandboxes). circus treats it like any other machine; remove it with\n`circus machine rm`.",
           "name": "temporary",
           "required": false,
           "schema": {
             "default": false,
-            "description": "Hide from interactive pickers and client sidebars (e.g. short-lived\nsandboxes). hc treats it like any other machine; remove it with\n`hc machine rm`.",
+            "description": "Hide from interactive pickers and client sidebars (e.g. short-lived\nsandboxes). circus treats it like any other machine; remove it with\n`circus machine rm`.",
             "type": "boolean"
           }
         },

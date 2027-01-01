@@ -1,4 +1,4 @@
-//! A client whose environment moves hc's state away from the default location
+//! A client whose environment moves circus's state away from the default location
 //! must not start a core on the user's default endpoint, and must not talk to a
 //! core that is not the one its own state folder belongs to.
 //!
@@ -33,12 +33,12 @@ impl Scratch {
         Scratch { root, user: format!("hcforeign{n}"), used: Mutex::new(Vec::new()) }
     }
 
-    /// Where hc keeps state when the client's environment names `state`.
+    /// Where circus keeps state when the client's environment names `state`.
     fn state_dir(&self, state: &str, session: &str) -> PathBuf {
         self.root.join(state).join("herdr-core").join(session)
     }
 
-    /// `hc` as a client whose state moved to `<root>/<state>`; the session, if any, is named.
+    /// `circus` as a client whose state moved to `<root>/<state>`; the session, if any, is named.
     fn hc(&self, state: &str, session: Option<&str>, args: &[&str]) -> Output {
         self.used.lock().unwrap().push((state.into(), session.map(Into::into)));
         self.command(state, session, args).output().unwrap()

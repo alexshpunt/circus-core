@@ -13,7 +13,7 @@ VERSION = '0.1.21-fork.18.2'
 # A core that tells its version and keeps the arguments of an update.
 CORE = '''#!/bin/sh
 case "$1" in
-  --version) echo 'hc {version}' ;;
+  --version) echo 'circus {version}' ;;
   update) echo "$@" > "$(dirname "$0")/update-call" ;;
 esac
 '''
@@ -52,10 +52,10 @@ class ForkInstallTest(unittest.TestCase):
     def test_first_install_puts_the_core_and_its_short_name_in_place(self):
         done = self.install()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn(f'hc {VERSION} installed', done.stdout)
+        self.assertIn(f'circus {VERSION} installed', done.stdout)
         self.assertIn('to your PATH', done.stdout)
-        self.assertEqual(subprocess.check_output([self.bin / 'hc', '--version'], text=True), f'hc {VERSION}\n')
-        self.assertEqual(sorted(os.listdir(self.bin)), ['hc', 'herdr-core'])
+        self.assertEqual(subprocess.check_output([self.bin / 'circus', '--version'], text=True), f'circus {VERSION}\n')
+        self.assertEqual(sorted(os.listdir(self.bin)), ['circus', 'herdr-core'])
 
     def test_installed_core_updates_itself_from_the_download(self):
         self.bin.mkdir(parents=True)

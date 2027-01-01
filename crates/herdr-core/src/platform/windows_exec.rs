@@ -57,7 +57,7 @@ pub fn check_via(target: &str) -> io::Result<()> {
 }
 
 pub fn via_add_hint(target: &str) -> String {
-    format!("hc machine add --via '{}' --name <name>", target.replace('\'', "''"))
+    format!("circus machine add --via '{}' --name <name>", target.replace('\'', "''"))
 }
 
 pub fn via_command(target: &str, line: &str) -> io::Result<std::process::Command> {
@@ -98,12 +98,12 @@ mod via_tests {
         assert_eq!(words, ["bridge.exe", "C:\\folder\\", "a\"b", ""]);
         assert!(check_via(r#""" arg"#).is_err());
         assert!(check_via("bridge.exe\narg").is_err());
-        assert_eq!(via_add_hint("bridge.exe it's"), "hc machine add --via 'bridge.exe it''s' --name <name>");
+        assert_eq!(via_add_hint("bridge.exe it's"), "circus machine add --via 'bridge.exe it''s' --name <name>");
     }
 }
 
 /// This machine's own shell: PowerShell 7 if installed, else Windows PowerShell.
-/// PowerShell's `cd` never tells Windows, so hc couldn't see its folder: each
+/// PowerShell's `cd` never tells Windows, so circus couldn't see its folder: each
 /// prompt does, after the person's own prompt ran (it reads `$?`).
 pub(super) const PROMPT_HOOK: &str = "$global:__hc_prompt = $function:prompt; function global:prompt { $p = & $global:__hc_prompt; \
      $l = $ExecutionContext.SessionState.Path.CurrentLocation; \
@@ -143,7 +143,7 @@ pub fn wrong_shell(line: &str) -> Option<&'static str> {
     line.split(['|', '&', ';', '('])
         .filter_map(|command| command.split_whitespace().next())
         .any(|word| word.starts_with('$') || is_cmdlet(word))
-        .then_some("cmd ran this line. For PowerShell: hc exec powershell -NoProfile -Command \"<line>\"")
+        .then_some("cmd ran this line. For PowerShell: circus exec powershell -NoProfile -Command \"<line>\"")
 }
 
 /// Whether `argv` is a `shell_line`: cmd itself, which never reads the

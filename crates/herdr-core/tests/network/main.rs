@@ -206,7 +206,7 @@ fn exec_stdout(s: &Session, machine: &str, argv: &[&str]) -> String {
 
 fn join_via_stdin(s: &Session, invite: &str, name: &str) -> Value {
     let out = s.hc_input(&["--json", "join", "--name", name], format!("{invite}\n").as_bytes());
-    assert!(out.status.success(), "hc join failed: {}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "circus join failed: {}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
@@ -655,7 +655,7 @@ fn invited_admin_hosted_relogin_succeeds() {
     // Give the new tickets a distinct expiry so we can tell when both cores have reloaded.
     cloud.set_first_login_ttl(7200);
 
-    // Invited (non-founder) admin runs `hc login` to re-attach (must send genesis: None).
+    // Invited (non-founder) admin runs `circus login` to re-attach (must send genesis: None).
     let relogin_b = login(&b, "admin-b", true);
     assert_eq!(relogin_b["admin"], true);
     assert_eq!(relogin_b["network_id"], login_a["network_id"]);

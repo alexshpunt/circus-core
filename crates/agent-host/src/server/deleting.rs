@@ -1,5 +1,5 @@
 //! The user deletes a chat. It leaves the windows, and its history stays until the user deletes that too. No command of
-//! `hc` leads here, because an agent must not delete what the user could need.
+//! `circus` leads here, because an agent must not delete what the user could need.
 
 use std::sync::Arc;
 

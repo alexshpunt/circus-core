@@ -23,7 +23,7 @@ pub fn test_tmp() -> PathBuf {
     std::env::var_os("HC_TEST_TMPDIR").map_or_else(|| "/var/tmp".into(), Into::into)
 }
 
-/// Host PATH without any directory under the real user HOME that holds `hc` or `herdr-core`,
+/// Host PATH without any directory under the real user HOME that holds `circus` or `herdr-core`,
 /// so isolated test sessions never discover the host's installed binary.
 fn isolated_path() -> std::ffi::OsString {
     let real_home = std::env::var_os("HOME").map(PathBuf::from);
@@ -32,7 +32,7 @@ fn isolated_path() -> std::ffi::OsString {
             std::env::split_paths(&p)
                 .filter(|dir| {
                     let under_home = real_home.as_ref().is_some_and(|h| dir.starts_with(h));
-                    !(under_home && (dir.join("hc").exists() || dir.join("herdr-core").exists()))
+                    !(under_home && (dir.join("circus").exists() || dir.join("herdr-core").exists()))
                 })
                 .collect()
         })
@@ -106,7 +106,7 @@ impl Session {
         self.try_hc(args).unwrap()
     }
 
-    /// Runs `hc`, retrying while a binary copied by a test is briefly held open by
+    /// Runs `circus`, retrying while a binary copied by a test is briefly held open by
     /// a process another test thread is starting ("text file busy").
     fn try_hc(&self, args: &[&str]) -> std::io::Result<Output> {
         let mut tries = 0;
@@ -121,7 +121,7 @@ impl Session {
         }
     }
 
-    /// Runs `hc` with `input` piped into it.
+    /// Runs `circus` with `input` piped into it.
     pub fn hc_input(&self, args: &[&str], input: &[u8]) -> Output {
         let mut cmd = self.cmd();
         cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -140,17 +140,23 @@ impl Session {
         // starts nothing, `server start` gives the same answer.
         let args = if args == ["server", "status"] { &["server", "start"] } else { args };
         let out = self.hc(&[&["--json"], args].concat());
-        assert!(out.status.success(), "hc {args:?} failed: {}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "circus {args:?} failed: {}\n{}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr)
+        );
         serde_json::from_slice(&out.stdout)
-            .unwrap_or_else(|e| panic!("hc {args:?}: bad json ({e}): {}", String::from_utf8_lossy(&out.stdout)))
+            .unwrap_or_else(|e| panic!("circus {args:?}: bad json ({e}): {}", String::from_utf8_lossy(&out.stdout)))
     }
 
     /// Runs a command that must fail; returns (exit code, JSON error from stderr).
     pub fn err(&self, args: &[&str]) -> (i32, Value) {
         let out = self.hc(args);
-        assert!(!out.status.success(), "hc {args:?} unexpectedly succeeded");
-        let err = serde_json::from_slice(&out.stderr)
-            .unwrap_or_else(|e| panic!("hc {args:?}: bad json error ({e}): {}", String::from_utf8_lossy(&out.stderr)));
+        assert!(!out.status.success(), "circus {args:?} unexpectedly succeeded");
+        let err = serde_json::from_slice(&out.stderr).unwrap_or_else(|e| {
+            panic!("circus {args:?}: bad json error ({e}): {}", String::from_utf8_lossy(&out.stderr))
+        });
         (out.status.code().unwrap_or(-1), err)
     }
 
@@ -188,7 +194,7 @@ impl Drop for Session {
         // Anything still running from this session is a bug; never leave it behind.
         let mut leaks = Vec::new();
         let ours = format!("XDG_STATE_HOME={}\0", self.root.join("state").display());
-        // A process in the act of exiting is not a leak: give stragglers a moment. An `hc` whose call the stop cut off
+        // A process in the act of exiting is not a leak: give stragglers a moment. A `circus` whose call the stop cut off
         // waits up to 10 s for a restarted core, see `client::reconnect`. A keeper asks about its agent at that moment.
         let start = Instant::now();
         while !procs_with(&ours).is_empty() && start.elapsed() < Duration::from_secs(12) {
@@ -265,7 +271,7 @@ fn procs_with(needle: &str) -> Vec<i32> {
 /// The env that points `local`'s core at a fake `ssh`: a target containing a host's name
 /// runs the remote command as that session's machine would (its own HOME and
 /// XDG dirs, `herdr-core` on PATH, nothing else from here); `nohc` is a
-/// machine without hc; anything else can't be reached. `otp-` targets need a
+/// machine without circus; anything else can't be reached. `otp-` targets need a
 /// login first (`<target> exit 0` asks for code 123456; ssh's master then lets
 /// later calls in); `noisy-` targets print a banner before anything; `rc-`
 /// targets end their shell startup with a non-zero status. While
@@ -303,7 +309,7 @@ pub fn slow_runner() -> bool {
     std::env::var_os("HC_TEST_SLOW_RUNNER").is_some()
 }
 
-/// `hc run --bg <args>`: started, not waited on; returns the address.
+/// `circus run --bg <args>`: started, not waited on; returns the address.
 pub fn run(s: &Session, args: &[&str]) -> String {
     s.json(&[&["run", "--bg"], args].concat())["address"].as_str().unwrap().to_string()
 }
@@ -354,7 +360,7 @@ pub fn touch(s: &Session, name: &str) {
     std::fs::write(s.root.join(name), "").unwrap();
 }
 
-/// Writes hc to `to` as another build, the way an update brings one: on Linux
+/// Writes circus to `to` as another build, the way an update brings one: on Linux
 /// a copy is the same build, so the copy gets another linker build id.
 pub fn write_new_build(to: &std::path::Path) {
     let mut exe = std::fs::read(BIN).unwrap();

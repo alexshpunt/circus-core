@@ -34,7 +34,7 @@ env:
   SAVE_CACHES: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/develop') }}
   # A test aborts if it runs this long (a hang, not a slow test): nextest gives each one a process.
   HC_TEST_WATCHDOG_S: "120"
-  # A test that checks hc keeps a fixed timing (50 ms to finish a key
+  # A test that checks circus keeps a fixed timing (50 ms to finish a key
   # sequence) skips that check here: a loaded runner can't keep it.
   HC_TEST_SLOW_RUNNER: "1"
   # Many tests wait more than they compute, so twice the four cores is faster. With 16, tests on Linux fail.
@@ -64,6 +64,8 @@ jobs:
           save-if: ${{ env.SAVE_CACHES }}
       - name: Test fork automation
         run: |
+          python3 scripts/test_fork_rename.py
+          python3 scripts/fork-rename.py --check
           python3 scripts/test_fork_sync.py
           python3 scripts/test_fork_release.py
       - run: cargo fmt --all -- --check
@@ -112,7 +114,7 @@ jobs:
           tool: cargo-nextest@${{ env.NEXTEST_VERSION }}
           fallback: none
       - run: cargo clippy --locked --target ${{ matrix.target }} --all-targets -- -D warnings
-      # Windows' own ConPTY swallows answers to programs: hc ships Microsoft's.
+      # Windows' own ConPTY swallows answers to programs: circus ships Microsoft's.
       - shell: pwsh
         run: scripts/fetch-conpty.ps1 -Dest target/${{ matrix.target }}/debug
       # cli_docs runs the built binary's help: generated reference freshness

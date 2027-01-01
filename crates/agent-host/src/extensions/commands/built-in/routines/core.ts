@@ -100,7 +100,7 @@ export default function routines(core: Core) {
     options: {},
     async run(_, context) {
       const all = await list(context);
-      const text = all.map(describe).join("\n\n") || "You have no routines. Make one with `hc routines new`.";
+      const text = all.map(describe).join("\n\n") || "You have no routines. Make one with `circus routines new`.";
       return { text, json: { routines: all } };
     },
   });
@@ -127,7 +127,7 @@ export default function routines(core: Core) {
     async run({ name, rename, task, reason, ...fields }, context) {
       const when = toWhen(fields);
       const changes = { ...(rename && { name: rename }), ...(task && { task }), ...(when && { when }), ...toChanges(fields) };
-      if (!Object.keys(changes).length) throw refusal("Nothing to change. See `hc routines edit --help`");
+      if (!Object.keys(changes).length) throw refusal("Nothing to change. See `circus routines edit --help`");
       return changed("Changed", await change(context, name, { changes, reason }));
     },
   });
@@ -241,5 +241,5 @@ function local(time: string): string {
 }
 
 function refusal(message: string): Error {
-  return Object.assign(new Error(message), { kind: "invalid_params", hint: "see `hc routines --help`" });
+  return Object.assign(new Error(message), { kind: "invalid_params", hint: "see `circus routines --help`" });
 }

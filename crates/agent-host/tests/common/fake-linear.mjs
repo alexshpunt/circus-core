@@ -1,4 +1,4 @@
-// Stands in for `hc linear`. `linear.json` beside it has what Linear knows and how it fails, and `linear.log` gets the requests.
+// Stands in for `circus linear`. `linear.json` beside it has what Linear knows and how it fails, and `linear.log` gets the requests.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

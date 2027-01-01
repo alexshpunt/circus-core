@@ -1,8 +1,8 @@
 // A user of its own for the check: a home folder with an installed core and with agents that need no model. Nothing of it
 // reaches the core of the real user.
 import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const ROOT = resolve(import.meta.dirname, "../..");
@@ -67,6 +67,12 @@ export class Stand {
 
   version() {
     return this.hc("--version").trim();
+  }
+
+  /** The names under which a shell of the user finds the core. */
+  commands() {
+    const installed = readdirSync(dirname(this.hcPath)).filter((name) => name !== basename(this.hcPath));
+    return installed.filter((name) => realpathSync(join(dirname(this.hcPath), name)) === realpathSync(this.hcPath));
   }
 
   corePid() {

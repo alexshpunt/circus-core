@@ -13,13 +13,13 @@ const ALL: [Aside; 6] = [MEMORY, ROUTINES, HISTORY, CLOWN, EXTENSION, TASK];
 
 pub const MEMORY: Aside = Aside {
     from: "Memory",
-    about: "These records of the memory can help with this message. Read one with `hc memory show ID`.",
+    about: "These records of the memory can help with this message. Read one with `circus memory show ID`.",
 };
 /// For the result of a tool, because the agent has the message already.
 pub const LATER: Aside = Aside {
     from: "Memory",
     about: "These records of the memory can help with a message of your user. They came later than the message, so check what \
-         you did and plan against them. Read one with `hc memory show ID`.",
+         you did and plan against them. Read one with `circus memory show ID`.",
 };
 pub const ROUTINES: Aside = Aside {
     from: "Routines",

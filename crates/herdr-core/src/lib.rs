@@ -12,6 +12,7 @@ mod exit_fallback;
 pub mod files;
 pub mod followed;
 pub mod foreground;
+mod former_command;
 pub mod holder;
 pub mod holder_proto;
 pub mod input;

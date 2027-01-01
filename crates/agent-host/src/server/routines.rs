@@ -1,4 +1,4 @@
-//! The routines for the windows and for `hc routines`. A request of a clown names the terminal of its chat.
+//! The routines for the windows and for `circus routines`. A request of a clown names the terminal of its chat.
 
 use std::sync::Arc;
 

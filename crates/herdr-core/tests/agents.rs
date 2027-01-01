@@ -1,4 +1,4 @@
-//! The agent host as a child of the core. A window reaches it through `hc agents connect`, as Circus does.
+//! The agent host as a child of the core. A window reaches it through `circus agents connect`, as Circus does.
 #![cfg(unix)]
 
 mod common;
@@ -330,19 +330,19 @@ fn an_extension_adds_a_command_to_hc_and_to_its_manual() {
     let s = Session::new();
     extend(&s, "greet", "return { text: 'Hi', json: args };");
     extend(&s, "ls", "return 'mine';");
-    assert!(!shown(&s, "--skill").contains("hc greet"), "the manual starts no core");
+    assert!(!shown(&s, "--skill").contains("circus greet"), "the manual starts no core");
 
     assert_eq!(s.json(&["greet", "you"]), json!({ "word": "you" }));
-    assert!(s.json(&["ls"])["terminals"].is_array(), "a command of hc itself wins");
-    assert!(shown(&s, "--skill").contains("`hc greet [word]`"));
-    assert!(shown(&s, "--help").contains("hc greet [word]"));
+    assert!(s.json(&["ls"])["terminals"].is_array(), "a command of circus itself wins");
+    assert!(shown(&s, "--skill").contains("`circus greet [word]`"));
+    assert!(shown(&s, "--help").contains("circus greet [word]"));
 
     extend(&s, "greet", "throw new Error('no voice');");
     assert_eq!(refusal(&s, &["greet"])["kind"], "extension_failed");
     assert_eq!(refusal(&s, &["gret"])["kind"], "usage");
     for args in [["help", "agents", "start"], ["agents", "start", "--help"]] {
         let help = String::from_utf8(s.cmd().args(args).output().unwrap().stdout).unwrap();
-        assert!(help.contains("\nUsage: hc agents start [OPTIONS] <message>\n"), "a text also in a pipe: {help}");
+        assert!(help.contains("\nUsage: circus agents start [OPTIONS] <message>\n"), "a text also in a pipe: {help}");
     }
 }
 
@@ -392,8 +392,8 @@ async fn hc_runs_the_commands_that_the_interface_brings_also_without_a_window() 
     drop(window);
 
     assert_eq!(s.json(&["wave"]), json!({ "waved": true }));
-    assert!(shown(&s, "--skill").contains("| `hc wave` | Waves |"));
-    assert!(shown(&s, "--help").contains("hc wave"));
+    assert!(shown(&s, "--skill").contains("| `circus wave` | Waves |"));
+    assert!(shown(&s, "--help").contains("circus wave"));
     assert_eq!(refusal(&s, &["wavy"])["kind"], "usage");
 }
 

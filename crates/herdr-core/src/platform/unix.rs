@@ -37,7 +37,7 @@ pub fn check_via(_target: &str) -> io::Result<()> {
 }
 
 pub fn via_add_hint(target: &str) -> String {
-    format!("hc machine add --via '{}' --name <name>", target.replace('\'', r"'\''"))
+    format!("circus machine add --via '{}' --name <name>", target.replace('\'', r"'\''"))
 }
 
 pub fn via_command(target: &str, line: &str) -> io::Result<Command> {
@@ -101,7 +101,7 @@ pub fn connect_error(error: &io::Error, _existing_only: bool) -> Option<crate::r
         crate::rpc::RpcError::new(
             "unavailable",
             "the sandbox around this command does not let it connect to the core",
-            "run hc outside the sandbox. In Codex, ask for that with the command, or have the user add this line to ~/.codex/rules/default.rules and start Codex again: prefix_rule(pattern=[\"hc\"], decision=\"allow\")",
+            "run circus outside the sandbox. In Codex, ask for that with the command, or have the user add this line to ~/.codex/rules/default.rules and start Codex again: prefix_rule(pattern=[\"circus\"], decision=\"allow\")",
         )
     })
 }
@@ -360,7 +360,7 @@ pub fn spawn_detached(mut cmd: Command, log: std::fs::File, clean: bool) -> io::
     Ok(())
 }
 
-/// Puts the hc at `from` where `dest` is: a copy beside it that `works`,
+/// Puts the circus at `from` where `dest` is: a copy beside it that `works`,
 /// then renamed over it (InvalidData: the copy doesn't run).
 pub fn swap_in(from: &Path, dest: &Path, works: impl Fn(&Path) -> bool) -> io::Result<()> {
     #[cfg(target_os = "macos")]
@@ -543,7 +543,7 @@ mod tests {
     fn a_sandbox_that_blocks_the_socket_is_named_with_its_rule() {
         let sandbox = connect_error(&io::Error::from_raw_os_error(libc::EPERM), true).unwrap();
         assert!(sandbox.message.contains("sandbox"), "{}", sandbox.message);
-        assert!(sandbox.hint.contains("prefix_rule(pattern=[\"hc\"], decision=\"allow\")"), "{}", sandbox.hint);
+        assert!(sandbox.hint.contains("prefix_rule(pattern=[\"circus\"], decision=\"allow\")"), "{}", sandbox.hint);
         // A socket of another user is a matter of file permissions.
         assert!(connect_error(&io::Error::from_raw_os_error(libc::EACCES), true).is_none());
     }
@@ -819,7 +819,7 @@ pub fn process_exe(pid: u32) -> Option<PathBuf> {
 pub fn default_install_candidates() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME") else { return Vec::new() };
     let dir = PathBuf::from(home).join(".local/bin");
-    vec![dir.join("herdr-core"), dir.join("hc")]
+    vec![dir.join("herdr-core"), dir.join("circus")]
 }
 
 /// A live OS reference to one process instance, retained until its report ends.

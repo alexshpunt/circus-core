@@ -1,11 +1,11 @@
 #!/bin/sh
-# Installs herdr-core (hc), or updates it:
+# Installs herdr-core (circus), or updates it:
 #
 #   curl -fsSL https://releases.herdr.dev/core/install.sh | sh
 #
-# Into ~/.local/bin/herdr-core, with `hc` beside it only if no `hc` exists
-# (some window managers ship one). An hc that is already there is swapped
-# the planned way (hc update --from): running terminals keep running. One
+# Into ~/.local/bin/herdr-core, with `circus` beside it only if no `circus` exists
+# (some window managers ship one). A circus that is already there is swapped
+# the planned way (circus update --from): running terminals keep running. One
 # from a package manager is left to it. HC_VERSION=0.2.0 picks a version;
 # HERDR_RELEASES_URL points elsewhere (tests).
 set -eu
@@ -14,7 +14,7 @@ releases=${HERDR_RELEASES_URL:-https://releases.herdr.dev}
 bin=${HC_INSTALL_DIR:-$HOME/.local/bin}
 
 say() { printf '%s\n' "$*"; }
-fail() { say "hc: $*" >&2; exit 1; }
+fail() { say "circus: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || fail "needs $1"; }
 need curl
 need tar
@@ -22,7 +22,7 @@ need tar
 case "$(uname -s)" in
   Linux) os=linux ;;
   Darwin) os=macos ;;
-  *) fail "hc runs on Linux and macOS for now" ;;
+  *) fail "circus runs on Linux and macOS for now" ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64) arch=x86_64 ;;
@@ -61,17 +61,17 @@ case $url in
   "$releases"/*) download="$url?src=$src" ;;
   *) download=$url ;;
 esac
-curl -fsSL "$download" -o "$tmp/hc.tar.gz" || fail "download failed: $url"
-[ "$(sha256 "$tmp/hc.tar.gz")" = "$want" ] || fail "the download is damaged (checksum mismatch); try again"
-tar -xzf "$tmp/hc.tar.gz" -C "$tmp"
+curl -fsSL "$download" -o "$tmp/circus.tar.gz" || fail "download failed: $url"
+[ "$(sha256 "$tmp/circus.tar.gz")" = "$want" ] || fail "the download is damaged (checksum mismatch); try again"
+tar -xzf "$tmp/circus.tar.gz" -C "$tmp"
 core=$tmp/herdr-core
 if ! "$core" --version >/dev/null 2>&1; then
   # A noexec mount under the temp dir fails the check with EACCES, which is
   # not "cannot run here": stage on the destination filesystem and re-check.
   mkdir -p "$bin"
   core=$bin/herdr-core.staged
-  cp "$tmp/herdr-core" "$core" && chmod 755 "$core" || fail "cannot stage hc in $bin"
-  "$core" --version >/dev/null 2>&1 || fail "the downloaded hc does not run on this machine"
+  cp "$tmp/herdr-core" "$core" && chmod 755 "$core" || fail "cannot stage circus in $bin"
+  "$core" --version >/dev/null 2>&1 || fail "the downloaded circus does not run on this machine"
 fi
 # App completion must converge even before the first bundled release exists.
 if [ "${HC_BUNDLE_ONLY:-0}" = 1 ] && [ ! -x "$tmp/Herdr Core.app/Contents/MacOS/herdr-core" ]; then
@@ -91,10 +91,10 @@ if [ "$bundle" = 1 ] && [ -x "$tmp/Herdr Core.app/Contents/MacOS/herdr-core" ]; 
     installed=$("$bin/herdr-core" --version)
     candidate=$("$bundled" --version)
     awk -v old="$installed" -v new="$candidate" 'BEGIN {
-      sub(/^hc /, "", old); sub(/^hc /, "", new)
+      sub(/^[a-z]+ /, "", old); sub(/^[a-z]+ /, "", new)
       split(old, a, /[.-]/); split(new, b, /[.-]/)
       for (i=1; i<=3; i++) { if (a[i]+0 > b[i]+0) exit 1; if (a[i]+0 < b[i]+0) exit 0 }
-    }' || fail "$candidate is older than $installed; use hc update --from with --force to downgrade"
+    }' || fail "$candidate is older than $installed; use circus update --from with --force to downgrade"
   fi
   case "$releases" in
     https://releases.herdr.dev | https://releases.herdr.dev/)
@@ -105,23 +105,23 @@ if [ "$bundle" = 1 ] && [ -x "$tmp/Herdr Core.app/Contents/MacOS/herdr-core" ]; 
   if [ "$action" = updated ]; then
     "$bin/herdr-core" server restart >/dev/null || fail "restarting the core failed"
   fi
-  say "hc $version $action as Herdr Core.app. Recreate pre-update terminals if macOS privacy access is broken; running terminals were kept."
+  say "circus $version $action as Herdr Core.app. Recreate pre-update terminals if macOS privacy access is broken; running terminals were kept."
 elif [ -x "$bin/herdr-core" ]; then
   # Swapped the planned way, so its terminals keep running.
   "$bin/herdr-core" update --from "$core" >/dev/null || fail "updating $bin/herdr-core failed (see above)"
-  say "hc updated to $version."
+  say "circus updated to $version."
 else
   cp "$core" "$bin/herdr-core.new"
   chmod 755 "$bin/herdr-core.new"
   mv -f "$bin/herdr-core.new" "$bin/herdr-core"
-  say "hc $version installed into $bin/herdr-core."
+  say "circus $version installed into $bin/herdr-core."
 fi
-if ! command -v hc >/dev/null 2>&1 && [ ! -e "$bin/hc" ]; then
-  ln -s herdr-core "$bin/hc"
+if ! command -v circus >/dev/null 2>&1 && [ ! -e "$bin/circus" ]; then
+  ln -s herdr-core "$bin/circus"
 fi
 
 case ":$PATH:" in
   *":$bin:"*) ;;
-  *) say "Add $bin to your PATH to use hc." ;;
+  *) say "Add $bin to your PATH to use circus." ;;
 esac
-say "The manual, for you and your agents: hc --skill"
+say "The manual, for you and your agents: circus --skill"

@@ -150,7 +150,7 @@ impl Tree {
 pub(super) fn no_milestone<'a>(name: &str, there: impl Iterator<Item = &'a Milestone>) -> anyhow::Error {
     let names: Vec<_> = there.map(|milestone| milestone.name.as_str()).collect();
     let choice = if names.is_empty() { String::new() } else { format!("Choose one of: {}. ", names.join(", ")) };
-    let way = format!("`hc tasks milestone new \"{name}\"` makes it");
+    let way = format!("`circus tasks milestone new \"{name}\"` makes it");
     Refused { why: Why::Missing, message: format!("There is no milestone {name}. {choice}{way}") }.into()
 }
 
@@ -222,7 +222,7 @@ impl Tasks {
                 let seen = owners.iter().filter(|(_, node)| reader.can_see(&node.place.project));
                 let numbers: Vec<_> = seen.map(|(_, node)| node.number.as_str()).collect();
                 let has = format!("{} has {} tasks: {}", milestone.name, owners.len(), numbers.join(" "));
-                let way = "Give them another one first: `hc tasks edit NUMBERS --milestone NAME`, or none";
+                let way = "Give them another one first: `circus tasks edit NUMBERS --milestone NAME`, or none";
                 return Err(Refused::wrong(format!("{has}. {way}")));
             }
             change.replace("task_milestones", &milestone.id, milestone.version)?;
@@ -335,7 +335,7 @@ fn rename(change: &Change, reader: &Reader, old: &Milestone, there: &[Milestone]
 fn check_version(old: &Milestone, version: Option<i64>) -> Result<()> {
     let name = &old.name;
     let again =
-        format!("Read it with `hc tasks milestone show \"{name}\"`, and give the version from there as --version");
+        format!("Read it with `circus tasks milestone show \"{name}\"`, and give the version from there as --version");
     match version {
         Some(version) if version != old.version => {
             let message = format!("The milestone {name} changed after you read it. {again}");

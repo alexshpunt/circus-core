@@ -45,7 +45,7 @@ export const taskScenarios = {
     await allowed(chat, () =>
       chat.turn(
         `Run \`cat part-1.txt\`, then \`cat part-2.txt\` and so on up to \`cat part-${PARTS}.txt\`. Run one command in each step, ` +
-          `and never two at once. Do not look at your task with \`hc\`. After the last one answer this: ${QUESTION}`,
+          `and never two at once. Do not look at your task with \`circus\`. After the last one answer this: ${QUESTION}`,
       ),
     );
     await chat.update("compaction_update", before, ({ status }) => status === "completed");

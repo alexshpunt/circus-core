@@ -48,19 +48,19 @@ const HISTORY: &str =
     "Circus keeps the history of all chats of your user with agents of all kinds. When you need what you or \
 another agent found, decided or did before, search it first. Your own session files have only a part of it.
 
-- `hc history search port 5432` finds the messages and steps with all these words, so take few and exact ones. `--own` \
+- `circus history search port 5432` finds the messages and steps with all these words, so take few and exact ones. `--own` \
 searches only your own chat, also what a compaction took out of your context.
-- `hc history show <id>` shows a result whole, with the steps around it.";
+- `circus history show <id>` shows a result whole, with the steps around it.";
 
 const MEMORY: &str =
     "Circus keeps a memory for the agents: decisions with their reasons, facts and lessons. Each project has its own, which \
 only the agents in this project read, and the global memory is for all agents. What you store there stays when your chat ends.
 
-- `hc memory search payment retry` finds records of your project about a subject. Search when you begin a task, before you store \
+- `circus memory search payment retry` finds records of your project about a subject. Search when you begin a task, before you store \
 something, and when you need a decision or a fact: a record is shorter and more certain than the history of a chat. \
-`hc memory show m12` shows a record whole.
-- `hc memory add` stores what another chat of your project needs and cannot see in the code, with its source. Correct a \
-record that is wrong with `hc memory edit`. Before the first change, run `hc memory add --help`.";
+`circus memory show m12` shows a record whole.
+- `circus memory add` stores what another chat of your project needs and cannot see in the code, with its source. Correct a \
+record that is wrong with `circus memory edit`. Before the first change, run `circus memory add --help`.";
 
 /// The built-in commands that agents do not find without a text about them.
 const TOLD: [(&str, &str); 2] = [("memory", MEMORY), ("history", HISTORY)];

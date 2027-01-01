@@ -3,7 +3,7 @@
 `hc.openrpc.json` is the whole request/response API as an
 [OpenRPC](https://open-rpc.org) document: every method with its params,
 result and errors in JSON Schema. It is generated from the Rust types (a
-test fails when it is stale), and `hc schema` or the `rpc.discover` method
+test fails when it is stale), and `circus schema` or the `rpc.discover` method
 returns the same document from a running core.
 
 This file covers what OpenRPC does not describe: the two connection modes,
@@ -22,8 +22,8 @@ protocol generation, decided on purpose.
 
 On Unix, core listens on a Unix socket; on Windows, it uses a named pipe.
 See [endpoint rules](../docs/security.md#state-and-endpoints) for default paths,
-fallbacks, and overrides. `hc connect` speaks the same protocol over
-stdin/stdout, so `ssh box hc connect` is a remote core.
+fallbacks, and overrides. `circus connect` speaks the same protocol over
+stdin/stdout, so `ssh box circus connect` is a remote core.
 
 A connection starts in **plain mode**: JSON-RPC 2.0, one message per line.
 Any language or `socat` works.
@@ -313,14 +313,14 @@ program wrote to it. A Windows machine without exec streams there fails with
 
 `agents.start` (feature `agents`) starts the host of chats with agents, here or on
 a machine (`on`), and answers once it listens: `socket` is its Unix socket on that
-machine, and `program` is the hc of that machine's core. The core runs it as a
+machine, and `program` is the circus of that machine's core. The core runs it as a
 child process, starts it again after a crash, and from then on together with
 itself. Its agents run in terminals, so they outlive the host and the core. On
 Windows the method answers `unsupported`.
 
 The host has a protocol of its own: HTTP/2 without TLS, described in
-`crates/agent-host/README.md`. `hc agents connect` passes it over stdin and
-stdout. With `--on` the command runs `hc agents connect` on the machine as an exec
+`crates/agent-host/README.md`. `circus agents connect` passes it over stdin and
+stdout. With `--on` the command runs `circus agents connect` on the machine as an exec
 stream, so it uses the core's connection to that machine.
 
 ## Events
@@ -526,5 +526,5 @@ watched machines after it.
 
 A terminal's status is whatever its program reported through OSC 7501, the
 Program Status Protocol (`idle`, `working`,
-`done`, `blocked`, `error`, ...), stored as reported. hc never infers status
+`done`, `blocked`, `error`, ...), stored as reported. circus never infers status
 from the screen. Programs that don't speak 7501 have no status.

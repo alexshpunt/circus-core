@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stands for `hc`. The address of a terminal is the path of its file, so the commands share nothing else.
+// Stands for `circus`. The address of a terminal is the path of its file, so the commands share nothing else.
 import { execFileSync, spawn } from "node:child_process";
 import {
   appendFileSync,

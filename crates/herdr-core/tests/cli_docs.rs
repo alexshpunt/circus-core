@@ -18,8 +18,8 @@ fn read_help(words: &[&str]) -> String {
     String::from_utf8(output.stdout)
         .unwrap()
         .replace("\r\n", "\n")
-        .replace("Usage: herdr-core.exe", "Usage: hc")
-        .replace("Usage: herdr-core", "Usage: hc")
+        .replace("Usage: herdr-core.exe", "Usage: circus")
+        .replace("Usage: herdr-core", "Usage: circus")
 }
 
 fn reference() -> Reference {
@@ -93,7 +93,7 @@ fn render(reference: &Reference) -> String {
          [Start here](../README.md) for a short tour.\n",
     );
     for (path, help) in reference {
-        let title = format!("hc {path}").trim().to_owned();
+        let title = format!("circus {path}").trim().to_owned();
         doc.push_str(&format!("\n## {title}\n\n```text\n{help}```\n"));
     }
     doc
@@ -105,7 +105,7 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
         span.split(['\'', '"']).enumerate().map(|(i, s)| if i % 2 == 0 { s } else { "_" }).collect::<Vec<_>>().join("");
     let tokens: Vec<_> = unquoted.split_whitespace().collect();
     let start = tokens.iter().enumerate().position(|(i, w)| {
-        *w == "hc" && (tokens[..i].iter().all(|w| w.contains('=')) || i > 0 && tokens[i - 1] == "|")
+        *w == "circus" && (tokens[..i].iter().all(|w| w.contains('=')) || i > 0 && tokens[i - 1] == "|")
     });
     if start.is_none() && !tokens.first().is_some_and(|w| w.starts_with("--") && *w != "---") {
         return Ok(());
@@ -126,7 +126,7 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
             }
             .or_else(|| ["--skill", "--licenses"].contains(&flag).then_some(flag == "--skill"));
             let Some(takes_value) = known else {
-                return Err(format!("unknown flag {flag} for hc {path}"));
+                return Err(format!("unknown flag {flag} for circus {path}"));
             };
             if takes_value && !word.contains('=') {
                 i += 1;
@@ -140,7 +140,7 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
                 // An extension can add commands below a word that is no command itself.
                 let is_group = reference.keys().any(|p| p.starts_with(&format!("{path} ")));
                 if !is_group && !reference.contains_key(&path) {
-                    return Err(format!("unknown command hc {path}"));
+                    return Err(format!("unknown command circus {path}"));
                 }
             } else if matches!(path.as_str(), "run" | "exec") {
                 break;
@@ -156,7 +156,7 @@ fn check_markdown(path: &str, text: &str, reference: &Reference) -> Vec<String> 
     // A manual for extensions uses the commands of its examples.
     let example = |span: &str| {
         let mut added = text.split("addCommand(\"").skip(1).filter_map(|usage| usage.split(' ').next());
-        added.any(|word| span.starts_with(&format!("hc {word} ")))
+        added.any(|word| span.starts_with(&format!("circus {word} ")))
     };
     for (line, source) in text.lines().enumerate() {
         for span in source.split('`').filter(|span| !example(span)) {
@@ -183,7 +183,7 @@ fn help_reference_and_examples_are_current() {
         rendered,
         "docs/commands.md is stale; run just docs"
     );
-    let mut paths = vec![root.join("README.md"), root.join("skills/hc-extensions/SKILL.md")];
+    let mut paths = vec![root.join("README.md"), root.join("skills/circus-extensions/SKILL.md")];
     paths.extend(
         std::fs::read_dir(root.join("docs"))
             .unwrap()
@@ -207,7 +207,8 @@ fn help_reference_and_examples_are_current() {
 /// The commands without commands of their own that a manual does not name.
 fn unnamed<'a>(manual: &str, reference: &'a Reference) -> Vec<&'a str> {
     let is_group = |path: &str| reference.keys().any(|other| other.starts_with(&format!("{path} ")));
-    let names = |path: &str| manual.split(&format!("`hc {path}")).skip(1).any(|after| after.starts_with(['`', ' ']));
+    let names =
+        |path: &str| manual.split(&format!("`circus {path}")).skip(1).any(|after| after.starts_with(['`', ' ']));
     reference.keys().map(String::as_str).filter(|path| !path.is_empty() && !is_group(path) && !names(path)).collect()
 }
 
@@ -219,7 +220,7 @@ fn the_manual_names_every_command_and_only_real_ones() {
     let errors = check_markdown("src/SKILL.md", manual, &reference);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 
-    let without_close = manual.replace("`hc agents close", "`hc agents end");
+    let without_close = manual.replace("`circus agents close", "`circus agents end");
     assert_eq!(unnamed(&without_close, &reference), ["agents close"]);
 }
 
@@ -227,30 +228,31 @@ fn the_manual_names_every_command_and_only_real_ones() {
 fn checker_catches_drift_without_treating_program_arguments_as_hc_flags() {
     let reference = reference();
     for good in [
-        "hc machine add --via 'ssh -p 2222 host' --name box",
-        "hc run --bg pi --provider whatever",
-        "hc exec --on box git diff --stat",
-        "hc file read --on box /srv/app/a.rs --limit 10",
-        "hc send review 'check hc nonsense --not-an-hc-flag'",
+        "circus machine add --via 'ssh -p 2222 host' --name box",
+        "circus run --bg pi --provider whatever",
+        "circus exec --on box git diff --stat",
+        "circus file read --on box /srv/app/a.rs --limit 10",
+        "circus send review 'check circus nonsense --not-an-hc-flag'",
         "--via",
         "--old X --new Y",
-        "HC_SESSION=scratch hc ls",
-        "printf hello | hc exec -i cat",
+        "HC_SESSION=scratch circus ls",
+        "printf hello | circus exec -i cat",
     ] {
         assert!(check_span(good, &reference).is_ok(), "{good}");
     }
     for bad in [
-        "hc made-up",
-        "hc machine nope",
-        "hc run --bgg pi",
-        "hc ls --via box",
-        "hc --agent-help",
+        "circus made-up",
+        "circus machine nope",
+        "circus run --bgg pi",
+        "circus ls --via box",
+        "circus --agent-help",
         "--agent-help",
         "--old X --typo Y",
     ] {
         assert!(check_span(bad, &reference).is_err(), "{bad}");
     }
-    let errors = check_markdown("README.md", "prose hc nonsense\n`hc nope`\n```sh\nhc ls --oops\n```", &reference);
+    let errors =
+        check_markdown("README.md", "prose circus nonsense\n`circus nope`\n```sh\ncircus ls --oops\n```", &reference);
     assert_eq!(errors.len(), 2);
     assert!(errors[0].starts_with("README.md:2:"));
     assert!(errors[1].starts_with("README.md:4:"));

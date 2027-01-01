@@ -103,7 +103,7 @@ pub(super) async fn forward_once(core: &Core, m: &Machine, method: &str, mut par
     let reply = result.map_err(|e| match e.kind.as_str() {
         "unknown_method" => RpcError::new(
             "needs_update",
-            format!("{}'s hc is older and has no {method}", m.name),
+            format!("{}'s circus is older and has no {method}", m.name),
             crate::machines::update_hint(&m.name, m.is_network()),
         ),
         _ => address::localize_error(core, &m.name, e),
@@ -116,7 +116,7 @@ fn check_compatibility(line: &Line, m: &Machine, method: &str, params: &Value) -
     if method == "terminal.run" && params["env_replace"] == true && !line.features.iter().any(|f| f == "env_replace") {
         return Err(RpcError::new(
             "needs_update",
-            format!("{}'s hc does not support replacing the environment", m.name),
+            format!("{}'s circus does not support replacing the environment", m.name),
             crate::machines::update_hint(&m.name, m.is_network()),
         ));
     }
@@ -130,7 +130,7 @@ fn check_compatibility(line: &Line, m: &Machine, method: &str, params: &Value) -
     if method == "terminal.run" && own_shell && !line.features.iter().any(|f| f == "shell") {
         return Err(RpcError::new(
             "needs_update",
-            format!("{}'s hc is older and can't pick its own shell", m.name),
+            format!("{}'s circus is older and can't pick its own shell", m.name),
             crate::machines::update_hint(&m.name, m.is_network()),
         ));
     }
@@ -143,7 +143,7 @@ pub async fn run_attach(core: &Core, conn: &Arc<Conn>, m: &Machine, mut params: 
     if !line.features.iter().any(|f| f == "run_attach") {
         return Err(RpcError::new(
             "needs_update",
-            format!("{}'s hc does not support starting with a viewer", m.name),
+            format!("{}'s circus does not support starting with a viewer", m.name),
             crate::machines::update_hint(&m.name, m.is_network()),
         ));
     }

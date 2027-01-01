@@ -1,4 +1,4 @@
-//! The tasks that the agents keep, each with its steps and its memory. `hc tasks` and `hc todo` ask here. An agent
+//! The tasks that the agents keep, each with its steps and its memory. `circus tasks` and `circus todo` ask here. An agent
 //! works on one task at most, and a task has one agent at most. When its agent is gone, the task becomes free by itself.
 
 mod again;
@@ -332,7 +332,7 @@ fn head(database: &Connection, reader: &Reader, number: &str) -> Result<Head> {
     match found.optional()? {
         Some((head, project)) if reader.can_see(&project) || own.as_ref() == Some(&head.number) => Ok(head),
         _ => {
-            let message = format!("There is no task {number} that you can see. `hc tasks search` finds tasks");
+            let message = format!("There is no task {number} that you can see. `circus tasks search` finds tasks");
             Err(Refused { why: Why::Missing, message }.into())
         }
     }

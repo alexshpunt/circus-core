@@ -143,7 +143,7 @@ impl Node {
         }
     }
 
-    /// Asks an extension for something that no command of `hc` shows. Whoever drops this stops the work on it.
+    /// Asks an extension for something that no command of `circus` shows. Whoever drops this stops the work on it.
     pub async fn question(&self, question: &str, params: &Value) -> Result<Outcome, End> {
         let id = self.new_id();
         let mut stop = Stop { process: &self.process, id, is_needed: true };

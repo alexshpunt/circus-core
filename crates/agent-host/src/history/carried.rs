@@ -17,7 +17,7 @@ const MAX_RESULT_CHARS: usize = 500;
 const PAUSE: &str = "\n\n";
 
 struct Entry {
-    /// The step for `hc history show`.
+    /// The step for `circus history show`.
     id: String,
     text: String,
     /// What a step gave. It goes before anything else.
@@ -167,8 +167,8 @@ fn end_of(text: &str, max: usize) -> String {
 /// Tells where the rest is.
 fn notice(oldest: &str) -> String {
     format!(
-        "Older parts of this conversation are left out here, because they do not fit. `hc history show {oldest} --around 30` \
-         shows the steps around the oldest one below, and `hc history search <words>` finds the others."
+        "Older parts of this conversation are left out here, because they do not fit. `circus history show {oldest} --around 30` \
+         shows the steps around the oldest one below, and `circus history search <words>` finds the others."
     )
 }
 

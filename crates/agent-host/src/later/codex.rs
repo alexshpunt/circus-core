@@ -202,7 +202,7 @@ mod tests {
         let own = "model = \"x\"\n\n";
         fs::write(&config, own).unwrap();
         let trust = Trust::new(folder.join("codex-hook.json"), config.clone());
-        let command = ["node", "-e", CODEX, config.to_str().unwrap(), "hc later"].map(str::to_owned).into();
+        let command = ["node", "-e", CODEX, config.to_str().unwrap(), "circus later"].map(str::to_owned).into();
         let program = Program {
             agent: "codex".to_owned(),
             protocol: Protocol::AcpV2,
@@ -211,8 +211,8 @@ mod tests {
             folder: std::env::temp_dir(),
             toolset: Toolset::default(),
         };
-        trust.give(&program, "hc later").await.unwrap();
-        trust.give(&program, "hc later").await.unwrap();
+        trust.give(&program, "circus later").await.unwrap();
+        trust.give(&program, "circus later").await.unwrap();
         assert_eq!(
             fs::read_to_string(&config).unwrap(),
             format!("{own}[hooks.state.\"k:0\"]\ntrusted_hash = \"sha256:1\"\n\n")
@@ -222,11 +222,11 @@ mod tests {
         // The user took it away.
         let given = fs::read_to_string(&config).unwrap();
         fs::write(&config, own).unwrap();
-        trust.give(&program, "hc later").await.unwrap();
+        trust.give(&program, "circus later").await.unwrap();
         assert_eq!(fs::read_to_string(&config).unwrap(), own);
         // Another host has the entry now.
         fs::write(&config, given.replace("sha256:1", "sha256:2")).unwrap();
-        trust.give(&program, "hc later").await.unwrap();
+        trust.give(&program, "circus later").await.unwrap();
         assert_eq!(fs::read_to_string(&config).unwrap(), given);
         trust.remove().unwrap();
         trust.remove().unwrap();

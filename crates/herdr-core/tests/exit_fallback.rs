@@ -416,7 +416,7 @@ fn the_fallback_fact_survives_shell_relaunch_and_foreground_child_policy_updates
     assert_eq!(relaunched["exit_fallback_started"], *fact);
     assert_eq!(get(&s, terminal)["exit_fallback_started"], *fact);
 
-    // Run hc as a foreground child of the shell, without replacing the root.
+    // Run circus as a foreground child of the shell, without replacing the root.
     let bin = s.bin.to_str().unwrap().replace('\'', "'\\''");
     let command = ["/bin/sh", "-c", "exec cat"];
     s.json(&["send", terminal, &format!("'{bin}' keep {terminal} -- /bin/sh -c 'exec cat'")]);

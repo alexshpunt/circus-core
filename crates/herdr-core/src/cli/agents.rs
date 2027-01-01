@@ -1,4 +1,4 @@
-//! `hc agents`: the way for a window to the agent host, here or on another machine, and the commands with which
+//! `circus agents`: the way for a window to the agent host, here or on another machine, and the commands with which
 //! agents follow helpers. The built-in extension Helpers starts them.
 
 mod helpers;

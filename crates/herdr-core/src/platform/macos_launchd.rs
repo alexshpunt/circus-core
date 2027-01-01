@@ -143,7 +143,7 @@ pub fn startup() -> bool {
         return false;
     };
     if let Err(error) = result {
-        eprintln!("hc: launchd detach failed: {error}");
+        eprintln!("circus: launchd detach failed: {error}");
         std::process::exit(1);
     }
     true
@@ -174,7 +174,7 @@ pub fn prepare_core() {
             if let Ok(paths) = crate::paths::Paths::from_env() {
                 fallback(&paths.state.join("core.log"), &error);
             } else {
-                eprintln!("hc: cannot move core startup to launchd: {error}");
+                eprintln!("circus: cannot move core startup to launchd: {error}");
             }
         }
     }
@@ -202,7 +202,7 @@ pub fn spawn(cmd: &mut Command, log: &Path, clean: bool) -> bool {
 }
 
 fn fallback(log: &Path, error: &io::Error) {
-    let reason = format!("hc: launchd startup failed; starting directly (may end with the launching app): {error}");
+    let reason = format!("circus: launchd startup failed; starting directly (may end with the launching app): {error}");
     eprintln!("{reason}");
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(log) {
         let _ = writeln!(file, "{reason}");
@@ -395,7 +395,7 @@ fn job_state(output: &str) -> String {
 impl Drop for Job {
     fn drop(&mut self) {
         if let Err(error) = self.remove() {
-            eprintln!("hc: cannot remove launchd job {}: {error}", self.target);
+            eprintln!("circus: cannot remove launchd job {}: {error}", self.target);
         }
         let _ = std::fs::remove_dir_all(&self.dir);
     }
@@ -420,7 +420,7 @@ fn remove_stale(domain: &str, now: Duration) {
     for label in stale_labels(&list, now) {
         let target = format!("{domain}/{label}");
         if let Err(error) = launchctl(&[OsStr::new("bootout"), OsStr::new(&target)]) {
-            eprintln!("hc: cannot remove finished launchd job {target}: {error}");
+            eprintln!("circus: cannot remove finished launchd job {target}: {error}");
         }
     }
 }
@@ -451,7 +451,7 @@ fn remove_stale_dirs(root: &Path, now: Duration) {
             continue;
         }
         if let Err(error) = std::fs::remove_dir_all(&path) {
-            eprintln!("hc: cannot remove abandoned launchd directory {}: {error}", path.display());
+            eprintln!("circus: cannot remove abandoned launchd directory {}: {error}", path.display());
         }
     }
 }
@@ -591,10 +591,10 @@ mod tests {
 
     #[test]
     fn job_preserves_the_command_and_never_relaunches() {
-        let mut cmd = Command::new("/a<&>/hc");
+        let mut cmd = Command::new("/a<&>/circus");
         cmd.arg("serve").env("LESS_TERMCAP_md", "\x1b[1m\r").env_remove("HOME");
         let job = plist(&cmd, Path::new("/state/core.log"), "test", Path::new("/private/job"), 0o027).unwrap();
-        assert!(job.contains("<string>/a&lt;&amp;&gt;/hc</string><string>--hc-launchd</string>"));
+        assert!(job.contains("<string>/a&lt;&amp;&gt;/circus</string><string>--hc-launchd</string>"));
         assert!(!job.contains("<string>serve</string>"));
         assert!(!job.contains("LESS_TERMCAP_md"));
         assert!(!job.contains("<key>HOME</key>"));
@@ -606,7 +606,7 @@ mod tests {
 
     #[test]
     fn environment_transfer_preserves_arbitrary_unix_bytes_and_removals() {
-        let mut cmd = Command::new("hc");
+        let mut cmd = Command::new("circus");
         cmd.env("LESS_TERMCAP_md", OsStr::from_bytes(b"\x1b[1m\r\xff"))
             .env_remove("HOME")
             .env(DETACH, "old")
@@ -626,7 +626,7 @@ mod tests {
 
     #[test]
     fn an_implicit_launch_overlays_the_launchd_environment() {
-        let mut cmd = Command::new("hc");
+        let mut cmd = Command::new("circus");
         cmd.env("EDITOR", "login-editor").env_remove("REMOVE_ME");
         let inherited = Inherited::capture(&cmd, true).unwrap();
         let mut manager: BTreeMap<OsString, OsString> = [

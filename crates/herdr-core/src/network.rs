@@ -659,7 +659,7 @@ impl Network {
         allow_fallback: bool,
     ) -> Result<Dialed, RpcError> {
         let unavailable =
-            |why: String| RpcError::new("unreachable", format!("cannot reach {}: {why}", m.name), "hc machine ls");
+            |why: String| RpcError::new("unreachable", format!("cannot reach {}: {why}", m.name), "circus machine ls");
         let key = peer_key(&m.target).ok_or_else(|| RpcError::invalid_params("invalid network key"))?;
         if !self.trusts(key, true) {
             return Err(unavailable(REMOVED_MSG.into()));
@@ -675,7 +675,7 @@ impl Network {
                 return Err(unavailable(net::KX_UPDATE.into()));
             }
             Ok(Err(e)) if e.kind() == io::ErrorKind::PermissionDenied => {
-                return Err(RpcError::new("unreachable", e.to_string(), "hc machine ls"));
+                return Err(RpcError::new("unreachable", e.to_string(), "circus machine ls"));
             }
             Ok(Err(e)) => return Err(unavailable(e.to_string())),
             Err(_) => {
@@ -688,7 +688,7 @@ impl Network {
         let mut peer = self.keep(conn, true).map_err(|e| unavailable(e.to_string()))?;
         let peer_err = |e: &dyn std::fmt::Display| {
             links::close_reason_text(&peer.conn)
-                .map_or_else(|| unavailable(e.to_string()), |r| RpcError::new("unreachable", r, "hc machine ls"))
+                .map_or_else(|| unavailable(e.to_string()), |r| RpcError::new("unreachable", r, "circus machine ls"))
         };
         let result = async {
             let (mut tx, rx) = peer.conn.open_bi().await.map_err(|e| peer_err(&e))?;
@@ -702,7 +702,7 @@ impl Network {
             if line.is_empty()
                 && let Some(reason) = links::close_reason_text(&peer.conn)
             {
-                return Err(RpcError::new("unreachable", reason, "hc machine ls"));
+                return Err(RpcError::new("unreachable", reason, "circus machine ls"));
             }
             let reply: Value = serde_json::from_str(&line).map_err(|e| peer_err(&e))?;
             if let Some(e) = reply.get("error") {

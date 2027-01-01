@@ -107,6 +107,24 @@ print(json.dumps(result))
     def remote_candidates(self):
         return git(self.fork, "for-each-ref", "--format=%(refname)", "refs/heads/automation/")
 
+    def test_the_old_name_of_the_command_is_no_conflict(self):
+        self.commit(self.upstream, "guide.md", "Run `hc ls` now.\n")  # fork-rename: keep
+        self.commit(self.upstream, "old.md", "Run `hc ls`.\n")  # fork-rename: keep
+        git(self.work, "pull", "--no-rebase", "--no-edit", str(self.upstream), "master")
+        self.commit(self.work, "guide.md", "Run `circus ls` now.\n")
+        self.commit(self.work, "old.md", "Run `circus ls`.\n")
+        git(self.work, "push", "origin", "develop")
+        git(self.upstream, "rm", "old.md")
+        self.commit(self.upstream, "guide.md", "Run `hc ls` later.\n")  # fork-rename: keep
+        self.commit(self.upstream, "new.md", "Run `hc wait`.\n")  # fork-rename: keep
+
+        candidate = self.prepare()
+
+        self.assertEqual(git(self.work, "show", f"{candidate['sha']}:guide.md"), "Run `circus ls` later.")
+        self.assertEqual(git(self.work, "show", f"{candidate['sha']}:new.md"), "Run `circus wait`.")
+        self.assertFalse((self.work / "old.md").exists())
+        self.assertEqual(git(self.work, "status", "--porcelain"), "")
+
     def test_verified_candidate_keeps_fork_changes_and_lands_through_a_pr(self):
         master = git(self.fork, "rev-parse", "master")
         self.commit(self.upstream, "upstream.txt", "new upstream")

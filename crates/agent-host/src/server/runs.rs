@@ -770,8 +770,8 @@ fn task(routine: &Routine) -> String {
         "{sender}This is your routine {name}. Circus started it by its schedule, and your user did \
          not write now. This chat is only for this run.{origin}\n\n\
          Do the task below. Your last message is the result: Circus puts it into your chat with the user, so make it \
-         short and complete. If your user must see it soon, run `hc routines important`. If you cannot do the task, run \
-         `hc routines failed \"<reason>\"`. If you need an answer, end with a `question` block, and the run waits.\n\n\
+         short and complete. If your user must see it soon, run `circus routines important`. If you cannot do the task, run \
+         `circus routines failed \"<reason>\"`. If you need an answer, end with a `question` block, and the run waits.\n\n\
          {}</hc>",
         routine.about.task
     )

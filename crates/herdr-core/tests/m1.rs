@@ -87,7 +87,7 @@ fn ls_table_overrides_piped_output_without_changing_json_defaults() {
     run(&s, &["--name", "table-probe", "--label", "where=workspace / terminal", "sleep", "100"]);
 
     let table = s.hc(&["ls", "--table", "--label", "where=workspace / terminal"]);
-    assert!(table.status.success(), "hc ls --table: {}", String::from_utf8_lossy(&table.stderr));
+    assert!(table.status.success(), "circus ls --table: {}", String::from_utf8_lossy(&table.stderr));
     let text = String::from_utf8(table.stdout).unwrap();
     assert!(!text.contains('\x1b'), "{text:?}");
     assert!(text.contains("NAME") && text.contains("table-probe") && text.contains("workspace / terminal"), "{text}");
@@ -474,7 +474,7 @@ fn a_failed_registry_write_does_not_hide_command_results() {
 fn server_stop_typed_inside_a_terminal_still_stops_the_core() {
     let s = Session::new();
     let core = status(&s)["pid"].as_i64().unwrap();
-    // Stopping ends this terminal, and with it the hc waiting for the reply.
+    // Stopping ends this terminal, and with it the circus waiting for the reply.
     run(&s, &["sh", "-c", &format!("{} server stop; sleep 100", s.bin.display())]);
     wait_until("core exits", || !pid_alive(core));
     let t = run(&s, &["sh", "-c", "echo again"]);
@@ -496,7 +496,7 @@ fn a_send_cut_off_by_a_restart_says_to_look_before_it_is_sent_again() {
     let out = waiting.join().unwrap();
     let err: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert!(err["error"]["message"].as_str().unwrap().contains("restarted"), "{err}");
-    assert!(err["error"]["hint"].as_str().unwrap().contains("hc read"), "{err}");
+    assert!(err["error"]["hint"].as_str().unwrap().contains("circus read"), "{err}");
     assert_eq!(get(&s, &t)["state"], "live", "and the program kept running");
 }
 

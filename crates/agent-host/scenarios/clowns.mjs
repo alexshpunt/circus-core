@@ -29,8 +29,8 @@ export const clownScenarios = {
       const chat = await opened(talk, clown);
       await answer(chat, "Reply only: ok");
       await change({ session: chat.sessionId });
-      const question = "Which command of hc gives you an icon of your own? Reply only with the command. Do not use tools.";
-      includes(await answer(chat, question), "hc clowns icon");
+      const question = "Which command of circus gives you an icon of your own? Reply only with the command. Do not use tools.";
+      includes(await answer(chat, question), "circus clowns icon");
       return chat;
     }),
 

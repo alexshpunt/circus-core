@@ -1,4 +1,4 @@
-// Runs the extensions that add commands to `hc`, all in this one process. The agent host starts it and talks to it in
+// Runs the extensions that add commands to `circus`, all in this one process. The agent host starts it and talks to it in
 // lines of JSON. The first line has the extensions, and each other line has an ID and wants an answer.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
@@ -26,7 +26,7 @@ process.exit = () => {
 /** The name of the extension whose code runs. */
 const running = new AsyncLocalStorage();
 const commands = [];
-/** What the host can ask, by the name of the extension and of the question. No command of hc shows it. */
+/** What the host can ask, by the name of the extension and of the question. No command of circus shows it. */
 const answers = new Map();
 /** Who hears what happens in a chat, in the order of the extensions. */
 const listeners = [];
@@ -67,7 +67,7 @@ function parseUsage(usage) {
   return { words, positionals };
 }
 
-/** The options that every command of hc has. They do not come here. */
+/** The options that every command of circus has. They do not come here. */
 const COMMON = {
   json: { description: "JSON output even in a terminal" },
   help: { description: "Print help" },
@@ -81,7 +81,7 @@ function helpOf({ words, usage, description, options }) {
   const width = Math.max(...rows.map(([flag]) => flag.length));
   const list = rows.map(([flag, text]) => `  ${flag.padEnd(width)}  ${text}`.trimEnd());
   const after = usage.trim().split(/\s+/).slice(words.length);
-  const line = ["hc", ...words, "[OPTIONS]", ...after].join(" ");
+  const line = ["circus", ...words, "[OPTIONS]", ...after].join(" ");
   return `${description}\n\nUsage: ${line}\n\nOptions:\n${list.join("\n")}\n`;
 }
 
@@ -95,7 +95,7 @@ function addCommand(extension, usage, { description, options = {}, run }) {
   const twice = names.find((name, at) => names.indexOf(name) < at);
   if (twice) throw new Error(`"${usage}" has two arguments with the name ${twice}`);
   const other = commands.find((command) => command.words.join(" ") === words.join(" "));
-  if (other) throw new Error(`the extension ${other.extension} already has the command hc ${words.join(" ")}`);
+  if (other) throw new Error(`the extension ${other.extension} already has the command circus ${words.join(" ")}`);
   const help = helpOf({ words, usage, description, options });
   commands.push({ extension, usage: usage.trim(), words, description, help, positionals, options, run });
 }
@@ -104,7 +104,7 @@ function addProgram(extension, usage, { description, start }) {
   if (typeof start !== "function") throw new Error(`"${usage}" has no function start`);
   if (parseUsage(usage).positionals.length) throw new Error(`"${usage}" has arguments, but its program reads them`);
   addCommand(extension, usage, { description, run: start });
-  const help = `${description}\n\nUsage: hc ${usage} [ARGS]...\n\nThe program reads its arguments itself.\n`;
+  const help = `${description}\n\nUsage: circus ${usage} [ARGS]...\n\nThe program reads its arguments itself.\n`;
   Object.assign(commands.at(-1), { isProgram: true, help });
 }
 
@@ -114,7 +114,7 @@ function readArguments({ words, positionals, options }, argv) {
     name,
     { type: value ? "string" : "boolean", multiple },
   ]);
-  const hint = `see \`hc ${words.join(" ")} --help\``;
+  const hint = `see \`circus ${words.join(" ")} --help\``;
   let parsed;
   try {
     parsed = parseArgs({ args: argv, options: Object.fromEntries(wanted), allowPositionals: true });
@@ -141,7 +141,7 @@ function readResult(result) {
   return { text: result.text, json: result.json ?? { text: result.text } };
 }
 
-/** What `hc` needs to start a program. */
+/** What `circus` needs to start a program. */
 function readProgram({ file, args = [], env = {} } = {}) {
   if (typeof file !== "string" || !isAbsolute(file)) throw new Error("start must return a file with its full path");
   const texts = [...args, ...Object.values(env)];
@@ -149,7 +149,7 @@ function readProgram({ file, args = [], env = {} } = {}) {
   return { file, args, env };
 }
 
-/** Calls a method of Herdr Core. `hc schema` lists them. */
+/** Calls a method of Herdr Core. `circus schema` lists them. */
 async function call(program, method, params = {}) {
   const output = await new Promise((resolve, reject) => {
     const child = spawn(program, ["connect"], { stdio: ["pipe", "pipe", "inherit"] });

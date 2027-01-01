@@ -276,7 +276,7 @@ fn invite_vectors_decode_from_pasted_text_and_reject_changes() {
 
     assert_eq!(Invite::decode(&format!("{text}\nExpires in 10m")).unwrap(), hosted);
     let (head, tail) = text.split_at(text.len() / 2);
-    let wrapped = format!("Run 'hc join' on the other device:\n  {head}\n{tail}\n\nTerminal is too small");
+    let wrapped = format!("Run 'circus join' on the other device:\n  {head}\n{tail}\n\nTerminal is too small");
     assert_eq!(Invite::decode(&wrapped).unwrap(), hosted);
 
     let custom_cloud =

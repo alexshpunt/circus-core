@@ -1,4 +1,4 @@
-//! `hc`: one API call per command. Tables for people, JSON when piped or `--json`.
+//! `circus`: one API call per command. Tables for people, JSON when piped or `--json`.
 
 use crate::api::{
     AttachParams, ExecParams, InterruptParams, KeysParams, Label, LabelParams, ListParams, ProcessParams, PutParams,
@@ -35,7 +35,7 @@ use server::*;
 use update::*;
 
 #[derive(Parser)]
-#[command(name = "hc", version, about = "herdr-core: a terminal runtime for coding agents")]
+#[command(name = "circus", version, about = "herdr-core: a terminal runtime for coding agents")]
 struct Cli {
     /// JSON output even in a terminal.
     #[arg(long, global = true)]
@@ -46,7 +46,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Start a program, or a template by name with its task: hc run reviewer "review src/x.rs".
+    /// Start a program, or a template by name with its task: circus run reviewer "review src/x.rs".
     Run(Box<RunParams>),
     /// List live terminals.
     Ls {
@@ -144,12 +144,12 @@ enum Cmd {
     Events(SubscribeParams),
     /// Templates you can run by name (~/.config/herdr-core/templates).
     Templates,
-    /// Swap this hc for another build and restart (terminals keep running).
+    /// Swap this circus for another build and restart (terminals keep running).
     Update {
         /// A herdr-core binary to use (default: download the latest release).
         #[arg(long, value_name = "FILE", conflicts_with = "version")]
         from: Option<std::path::PathBuf>,
-        /// At least this release (`0.1.4`): nothing changes when this hc is
+        /// At least this release (`0.1.4`): nothing changes when this circus is
         /// already that or newer.
         #[arg(long, value_name = "X.Y.Z", value_parser = release_version)]
         version: Option<String>,
@@ -160,16 +160,16 @@ enum Cmd {
     },
     /// Every API method with its JSON Schema, for app builders.
     Schema,
-    /// Speak the protocol over stdin/stdout (`ssh box hc connect`).
+    /// Speak the protocol over stdin/stdout (`ssh box circus connect`).
     Connect {
-        /// The hc session to reach, like HC_SESSION (one command that reads
+        /// The circus session to reach, like HC_SESSION (one command that reads
         /// the same in sh, cmd and PowerShell).
         #[arg(long)]
         session: Option<String>,
     },
     /// The agent host: chats with agents, for windows that show them.
     #[command(
-        after_help = "`hc agents start` gives an agent a task, and `hc agents profiles` lists the kinds of helpers for it: see `hc agents start --help`."
+        after_help = "`circus agents start` gives an agent a task, and `circus agents profiles` lists the kinds of helpers for it: see `circus agents start --help`."
     )]
     Agents {
         #[command(subcommand)]
@@ -188,7 +188,7 @@ enum Cmd {
 enum AgentsCmd {
     /// Speak HTTP/2 with the agent host over stdin/stdout, starting it if needed.
     Connect {
-        /// On another machine (see `hc machine ls`).
+        /// On another machine (see `circus machine ls`).
         #[arg(long, value_name = "MACHINE")]
         on: Option<String>,
     },
@@ -199,7 +199,7 @@ enum AgentsCmd {
     /// Stop following a helper. It works on, for nobody.
     Release { terminal: String },
     /// Close your helper and all helpers under it for good. Their chats go away
-    /// from Circus, also after `hc kill`. Their history stays.
+    /// from Circus, also after `circus kill`. Their history stays.
     Close { terminal: String },
     /// Give a helper back to its owner after a person talked with it.
     GiveBack { terminal: String },
@@ -208,10 +208,10 @@ enum AgentsCmd {
 }
 
 /// The manual names all commands, so a second list here would only become old.
-const HELP: &str = "Read the manual: hc --skill. The options of one command: hc <command> --help\n";
+const HELP: &str = "Read the manual: circus --skill. The options of one command: circus <command> --help\n";
 
 pub fn main() -> i32 {
-    // First, while this process has one thread and nothing of hc runs yet.
+    // First, while this process has one thread and nothing of circus runs yet.
     if let Some(args) = crate::agents::arguments(std::env::args_os().map(|arg| arg.to_string_lossy().into_owned())) {
         return match agent_host::main(args) {
             Ok(()) => 0,
@@ -242,6 +242,10 @@ pub fn main() -> i32 {
     match args.iter().map(|a| a.to_str()).collect::<Vec<_>>().as_slice() {
         [Some("--help" | "-h" | "help")] => {
             print!("{}", extensions::help());
+            return 0;
+        }
+        [Some("--version" | "-V")] => {
+            println!("{}", update::version_line(std::env::args_os().next().as_deref()));
             return 0;
         }
         [Some("--skill")] => {
@@ -284,7 +288,7 @@ pub fn main() -> i32 {
     let cli = match parsed {
         Ok(cli) => cli,
         Err(e) if !e.use_stderr() || !(piped || args.iter().any(|a| a == "--json")) => e.exit(),
-        Err(e) => return fail(&RpcError::new("usage", usage_message(&e), "see `hc --skill`"), true),
+        Err(e) => return fail(&RpcError::new("usage", usage_message(&e), "see `circus --skill`"), true),
     };
     // A template's trailing flags may include --json: parse them before choosing how to print.
     let (cmd, asked) = match cli.cmd {
@@ -397,12 +401,13 @@ fn cancelled() -> RpcError {
     RpcError::new("cancelled", "", "")
 }
 
-/// Bare `hc`: a picker with "new" on top in a terminal, an overview when piped.
+/// Bare `circus`: a picker with "new" on top in a terminal, an overview when piped.
 fn bare(paths: &Paths, json: bool) -> Result<Option<Out>, RpcError> {
     let list = call(paths, "terminal.list", json!({}))?;
     if !interactive(json) {
         let mut r = list;
-        r["commands"] = json!(["hc run <cmd>", "hc ls", "hc read <t>", "hc attach <t>", "hc --skill"]);
+        r["commands"] =
+            json!(["circus run <cmd>", "circus ls", "circus read <t>", "circus attach <t>", "circus --skill"]);
         let human = table(&r);
         return Ok(Some(Out { json: r, human }));
     }
@@ -656,18 +661,19 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             let r = call("terminal.read", to(&p))?;
             let mut human = r["text"].as_str().unwrap_or_default().to_string();
             if r["why"] == "working" {
-                human.push_str("\n[hc] only its screen: it is working; read again once it stops for its history");
+                human.push_str("\n[circus] only its screen: it is working; read again once it stops for its history");
             } else if let Some(state @ ("blocked" | "error")) = r["why"].as_str() {
-                human
-                    .push_str(&format!("\n[hc] only its screen: it is {state}; history is not scrolled in this state"));
+                human.push_str(&format!(
+                    "\n[circus] only its screen: it is {state}; history is not scrolled in this state"
+                ));
             } else if r["why"] == "gap" {
                 human.push_str(
-                    "\n[hc] incomplete: it scrolled past blank rows (like a picture); rows there may be missing",
+                    "\n[circus] incomplete: it scrolled past blank rows (like a picture); rows there may be missing",
                 );
             } else if r["why"] == "unaligned" {
-                human.push_str("\n[hc] incomplete: it lost its place scrolling up; older output is missing");
+                human.push_str("\n[circus] incomplete: it lost its place scrolling up; older output is missing");
             } else if r["complete"] == false {
-                human.push_str("\n[hc] incomplete: older output may be missing");
+                human.push_str("\n[circus] incomplete: older output may be missing");
             }
             // Its output is text: plain even when piped, JSON only when asked.
             if !asked {
@@ -779,7 +785,7 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
         }
         Cmd::Server { action: ServerCmd::Stop } => stop(&paths)?,
         Cmd::Update { from: None, version, force } => {
-            let this = format!("hc {}", env!("CARGO_PKG_VERSION"));
+            let this = format!("circus {}", env!("CARGO_PKG_VERSION"));
             // A local hold is authoritative even when an app asks for a minimum
             // version. Never restart a newer installed core behind that hold.
             let scratch = crate::releases::Scratch::new()?;
@@ -793,13 +799,13 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
             if let Some(v) = &version
                 && held.is_none()
                 && !force
-                && !older(&this, &format!("hc {v}"))
+                && !older(&this, &format!("circus {v}"))
                 && !crate::platform::needs_bundle_update()
             {
                 let human = format!("{this} is already {v} or newer");
                 return Ok(Some(up_to_date(&paths, v, human, false)?));
             }
-            // Only when asked: hc never checks for updates on its own.
+            // Only when asked: circus never checks for updates on its own.
             let requested =
                 version.as_deref().filter(|v| std::env::var_os("HERDR_RELEASES_URL").is_some() || v.contains("-fork."));
             let m = match held {
@@ -807,7 +813,7 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
                 None => crate::releases::manifest(requested, &scratch.0)?,
             };
             if let Some(minimum) = &version
-                && older(&format!("hc {}", m.version), &format!("hc {minimum}"))
+                && older(&format!("circus {}", m.version), &format!("circus {minimum}"))
             {
                 return Err(RpcError::new(
                     "refused",
@@ -820,17 +826,17 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
                 return Err(RpcError::new(
                     "refused",
                     format!(
-                        "hc {} speaks protocol generation {}, this hc {}: apps built for it would stop working",
+                        "circus {} speaks protocol generation {}, this circus {}: apps built for it would stop working",
                         m.version,
                         m.generation,
                         crate::api::GENERATION
                     ),
-                    "update the apps that use hc first, then hc update --force",
+                    "update the apps that use circus first, then circus update --force",
                 ));
             }
             let refresh = force
-                || older(&this, &format!("hc {}", m.version))
-                || (m.hold && older(&format!("hc {}", m.version), &this))
+                || older(&this, &format!("circus {}", m.version))
+                || (m.hold && older(&format!("circus {}", m.version), &this))
                 || crate::platform::needs_bundle_update();
             if (version.is_none() || m.hold) && !refresh {
                 let human = format!("{this} is up to date (latest release: {})", m.version);
@@ -844,7 +850,7 @@ fn run(cmd: Option<Cmd>, json: bool, asked: bool) -> Result<Option<Out>, RpcErro
                 )?;
                 if m.hold
                     && version_of(&crate::platform::update_source(&file)).as_deref()
-                        != Some(format!("hc {}", m.version).as_str())
+                        != Some(format!("circus {}", m.version).as_str())
                 {
                     return Err(RpcError::new("refused", "downloaded core does not match the release version", ""));
                 }
@@ -884,7 +890,7 @@ fn here() -> Option<String> {
     Some(logical.unwrap_or_else(|| real.display().to_string()))
 }
 
-/// A folder here as the caller means it: relative ones start where hc runs,
+/// A folder here as the caller means it: relative ones start where circus runs,
 /// not where the core does.
 fn from_here(cwd: Option<String>) -> Option<String> {
     match (cwd, here()) {
@@ -893,7 +899,7 @@ fn from_here(cwd: Option<String>) -> Option<String> {
     }
 }
 
-/// Who is asking: this hc terminal, else the shell or script that ran us.
+/// Who is asking: this circus terminal, else the shell or script that ran us.
 fn caller() -> String {
     client::terminal_id().unwrap_or_else(|| format!("ppid:{}", crate::platform::parent_pid()))
 }

@@ -1,6 +1,6 @@
-// Installs one program for the agents: `node install.mjs <folder> <command>`, where the command is the word after `hc`
+// Installs one program for the agents: `node install.mjs <folder> <command>`, where the command is the word after `circus`
 // or the name of an adapter.
-// `hc` finds a program in the folder `bin` only after it worked here. A second run continues after a failure.
+// `circus` finds a program in the folder `bin` only after it worked here. A second run continues after a failure.
 
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -24,11 +24,11 @@ export const PROGRAMS = {
   browser: { folder: "agent-browser-0.45.1", install: installBrowser },
   // For a new version, change also the lists of the packages in `adapters`.
   "claude-agent-acp": { folder: "claude-agent-acp-0.120.1", install: installAdapter },
-  codemode: { folder: "codemode-0.11.0", install: installCodemode },
+  codemode: { folder: "codemode-0.11.1", install: installCodemode },
   "codex-acp": { folder: "codex-acp-2.18.0", install: installAdapter },
-  desktop: { folder: "desktop-axi-0.2.0", install: installDesktop },
-  github: { folder: "gh-axi-0.4.0", install: installGitHub },
-  linear: { folder: "linear-axi-0.4.6", install: installLinear },
+  desktop: { folder: "desktop-axi-0.2.1", install: installDesktop },
+  github: { folder: "gh-axi-0.4.1", install: installGitHub },
+  linear: { folder: "linear-axi-0.4.8", install: installLinear },
   websearch: { folder: "websearch-axi-0.2.2", install: installWebsearch },
 };
 const FILES = {
@@ -46,16 +46,16 @@ const FILES = {
     sha256: "a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526",
   },
   codemode: {
-    url: "https://github.com/alexshpunt/pi-agent-ide/releases/download/codemode-v0.11.0/hc-codemode.tgz",
-    sha256: "d3f64fb77d7bf67a0bf002ea5acc35dd2e3d12a646d604fae9a77218dca225bc",
+    url: "https://github.com/alexshpunt/pi-agent-ide/releases/download/codemode-v0.11.1/circus-codemode.tgz",
+    sha256: "723e30d88127764b24afb17a58f1ca43c88fc282b29cb46e9365eed5a5e63d4a",
   },
   desktop: {
-    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.2.0/hc-desktop.tgz",
-    sha256: "c0593ecf166561c2b916dd4433747ae79edd0cf3de069c7916715617fa00d355",
+    url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.2.1/circus-desktop.tgz",
+    sha256: "61cdfbc3bf5a4c28cbe114f5c039efe2d6533e46af7d819c1659569c2f8ed7e6",
   },
   github: {
-    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.0/hc-github.tgz",
-    sha256: "cae9de5b1b8ce2318f7c74f773405750fc601bbd012ad9d69b9338b94a73c545",
+    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.1/circus-github.tgz",
+    sha256: "dd4e35db9d1c4b2276ad41962845a8c7abbcc8f7342503ca0ee1948e7f824371",
   },
   gh: IS_WINDOWS
     ? {
@@ -67,8 +67,8 @@ const FILES = {
         sha256: "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
       },
   linear: {
-    url: "https://github.com/alexshpunt/linear-axi/releases/download/v0.4.6/hc-linear.tgz",
-    sha256: "6fd83dd5940c199d7da316081e8607a79cc612399b51b754e80953b04290de7f",
+    url: "https://github.com/alexshpunt/linear-axi/releases/download/v0.4.8/circus-linear.tgz",
+    sha256: "f2d6cbd6bf80b2248eeac0a8038e43a0ef45e1d55508297964cab39f60b7a246",
   },
   websearch: {
     url: "https://github.com/alexshpunt/websearch-axi/releases/download/v0.2.2/websearch-axi.tgz",
@@ -204,7 +204,7 @@ async function installWebsearch(folder, command) {
   await unpack(await download(FILES.websearch, folder), folder);
   await writeCommand(command, {
     // Its texts show this name.
-    env: { WEBSEARCH_COMMAND: "hc websearch" },
+    env: { WEBSEARCH_COMMAND: "circus websearch" },
     script: path.join(folder, "package/bin/websearch-axi"),
   });
   await runCommand(command, ["--help"], { timeout: MINUTE });

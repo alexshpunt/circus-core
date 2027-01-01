@@ -1,4 +1,4 @@
-//! A window of Circus: it reaches the agent host through `hc agents connect`.
+//! A window of Circus: it reaches the agent host through `circus agents connect`.
 
 use h2::{RecvStream, client::SendRequest};
 use http::{HeaderMap, Request};
@@ -21,7 +21,7 @@ pub struct Window {
 pub type Body = std::io::Cursor<Vec<u8>>;
 
 impl Window {
-    /// `connect` is `hc agents connect` of a session.
+    /// `connect` is `circus agents connect` of a session.
     pub async fn open(connect: Command) -> Window {
         let mut connect = tokio::process::Command::from(connect);
         connect.stdin(Stdio::piped()).stdout(Stdio::piped()).kill_on_drop(true);
