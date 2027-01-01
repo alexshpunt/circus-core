@@ -112,9 +112,9 @@ fn quiet_attached_child_exits_without_notifying_parent() {
     // quiet exit and its notes queue delivered the later exit to this parent.
     let control =
         s.json(&["run", "--bg", "--parent", &p, "sh", "-c", "exit 0"])["address"].as_str().unwrap().to_owned();
-    common::wait_until("control exit note", || common::text(&s, &p).contains(&format!("<hc>{control} exited")));
+    common::wait_until("control exit note", || common::text(&s, &p).contains(&format!("<circus>{control} exited")));
     let screen = common::text(&s, &p);
-    assert!(!screen.contains(&format!("<hc>{quiet} ")), "quiet child notified parent: {screen}");
+    assert!(!screen.contains(&format!("<circus>{quiet} ")), "quiet child notified parent: {screen}");
 }
 
 #[test]

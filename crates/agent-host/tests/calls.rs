@@ -110,7 +110,7 @@ async fn notice_reaches_the_agent_of_an_open_chat() {
         let records = records(&journal);
         let native = records.iter().map(|record| &record["native"]);
         let notices = native.filter_map(|message| {
-            let text = message["params"]["prompt"][0]["text"].as_str().filter(|text| text.starts_with("<hc"))?;
+            let text = message["params"]["prompt"][0]["text"].as_str().filter(|text| text.starts_with("<circus"))?;
             Some((message["method"].as_str()?.to_owned(), text.to_owned()))
         });
         notices.collect()
@@ -131,7 +131,7 @@ async fn notice_reaches_the_agent_of_an_open_chat() {
     assert_eq!(notice(json!({ "call": "t9" }), "of another chat").await, 409);
     assert_eq!(notice(call.clone(), "make ended\n").await, 202);
     until("the steering", || given().len() == 1).await;
-    let text = |text: &str| format!("<hc from=\"Codemode\">{text}</hc>");
+    let text = |text: &str| format!("<circus from=\"Codemode\">{text}</circus>");
     assert_eq!(given()[0], ("_session/steering".to_owned(), text("make ended")));
 
     let idle = states("idle");

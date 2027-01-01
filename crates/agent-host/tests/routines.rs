@@ -300,7 +300,7 @@ async fn a_run_puts_its_result_into_the_chat_and_the_model_gets_it_with_the_next
     assert_eq!(circus.rows(1).await, ["Two letters."]);
     circus.until_closed(&run["session"]).await;
     assert_eq!(circus.routine(&id).await["next"], "2026-12-31T17:00:00Z");
-    assert!(circus.prompts().iter().any(|prompt| prompt.starts_with("<hc from=\"Routine Mail\">")));
+    assert!(circus.prompts().iter().any(|prompt| prompt.starts_with("<circus from=\"Routine Mail\">")));
 
     circus.pass(1).await;
     assert_eq!(circus.routine(&id).await["runs"].as_array().unwrap().len(), 1, "it starts once each day");
@@ -315,7 +315,7 @@ async fn a_run_puts_its_result_into_the_chat_and_the_model_gets_it_with_the_next
     };
     timeout(PATIENCE, is_there).await.expect("the messages do not come");
     let told: Vec<_> =
-        circus.prompts().into_iter().filter(|prompt| prompt.contains("<hc from=\"Routines\">")).collect();
+        circus.prompts().into_iter().filter(|prompt| prompt.contains("<circus from=\"Routines\">")).collect();
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].starts_with("Hello") && told[0].contains("Two letters."), "{told:?}");
     let is_shown =

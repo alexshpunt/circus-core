@@ -139,7 +139,7 @@ pub(super) fn words_of(message: &Value) -> Option<String> {
         return None;
     }
     let texts: Vec<_> = prompt_of(message)?.iter().filter_map(|block| block["text"].as_str()).collect();
-    Some(texts.join("\n")).filter(|text| !text.trim().is_empty() && !text.trim_start().starts_with("<hc from=\""))
+    Some(texts.join("\n")).filter(|text| !text.trim().is_empty() && !text.trim_start().starts_with("<circus from=\""))
 }
 
 /// The agent has the message already, so the records say which one it was.

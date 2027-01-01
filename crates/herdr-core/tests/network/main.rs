@@ -423,7 +423,7 @@ fn mutual_peer_names_track_network_members() {
     let parents = [get(&b, "t2")["parent"].clone(), get(&b, "t3")["parent"].clone()];
     let local = get(&a, "linux/t2")["parent"].clone();
     assert_eq!(before, "mac/t1");
-    assert!(message.contains("<hc from=\"mac/t1\">hello</hc>"));
+    assert!(message.contains("<circus from=\"mac/t1\">hello</circus>"));
     assert_eq!(wait["ended"], false);
     assert_eq!(wait["children"][0]["terminal"], "linux/t2");
     assert_ne!(parents[0], parents[1]);

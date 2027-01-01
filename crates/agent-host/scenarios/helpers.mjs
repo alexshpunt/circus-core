@@ -167,7 +167,7 @@ export const helperScenarios = {
       ),
     );
     // The owner can close its helper as soon as it knows the answer, so the task is what shows it.
-    const task = `<hc from="${await terminalOf(chat)}`;
+    const task = `<circus from="${await terminalOf(chat)}`;
     const isTask = ({ seq, agent, message }) =>
       seq > before && agent === other.id && message?.method === "session/prompt" && message.params.prompt[0].text.startsWith(task);
     await until("started", () => talk.host.lines.some(isTask), 60);

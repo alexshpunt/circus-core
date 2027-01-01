@@ -20,7 +20,7 @@ The second half of the first sentence is needed: without it, an agent with a sub
 
 ## The name of the command
 
-The command is `circus`. In Herdr Core it is `hc`, and it was so in the fork until 2027. <!-- fork-rename: keep -->
+The command is `circus`. In Herdr Core it is `hc`, and it was so in the fork until 2027. The same is true for the tag of messages, `<circus from="...">`. <!-- fork-rename: keep -->
 The program file `herdr-core`, the variables `HC_*`, the crates, the protocol and the state folder keep their names, because running cores, older cores and the updates of Herdr Core need them.
 
 - A core that starts gives its installed command the new name ([former_command.rs](../crates/herdr-core/src/former_command.rs)). An older core cannot do this in its update, because it knows only the former name.
@@ -86,7 +86,7 @@ The ruleset `develop PR only` requires a PR, and forbids deletion and pushes tha
 
 If upstream modifies the root `AGENTS.md` that the fork deleted, `scripts/fork-resolve-conflicts` keeps it deleted. If both sides extend `schema/hc.openrpc.json`, the resolver regenerates it from the merged code (`HC_UPDATE_SCHEMA=1` on the m0 schema test). Any other conflict stops the run and lists the conflicted files; the scheduled workflow runs no paid model. Resolve those conflicts by hand on a branch and review them through a PR.
 
-Each update of Herdr Core brings the former name of the command back. So `scripts/fork-sync.py` renames both sides before it compares them, and a renamed line is no conflict. A plain `git merge` does not do this. For a merge by hand, run `python3 scripts/fork-sync.py prepare --branch automation/upstream-<name>` in a clean checkout of `develop`. If conflicts are left, it stops with the merge open. Resolve them, then commit.
+Each update of Herdr Core brings the former name of the command and of the message tag back. So `scripts/fork-sync.py` renames both sides before it compares them, and a renamed line is no conflict. A plain `git merge` does not do this. For a merge by hand, run `python3 scripts/fork-sync.py prepare --branch automation/upstream-<name>` in a clean checkout of `develop`. If conflicts are left, it stops with the merge open. Resolve them, then commit.
 
 Candidate pushes and PR merges use the `FORK_SYNC_TOKEN` repository secret: a fine-grained personal access token of the owner, limited to this repository and `alexshpunt/herdr-app`, with Contents, Workflows, Actions and Pull requests write access and no expiration. The default `GITHUB_TOKEN` cannot push upstream commits that change `.github/workflows`. The candidate preparation job never holds the token: it hands the candidate to a fresh job as a git bundle.
 

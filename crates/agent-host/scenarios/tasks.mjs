@@ -28,7 +28,7 @@ export const taskScenarios = {
     equal(tasksIn(talk, asked).length, 1);
     includes(tasksIn(talk, asked)[0], "walnut");
     const shown = talk.host.lines.filter((line) => line.seq > before && updateOf(line)?.sessionUpdate?.startsWith("user_message"));
-    equal(shown.some((line) => JSON.stringify(updateOf(line).content).includes("<hc")), false);
+    equal(shown.some((line) => JSON.stringify(updateOf(line).content).includes("<circus")), false);
   },
 
   "tasks: a compaction during the work brings the task": async (talk) => {
@@ -70,7 +70,7 @@ function tasksIn(talk, after) {
     const { sessionUpdate, content, _meta } = updateOf(line) ?? {};
     if (!sessionUpdate?.startsWith("user_message")) return [];
     const said = [content].flat().map((block) => block?.text ?? "").join("");
-    return [_meta?.["app.circus/taskAgain"], said.startsWith('<hc from="Task">') && said].filter(Boolean);
+    return [_meta?.["app.circus/taskAgain"], said.startsWith('<circus from="Task">') && said].filter(Boolean);
   });
 }
 

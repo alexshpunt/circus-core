@@ -130,7 +130,7 @@ fn notifying_and_acknowledging_a_parent_keep_the_same_checkpoint() {
     let overlay = state.join("facts").join(format!("{id}.json"));
 
     touch(&s, "block");
-    let note = format!("parent-got:<hc>{child} is blocked");
+    let note = format!("parent-got:<circus>{child} is blocked");
     wait_until("parent receives the note", || text(&s, &parent).contains(&note));
     wait_until("delivery persisted", || read_json(&overlay)["facts"]["noted"] == 1);
     let response = s.cmd().env("HC_TERMINAL_ID", &parent).args(["get", &child]).output().unwrap();

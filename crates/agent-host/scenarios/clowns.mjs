@@ -94,4 +94,4 @@ async function answer(chat, question) {
 
 /** Whether a window shows the text of Circus as words of the user. */
 const isShown = (chat, after) =>
-  chat.host.lines.some((line) => line.seq > after && updateOf(line)?.sessionUpdate?.startsWith("user_message") && JSON.stringify(updateOf(line)).includes("<hc"));
+  chat.host.lines.some((line) => line.seq > after && updateOf(line)?.sessionUpdate?.startsWith("user_message") && JSON.stringify(updateOf(line)).includes("<circus"));

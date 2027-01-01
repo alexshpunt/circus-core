@@ -158,9 +158,9 @@ async function helper(owner) {
   const mine = ({ owner: its }) => its?.session === owner.session;
   const { session } = await until("helper", async () => (await window.get("/helpers")).find(mine));
 
-  const answer = `Read: <hc from="${owner.terminal}">Look around</hc>`;
+  const answer = `Read: <circus from="${owner.terminal}">Look around</circus>`;
   await hears({ agent: "pi", session }, answer);
-  await hears(owner, `Read: <hc>${terminal} finished its turn. Its answer:\n${answer}`);
+  await hears(owner, `Read: <circus>${terminal} finished its turn. Its answer:\n${answer}`);
   await window.prompt(owner, `run: circus agents last ${terminal}`);
   // An agent gets JSON.
   await hears(owner, JSON.stringify(answer));

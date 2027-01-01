@@ -903,7 +903,7 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     core.say("And when does the shop open now?").await;
     assert_eq!(core.prompts(2).await[1], "And when does the shop open now?", "the message does not wait");
     let got = core.learn("“And when does the shop open now?”").await;
-    assert!(got.starts_with("\n\n<hc from=\"Memory\">") && got.ends_with("</hc>"), "{got}");
+    assert!(got.starts_with("\n\n<circus from=\"Memory\">") && got.ends_with("</circus>"), "{got}");
     assert!(got.contains("The shop opens at nine") && got.contains("Tea at the shop is free"), "{got}");
     assert!(!got.contains("secret") && !got.contains("cat"), "{got}");
     let found = core.shows(1).await.remove(0)["records"].clone();
@@ -933,7 +933,7 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     settings["extensions_off"] = json!([]);
     ask(core.address, "PUT", "/settings", &settings.to_string()).await;
 
-    let of_the_parent = "<hc from=\"t7 boss\">Look when the shop opens</hc>";
+    let of_the_parent = "<circus from=\"t7 boss\">Look when the shop opens</circus>";
     core.say(of_the_parent).await;
     count += 1;
     assert_eq!(core.prompts(count).await.pop().unwrap(), of_the_parent, "only the user gets records with a message");

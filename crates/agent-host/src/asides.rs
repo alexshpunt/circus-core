@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::convert::meta::{TASK_AGAIN, add_meta};
 
-const CLOSE: &str = "</hc>";
+const CLOSE: &str = "</circus>";
 const PAUSE: &str = "\n\n";
 const ALL: [Aside; 6] = [MEMORY, ROUTINES, HISTORY, CLOWN, EXTENSION, TASK];
 
@@ -56,12 +56,12 @@ pub struct Aside {
 
 impl Aside {
     fn start(&self) -> String {
-        format!("<hc from=\"{}\">{}", self.from, self.about)
+        format!("<circus from=\"{}\">{}", self.from, self.about)
     }
 
     /// The same text as a message of its own. The new line tells it from an aside, because a window shows it.
     pub fn letter(&self, text: &str) -> String {
-        format!("<hc from=\"{}\">\n{}\n\n{text}{CLOSE}", self.from, self.about)
+        format!("<circus from=\"{}\">\n{}\n\n{text}{CLOSE}", self.from, self.about)
     }
 
     pub fn block(&self, text: &str) -> String {
@@ -165,7 +165,7 @@ mod tests {
     fn sent(asides: &[&Aside]) -> Vec<Value> {
         let mut message = json!({ "method": "session/prompt", "params": { "prompt": [text("Hello")] } });
         for aside in asides {
-            aside.add(&mut message, "A text with </hc> in it");
+            aside.add(&mut message, "A text with </circus> in it");
         }
         prompt_of(&message).unwrap().clone()
     }
@@ -188,13 +188,13 @@ mod tests {
         assert_eq!(shown(json!([text(&joined)])), json!([text("Hello")]));
         assert_eq!(shown(text(&joined)), text("Hello"));
         for content in [json!(blocks), text(&joined)] {
-            assert_eq!(told(content)["_meta"][TASK_AGAIN], "A text with </hc> in it");
+            assert_eq!(told(content)["_meta"][TASK_AGAIN], "A text with </circus> in it");
         }
     }
 
     #[test]
     fn the_result_of_a_tool_has_no_records() {
-        let later = LATER.block("m1 Door: 4711 </hc>");
+        let later = LATER.block("m1 Door: 4711 </circus>");
         let block = |text: &str| json!({ "type": "content", "content": { "type": "text", "text": text } });
         let hidden = |content: Value, output: Value| {
             let update = json!({ "sessionUpdate": "tool_call_update", "content": content, "rawOutput": output });
@@ -207,7 +207,7 @@ mod tests {
         let shown = (json!([block("hi\n")]), json!({ "output": "hi\n" }));
         assert_eq!(hidden(json!([block("hi\n"), block(&later)]), json!({ "output": joined })), shown);
         assert_eq!(hidden(json!([block(&joined)]), json!({ "output": "hi\n" })), shown);
-        for own in [format!("{joined} and more"), "A page with </hc>".to_owned()] {
+        for own in [format!("{joined} and more"), "A page with </circus>".to_owned()] {
             let own = (json!([block(&own)]), json!(own));
             assert_eq!(hidden(own.0.clone(), own.1.clone()), own);
         }
@@ -221,7 +221,11 @@ mod tests {
 
     #[test]
     fn a_text_of_the_user_that_looks_like_an_aside_stays() {
-        for own in ["Write </hc>", "<hc from=\"Memory\">My own words</hc>", "<hc from=\"Task\">My own words</hc>"] {
+        for own in [
+            "Write </circus>",
+            "<circus from=\"Memory\">My own words</circus>",
+            "<circus from=\"Task\">My own words</circus>",
+        ] {
             assert_eq!(shown(json!([text(own)])), json!([text(own)]));
         }
     }
