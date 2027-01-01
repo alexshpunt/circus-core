@@ -22,9 +22,7 @@ function Test-CircusCore($program) {
 }
 # A core that is there already keeps its folder. It moves to the new one itself, when none of its terminals runs.
 function Find-Core($folder) {
-    if ($env:HC_INSTALL_DIR) { $former = $folder } else { $former = Join-Path $env:LOCALAPPDATA 'Programs\circus-core' }
-$exe = Find-Core $dir
-$dir = Split-Path $exe
+    if ($env:HC_INSTALL_DIR) { $former = $folder } else { $former = Join-Path $env:LOCALAPPDATA 'Programs\herdr-core' }
     $own = Join-Path $folder 'circus-core.exe'
     $old = Join-Path $former 'herdr-core.exe'
     if (-not (Test-Path $own) -and (Test-CircusCore $old)) { return $old }
@@ -70,7 +68,9 @@ function Invoke-ForkCoreUpdate($existing, $new) {
         if ($process.ExitCode -ne 0) { Fail "updating $existing failed" }
     } finally { $process.Dispose() }
 }
-$dir = if ($env:HC_INSTALL_DIR) { $env:HC_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\herdr-core' }
+$dir = if ($env:HC_INSTALL_DIR) { $env:HC_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Programs\circus-core' }
+$exe = Find-Core $dir
+$dir = Split-Path $exe
 $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 if ($arch -ne 'AMD64') { Fail "no Windows build for $arch" }
 $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
