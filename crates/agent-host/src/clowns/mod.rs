@@ -96,7 +96,7 @@ pub struct Clown {
     pub version: i64,
     /// Its home.
     pub folder: String,
-    /// The folder of its project. A clown in no project works in its home.
+    /// The folder of the project or of the chat from which it came. A clown without one works in its home.
     pub works_in: Option<String>,
     /// The name that the interface has for a clown that comes with Circus. The user made the others.
     pub built_in: Option<String>,
@@ -120,12 +120,14 @@ pub struct About {
     /// The user chose the icon, so the clown must not change it.
     pub chosen: bool,
     pub archived: bool,
-    /// The row of its project in the list. There it is an agent as each other one. Nothing for a clown above the projects.
+    /// The row in the list of the project to which the clown is bound: it works in its folder and reads what its agents
+    /// read. The clown is not a part of the project and stays when it goes. Nothing for a clown that is bound to none.
     pub project: Option<String>,
     /// The chats that the clown had with its former agents, the oldest first. It reads them as its present one.
     #[serde(default)]
     pub former: Vec<Chat>,
-    /// It came out of a private project: above the projects, its chat and the chats under it stay closed to other agents.
+    /// It came out of a private project: while it is bound to none, its chat and the chats under it stay closed to other
+    /// agents.
     #[serde(default)]
     pub private: bool,
 }
@@ -141,8 +143,8 @@ pub struct Wanted {
     pub(crate) level: Option<String>,
     pub(crate) icon: Option<String>,
     pub(crate) color: Option<String>,
-    /// A clown in a project needs both, see [`About::project`] and [`Clown::works_in`]. Above the projects, `works_in`
-    /// alone is the folder of a chat that becomes a clown.
+    /// A clown that is bound to a project needs both, see [`About::project`] and [`Clown::works_in`]. `works_in` alone is
+    /// the folder of a chat that becomes a clown.
     pub(crate) project: Option<String>,
     pub(crate) works_in: Option<String>,
     /// Its chat, if it began before the clown.
@@ -295,14 +297,10 @@ impl Clowns {
         self.work.change(&CLOWNS, |change| {
             let version = change.replace("clowns", id, from)?;
             let clown = find(change, "id = ?", &[id])?.context("the clown is gone")?;
-            let is_in_project = clown.about.project.is_some();
             let mut about = serde_json::to_value(clown.about)?;
             about.as_object_mut().expect("it is a struct").extend(changes);
             let mut about: About = serde_json::from_value(about)?;
             about.name = name_of(&about.name)?;
-            if about.project.is_some() && !is_in_project {
-                bail!("A clown above all projects stays there");
-            }
             let clown = Clown { version, about, ..clown };
             save(change, &clown)?;
             Ok(clown)

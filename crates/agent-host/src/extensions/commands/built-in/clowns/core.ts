@@ -29,7 +29,7 @@ type Wanted = { name: string; task: string; project?: string; agent?: string; mo
 export default function clowns(core: Core) {
   core.addCommand<Wanted>("clowns new <name> <task>", {
     description:
-      "Make a clown in your project: a permanent agent with a chat, a name and a home of its own. It works in the folder " +
+      "Make a clown that is bound to your project: a permanent agent with a chat, a name and a home of its own. It works in the folder " +
       "of the project and begins with its task at once. Make one only if your user asks for it",
     options: {
       project: { value: "NAME", description: "Another project than yours" },

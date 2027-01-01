@@ -291,6 +291,19 @@ async fn a_private_clown_and_what_is_under_it_stay_closed_to_other_agents() {
     core.post("/history/show", step("roses", "r1")).await.unwrap();
     core.post("/history/show", step("secrets", "s1")).await.unwrap_err();
     core.post("/history/show", step("aide", "h1")).await.unwrap_err();
+
+    // A bound clown counts as in its project, though its row stands above the projects.
+    for (session, project) in [("vault", "diary"), ("till", "shop")] {
+        core.add_chat(session, "garden", session);
+        core.save(session, &[message("user_message", "m1", "5432", "2026-12-16T10:00:00.000Z")]);
+        core.change(&json!({ "op": "move", "id": format!("row-{session}"), "parent": null }));
+        let wanted =
+            json!({ "name": session, "agent": "fake", "session": session, "project": project, "works_in": "/w" });
+        clowns.create(serde_json::from_value(wanted).unwrap()).unwrap();
+    }
+    core.post("/history/show", step("vault", "m1")).await.unwrap_err();
+    core.let_read(Reads::Project);
+    core.post("/history/show", step("till", "m1")).await.unwrap();
 }
 
 #[tokio::test]

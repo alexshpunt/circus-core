@@ -186,8 +186,8 @@ impl List {
 }
 
 impl View {
-    /// `homes`: the chats of the clowns with the rows of their projects, or with [CLOWNS]. A chat of a clown in a project
-    /// that has a row of its own is where this row is.
+    /// `homes`: the chats of the clowns with the rows of the projects to which they are bound, or with [CLOWNS]. The list
+    /// shows a clown apart from the projects, so its record tells the project, also when its chat has a row of its own.
     pub fn with_homes(mut self, homes: Vec<ClownChat>) -> Self {
         let clowns = Place {
             parent: None,
@@ -213,6 +213,8 @@ impl View {
                     recall: None,
                 };
                 self.places.insert(project.clone(), closed);
+            }
+            if project != CLOWNS {
                 let row = self.chats.get(&chat.identity()).and_then(|row| self.places.get_mut(row));
                 if let Some(row) = row {
                     row.parent = Some(project.clone());
