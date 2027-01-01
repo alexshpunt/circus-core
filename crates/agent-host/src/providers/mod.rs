@@ -29,7 +29,7 @@ use crate::{
     convert::sink::{Failure, Outcome, Sink, Told},
     platform,
     process::agent_environment,
-    settings::SettingsFile,
+    summaries::SettingsFile,
 };
 
 /// In the capabilities of an agent: it has providers.
