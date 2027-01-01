@@ -79,6 +79,9 @@ pub struct AgentSpec {
     /// For an agent that takes the instructions of the extensions only from a file.
     #[serde(skip)]
     pub instructions_file: Option<PathBuf>,
+    /// Where the agents of this machine keep the limits of the providers. For OpenCode, whose limits the host asks.
+    #[serde(skip)]
+    pub limits: Option<PathBuf>,
     /// Where Pi finds the voice messages. The other agents take the sound itself.
     #[serde(skip)]
     pub recordings: Option<Recordings>,
@@ -128,6 +131,7 @@ impl AgentSpec {
             keepers: None,
             extensions: Extensions::default(),
             instructions_file: None,
+            limits: None,
             recordings: None,
             context: None,
             ask_once: Vec::new(),
@@ -163,8 +167,11 @@ impl AgentSpec {
         Self { context: Some(source), ..self }
     }
 
-    /// The bridge is an extension of Pi, so no other agent gets it.
+    /// The bridge is an extension of Pi, so no other agent gets it. The limits of OpenCode go next to it, to those of Pi.
     pub fn extended_by(mut self, extensions: Extensions, bridge: &Path) -> Self {
+        if self.id == "opencode" {
+            self.limits = bridge.parent().map(|folder| folder.join("limits"));
+        }
         if self.protocol == Protocol::PiRpc {
             let bridge = bridge.to_string_lossy().into_owned();
             self.command.extend(["--extension".to_owned(), bridge]);
