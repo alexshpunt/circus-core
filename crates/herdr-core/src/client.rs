@@ -215,6 +215,9 @@ fn own_core(paths: &Paths, stream: Stream, explicit: bool) -> Result<Stream, Rpc
     ))
 }
 
+/// The file in the state folder that is locked while a core starts.
+pub(crate) const START_LOCK: &str = "start.lock";
+
 /// Serialize client and holder starts so login hooks run once per core.
 pub(crate) fn spawn_core(paths: &Paths, explicit: bool) -> Result<Stream, RpcError> {
     paths.create_dirs().map_err(|e| unavailable(format!("cannot start core: {e}")))?;
@@ -222,7 +225,7 @@ pub(crate) fn spawn_core(paths: &Paths, explicit: bool) -> Result<Stream, RpcErr
         .create(true)
         .truncate(false)
         .write(true)
-        .open(paths.state.join("start.lock"))
+        .open(paths.state.join(START_LOCK))
         .map_err(|e| unavailable(format!("cannot open core start lock: {e}")))?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
@@ -253,6 +256,10 @@ pub(crate) fn spawn_core(paths: &Paths, explicit: bool) -> Result<Stream, RpcErr
         std::thread::sleep(Duration::from_millis(10));
     }
     drop(lock);
+    // Another command gave the state its own name while this one waited for the locks, which went with it.
+    if !paths.state.join(START_LOCK).exists() {
+        return spawn_core(&Paths::from_env()?, explicit);
+    }
     spawn_with_environment(paths, &["serve"], "core.log", explicit)
         .map_err(|e| unavailable(format!("cannot start core: {e}")))?;
     own_core(paths, wait_for_socket(&paths.socket, "core").map_err(unavailable)?, explicit)

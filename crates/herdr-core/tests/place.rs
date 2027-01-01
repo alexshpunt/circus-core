@@ -35,9 +35,13 @@ fn an_older_core_moves_when_nothing_runs() {
     assert_eq!(s.json(&["get", &terminal])["state"], "live");
     assert!(former.exists() && state.is_dir(), "nothing moves while a terminal runs");
 
-    s.json(&["server", "stop"]);
-    s.json(&["ls"]);
-    assert!(own.exists() && !former.exists());
+    // The core can need a moment to end after its answer, and then the next command starts it at the former place again.
+    s.bin = own.with_file_name("circus");
+    wait_until("the move", || {
+        s.json(&["server", "stop"]);
+        s.json(&["ls"]);
+        own.exists() && !former.exists()
+    });
     assert_eq!(fs::canonicalize(own.with_file_name("circus")).unwrap(), fs::canonicalize(&own).unwrap());
     let moved = s.root.join("state/circus-core/test");
     assert_eq!(fs::read_to_string(moved.join("agents/note")).unwrap(), "a chat");

@@ -4,7 +4,7 @@
 //! The move waits until nothing of Circus Core runs, such as after a restart of the computer: live programs hold their
 //! sockets and files. Until then everything stays under the former names, and both versions find it there.
 
-use crate::platform;
+use crate::{client, platform};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -143,7 +143,7 @@ fn move_all(homes: &Homes) -> io::Result<bool> {
     let here = if program.is_some() { folders_in(&homes.state.join(OWN)) } else { Vec::new() };
     for (name, session) in sessions.iter().map(|session| (FORMER, session)).chain(here.iter().map(|s| (OWN, s))) {
         match lock_idle(&homes.session(name, session), name, session)? {
-            Some(lock) => locks.extend(lock),
+            Some(idle) => locks.extend(idle),
             None => return Ok(false),
         }
     }
@@ -181,27 +181,28 @@ fn move_all(homes: &Homes) -> io::Result<bool> {
 /// An empty file in a session that came from the former folder and has no links there yet.
 const MOVED: &str = "moved";
 
-/// Returns the lock of the core if nothing of this session runs: no core, no holder with terminals and no restart.
-/// A keeper of an agent lives in a holder. A session that never had a core has no lock.
-fn lock_idle(state: &Path, name: &str, session: &str) -> io::Result<Option<Option<File>>> {
+/// Returns the locks of the core if nothing of this session runs: no core, no command that starts one, no holder with
+/// terminals and no restart. A keeper of an agent lives in a holder. A session that never had a core has no locks.
+fn lock_idle(state: &Path, name: &str, session: &str) -> io::Result<Option<Vec<File>>> {
     let (run, prefix) = platform::endpoints(state, name);
     let mut socket = run.join(format!("{prefix}{session}.sock"));
-    let lock = match OpenOptions::new().read(true).write(true).open(state.join("core.lock")) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error),
-        Ok(mut file) => {
-            if !platform::try_lock(&file) {
-                return Ok(None);
-            }
-            // The core can have a socket of the user's choice.
-            let mut last = String::new();
-            file.read_to_string(&mut last)?;
-            if !last.trim().is_empty() {
-                socket = PathBuf::from(last);
-            }
-            Some(file)
+    let mut locks = Vec::new();
+    for lock in [client::START_LOCK, "core.lock"] {
+        let mut file = match OpenOptions::new().read(true).write(true).open(state.join(lock)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            result => result?,
+        };
+        if !platform::try_lock(&file) {
+            return Ok(None);
         }
-    };
+        // The core writes its socket there, which can be of the user's choice.
+        let mut last = String::new();
+        file.read_to_string(&mut last)?;
+        if !last.trim().is_empty() {
+            socket = PathBuf::from(last);
+        }
+        locks.push(file);
+    }
     let holder = socket.with_extension("holder.sock");
     let holders = platform::holder_endpoints(&holder, &crate::paths::holder_prefix(&holder))?;
     // A pipe of Windows goes away with its program. The file of a Unix socket stays.
@@ -209,7 +210,7 @@ fn lock_idle(state: &Path, name: &str, session: &str) -> io::Result<Option<Optio
     if holders.iter().any(lives) || crate::restart::is_pending(state) {
         return Ok(None);
     }
-    Ok(Some(lock))
+    Ok(Some(locks))
 }
 
 /// The history and the terminals name files of the former folder.
@@ -392,18 +393,20 @@ mod tests {
     }
 
     #[test]
-    fn a_running_core_keeps_everything_in_place() {
-        let folder = Folder::new();
-        let homes = folder.homes();
-        let former = homes.session(FORMER, &folder.session());
-        fs::create_dir_all(former.join("agents")).unwrap();
-        let lock = File::create(former.join("core.lock")).unwrap();
-        assert!(platform::try_lock(&lock));
-        assert!(!move_all(&homes).unwrap());
-        assert!(former.join("agents").is_dir() && !homes.session(OWN, &folder.session()).exists());
-        drop(lock);
-        assert!(move_all(&homes).unwrap());
-        assert!(homes.session(OWN, &folder.session()).exists());
+    fn a_core_that_runs_or_starts_keeps_everything_in_place() {
+        for lock in ["core.lock", client::START_LOCK] {
+            let folder = Folder::new();
+            let homes = folder.homes();
+            let former = homes.session(FORMER, &folder.session());
+            fs::create_dir_all(former.join("agents")).unwrap();
+            let lock = File::create(former.join(lock)).unwrap();
+            assert!(platform::try_lock(&lock));
+            assert!(!move_all(&homes).unwrap());
+            assert!(former.join("agents").is_dir() && !homes.session(OWN, &folder.session()).exists());
+            drop(lock);
+            assert!(move_all(&homes).unwrap());
+            assert!(homes.session(OWN, &folder.session()).exists());
+        }
     }
 
     /// Such as the server of `circus desktop`, which lives on for 30 minutes.
