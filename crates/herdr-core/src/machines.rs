@@ -274,8 +274,10 @@ fn pipe(
     let scope = crate::sweep::VAR;
     let remote = if windows {
         let session = session.map(|s| format!(" --session {s}")).unwrap_or_default();
+        // A missing program before a `|` ends the whole line without a word, so the line looks for the file first.
         format!(
             "cmd /d /c \"if exist {WINDOWS_HC} (set {scope}={REMOTE_SCOPE}& {WINDOWS_HC} connect{session}) else \
+             if not exist {WINDOWS_FORMER} (echo {NOT_HERE} 1>&2 & exit /b 127) else \
              (({WINDOWS_FORMER} __is-circus-core >nul 2>nul || {WINDOWS_FORMER} --version 2>nul | findstr /c:-fork. >nul) \
              & if errorlevel 1 (echo {NOT_HERE} 1>&2 & exit /b 127) else (set {scope}={REMOTE_SCOPE}& {WINDOWS_FORMER} connect{session}))\""
         )
@@ -739,6 +741,22 @@ mod tests {
         assert_eq!(default_name("t14!", |_| false), None);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_box_without_a_core_says_so() {
+        use std::os::windows::process::CommandExt;
+        let paths = crate::paths::Paths::from_env().unwrap();
+        let cmd = pipe(&paths, Reach { target: "winbox", via: false }, None, true).unwrap();
+        let line = cmd.as_std().get_args().last().unwrap().to_string_lossy().into_owned();
+        let empty = std::env::temp_dir().join(format!("hc-no-core-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        let arguments = line.strip_prefix("cmd ").unwrap();
+        let answer = std::process::Command::new("cmd").raw_arg(arguments).current_dir(&empty).output().unwrap();
+        std::fs::remove_dir(&empty).unwrap();
+        assert_eq!(answer.status.code(), Some(127));
+        assert!(String::from_utf8_lossy(&answer.stderr).contains(NOT_HERE));
+    }
+
     #[test]
     fn a_windows_box_gets_one_line_cmd_and_powershell_read_alike() {
         let paths = crate::paths::Paths::from_env().unwrap();
@@ -748,6 +766,7 @@ mod tests {
             line,
             format!(
                 "cmd /d /c \"if exist {WINDOWS_HC} (set HC_SCOPE=remote-connect& {WINDOWS_HC} connect --session s1) else \
+                 if not exist {WINDOWS_FORMER} (echo {NOT_HERE} 1>&2 & exit /b 127) else \
                  (({WINDOWS_FORMER} __is-circus-core >nul 2>nul || {WINDOWS_FORMER} --version 2>nul | findstr /c:-fork. >nul) \
                  & if errorlevel 1 (echo {NOT_HERE} 1>&2 & exit /b 127) else (set HC_SCOPE=remote-connect& {WINDOWS_FORMER} connect --session s1))\""
             )

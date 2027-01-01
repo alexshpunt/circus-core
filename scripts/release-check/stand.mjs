@@ -151,8 +151,10 @@ export class Stand {
 
   /** Puts another core in the place of the installed one. A program can still run from the old file, so that file is not written. */
   replaceCore(program) {
-    rmSync(this.hcPath);
-    copyFileSync(program, this.hcPath);
+    // Without the file, hcPath is another one.
+    const path = this.hcPath;
+    rmSync(path);
+    copyFileSync(program, path);
   }
 
   /** Kills all processes at once, as a power cut does. */

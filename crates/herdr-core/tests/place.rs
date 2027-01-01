@@ -49,6 +49,20 @@ fn an_older_core_moves_when_nothing_runs() {
 }
 
 #[test]
+fn a_move_of_the_program_that_was_cut_short_goes_on() {
+    let mut s = Session::new();
+    let (former, own) = (s.root.join(".local/bin/herdr-core"), s.root.join(".local/bin/circus-core"));
+    copy(&former);
+    fs::hard_link(&former, &own).unwrap();
+    s.bin = own.with_file_name("circus");
+    std::os::unix::fs::symlink("herdr-core", &s.bin).unwrap();
+
+    s.json(&["ls"]);
+    assert!(own.exists() && !former.exists());
+    assert_eq!(fs::canonicalize(&s.bin).unwrap(), fs::canonicalize(&own).unwrap());
+}
+
+#[test]
 fn the_state_and_the_program_of_herdr_core_stay() {
     let mut s = Session::new();
     s.bin = s.root.join(".local/bin/circus-core");

@@ -822,9 +822,12 @@ pub fn program_places() -> Option<[PathBuf; 2]> {
     Some([crate::place::OWN, crate::place::FORMER].map(|name| dir.join(name)))
 }
 
-/// Gives the program its own name. The commands that are links to it follow.
+/// Gives the program its own name. The commands that are links to it follow. Until they do, it has both names, so a move
+/// that was cut short leaves no command without its program.
 pub fn move_program(former: &Path, own: &Path) -> io::Result<()> {
-    std::fs::rename(former, own)?;
+    if !own.exists() {
+        std::fs::hard_link(former, own)?;
+    }
     for command in [crate::former_command::COMMAND, crate::former_command::FORMER] {
         let link = former.with_file_name(command);
         let Ok(target) = std::fs::read_link(&link) else { continue };
@@ -832,7 +835,7 @@ pub fn move_program(former: &Path, own: &Path) -> io::Result<()> {
             agent_host::platform::point_to_program(Path::new(crate::place::OWN), &link)?;
         }
     }
-    Ok(())
+    std::fs::remove_file(former)
 }
 
 /// A live OS reference to one process instance, retained until its report ends.

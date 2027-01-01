@@ -260,7 +260,9 @@ fn name_new_program(sessions: &Path, former: &Path, own: &Path) -> io::Result<()
 fn former_program() -> Option<(PathBuf, PathBuf)> {
     let [own, former] = platform::program_places()?;
     let exe = crate::client::own_exe().ok()?;
-    let is_ours = crate::former_command::same_file(&exe, &former) && !own.exists();
+    // A move that was cut short can leave both names of one program.
+    let is_free = !own.exists() || crate::former_command::same_file(&own, &former);
+    let is_ours = crate::former_command::same_file(&exe, &former) && is_free;
     (is_ours && !is_bundle(&former)).then_some((former, own))
 }
 
