@@ -255,7 +255,7 @@ pub fn install(source: &Path, dest: &Path, works: impl Fn(&Path) -> bool) -> io:
             dirs.extend(std::env::split_paths(&path));
         }
         for dir in dirs {
-            for name in ["herdr-core", "circus"] {
+            for name in ["herdr-core", "circus", crate::former_command::FORMER] {
                 let entry = dir.join(name);
                 if entry.is_symlink() && entry.canonicalize().ok().as_deref() == Some(dest) && !entries.contains(&entry)
                 {

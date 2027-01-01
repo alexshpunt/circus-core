@@ -424,6 +424,28 @@ fn update_swaps_the_whole_release_while_its_terminals_run() {
 }
 
 #[test]
+fn a_core_gives_its_command_the_new_name_when_it_starts() {
+    let s = Session::new();
+    let exe = release(&s.root.join("inst"), "old-build");
+    let (circus, former) = (exe.with_file_name("circus.exe"), exe.with_file_name("hc.exe")); // fork-rename: keep
+    std::fs::hard_link(&exe, &former).unwrap();
+    // This core runs from the former command, which goes away under it.
+    let run = hc_at(&s, &former, &["run", "--bg", "ping", "-n", "120", "127.0.0.1"]);
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let first = serde_json::from_slice::<Value>(&run.stdout).unwrap()["address"].as_str().unwrap().to_string();
+    assert!(circus.is_file() && !former.exists(), "renamed at the start");
+    let run = hc_at(&s, &circus, &["run", "--bg", "ping", "-n", "120", "127.0.0.1"]);
+    assert!(run.status.success(), "it still starts terminals: {}", String::from_utf8_lossy(&run.stderr));
+
+    std::fs::hard_link(&exe, &former).unwrap();
+    let new = release(&s.root.join("new"), "new-build");
+    let out = hc_at(&s, &former, &["update", "--from", new.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(marked(&circus, "new-build") && !former.exists(), "an update removes it, also while it runs");
+    assert_eq!(s.json(&["get", &first])["state"], "live", "its terminal kept running");
+}
+
+#[test]
 fn an_update_that_cannot_finish_puts_everything_back() {
     let s = Session::new();
     let exe = installed(&s);

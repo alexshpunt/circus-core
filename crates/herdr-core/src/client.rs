@@ -20,7 +20,7 @@ pub(crate) fn set_update_exe(path: &std::path::Path) -> Result<(), RpcError> {
 /// asking the OS again would name the deleted old binary.
 pub fn remember_exe() {
     if let Ok(exe) = std::env::current_exe() {
-        let _ = EXE.set(exe);
+        let _ = EXE.set(crate::former_command::lasting(exe));
     }
     build_id();
 }

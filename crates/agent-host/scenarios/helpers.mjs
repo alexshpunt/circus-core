@@ -82,33 +82,33 @@ export const helperScenarios = {
       ),
     );
     await until("told about the stop", () => news(talk, helper, before), 120);
-    includes((await hc("agents", "last", helper)).answer, "PEAR");
-    includes(JSON.stringify(await hc("read", helper)), "PEAR");
+    includes((await circus("agents", "last", helper)).answer, "PEAR");
+    includes(JSON.stringify(await circus("read", helper)), "PEAR");
     await idle(talk);
 
     await hcAs(owner, "agents", "release", helper);
     before = talk.host.last;
-    await hc("send", helper, "Write the word fig in capital letters. Nothing else.");
-    await until("answer without an owner", async () => JSON.stringify(await hc("read", helper)).includes("FIG"), 60);
+    await circus("send", helper, "Write the word fig in capital letters. Nothing else.");
+    await until("answer without an owner", async () => JSON.stringify(await circus("read", helper)).includes("FIG"), 60);
     await pause(3);
     equal(news(talk, helper, before), false);
 
     await hcAs(owner, "agents", "claim", helper);
-    equal((await hc("get", helper)).parent, owner);
+    equal((await circus("get", helper)).parent, owner);
 
     // Parked and restored, it still knows the conversation.
-    await hc("wait", helper);
-    await hc("sleep", helper);
-    await hc("wake", helper);
+    await circus("wait", helper);
+    await circus("sleep", helper);
+    await circus("wake", helper);
     before = talk.host.last;
     await hcAs(owner, "send", helper, "List each word that you wrote in this chat, in small letters. Nothing else.");
     await until("told about the stop", () => news(talk, helper, before), 120);
     includes((await stopOf(talk, helper)).answer, "pear");
     await idle(talk);
 
-    const own = (await hc("run", "--bg", "--parent", helper, "sleep", "1000")).address;
+    const own = (await circus("run", "--bg", "--parent", helper, "sleep", "1000")).address;
     const states = async () => {
-      const { terminals } = await hc("ls");
+      const { terminals } = await circus("ls");
       return [helper, own].map((address) => terminals.find((each) => each.address === address)?.state ?? "gone").join(", ");
     };
     equal(await states(), "live, live");

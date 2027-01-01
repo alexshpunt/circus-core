@@ -93,6 +93,10 @@ pub fn serve() -> io::Result<()> {
         core.rpc_stats.snapshot(StatsParams { enable: Some(true), reset: false });
     }
     let bound = AsyncListener::bind(&socket)?;
+    // No client gets an answer before this, so an installer finds the new name.
+    if let Ok(exe) = crate::client::own_exe() {
+        crate::former_command::rename(&exe);
+    }
 
     tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
         let mut listener = AsyncListener::serve(bound)?;

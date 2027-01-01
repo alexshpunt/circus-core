@@ -162,6 +162,52 @@ fn update_from_a_file_swaps_hc_and_keeps_everything_running() {
     );
 }
 
+/// Cores before the name `circus` were installed with this command.
+const FORMER: &str = "hc"; // fork-rename: keep
+
+#[test]
+fn a_core_gives_its_command_the_new_name_when_it_starts() {
+    let mut s = Session::new();
+    let dir = s.root.join("bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(BIN, dir.join("herdr-core")).unwrap();
+    let former = dir.join(FORMER);
+    std::os::unix::fs::symlink("herdr-core", &former).unwrap();
+    s.bin = former.clone();
+    s.json(&["server", "start"]);
+    assert_eq!(std::fs::read_link(dir.join("circus")).unwrap(), std::path::Path::new("herdr-core"));
+    assert!(former.symlink_metadata().is_err(), "the former command is gone");
+
+    s.bin = dir.join("circus");
+    let t = run(&s, &["sh", "-c", "while read l; do echo got-$l; done"]);
+    std::os::unix::fs::symlink("herdr-core", &former).unwrap();
+    s.json(&["update", "--from", BIN]);
+    assert!(former.symlink_metadata().is_err(), "an update removes it beside the new one");
+    s.json(&["send", &t, "after"]);
+    wait_until("the terminal still answers", || text(&s, &t).contains("got-after"));
+}
+
+#[test]
+fn a_core_leaves_the_commands_of_others_alone() {
+    let mut s = Session::new();
+    let dir = s.root.join("bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    s.bin = dir.join("herdr-core");
+    std::fs::copy(BIN, &s.bin).unwrap();
+    let former = dir.join(FORMER);
+    std::os::unix::fs::symlink("/bin/true", &former).unwrap();
+    s.json(&["server", "start"]);
+    assert!(former.is_symlink() && dir.join("circus").symlink_metadata().is_err());
+
+    // Another program has the new name: the former one is the only way to this core.
+    std::fs::remove_file(&former).unwrap();
+    std::os::unix::fs::symlink("herdr-core", &former).unwrap();
+    std::os::unix::fs::symlink("/bin/true", dir.join("circus")).unwrap();
+    s.json(&["server", "restart"]);
+    assert!(former.is_symlink());
+    assert_eq!(std::fs::read_link(dir.join("circus")).unwrap(), std::path::Path::new("/bin/true"));
+}
+
 #[test]
 fn running_the_new_binary_with_from_itself_updates_installed_hc_or_refuses() {
     use std::os::unix::fs::PermissionsExt;
