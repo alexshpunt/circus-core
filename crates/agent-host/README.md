@@ -115,7 +115,7 @@ Agents can use six programs without an install by the user, as commands of `circ
 
 | Command | Program | For |
 | --- | --- | --- |
-| `circus browser` | [agent-browser](https://github.com/vercel-labs/agent-browser) | web pages |
+| `circus browser` | [agent-browser](https://github.com/vercel-labs/agent-browser), with the connections to Windows of [pi-agent-computer-use](https://github.com/alexshpunt/pi-agent-computer-use) | web pages |
 | `circus codemode` | [agent-ide-axi](https://github.com/alexshpunt/pi-agent-ide/tree/modern-axi/packages/agent-ide-axi) | scripts that work with files and commands, only on Linux. See [Codemode](#codemode) |
 | `circus desktop` | [desktop-axi](https://github.com/alexshpunt/desktop-axi) | the windows of Windows, only on Windows and in WSL |
 | `circus github` | [gh-axi](https://github.com/alexshpunt/gh-axi), with [gh](https://cli.github.com) | GitHub |
@@ -123,6 +123,7 @@ Agents can use six programs without an install by the user, as commands of `circ
 | `circus websearch` | [websearch-axi](https://github.com/alexshpunt/websearch-axi), with a key of [Serper](https://serper.dev), Brave, Tavily, Exa or Parallel | the web and pictures |
 
 - **Each program has only one name.** The programs are not in `PATH`, and `circus` always starts its own fixed version. Another version that the user installed stays as it is. Our programs name the commands of `circus` in their texts, and the text for the agents explains this for agent-browser.
+- **The open browser of the user** is one option away: `circus browser --auto-connect` uses Chrome, and `--auto-connect edge` uses Edge, also from WSL. The browser asks the user for each connection. `--cdp PORT` connects to the pages of a program that started with a debugging port. With `--machine HOST` both work on another computer with Windows, over SSH.
 - **Downloads** have a fixed version and a checksum. They need Node.js 24 or later and about 1 GB, mostly for Chrome and the driver of desktop-axi. After a failure the host tries again, first after a minute and later once a day. The command tells the reason to the agent, and `agents.log` has it too.
 - **The web search** needs a key of one service. The user adds it on the page **Web search** in Settings of Circus or with `circus search-services connect`, and chooses there which service searches. The keys are in `~/.circus/websearch-keys.json`, see [`core.keys`](../../docs/extensions.md). If the chosen service has no pictures, another one with a key finds them.
 - **On Windows** the host takes the Node.js of the user from `PATH`. If there is none, or if it is too old for what starts, it takes the newest one from `%LOCALAPPDATA%\Programs\circus-node\<version>`. Circus puts it there and does not add it to `PATH`.
