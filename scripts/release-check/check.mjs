@@ -119,7 +119,7 @@ async function endWork(chats) {
 }
 
 function update() {
-  const [former, next] = [stand.version(), stand.run(candidate, ["--version"]).trim()];
+  const [former, next] = [stand.version(), stand.version(candidate)];
   console.log(`    ${former} -> ${next}`);
   // A branch can be older than the last release.
   const force = buildNumber(next) > buildNumber(former) ? [] : ["--force"];

@@ -85,8 +85,9 @@ export class Stand {
     return JSON.parse(this.hc("--json", ...args));
   }
 
-  version() {
-    return this.hc("--version").trim();
+  /** Without the name in front of it, which is the one that started the program. */
+  version(program = this.hcPath) {
+    return this.run(program, ["--version"]).trim().split(" ").at(-1);
   }
 
   /** The names under which a shell of the user finds the core. */

@@ -117,7 +117,7 @@ async function check() {
 
   await step("the update with a running chat", async () => {
     window.close();
-    const next = stand.run(candidate, ["--version"]).trim();
+    const next = stand.version(candidate);
     // A branch can be older than the last release.
     stand.hc("update", "--from", candidate, "--force");
     assert.equal(stand.version(), next);
