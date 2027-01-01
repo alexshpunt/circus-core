@@ -256,8 +256,8 @@ pub(crate) fn spawn_core(paths: &Paths, explicit: bool) -> Result<Stream, RpcErr
         std::thread::sleep(Duration::from_millis(10));
     }
     drop(lock);
-    // Another command gave the state its own name while this one waited for the locks, which went with it.
-    if !paths.state.join(START_LOCK).exists() {
+    // Another command moved the state before this one had the locks.
+    if crate::place::has_moved(&paths.state) {
         return spawn_core(&Paths::from_env()?, explicit);
     }
     spawn_with_environment(paths, &["serve"], "core.log", explicit)

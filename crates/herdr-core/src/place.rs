@@ -178,20 +178,24 @@ fn move_all(homes: &Homes) -> io::Result<bool> {
     Ok(true)
 }
 
+/// Whether the state at this former place has its own place now.
+pub fn has_moved(state: &Path) -> bool {
+    let (Some(core), Some(session)) = (state.parent(), state.file_name()) else { return false };
+    core.ends_with(FORMER) && core.with_file_name(OWN).join(session).is_dir()
+}
+
 /// An empty file in a session that came from the former folder and has no links there yet.
 const MOVED: &str = "moved";
 
 /// Returns the locks of the core if nothing of this session runs: no core, no command that starts one, no holder with
-/// terminals and no restart. A keeper of an agent lives in a holder. A session that never had a core has no locks.
+/// terminals and no restart. A keeper of an agent lives in a holder.
 fn lock_idle(state: &Path, name: &str, session: &str) -> io::Result<Option<Vec<File>>> {
     let (run, prefix) = platform::endpoints(state, name);
     let mut socket = run.join(format!("{prefix}{session}.sock"));
     let mut locks = Vec::new();
     for lock in [client::START_LOCK, "core.lock"] {
-        let mut file = match OpenOptions::new().read(true).write(true).open(state.join(lock)) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            result => result?,
-        };
+        // Made here if it is not there yet: a command that starts the first core right now would make its own.
+        let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(state.join(lock))?;
         if !platform::try_lock(&file) {
             return Ok(None);
         }
@@ -401,11 +405,13 @@ mod tests {
             fs::create_dir_all(former.join("agents")).unwrap();
             let lock = File::create(former.join(lock)).unwrap();
             assert!(platform::try_lock(&lock));
+            assert!(!has_moved(&former));
             assert!(!move_all(&homes).unwrap());
             assert!(former.join("agents").is_dir() && !homes.session(OWN, &folder.session()).exists());
             drop(lock);
             assert!(move_all(&homes).unwrap());
             assert!(homes.session(OWN, &folder.session()).exists());
+            assert!(has_moved(&former));
         }
     }
 
