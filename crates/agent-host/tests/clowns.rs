@@ -285,6 +285,21 @@ async fn a_clown_hears_its_new_name_with_the_next_message() {
 }
 
 #[tokio::test]
+async fn a_chat_becomes_a_clown_once() {
+    let circus = Circus::without_agents("clown-of-chat").await;
+    let wanted = json!({ "name": "Coco", "agent": "fake", "session": "s1", "works_in": "/work" });
+    let coco = circus.ask("POST", "/clowns", wanted.clone()).await;
+    assert_eq!((&coco["session"], &coco["works_in"], &coco["project"]), (&json!("s1"), &json!("/work"), &Value::Null));
+    assert_ne!(circus.status("POST", "/clowns", wanted).await, "200", "the chat is a clown already");
+    assert_eq!(circus.list().await, json!([coco]));
+    // It can change, and it stays above the projects.
+    let named = circus.change(&coco, json!({ "name": "Bob" })).await;
+    let moved = json!({ "version": named["version"], "changes": { "project": "shop" } });
+    let path = format!("/clowns/{}", named["id"].as_str().unwrap());
+    assert_ne!(circus.status("PATCH", &path, moved).await, "200");
+}
+
+#[tokio::test]
 async fn pi_learns_that_it_is_a_clown() {
     let circus = Circus::without_agents("clown-pi").await;
     let ada = circus.create("Ada", "").await;

@@ -291,6 +291,16 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_that_becomes_a_clown_works_on_in_its_folder() {
+        let circus = Circus::new("of-chat");
+        let wanted = json!({ "name": "Coco", "agent": "fake", "session": "s2", "works_in": "/work" });
+        let coco = circus.clowns.create(serde_json::from_value(wanted).unwrap()).unwrap();
+        let told = coco.instructions();
+        assert!(told.contains("Your name is Coco."), "{told}");
+        assert!(told.contains("You work in the folder /work") && told.contains(&coco.folder), "{told}");
+    }
+
+    #[test]
     fn an_agent_without_instructions_hears_them_with_the_first_message() {
         let circus = Circus::new("none");
         circus.clowns.opened("fake", "s1", &Opening::new(&json!({}), None)).unwrap();
