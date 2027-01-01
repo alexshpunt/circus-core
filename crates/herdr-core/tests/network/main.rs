@@ -1,6 +1,7 @@
 //! Herdr Network with stand-ins for the cloud and the relay.
 
 mod api;
+#[cfg(unix)]
 mod app_plumbing;
 mod cloud;
 #[cfg(unix)]
