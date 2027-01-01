@@ -350,8 +350,11 @@ it goes to a pipe, and `--json` asks for it. `circus` alone lets a person choose
 | `circus tasks import <project>`, `circus tasks restore <file>`, `circus tasks copy [on\|off\|now]` | Brings the tasks of a Linear project, or their texts from an earlier tool, or gives Linear a copy of yours |
 | `circus todo`, `circus todo add <texts>`, `circus todo start <step>`, `circus todo done <steps>`, `circus todo edit <step> <text>`, `circus todo rm <steps>`, `circus todo clear` | Shows and changes the steps of your work |
 | `circus browser <args>` | Uses web pages in a browser of your own. `circus browser skills get core` is its guide. Leave out its `--session`: each chat has a session of its own already |
+| `circus browser --auto-connect [edge] <args>` | Connects to the Chrome or Edge that your user has open, with the logins of your user. The browser asks your user to allow it. Open pages with `tab new <url>`: `open` replaces the page of your user. Later commands need no option, and `close` only disconnects |
+| `circus browser --cdp <port> <args>` | Connects to the pages inside an Electron program. Start it first with `circus desktop open <program> -- --remote-debugging-port=<port>`. It must not run already. A WebView2 program takes the port from the variable `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` |
 | `circus codemode [args]` | Runs JavaScript that reads and changes files, runs commands and asks language servers. `circus codemode` is its guide |
-| `circus desktop <args>` | Uses the windows of programs on the Windows desktop of your user, see `circus desktop --help` |
+| `circus desktop <args>` | Uses the windows of programs on the Windows desktop of your user, see `circus desktop --help`. It also has timed keys and mouse (`play`) and a pen with pressure (`pen`) |
+| `circus desktop --machine <host> <args>`, `circus browser --machine <host> --auto-connect`, `circus browser --machine <host> --cdp <port>` | The same on another computer with Windows. `<host>` is its name in your SSH configuration |
 | `circus github <args>` | Works with GitHub, see `circus github --help` |
 | `circus linear <args>` | Works with Linear, see `circus linear --help` |
 | `circus websearch <args>` | Searches the web and pictures, see `circus websearch --help` |
