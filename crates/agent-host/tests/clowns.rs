@@ -382,9 +382,10 @@ async fn an_ordinary_chat_goes_on_with_another_agent_and_comes_back_to_the_first
         let ended = || run.records().iter().filter(|record| update(record)["stopReason"].is_string()).count();
         let say = async |id: u64, session: &Value, count: usize| {
             let prompt = json!([{ "type": "text", "text": if is_pi { "say<<Yes.>>" } else { "alone" } }]);
+            let before = ended();
             run.request(id, "session/prompt", json!({ "sessionId": session, "prompt": prompt })).await;
             // A message during the turn would go into it.
-            until("the end of the turn", || prompts().len() == count && ended() == count).await;
+            until("the end of the turn", || prompts().len() == count && ended() > before).await;
             prompts().pop().unwrap()
         };
 
