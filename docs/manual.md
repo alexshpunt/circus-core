@@ -29,7 +29,8 @@ What do you need?
 
 ## Start helpers
 
-For claude, codex, opencode and pi use `circus agents start`. Each helper is a chat that your user sees too.
+For claude, codex, opencode and pi use `circus agents start`, also for the agents that your user added in
+`~/.circus/agents.json` or with an extension. Each helper is a chat that your user sees too.
 Your user can describe kinds of helpers: read `circus agents profiles` first. If a description fits the task, start with
 that profile, also when you would choose another model. If none fits, name the options yourself.
 

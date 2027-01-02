@@ -48,7 +48,8 @@ impl Home {
         let places = Places::new(names, &folder, &folder.join("host"), settings.clone());
         let schema = Arc::new(Schema::pinned());
         let host = Host::new(product.into(), Extensions::default(), journal.clone(), schema, empty_history(), settings);
-        let host = host.with_registered(Arc::new(places), |agent| AgentSpec::of_registered(agent, keepers.clone()));
+        let host =
+            host.with_registered(Arc::new(places), move |agent| AgentSpec::of_registered(agent, keepers.clone()));
         Self { address: serve(host).await, folder, journal }
     }
 
@@ -154,7 +155,7 @@ async fn an_agent_of_the_user_can_be_a_helper() {
     let mut keyed = old_agent(&["needs-key"]);
     keyed["env"] = json!({ "OLD_AGENT_KEY": "secret" });
     home.describe(&json!({ "old": keyed }));
-    let wanted = json!({ "folder": home.folder, "agent": "old", "options": [["mode", "code"]], "model": "big" });
+    let wanted = json!({ "folder": home.folder, "agent": "old", "options": { "mode": "code" }, "model": "big" });
     let answer = ask(home.address, "POST", "/helpers", &wanted.to_string()).await;
     let helper: Value = serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer}"));
     assert_eq!((&helper["agent"], &helper["session"]), (&json!("old"), &json!("old_1")));

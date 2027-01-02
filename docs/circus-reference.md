@@ -8,7 +8,7 @@ Details that the manual (`circus --skill`) leaves out. They describe this fork,
 An agent can start other agents and follow them. Each helper is a chat of its own on the agent host.
 
 - `circus agents start "<task>"` starts one in this folder. It is the same agent as yours unless you name another one with
-  `--agent claude`, `codex`, `opencode` or `pi`. `--model` and `--effort` take a part of a name that only one value
+  `--agent claude`, `codex`, `opencode`, `pi` or the ID of an agent that the user added. `--model` and `--effort` take a part of a name that only one value
   has. `--set <option>=<value>` sets any other option of that agent. A wrong value is refused with the list of the
   right ones, and no helper stays behind.
 - `--title "<title>"` names the chat of the helper before it gets its task. Without it, the chat is called like the start

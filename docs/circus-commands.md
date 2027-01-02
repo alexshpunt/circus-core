@@ -184,7 +184,7 @@ Usage: circus agents start [OPTIONS] <message>
 Options:
   --title <TITLE>       A few words that name its chat for your user. Without it, the chat shows the start of the task
   --profile <NAME>      One of `circus agents profiles`: it sets the agent, the model and the effort. Your own options win
-  --agent <AGENT>       claude, codex, opencode or pi (default: the same as yours)
+  --agent <AGENT>       claude, codex, opencode, pi or an agent that the user added (default: the same as yours)
   --fork                Let the helper start with your whole conversation
   --cwd <CWD>           Its folder (default: this one)
   --model <MODEL>       The model, or a part of its name that only one model has
@@ -459,7 +459,7 @@ Options:
   --own             Only your own chat
   --project <NAME>  Only a project with this in its name
   --chat <CHAT>     Only chats with this in their name, or one chat as AGENT/CHAT
-  --agent <AGENT>   Only chats of claude, codex, opencode or pi
+  --agent <AGENT>   Only chats of this agent, such as claude, codex, opencode or pi
   --since <TIME>    From this time: 30m, 12h, 3d, 2w, 2026-12-24 or 2026-12-24T18:30
   --until <TIME>    Before this time, in the same forms
   --messages        Only messages, without commands and other steps
