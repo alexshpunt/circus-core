@@ -23,8 +23,9 @@ use crate::{
     process::{LineProcess, Output, agent_environment, limit},
 };
 
-/// For the start of Node.js, and then for each extension that loads.
-const LOAD_LIMIT: Duration = Duration::from_secs(10);
+/// For the start of Node.js, and then for each extension that loads. One that is later stays off until its files change,
+/// so this is longer than a busy computer can stand still. An extension that hangs costs this time only once.
+const LOAD_LIMIT: Duration = Duration::from_secs(30);
 /// Code that does not let others work for so long is an endless loop.
 const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
