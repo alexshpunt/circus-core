@@ -106,7 +106,8 @@ impl Converter {
                 self.call(&method, &params, request, Purpose::Open { session, opening, again: None }, seq);
                 return;
             }
-            (Purpose::Open { session, .. } | Purpose::LogInAgain { session, .. }, Err(error)) => {
+            (Purpose::Open { session, .. }, Err(error))
+            | (Purpose::LogInAgain { session, refused: error, .. }, Err(_)) => {
                 // A session that was open before stays open.
                 if let Some(id) = session
                     && self.sessions.get(&id).is_some_and(|session| session.opens)
