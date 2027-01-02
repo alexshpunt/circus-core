@@ -691,3 +691,15 @@ async fn agent_that_tells_only_the_total_has_no_parts() {
     assert_eq!(run.agent.context(opened["sessionId"].as_str().unwrap()).await.unwrap(), None);
     run.agent.stop().await;
 }
+
+#[tokio::test]
+async fn an_old_window_does_not_bring_back_the_trust_that_the_user_took_away() {
+    let machine = Machine::start("extensions-old-window").await;
+    let folder = PathBuf::from("/shop/.circus/extensions/notes");
+    machine.settings.trust_extension(folder.clone(), Some(true)).unwrap();
+    let old = serde_json::to_string(&machine.settings.get()).unwrap();
+    machine.settings.trust_extension(folder, None).unwrap();
+    let answer = exchange(machine.address, "PUT", "/settings", "", &old).await;
+    assert!(answer.starts_with("HTTP/1.1 204"), "{answer}");
+    assert!(machine.settings.get().extensions_trusted.is_empty());
+}

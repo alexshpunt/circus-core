@@ -8,6 +8,7 @@ pub mod commands;
 mod deleting;
 mod done;
 mod entries;
+pub mod extensions;
 mod files;
 mod helpers;
 pub mod history;
@@ -485,8 +486,17 @@ async fn change_settings(
     // The same with the instructions, which an agent can have changed, also in this moment.
     let now = host.settings.get();
     let instructions = if is_outdated { now.instructions } else { settings.instructions };
-    let Settings { memory_model, memory_rules, memory_projects, .. } = now;
-    host.settings.set(Settings { memory_model, memory_rules, memory_projects, instructions, ..settings })?;
+    let Settings { memory_model, memory_rules, memory_projects, extensions_trusted, extensions_in_projects, .. } = now;
+    host.settings.set(Settings {
+        memory_model,
+        memory_rules,
+        memory_projects,
+        // An old window must not bring back a trust that the user took away.
+        extensions_trusted,
+        extensions_in_projects,
+        instructions,
+        ..settings
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 

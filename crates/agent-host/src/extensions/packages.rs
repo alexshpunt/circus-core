@@ -46,7 +46,8 @@ impl TryFrom<String> for Sha256 {
     }
 }
 
-/// The packages on this machine: `<extension>/<package>/<SHA-256>`.
+/// The packages on this machine: `<extension>/<package>/<SHA-256>`. An extension of a project has its ID there, see
+/// [`super::projects::Found::id`].
 #[derive(Clone, Debug)]
 pub struct Packages {
     folder: PathBuf,
@@ -66,35 +67,35 @@ impl Packages {
         Self { folder, problems: Arc::default() }
     }
 
-    pub fn tell(&self, extension: &Name, package: &Name) -> Installed {
+    pub fn tell(&self, extension: &str, package: &Name) -> Installed {
         let place = self.place(extension, package);
         let problems = self.problems.lock().expect("no code panics while it has the problems");
         Installed { folder: self.folder_of(extension, package), problem: problems.get(&place).cloned() }
     }
 
     /// The folder of the version in use, if it is there.
-    pub fn folder_of(&self, extension: &Name, package: &Name) -> Option<PathBuf> {
+    pub fn folder_of(&self, extension: &str, package: &Name) -> Option<PathBuf> {
         let current = self.place(extension, package).join(CURRENT);
         current.is_dir().then_some(current)
     }
 
     /// The instructions with the folder of each package in place of its name, such as `{studio}`. An agent cannot use
     /// them before the packages are there, so they are empty until then.
-    pub fn complete(&self, extension: &Extension) -> String {
+    pub fn complete(&self, id: &str, extension: &Extension) -> String {
         let mut text = extension.instructions.join("\n");
         for package in extension.packages.keys() {
-            let Some(folder) = self.folder_of(&extension.name, package) else { return String::new() };
+            let Some(folder) = self.folder_of(id, package) else { return String::new() };
             text = text.replace(&format!("{{{package}}}"), &folder.to_string_lossy());
         }
         text
     }
 
-    fn place(&self, extension: &Name, package: &Name) -> PathBuf {
-        self.folder.join(extension.to_string()).join(package.to_string())
+    fn place(&self, extension: &str, package: &Name) -> PathBuf {
+        self.folder.join(extension).join(package.to_string())
     }
 
     /// Whether something is new on the machine.
-    async fn install(&self, extension: &Name, name: &Name, package: &Package) -> bool {
+    async fn install(&self, extension: &str, name: &Name, package: &Package) -> bool {
         let place = self.place(extension, name);
         let result = install(&place, package).await;
         let mut problems = self.problems.lock().expect("no code panics while it has the problems");
@@ -112,7 +113,7 @@ impl Packages {
     }
 }
 
-/// Keeps the packages of all extensions that are on. It works until the host ends.
+/// Keeps the packages of all extensions that are on, and of those in projects that the user trusts. It works until the host ends.
 pub async fn keep(switches: Switches) {
     let (mut settings, mut known) = switches.follow();
     loop {
@@ -135,13 +136,13 @@ async fn install_all(switches: &Switches) -> bool {
     let extensions = &switches.extensions;
     let Some(packages) = extensions.packages() else { return true };
     let mut is_complete = true;
-    for extension in switches.on() {
+    for (id, extension) in switches.wanting_packages() {
         for (name, package) in &extension.packages {
-            if packages.install(&extension.name, name, package).await {
+            if packages.install(&id, name, package).await {
                 // The agents get their instructions now.
                 extensions.known.send_modify(|_| ());
             }
-            is_complete &= packages.tell(&extension.name, name).problem.is_none();
+            is_complete &= packages.tell(&id, name).problem.is_none();
         }
     }
     is_complete

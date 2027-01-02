@@ -37,7 +37,7 @@ use crate::{
     registered::Places,
     routines::{ROUTINES, Routines},
     schema::Schema,
-    server::{self, Host, listeners, recall::Recaller, runs::Runner},
+    server::{self, Host, extensions::Scopes, listeners, recall::Recaller, runs::Runner},
     summaries::SettingsFile,
     tasks::{Linear, TASKS, Tasks},
     waiting::waiting,
@@ -124,7 +124,6 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let reach = Reach { core: core.to_owned(), host: socket.to_owned() };
     let commands = Arc::new(Commands::open(folder, settings.clone(), reach)?);
     let store = Arc::new(Store::open(&folder.join("history.sqlite"))?);
-    let listeners = Arc::new(listeners::Extensions::new(commands.clone(), store.clone()));
     let memory = Memory::new(work.clone());
     let changes = settings.follow();
     let recaller = Arc::new(Recaller::new(commands.clone(), memory.clone(), hooks.clone()));
@@ -146,6 +145,14 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         )
         .with_extensions(Switches::new(extensions.clone(), settings.clone())),
     );
+    let scopes = Scopes {
+        extensions: extensions.clone(),
+        settings: settings.clone(),
+        instructions: instructions.clone(),
+        list: list.clone(),
+        keepers: keepers.clone(),
+    };
+    let listeners = Arc::new(listeners::Extensions::new(commands.clone(), store.clone(), scopes.clone()));
     let linear = Linear::new(programs.linear());
     let tasks =
         Arc::new(Tasks::new(work.clone(), list.clone(), store.clone(), Some(keepers.clone()), clowns.clone(), linear));
@@ -203,7 +210,8 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         .merge(server::clowns::router(clowns.clone(), keepers.clone(), runner.clone()))
         .merge(server::clowns::makers(tasks.clone(), list.clone(), keepers.clone(), runner.clone()))
         .merge(server::routines::router(clowns.clone(), routines, runner.clone(), keepers))
-        .merge(server::commands::router(commands))
+        .merge(server::commands::router(commands, scopes.clone()))
+        .merge(server::extensions::router(scopes))
         .merge(server::list::router(list.clone(), journal.clone(), store.clone()))
         .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
         .merge(server::instructions::router(
