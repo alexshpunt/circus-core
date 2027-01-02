@@ -371,6 +371,7 @@ fn add_usage(change: &Connection, period: &str, usage: &Usage) -> Result<()> {
             cost = coalesce(cost + excluded.cost, cost, excluded.cost),
             on_subscription = coalesce(excluded.on_subscription, on_subscription)";
     let Usage { agent, model, is_helper, input, cached, output, cost, on_subscription } = usage;
+    let [input, cached, output] = [input, cached, output].map(|count| count.map(u64::cast_signed));
     change.execute(add, params![period, agent, model, is_helper, input, cached, output, cost, on_subscription])?;
     Ok(())
 }
@@ -471,13 +472,14 @@ fn usage_of(database: &Connection, period: &str) -> Result<Vec<Usage>> {
             WHERE period = ? ORDER BY is_helper, agent, model",
     )?;
     let found = find.query_map([period], |row| {
+        let count = |at| Ok::<_, rusqlite::Error>(row.get::<_, Option<i64>>(at)?.map(i64::unsigned_abs));
         Ok(Usage {
             agent: row.get(0)?,
             model: row.get(1)?,
             is_helper: row.get(2)?,
-            input: row.get(3)?,
-            cached: row.get(4)?,
-            output: row.get(5)?,
+            input: count(3)?,
+            cached: count(4)?,
+            output: count(5)?,
             cost: row.get(6)?,
             on_subscription: row.get(7)?,
         })
