@@ -188,9 +188,31 @@ pub fn end_group(process: u32) {
 }
 
 /// Names the present start of the machine. Empty where the system does not tell it.
+#[cfg(not(target_os = "macos"))]
 pub fn machine_start() -> String {
     let id = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
     id.trim().to_owned()
+}
+
+/// Names the present start of the machine. Empty where the system does not tell it.
+#[cfg(target_os = "macos")]
+pub fn machine_start() -> String {
+    let mut id = [0_u8; 128];
+    let mut length = id.len();
+    // SAFETY: the system writes at most `length` bytes into `id` and puts their number into `length`.
+    let result = unsafe {
+        libc::sysctlbyname(
+            c"kern.bootsessionuuid".as_ptr(),
+            id.as_mut_ptr().cast(),
+            &raw mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if result != 0 {
+        return String::new();
+    }
+    String::from_utf8_lossy(&id[..length]).trim_end_matches('\0').to_owned()
 }
 
 /// Tells when the system or Circus Core ends this program.

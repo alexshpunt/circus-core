@@ -1,6 +1,6 @@
 //! Which programs `circus` has for the agents, and which ones the agents hear about.
 // Circus has programs only for these systems.
-#![cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+#![cfg(any(all(any(target_os = "linux", windows), target_arch = "x86_64"), target_os = "macos"))]
 
 mod common;
 

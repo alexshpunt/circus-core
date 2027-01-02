@@ -7,7 +7,7 @@ import pathlib
 import re
 import sys
 
-TARGETS = ('windows-x86_64', 'linux-x86_64')
+TARGETS = ('windows-x86_64', 'linux-x86_64', 'macos-aarch64', 'macos-x86_64')
 # The manifest keeps the first name of the repository and of the archives: older cores accept no other. GitHub redirects.
 RELEASES = 'https://github.com/alexshpunt/herdr-core/releases'
 

@@ -57,9 +57,9 @@ On Windows, set `HC_NO_REGISTRY_ENV=1` in the Core's environment to make new pro
 
 ## Releases
 
-The fork builds Windows and Linux x86_64 on GitHub. Linux builds target glibc 2.35 or later. The workflow waits for successful core CI on the exact release commit before creating a GitHub Release. Windows binaries are unsigned, so Smart App Control of Windows 11 blocks them where it is on. Each archive has a SHA-256 checksum asset. GitHub and HTTPS are trusted for both the archive and checksum; the checksum is not an independent signature. The personal fork does not publish macOS builds.
+The fork builds Windows and Linux for x86_64 and macOS for Apple silicon and Intel on GitHub. CI tests macOS only on Apple silicon. Linux builds target glibc 2.35 or later. The workflow waits for successful core CI on the exact release commit before creating a GitHub Release. Windows binaries are unsigned, so Smart App Control of Windows 11 blocks them where it is on. Each archive has a SHA-256 checksum asset. GitHub and HTTPS are trusted for both the archive and checksum; the checksum is not an independent signature. The program for macOS has only an ad hoc signature, without an account of Apple. The installer and `circus update` download it with `curl`, which sets no quarantine, so Gatekeeper does not check it. A program from a browser gets this check and does not start. After an update, macOS can ask again for a permission, such as for the microphone, because such a signature changes with each build. The bundle of Herdr Core is not published.
 
-Install on Linux, including WSL:
+Install on macOS or Linux, including WSL:
 
 ```sh
 curl -fsSL https://github.com/alexshpunt/circus-core/releases/latest/download/fork-install.sh | sh

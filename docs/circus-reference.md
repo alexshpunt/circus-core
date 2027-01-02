@@ -399,9 +399,9 @@ cannot observe them.
   is already current. JSON reports `restarted: true`; terminals keep running.
   Managed installs must be updated with their package manager instead, and
   one in a folder you can't write (Unix) the way it was installed.
-  The personal fork downloads Windows x86_64 builds from its own GitHub Releases.
-  It does not publish Linux or macOS builds. Its versions include the fork build
-  number.
+  Circus Core downloads its builds for Windows, Linux and macOS from its own
+  GitHub Releases. On macOS this is the bare program `~/.local/bin/circus-core`,
+  signed ad hoc, and not the bundle below. Its versions include the build number.
 - On macOS, privacy requests from terminal programs belong to Herdr Core,
   not Herdr.app. Existing Herdr.app grants do not transfer to the core.
 - macOS installs keep the newest bundle at the fixed physical path

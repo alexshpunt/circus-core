@@ -1,0 +1,65 @@
+name: macos try
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: macos-try-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-aarch64, target: aarch64-apple-darwin }
+          - { name: macos-x86_64, target: x86_64-apple-darwin }
+    runs-on: macos-15
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { submodules: true, persist-credentials: false, fetch-depth: 0 }
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with: { toolchain: 1.95.0, targets: "${{ matrix.target }}" }
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with: { version: 0.16.0 }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { key: "fork-${{ matrix.target }}-release", cache-workspace-crates: true, cache-bin: false }
+      - run: |
+          python3 scripts/fork_release.py version . "$(git rev-list --count HEAD)" 2
+          mkdir -p dist
+          cargo build --release --locked --target ${{ matrix.target }} -p herdr-core
+      - run: |
+          set -euo pipefail
+          bin='target/${{ matrix.target }}/release/herdr-core'
+          bash scripts/mac-sign "$bin"
+          "$bin" --version
+          otool -l "$bin" | grep -A4 LC_BUILD_VERSION
+          otool -L "$bin"
+          mkdir -p stage
+          cp "$bin" LICENSE crates/herdr-core/THIRD-PARTY-NOTICES stage/
+          python3 scripts/fork_pack.py stage '${{ matrix.name }}' dist
+          ls -la dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "try-${{ matrix.name }}", path: dist, retention-days: 3 }
+      - name: Install from a release and use it
+        if: matrix.name == 'macos-aarch64'
+        run: |
+          set -euxo pipefail
+          sum=$(shasum -a 256 dist/herdr-core-macos-aarch64.tar.gz | cut -d' ' -f1)
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/herdr-core/Cargo.toml)
+          printf '{"version":"%s","generation":1,"targets":{"macos-aarch64":{"url":"file://%s","sha256":"%s"}}}' "$version" "$PWD/dist/herdr-core-macos-aarch64.tar.gz" "$sum" > dist/manifest.json
+          export HC_FORK_RELEASE_BASE="file://$PWD/dist" PATH="$HOME/.local/bin:$PATH"
+          sh distribution/fork-install.sh
+          circus --version
+          circus run -- sh -c 'echo hello from a terminal; sleep 300'
+          sleep 2; circus ls
+          sh distribution/fork-install.sh
+          circus ls
+      - name: Programs for the agents
+        if: always() && matrix.name == 'macos-aarch64'
+        run: |
+          for name in github linear websearch claude-agent-acp codex-acp browser; do
+            if node crates/agent-host/src/programs/install.mjs "$HOME/try-programs" $name < <(sleep 900); then echo "OK $name"; else echo "FAILED $name"; fi
+          done
+          ls "$HOME/try-programs/bin"
+          "$HOME/try-programs/bin/github" --help | head -5

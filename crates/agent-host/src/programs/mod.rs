@@ -245,6 +245,6 @@ impl Programs {
 }
 
 fn can_install() -> bool {
-    let is_built_for = cfg!(all(any(target_os = "linux", windows), target_arch = "x86_64"));
+    let is_built_for = cfg!(any(all(any(target_os = "linux", windows), target_arch = "x86_64"), target_os = "macos"));
     is_built_for && env::var_os(OFF).is_none_or(|value| value.is_empty())
 }

@@ -17,6 +17,11 @@ export type Progress = { state: "missing" | "loading" | "ready" | "failed"; rece
 
 const LLAMA = "https://github.com/ggml-org/llama.cpp/releases/download/b13849/llama-b13849-bin-";
 const ENGINES: Record<string, File> = {
+  "darwin-arm64": {
+    url: `${LLAMA}macos-arm64.tar.gz`,
+    sha256: "81251262d9be4205a412143862b05153ebc55dad0ac7e9593fe5a5957c3aab04",
+    bytes: 17_993_578,
+  },
   "linux-x64": {
     url: `${LLAMA}ubuntu-x64.tar.gz`,
     sha256: "cc294fe6527703937fcf8698149759e12c1ccf59b33eef0dc4420ea9d7d33c6e",

@@ -14,7 +14,7 @@ import zipfile
 
 OWN = 'circus-core'
 FORMER = 'herdr-core'  # fork-rename: keep
-ENDINGS = {'windows-x86_64': 'zip', 'linux-x86_64': 'tar.gz'}
+ENDINGS = {'windows-x86_64': 'zip', 'linux-x86_64': 'tar.gz', 'macos-aarch64': 'tar.gz', 'macos-x86_64': 'tar.gz'}
 
 
 def named(relative, name):

@@ -18,6 +18,8 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const MINUTE = 60_000;
 const IS_WINDOWS = process.platform === "win32";
+const IS_MAC = process.platform === "darwin";
+const HERE = `${process.platform}-${process.arch}`;
 
 /**
  * For a new version, change the address, the checksum and the name of the folder. A change of the command that an install
@@ -37,15 +39,24 @@ export const PROGRAMS = {
   websearch: { folder: "websearch-axi-0.2.2.1", install: installWebsearch },
 };
 const FILES = {
-  browser: IS_WINDOWS
-    ? {
-        url: "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-win32-x64.exe",
-        sha256: "a90d64f8b010b0fcba570b4835ccbf8e5b6ca3b0ac9bc325ecb03fa96b19fa29",
-      }
-    : {
-        url: "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-x64",
-        sha256: "02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603",
-      },
+  browser: {
+    "darwin-arm64": {
+      url: "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-darwin-arm64",
+      sha256: "2d066f18d715ef7e89eb5bd4026cd2a266e9532c9e1dcd07fe018bdf87183fc7",
+    },
+    "darwin-x64": {
+      url: "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-darwin-x64",
+      sha256: "8bedfd15ffc822f171ea835272d2afb0524489ecbf1204ea4d52d8c8dcf17e7b",
+    },
+    "linux-x64": {
+      url: "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-linux-x64",
+      sha256: "02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603",
+    },
+    "win32-x64": {
+      url: "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.1/agent-browser-win32-x64.exe",
+      sha256: "a90d64f8b010b0fcba570b4835ccbf8e5b6ca3b0ac9bc325ecb03fa96b19fa29",
+    },
+  }[HERE],
   browserPackage: {
     url: "https://registry.npmjs.org/agent-browser/-/agent-browser-0.45.1.tgz",
     sha256: "a53242fcac9709ea795726da14d622a2dcdd11a7aa7c82749ce16511ce430526",
@@ -67,15 +78,24 @@ const FILES = {
     url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.2/circus-github.tgz",
     sha256: "c2e20c0c8b98a84840b688176fe5f6fc94e04a2566745b7283e4ef96372df51a",
   },
-  gh: IS_WINDOWS
-    ? {
-        url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip",
-        sha256: "fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7",
-      }
-    : {
-        url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
-        sha256: "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
-      },
+  gh: {
+    "darwin-arm64": {
+      url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_arm64.zip",
+      sha256: "1d64e18a3b08c9c22109179b4c7e71efee59851afdcf36a67f0dbedbb77dc509",
+    },
+    "darwin-x64": {
+      url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_amd64.zip",
+      sha256: "6cbee34b495083414c5d24539741b1cd0628ac96f8ee1007ca205f1a4a3f50c4",
+    },
+    "linux-x64": {
+      url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_amd64.tar.gz",
+      sha256: "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e",
+    },
+    "win32-x64": {
+      url: "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_amd64.zip",
+      sha256: "fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7",
+    },
+  }[HERE],
   linear: {
     url: "https://github.com/alexshpunt/linear-axi/releases/download/v0.4.8/circus-linear.tgz",
     sha256: "f2d6cbd6bf80b2248eeac0a8038e43a0ef45e1d55508297964cab39f60b7a246",
@@ -88,6 +108,9 @@ const FILES = {
 
 /** agent-browser puts Chrome there. */
 const CHROME_FOLDER = path.join(homedir(), ".agent-browser/browsers");
+const APP_OF_MAC = "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
+/** agent-browser looks in all of these. */
+const CHROME_OF_MAC = [APP_OF_MAC, `chrome-mac-arm64/${APP_OF_MAC}`, `chrome-mac-x64/${APP_OF_MAC}`];
 /** What Chrome needs and a small Linux does not have. `apt-get` adds what these packages need. */
 const CHROME_PACKAGES = [
   "libasound2", "libatk-bridge2.0-0", "libatk1.0-0", "libatspi2.0-0", "libcairo2", "libcups2", "libdbus-1-3",
@@ -131,6 +154,11 @@ export async function removeOthers(root, current) {
 
 /** The command lines of all processes. Windows has no such list, and it does not remove a program that runs. */
 async function runningCommands() {
+  if (IS_MAC) {
+    // The full path, because the `PATH` of the user can have another ps.
+    const { stdout } = await run("/bin/ps", ["-axww", "-o", "command="], { maxBuffer: 64 * 1024 * 1024 });
+    return stdout.split("\n");
+  }
   const processes = (await readdir("/proc").catch(() => [])).filter((name) => /^\d+$/.test(name));
   // A process can end meanwhile.
   return Promise.all(processes.map((id) => readFile(`/proc/${id}/cmdline`, "utf8").catch(() => "")));
@@ -198,7 +226,7 @@ async function installGitHub(folder, command) {
   const archive = await download(FILES.gh, folder);
   await unpack(archive, folder);
   // The archive for Windows has no folder of its own.
-  const gh = IS_WINDOWS ? path.join(folder, "bin") : path.join(folder, path.basename(archive, ".tar.gz"), "bin");
+  const gh = IS_WINDOWS ? path.join(folder, "bin") : path.join(folder, path.basename(archive).replace(/\.(tar\.gz|zip)$/, ""), "bin");
   // A `gh` of the user comes first.
   await writeCommand(command, { lastInPath: gh, script: path.join(folder, "package/dist/bin.js") });
   await runCommand(command, ["--help"], { timeout: MINUTE });
@@ -238,7 +266,7 @@ async function installBrowser(folder, command) {
     },
     // By default all agents share one browser, and it never ends.
     defaults: { AGENT_BROWSER_SESSION: ["$HC_TERMINAL_ID", "default"], AGENT_BROWSER_IDLE_TIMEOUT_MS: ["1800000"] },
-    lines: IS_WINDOWS ? [] : await linesForChrome(chrome, path.join(folder, "libraries")),
+    lines: IS_WINDOWS || IS_MAC ? [] : await linesForChrome(chrome, path.join(folder, "libraries")),
     script: path.join(folder, "package/bin/agent-browser"),
   });
   await tryBrowser(folder, command);
@@ -311,8 +339,9 @@ async function browsers() {
 }
 
 async function findChrome() {
-  const file = IS_WINDOWS ? "chrome.exe" : "chrome";
-  return (await browsers()).map((version) => path.join(CHROME_FOLDER, version, file)).find((file) => existsSync(file));
+  const files = IS_WINDOWS ? ["chrome.exe"] : IS_MAC ? CHROME_OF_MAC : ["chrome"];
+  const places = (await browsers()).flatMap((version) => files.map((file) => path.join(CHROME_FOLDER, version, file)));
+  return places.find((file) => existsSync(file));
 }
 
 async function missingLibraries(program, folders = "") {
@@ -391,8 +420,8 @@ async function sha256Of(file) {
 }
 
 async function unpack(archive, folder, options = []) {
-  // The one of Windows knows zip too. Git can bring another one that takes the drive in a path for a computer.
-  const [tar, kind] = IS_WINDOWS ? [systemProgram("tar.exe"), []] : ["tar", ["--gzip"]];
+  // The ones of Windows and macOS know zip too. Git or Homebrew can bring another one that does not.
+  const [tar, kind] = IS_WINDOWS ? [systemProgram("tar.exe"), []] : IS_MAC ? ["/usr/bin/tar", []] : ["tar", ["--gzip"]];
   await run(tar, ["--extract", ...kind, "--file", archive, "--directory", folder, ...options]);
 }
 
