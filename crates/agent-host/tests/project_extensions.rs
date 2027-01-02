@@ -3,7 +3,12 @@
 
 mod common;
 
-use std::{fs, net::SocketAddr, path::{Path, PathBuf}, sync::Arc};
+use std::{
+    fs,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use agent_host::{
     clowns::{CLOWNS, Clowns},
@@ -60,7 +65,8 @@ impl Circus {
             [("shop", None, "shop"), ("web", Some("shop"), "web"), ("garden", None, "garden")]
         {
             fs::create_dir_all(file(place)).unwrap();
-            let fields = json!({ "name": project, "folder": file(place) });
+            // As the windows leave it after the first chat on this computer.
+            let fields = json!({ "name": project, "folder": file(place), "lastLaunch": { "machine": "laptop-wsl" } });
             change(
                 &list,
                 &json!({ "op": "add", "id": project, "kind": "project", "parent": parent, "fields": fields }),
