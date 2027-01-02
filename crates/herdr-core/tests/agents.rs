@@ -379,13 +379,18 @@ async fn an_agent_on_another_machine_works_with_the_tasks_memory_and_history_of_
     let found = || far(&["history", "search", "Go"]);
     wait_until("the history of both", || found()["chats"] == 2);
 
+    // The list tells the host there that the chat has its home on another computer.
+    away.bring().await;
     let of_chat = json!({ "agent": "pi", "session": session });
     let mut there = open_window(&away.rohan).await;
     // This stands for the hook of the agent. The core knows by the first request that it has one.
     assert_eq!(read(&mut there, "POST", "/memory/later", of_chat.clone()).await["text"], Value::Null);
     // The agent waits for an answer to its question then, so its turn does not end.
     away.rohan.json(&["send", &chat, "Why is the cart slow? Then compact"]);
-    wait_until("the task after the compaction", || text(&away.rohan, &chat).contains("Fix the cart"));
+    let has_task =
+        |message: &Value| message["method"] == "session/prompt" && message.to_string().contains("Fix the cart");
+    let mut journal = open_window(&away.rohan).await.journal().await;
+    timeout(Duration::from_secs(20), journal.until(has_task)).await.expect("the task comes after the compaction");
     let told = timeout(Duration::from_secs(20), async {
         loop {
             match read(&mut there, "POST", "/memory/later", of_chat.clone()).await["text"].take() {
