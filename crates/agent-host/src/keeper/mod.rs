@@ -5,6 +5,7 @@
 //! message of the keeper as JSON.
 
 mod attach;
+mod browser;
 mod client;
 mod core;
 mod door;

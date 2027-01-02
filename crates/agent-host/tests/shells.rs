@@ -166,6 +166,19 @@ async fn the_next_host_knows_the_terminals_and_no_agent_does() {
 }
 
 #[tokio::test]
+async fn a_program_in_a_terminal_on_wsl_can_open_the_browser() {
+    let (hosts, folder) = (Hosts::new("shells-web", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-web"));
+    let started = Window::open(&hosts, &folder).await.start("web").await;
+    let terminal = fs::read(hosts.terminals().join(started["id"].as_str().unwrap())).unwrap();
+    let terminal: Value = serde_json::from_slice(&terminal).unwrap();
+
+    let release = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    let needs_help = release.to_lowercase().contains("microsoft") && std::env::var_os("BROWSER").is_none();
+    let script = terminal["env"]["BROWSER"].as_str();
+    assert_eq!(script.is_some_and(|script| fs::exists(script).unwrap()), needs_help, "{terminal}");
+}
+
+#[tokio::test]
 async fn a_start_that_fails_tells_the_reason() {
     let (hosts, folder) = (Hosts::new("shells-fail", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-fail"));
     let window = Window::open(&hosts, &folder).await;

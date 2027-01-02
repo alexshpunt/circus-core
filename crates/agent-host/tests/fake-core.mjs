@@ -95,19 +95,15 @@ function waitUntil(isTrue) {
   }
 }
 
-function shell() {
-  const cwd = after("--cwd");
-  if (!existsSync(cwd)) {
-    console.error(JSON.stringify({ error: { kind: "usage", message: `no folder ${cwd}` } }));
-    process.exit(2);
-  }
+/** A terminal of the user, from the command `run` or from `terminal.run`. */
+function shell({ cwd, labels, keep = false, env = {} }, refuse) {
+  if (!existsSync(cwd)) return refuse({ kind: "usage", message: `no folder ${cwd}` });
   const folder = readFileSync(`${cwd}/core`, "utf8");
-  const terminal = join(folder, after("--label").match(/"id":"([^"]+)"/)[1]);
-  const [name, value] = after("--label").split(/=(.*)/s);
-  const record = { address: terminal, labels: { [name]: value }, state: "live", cwd, output: "$", keep: words.includes("--keep"), program };
+  const terminal = join(folder, labels["circus.shell"].match(/"id":"([^"]+)"/)[1]);
+  const record = { address: terminal, labels, state: "live", cwd, output: "$", keep, env, program };
   writeFileSync(terminal, JSON.stringify(record));
   tell(terminal, "created", record);
-  console.log(JSON.stringify(record));
+  return record;
 }
 
 function tell(terminal, type, data) {
@@ -115,10 +111,24 @@ function tell(terminal, type, data) {
   appendFileSync(eventsOf(dirname(terminal)), `${JSON.stringify(event)}\n`);
 }
 
+const RUN_OPTIONS = ["--bg", "--no-parent", "--no-notify", "--rm", "--label", "--cwd", "--keep"];
+
 const commands = {
   // The shell of the user has no program. Its folder is that of the events, because the test tells them there.
   run() {
-    if (end < 0 || after("--label").startsWith("circus.shell=")) return shell();
+    const refuse = (error) => {
+      console.error(JSON.stringify({ error }));
+      process.exit(2);
+    };
+    // As the core does: a mistake in a name must not pass here.
+    const own = end < 0 ? words : words.slice(0, end);
+    const unknown = own.find((word) => word.startsWith("--") && !RUN_OPTIONS.includes(word));
+    if (unknown) refuse({ kind: "spawn_failed", message: `cannot start "${unknown}"` });
+    if (after("--label").startsWith("circus.shell=")) {
+      const [name, value] = after("--label").split(/=(.*)/s);
+      console.log(JSON.stringify(shell({ cwd: after("--cwd"), labels: { [name]: value }, keep: words.includes("--keep") }, refuse)));
+      return;
+    }
     const folder = `${program[2]}-terminals`;
     mkdirSync(folder, { recursive: true });
     const terminal = join(folder, `t${readdirSync(folder).length}`);
@@ -175,6 +185,14 @@ const commands = {
   },
   connect() {
     const { id, method, params } = JSON.parse(readFileSync(0, "utf8"));
+    if (method === "terminal.run") {
+      const answer = {};
+      answer.result = shell(params, (error) => {
+        answer.error = error;
+      });
+      console.log(JSON.stringify({ id, ...answer }));
+      return;
+    }
     if (method === "terminal.kill") {
       commands.kill(params.terminal);
       console.log(JSON.stringify({ id, result: {} }));
