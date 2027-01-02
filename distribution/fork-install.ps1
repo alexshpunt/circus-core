@@ -87,11 +87,16 @@ if ($env:HC_FORK_RELEASE_BASE) {
     # Pin both downloads to one release, even if latest changes between requests.
     $base = "https://github.com/alexshpunt/circus-core/releases/download/$tag"
 }
-$name = 'herdr-core-windows-x86_64.zip'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('hc-fork-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
+    $name = 'circus-core-windows-x86_64.zip'
     curl.exe -fsSL "$base/$name.sha256" -o "$tmp\sha256"
+    # A release from before this name has only the former one.
+    if ($LASTEXITCODE) {
+        $name = 'herdr-core-windows-x86_64.zip'
+        curl.exe -fsSL "$base/$name.sha256" -o "$tmp\sha256"
+    }
     if ($LASTEXITCODE) { Fail 'cannot download checksum' }
     $want = (([IO.File]::ReadAllText("$tmp\sha256")) -split '\s+')[0].ToLowerInvariant()
     if ($want -notmatch '^[0-9a-f]{64}$') { Fail 'invalid checksum' }
@@ -100,7 +105,9 @@ try {
     if ((Hash "$tmp\circus.zip") -ne $want) { Fail 'checksum mismatch' }
     New-Item -ItemType Directory -Force "$tmp\circus" | Out-Null
     & $tar -xf "$tmp\circus.zip" -C "$tmp\circus"
+    # An update by a core from before the command circus takes only a program with the former file name.
     $new = "$tmp\circus\herdr-core.exe"
+    if (Test-Path "$tmp\circus\circus-core.exe") { Rename-Item "$tmp\circus\circus-core.exe" 'herdr-core.exe' }
     if ($LASTEXITCODE -or -not (Test-Path $new) -or -not (Test-Path "$tmp\circus\conpty\conpty.dll") -or -not (Test-Path "$tmp\circus\conpty\x64\OpenConsole.exe")) { Fail 'the archive is incomplete' }
     & $new --version | Out-Null
     if ($LASTEXITCODE) { Fail 'the downloaded core does not run' }

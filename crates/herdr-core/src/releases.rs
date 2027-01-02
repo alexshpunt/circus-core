@@ -2,6 +2,7 @@
 //! with checked archives. HERDR_RELEASES_URL retains the test mirror layout.
 //! curl, sha256sum/shasum (Windows: its own crypto) and tar do the work.
 
+use crate::place::{FORMER, OWN};
 use crate::rpc::RpcError;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -23,10 +24,9 @@ pub struct Target {
     pub sha256: String,
 }
 
+const RELEASES: &str = "https://github.com/alexshpunt/circus-core/releases";
 /// GitHub redirects this first name of the repository. Older cores accept only this one in a manifest.
-const FORK_RELEASES: &str = "https://github.com/alexshpunt/herdr-core/releases";
-/// The name of the repository now. A manifest can name it once no older core is in use.
-const RENAMED_RELEASES: &str = "https://github.com/alexshpunt/circus-core/releases";
+const FORMER_RELEASES: &str = "https://github.com/alexshpunt/herdr-core/releases";
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Version {
@@ -75,9 +75,9 @@ fn manifest_url(version: Option<&str>, mirror: Option<&str>) -> Result<String, R
         });
     }
     match version {
-        None => Ok(format!("{FORK_RELEASES}/latest/download/manifest.json")),
+        None => Ok(format!("{RELEASES}/latest/download/manifest.json")),
         Some(v) => fork_tag(v)
-            .map(|tag| format!("{FORK_RELEASES}/download/{tag}/manifest.json"))
+            .map(|tag| format!("{RELEASES}/download/{tag}/manifest.json"))
             .ok_or_else(|| unavailable(format!("{v} does not identify a fork build"))),
     }
 }
@@ -94,9 +94,13 @@ fn validate_manifest(m: &Manifest, version: Option<&str>, fork: bool) -> Result<
                 "linux-x86_64" | "linux-aarch64" | "macos-x86_64" | "macos-aarch64" => "tar.gz",
                 _ => return Err(unavailable("release list has an unknown target".into())),
             };
-            let expected = [FORK_RELEASES, RENAMED_RELEASES]
-                .map(|releases| format!("{releases}/download/{tag}/herdr-core-{target}.{ext}"));
-            if !expected.contains(&artifact.url) {
+            // A manifest names the former archive as long as older cores read it.
+            let is_own = [RELEASES, FORMER_RELEASES].iter().any(|releases| {
+                [OWN, FORMER]
+                    .iter()
+                    .any(|name| artifact.url == format!("{releases}/download/{tag}/{name}-{target}.{ext}"))
+            });
+            if !is_own {
                 return Err(unavailable("release list points outside its fork build".into()));
             }
         }
@@ -170,22 +174,27 @@ fn sha256(file: &Path) -> Option<String> {
 }
 
 /// Downloads `m`'s build for `target` (`linux-x86_64`) into `scratch`,
-/// checks it against the list, unpacks it: the path of its herdr-core.
+/// checks it against the list, unpacks it: the path of its program.
 /// Windows builds are a zip (the exe and its ConPTY); Windows' own tar
 /// unpacks it.
 pub fn download(m: &Manifest, target: &str, scratch: &Path, bundle: bool) -> Result<PathBuf, RpcError> {
     let tar = fetch(m, target, scratch)?;
-    let exe = if target.starts_with("windows") { "herdr-core.exe" } else { "herdr-core" };
+    let ending = if target.starts_with("windows") { ".exe" } else { "" };
     let ok =
         Command::new(tar_program()).arg("-xf").arg(&tar).arg("-C").arg(scratch).status().is_ok_and(|s| s.success());
     // Root executable remains in macOS archives for old updaters. New ones
     // carry the entire signed bundle through installation instead.
     let bundled = scratch.join("Herdr Core.app/Contents/MacOS/herdr-core");
-    let bin = if bundle && target.starts_with("macos-") && bundled.is_file() { bundled } else { scratch.join(exe) };
+    let bin = if bundle && target.starts_with("macos-") && bundled.is_file() {
+        bundled
+    } else {
+        let [own, former] = [OWN, FORMER].map(|name| scratch.join(format!("{name}{ending}")));
+        if own.is_file() { own } else { former }
+    };
     if !ok || !bin.is_file() {
         return Err(RpcError::new(
             "refused",
-            format!("circus {}'s download for {target} holds no herdr-core", m.version),
+            format!("circus {}'s download for {target} holds no Circus Core", m.version),
             "",
         ));
     }
@@ -205,7 +214,7 @@ pub fn fetch(m: &Manifest, target: &str, scratch: &Path) -> Result<PathBuf, RpcE
         )
     })?;
     let archive = if target.starts_with("windows") { "zip" } else { "tar.gz" };
-    let file = scratch.join(format!("herdr-core-{target}.{archive}"));
+    let file = scratch.join(format!("{OWN}-{target}.{archive}"));
     curl(&t.url, &file)?;
     if sha256(&file).as_deref() != Some(t.sha256.as_str()) {
         return Err(RpcError::new(
@@ -262,7 +271,7 @@ mod tests {
 
     #[test]
     fn github_urls_use_latest_or_the_immutable_exact_build() {
-        let base = "https://github.com/alexshpunt/herdr-core/releases";
+        let base = "https://github.com/alexshpunt/circus-core/releases";
         assert_eq!(manifest_url(None, None).unwrap(), format!("{base}/latest/download/manifest.json"));
         assert_eq!(
             manifest_url(Some("0.1.21-fork.18.2"), None).unwrap(),
@@ -274,5 +283,40 @@ mod tests {
             manifest_url(Some("0.1.21"), Some("http://localhost:5000/")).unwrap(),
             "http://localhost:5000/core/0.1.21/manifest.json"
         );
+    }
+
+    #[test]
+    fn a_manifest_can_name_either_archive_in_either_repository() {
+        for (repository, name) in
+            [(RELEASES, "circus-core"), (RELEASES, "herdr-core"), (FORMER_RELEASES, "circus-core")]
+        {
+            let url = format!("{repository}/download/fork-18-2/{name}-linux-x86_64.tar.gz");
+            let manifest: Manifest = serde_json::from_value(serde_json::json!({
+                "version": "0.1.21-fork.18.2", "generation": 1,
+                "targets": {"linux-x86_64": {"url": url, "sha256": "00"}}
+            }))
+            .unwrap();
+            assert!(validate_manifest(&manifest, None, true).is_ok(), "{name} in {repository}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_download_takes_the_program_under_either_name() {
+        for name in ["circus-core", "herdr-core"] {
+            let (source, scratch) = (Scratch::new().unwrap(), Scratch::new().unwrap());
+            std::fs::write(source.0.join(name), "program").unwrap();
+            let archive = source.0.join("release.tar.gz");
+            let packed = Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(&source.0).arg(name).status();
+            assert!(packed.unwrap().success());
+            let manifest: Manifest = serde_json::from_value(serde_json::json!({
+                "version": "0.1.21-fork.18.2", "generation": 1,
+                "targets": {"linux-x86_64":
+                    {"url": format!("file://{}", archive.display()), "sha256": sha256(&archive).unwrap()}}
+            }))
+            .unwrap();
+            let program = download(&manifest, "linux-x86_64", &scratch.0, false).unwrap();
+            assert_eq!(program, scratch.0.join(name));
+        }
     }
 }

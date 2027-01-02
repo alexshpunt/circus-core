@@ -25,7 +25,7 @@ case "$(uname -s)-$(uname -m)" in
 esac
 
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp" "$bin/circus-core.staged"' EXIT
+trap 'rm -rf "$tmp" "$bin/.circus-core.staged"' EXIT
 
 curl -fsSL "$base/manifest.json" -o "$tmp/manifest.json" || fail "cannot reach $base/manifest.json"
 # Read without jq: the manifest is flat enough for sed once spaces are gone.
@@ -42,8 +42,11 @@ tar -xzf "$tmp/circus.tar.gz" -C "$tmp"
 
 # Staged beside its final place: the folder for temporary files can forbid programs.
 mkdir -p "$bin"
-staged=$bin/circus-core.staged
-cp "$tmp/herdr-core" "$staged" && chmod 755 "$staged" || fail "cannot write to $bin"
+# A core from before the command circus takes only a program that answers as it did: this file name makes it so.
+staged=$bin/.circus-core.staged
+program=$tmp/circus-core
+[ -e "$program" ] || program=$tmp/herdr-core
+cp "$program" "$staged" && chmod 755 "$staged" || fail "cannot write to $bin"
 "$staged" --version >/dev/null 2>&1 || fail "the downloaded circus does not run here (it needs glibc 2.35 or later)"
 
 # Herdr Core and the former Circus Core have the same file. Only Circus Core answers the question or has a version of the fork.

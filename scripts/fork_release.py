@@ -8,6 +8,7 @@ import re
 import sys
 
 TARGETS = ('windows-x86_64', 'linux-x86_64')
+# The manifest keeps the first name of the repository and of the archives: older cores accept no other. GitHub redirects.
 RELEASES = 'https://github.com/alexshpunt/herdr-core/releases'
 
 
@@ -45,16 +46,18 @@ def main():
         targets = {}
         for target in TARGETS:
             ext = 'zip' if target.startswith('windows-') else 'tar.gz'
-            name = f'herdr-core-{target}.{ext}'
-            archive = root / 'dist' / name
             built = (root / 'dist' / f'build-{target}.txt').read_text(encoding='utf-8').strip()
-            if built != attempt:
-                raise ValueError(f'{name} has the build number {built}, not {attempt}: run all jobs again')
-            checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
-            advertised = archive.with_name(name + '.sha256').read_text(encoding='utf-8').split()[0]
-            if checksum != advertised:
-                raise ValueError(f'Checksum mismatch: {name}')
-            targets[target] = {'url': f'{RELEASES}/download/fork-{run}-{attempt}/{name}', 'sha256': checksum}
+            checksums = {}
+            for name in (f'circus-core-{target}.{ext}', f'herdr-core-{target}.{ext}'):
+                archive = root / 'dist' / name
+                if built != attempt:
+                    raise ValueError(f'{name} has the build number {built}, not {attempt}: run all jobs again')
+                checksums[name] = hashlib.sha256(archive.read_bytes()).hexdigest()
+                advertised = archive.with_name(name + '.sha256').read_text(encoding='utf-8').split()[0]
+                if checksums[name] != advertised:
+                    raise ValueError(f'Checksum mismatch: {name}')
+            former = f'herdr-core-{target}.{ext}'
+            targets[target] = {'url': f'{RELEASES}/download/fork-{run}-{attempt}/{former}', 'sha256': checksums[former]}
         manifest = {'version': version, 'generation': int(generation.group(1)), 'targets': targets}
         (root / 'dist/manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     else:
