@@ -253,6 +253,8 @@ fn new_work_begins_in_the_folder_of_the_nearest_project() {
     assert_eq!(folder("plans"), ListFolder::Here("/work/secret".to_owned()));
     set("plans", json!({ "folder": "", "lastLaunch": { "folder": "/work/plans" } }));
     assert_eq!(folder("plans"), ListFolder::Here("/work/plans".to_owned()));
+    set("plans", json!({ "lastLaunch": { "folder": "/work/plans", "machine": "laptop-wsl" } }));
+    assert_eq!(folder("plans"), ListFolder::Here("/work/plans".to_owned()), "the windows call this computer so");
     set("plans", json!({ "lastLaunch": { "folder": "/work/plans", "machine": "studio" } }));
     assert_eq!(folder("plans"), ListFolder::Elsewhere);
 }
