@@ -121,6 +121,20 @@ stored, and you read it again. Your user sees each change in your chat and can u
 A record goes to the project of your chat, and only the agents that work there read it. With `--global` it goes to the global
 memory: use it only for what is useful in every project. From a private project, use it only when your user asks for it.
 
+### Change the instructions of your user
+
+Your user can give instructions to all agents, and more of them to those of one project. You have them already. When your user
+wants a rule for the agents of your project or of all projects, read them and change them there:
+
+```sh
+circus instructions show
+circus instructions edit --version 1798650000000000 --old "Use tabs." --new "Use spaces."
+circus instructions edit --global --version 0 --text "Answer in short sentences."
+```
+
+A change counts at once for all these agents, and it needs the `version` that you read. Your user sees it in your chat and can
+undo it. Change only what your user wants. A file such as `AGENTS.md` is for everybody who works in the repository.
+
 ### Keep your task and its steps
 
 Circus keeps the tasks of each project and the steps of your work. They outlive a compaction, a restart and you.
@@ -343,6 +357,8 @@ it goes to a pipe, and `--json` asks for it. `circus` alone lets a person choose
 | `circus memory delete <id>`, `circus memory undo <id>`, `circus memory catalog <name>` | Deletes a record, takes the last change back, renames or describes a catalog |
 | `circus memory import <file>`, `circus memory export` | Adds or corrects many records at once from a JSON file, prints all records of a place in the same form |
 | `circus memory model [id]` | Shows the decision models that can pick the records for each message of your user, or chooses one. Only when your user asks for it, because the messages go to its service |
+| `circus instructions show`, `circus instructions history` | Prints what your user tells all agents and those of your project, and who changed it |
+| `circus instructions edit`, `circus instructions clear`, `circus instructions undo` | Changes or removes the instructions of your project or with `--global` those for all, takes the last change back |
 | `circus tasks ls`, `circus tasks search <words>`, `circus tasks show [number]` | Finds and reads tasks |
 | `circus tasks new <title>`, `circus tasks edit <numbers...>`, `circus tasks note <number> <text>` | Makes and changes tasks |
 | `circus tasks milestone ls`, `circus tasks milestone show <name>`, `circus tasks milestone new <name>`, `circus tasks milestone edit <name>`, `circus tasks milestone rm <name>` | Finds, makes and changes the milestones of a project |

@@ -153,8 +153,10 @@ async fn change(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedChan
             let text = match wanted.edit {
                 Edit::Whole { text } => text,
                 Edit::Part { old, new } => {
-                    let text = instructions.text(place)?.text;
-                    if old.is_empty() || text.matches(&old).count() != 1 {
+                    let Text { version, text, .. } = instructions.text(place)?;
+                    // With an outdated version, the change tells that.
+                    let is_present = version == wanted.version;
+                    if is_present && (old.is_empty() || text.matches(&old).count() != 1) {
                         return Err(Failure::refused("The old text must be in the instructions exactly once"));
                     }
                     text.replacen(&old, &new, 1)

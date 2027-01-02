@@ -298,7 +298,7 @@ impl Shared {
             if let Some(chat) = &chat {
                 instructions.opened(&agent, &chat.session, &params)?;
             }
-            instructions.for_chat(chat.as_ref(), Some(&Origin::new(&params)).filter(|_| chat.is_none()))
+            instructions.for_chat(chat.as_ref(), chat.is_none().then(|| Origin::new(&params)).as_ref())
         });
         found.await.unwrap_or_else(|error| {
             self.log.note(format!("{} gets no instructions of its project: {error:#}", self.agent.name));

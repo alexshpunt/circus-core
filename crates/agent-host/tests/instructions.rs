@@ -351,7 +351,7 @@ async fn pi_has_the_present_instructions_in_each_turn() {
         let switches = messages.filter_map(|message| {
             serde_json::from_str::<Value>(message.as_str()?.strip_prefix("/circus-switch ")?).ok()
         });
-        switches.filter(|switch| switch["name"] == "project_instructions").last()
+        switches.filter(|switch| switch["name"] == "project_instructions").next_back()
     };
     let has = |words: &str| now().is_some_and(|switch| switch["instructions"].to_string().contains(words));
     until("the first ones", || has("Shop rules")).await;
@@ -484,7 +484,7 @@ async fn a_deleted_project_loses_all_that_belongs_to_it_and_no_other_one_does() 
         });
         agent.ask("/memory/add", record).await.unwrap();
         for name in ["Sell", "Buy"] {
-            agent.ask("/tasks/new", json!({ "name": name })).await.unwrap();
+            agent.ask("/tasks/new", json!({ "wanted": { "title": name } })).await.unwrap();
         }
     }
     let count = async |project: &str| agent.post("/projects/contents", json!({ "projects": [project] })).await.unwrap();
