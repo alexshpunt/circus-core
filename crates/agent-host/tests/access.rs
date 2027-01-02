@@ -196,13 +196,19 @@ fn an_unknown_chat_is_open_only_to_the_user_and_to_itself() {
         assert_eq!(view.project(&caller, "no-project"), Unknown, "{caller:?}");
     }
     assert_eq!((view.chat(&Caller::User, &lost), view.chat(&agent("lost"), &lost)), (Open, Open));
-    let elsewhere = json!(["laptop", "pi", "far"]).to_string();
-    core.change(json!({ "op": "add", "id": "far", "kind": "chat", "parent": "shop", "identity": elsewhere }));
-    assert_eq!(
-        core.outsider_reads("far"),
-        Unknown,
-        "a chat of another computer is not the one with the same name here"
-    );
+}
+
+#[test]
+fn a_chat_on_another_machine_is_as_closed_as_its_project() {
+    let core = Core::new("afar");
+    for (session, project) in [("far", "shop"), ("far-secret", "secret")] {
+        let elsewhere = json!(["laptop", "pi", session]).to_string();
+        core.change(json!({ "op": "add", "id": session, "kind": "chat", "parent": project, "identity": elsewhere }));
+    }
+    assert_eq!((core.outsider_reads("far"), core.outsider_reads("far-secret")), (Open, Private));
+    let view = core.view();
+    assert_eq!(view.chat(&agent("far"), &chat("in-secret")), Private);
+    assert_eq!(view.chat(&agent("far-secret"), &chat("in-secret")), Open);
 }
 
 #[test]

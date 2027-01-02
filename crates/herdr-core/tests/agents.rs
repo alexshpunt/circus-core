@@ -292,6 +292,7 @@ impl Away {
         extend_with_work(&rohan);
         let mut home = Session::new();
         install_fake_pi(&home);
+        extend_with_work(&home);
         home.env.push(fake_ssh(&home, &[("rohan", &rohan)]));
         home.json(&["machine", "add", "rohan"]);
         Away { home, rohan }
@@ -299,21 +300,25 @@ impl Away {
 
     /// Starts a chat on the machine. Its terminal there and its session.
     fn start(&self) -> (String, String) {
-        let chat =
-            self.rohan.json(&["agents", "start", "--agent", "pi", "Go"])["terminal"].as_str().unwrap().to_owned();
-        let session = as_parent(&self.rohan, &chat, &["finished"])["session"].as_str().unwrap().to_owned();
-        (chat, session)
+        start_chat(&self.rohan, "Go")
     }
 
     /// Puts the chat into a project of the list at home, as the window does.
     async fn list(&self, session: &str, project: &str, is_private: bool) {
         let fields = json!({ "name": project, "private": is_private });
-        let identity = json!(["rohan", "pi", session]).to_string();
-        let changes = json!([
-            { "op": "add", "id": project, "kind": "project", "fields": fields },
-            { "op": "add", "id": session, "kind": "chat", "parent": project, "identity": identity, "fields": { "name": "Chat" } },
-        ]);
-        let operation = json!({ "id": project, "window": "w", "name": "test", "changes": changes });
+        self.change(json!({ "op": "add", "id": project, "kind": "project", "fields": fields })).await;
+        self.add_to("rohan", session, project).await;
+    }
+
+    async fn add_to(&self, machine: &str, session: &str, project: &str) {
+        let identity = json!([machine, "pi", session]).to_string();
+        let row = json!({ "op": "add", "id": session, "kind": "chat", "parent": project, "identity": identity });
+        self.change(row).await;
+    }
+
+    async fn change(&self, change: Value) {
+        let id = format!("{} {}", change["op"], change["id"]);
+        let operation = json!({ "id": id, "window": "w", "name": "test", "changes": [change] });
         read(&mut open_window(&self.home).await, "POST", "/list/changes", operation).await;
     }
 
@@ -324,6 +329,13 @@ impl Away {
         let (_, mut done) = open_window(&self.rohan).await.ask("PUT", "/instructions/brought", Some(share)).await;
         while next(&mut done).await.is_some() {}
     }
+}
+
+/// The terminal of the new chat and its session.
+fn start_chat(s: &Session, message: &str) -> (String, String) {
+    let chat = s.json(&["agents", "start", "--agent", "pi", message])["terminal"].as_str().unwrap().to_owned();
+    let session = as_parent(s, &chat, &["finished"])["session"].as_str().unwrap().to_owned();
+    (chat, session)
 }
 
 async fn read(window: &mut Window, method: &str, path: &str, body: Value) -> Value {
@@ -362,7 +374,8 @@ async fn an_agent_on_another_machine_works_with_the_tasks_memory_and_history_of_
     assert_eq!(home.get("/memory").await["records"][0]["name"], "The cart");
 
     // The first message of the chat is only on the machine there, and the other chat only at home.
-    away.home.json(&["agents", "start", "--agent", "pi", "Go home"]);
+    let (_, at_home) = start_chat(&away.home, "Go home");
+    away.add_to("", &at_home, "Shop").await;
     let found = || far(&["history", "search", "Go"]);
     wait_until("the history of both", || found()["chats"] == 2);
 
@@ -422,8 +435,7 @@ async fn without_its_home_an_agent_gets_the_reason_and_no_other_store() {
     wait_until("rohan is back", || away.home.json(&["machine", "ls"])["machines"][0]["state"] == "connected");
     assert_eq!(as_parent(&away.rohan, &chat, &["tasks", "show", &number])["title"], "Fix the cart");
 
-    let gone = json!({ "id": "gone", "name": "test", "changes": [{ "op": "remove", "id": session }] });
-    read(&mut open_window(&away.home).await, "POST", "/list/changes", gone).await;
+    away.change(json!({ "op": "remove", "id": session })).await;
     let failed = refusal_as(&away.rohan, &chat, &["tasks", "show", &number]);
     assert!(failed["message"].as_str().unwrap().contains("in its list any more"), "{failed}");
 }
