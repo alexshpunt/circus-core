@@ -128,6 +128,10 @@ Ctrl+\ leaves an attached terminal without ending its program.
 Remote paths start at the remote user's home unless you set a working directory.
 Local paths start at your current folder. Prefer explicit remote paths.
 
+An agent in a Circus chat on box works with the tasks, the memory and the history of your computer.
+Its commands, such as `circus tasks`, go back over the connection that your core opened, so box never dials your computer.
+They fail while your computer is off or not connected. Both cores must be up to date.
+
 ## Commands and files without a terminal
 
 Use exec for a short command whose exact output you need:
