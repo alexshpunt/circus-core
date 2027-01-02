@@ -124,7 +124,9 @@ The user tells all agents something, and the agents of one project something mor
 - A chat from before this feature counts as one that knows the text for all projects.
 - Each change makes a version, also an undo. It needs the version that the caller read, or else it is refused with status 409. After a change of an agent, its chat gets an entry of the type `instructions` with `{place, version}`. The interface finds it with `GET /entries`, shows the change there and offers the undo.
 - An agent changes only the text of its own project and, with `--global`, the one for all projects.
-- A chat on another machine gets what the host there knows. The instructions of a project do not go there yet.
+- **A chat on another machine** gets those of its project too, although the list and the texts are on the computer of the user ([brought.rs](./src/instructions/brought.rs)). An interface asks the host there with `POST /instructions/share` and `{machine, projects}`, where `machine` is the name in the list and `projects` has the rows of the projects in which a chat begins. It brings the answer unchanged to the host of the machine with `PUT /instructions/brought`. It does this before `session/new` and after each change of the list and of the instructions.
+  - The answer has only the projects that have a chat on this machine, and those around them. So the text of a private project gets to no machine on which it has no chat.
+  - The host of the machine keeps what each computer brought, so the chats go on without the interface. What its own list knows of a chat comes first. An agent there can read these texts, but it cannot change them.
 
 ### Programs for the agents
 

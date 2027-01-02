@@ -4,13 +4,14 @@
 //! The settings have the present text for all projects, because windows and hosts from before this module know it only
 //! there. [`Instructions::adopt`] makes a version from each text that comes into the settings another way.
 
+mod brought;
 mod delivery;
 mod tables;
 
 use std::{
     error::Error,
     fmt::{self, Debug, Display, Formatter},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 use anyhow::Result;
@@ -19,7 +20,9 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
+use self::brought::Openings;
 pub use self::{
+    brought::{Placed, Project, Share},
     delivery::{Instructed, Opening, Origin, PROJECT, Part, for_projects},
     tables::INSTRUCTIONS,
 };
@@ -49,6 +52,7 @@ pub struct Instructions {
     clowns: Arc<Clowns>,
     told: Told<Origin>,
     changed: watch::Sender<()>,
+    openings: Mutex<Openings>,
     /// For the agents that hear of the extensions only in messages.
     switches: Option<Switches>,
 }
@@ -121,6 +125,7 @@ impl Instructions {
             clowns,
             told,
             changed: watch::Sender::new(()),
+            openings: Mutex::default(),
             switches: None,
         };
         if let Err(error) = instructions.remember_former_chats() {

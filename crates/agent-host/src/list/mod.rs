@@ -115,6 +115,10 @@ impl List {
         Self { file: SafeFile::new(path, Rows), changed: watch::Sender::new(()) }
     }
 
+    pub fn about(&self) -> Result<About> {
+        self.file.with(|database| about(database))
+    }
+
     /// Hears of each change from now on.
     pub fn follow(&self) -> watch::Receiver<()> {
         self.changed.subscribe()

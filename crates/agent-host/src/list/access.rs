@@ -1,7 +1,7 @@
 //! Who can read the projects of the user. A private project closes itself and all that is in it to every agent outside
 //! of it. The memory, the search and all copies ask only here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use anyhow::Result;
 use jiff::Timestamp;
@@ -155,8 +155,13 @@ impl Chat {
 
     /// Nothing for a chat of another computer.
     pub(super) fn of_identity(text: &str) -> Option<Self> {
-        let (computer, agent, session): (String, String, String) = serde_json::from_str(text).ok()?;
-        computer.is_empty().then_some(Self { agent, session })
+        Self::on_machine("", text)
+    }
+
+    /// Nothing for a chat that is not on this machine.
+    fn on_machine(machine: &str, identity: &str) -> Option<Self> {
+        let (computer, agent, session): (String, String, String) = serde_json::from_str(identity).ok()?;
+        (computer == machine).then_some(Self { agent, session })
     }
 }
 
@@ -317,6 +322,18 @@ impl View {
         self.only_projects(self.way_to(chat))
     }
 
+    /// The chats in the list that work on another machine, each with the row of its nearest project.
+    pub fn chats_on(&self, machine: &str) -> Vec<(Chat, Option<String>)> {
+        let there = self.chats.iter().filter(|(_, row)| self.places[*row].is_there);
+        let chats = there.filter_map(|(identity, row)| {
+            Some((Chat::on_machine(machine, identity)?, self.projects_above(row).into_iter().next()))
+        });
+        let mut chats: Vec<_> = chats.collect();
+        // The same list gives the same answer.
+        chats.sort_by(|(one, _), (other, _)| (&one.agent, &one.session).cmp(&(&other.agent, &other.session)));
+        chats
+    }
+
     /// The same for a project, which is the first one itself.
     pub fn projects_above(&self, id: &str) -> Vec<String> {
         self.only_projects(self.way_up(id))
@@ -439,20 +456,20 @@ impl View {
 
     /// The row of the chat, or of the nearest owner that has one, and all rows around it.
     fn way_to(&self, chat: &Chat) -> Option<Vec<&str>> {
-        let (mut chat, mut seen) = (chat, HashSet::new());
-        loop {
+        self.with_owners(chat).into_iter().find_map(|chat| {
             let home = self.homes.get(chat);
-            if let Some(row) = self.chats.get(&chat.identity()).filter(|_| home.is_none_or(|home| home != CLOWNS)) {
-                return self.way_up(row);
-            }
-            if let Some(project) = home {
-                return self.way_up(project);
-            }
-            if !seen.insert(chat) {
-                return None;
-            }
-            chat = self.owners.get(chat)?;
+            let row = self.chats.get(&chat.identity()).filter(|_| home.is_none_or(|home| home != CLOWNS));
+            row.or(home).map(|row| self.way_up(row))
+        })?
+    }
+
+    /// The chat and the agents that started it, the nearest one first.
+    pub fn with_owners<'a>(&'a self, chat: &'a Chat) -> Vec<&'a Chat> {
+        let mut all = vec![chat];
+        while let Some(owner) = self.owners.get(all[all.len() - 1]).filter(|owner| !all.contains(owner)) {
+            all.push(owner);
         }
+        all
     }
 
     /// The row and all rows around it. Nothing if one of them is not known.

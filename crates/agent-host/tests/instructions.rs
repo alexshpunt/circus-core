@@ -21,7 +21,7 @@ use agent_host::{
     instructions::{GLOBAL, INSTRUCTIONS, Instructed, Instructions, PROJECT},
     journal::Journal,
     later::Hooks,
-    list::List,
+    list::{Chat, List},
     memory::{MEMORY, Memory},
     registered::{Registered, Registration},
     routines::ROUTINES,
@@ -63,21 +63,9 @@ impl Circus {
         Self::with_settings(name, Settings::default())
     }
 
+    /// With the four projects.
     fn with_settings(name: &str, before: Settings) -> Self {
-        let folder = Folder::new(name);
-        let file = |name: &str| folder.0.join(name);
-        let journal = Arc::new(Journal::create(&file("journal")).unwrap());
-        let settings = Arc::new(SettingsFile::open(&file("settings.json")).unwrap());
-        settings.set(before).unwrap();
-        let store = Arc::new(Store::open(&file("history.sqlite")).unwrap());
-        let list = Arc::new(List::new(file("list.sqlite")));
-        let topics = &[CLOWNS, INSTRUCTIONS, MEMORY, ROUTINES, TASKS];
-        let work = Arc::new(Work::new(file("work.sqlite"), topics, journal.clone()));
-        let clowns = Arc::new(Clowns::new(work.clone(), file("clowns")));
-        let instructions =
-            Instructions::new(work.clone(), settings.clone(), list.clone(), store.clone(), None, clowns.clone());
-        let circus =
-            Self { folder, journal, settings, store, list, work, clowns, instructions: Arc::new(instructions) };
+        let circus = Self::without_projects(name, before);
         for (project, parent, path) in [
             ("shop", None, "shop"),
             ("web", Some("shop"), "shop/web"),
@@ -93,6 +81,22 @@ impl Circus {
         circus
     }
 
+    fn without_projects(name: &str, before: Settings) -> Self {
+        let folder = Folder::new(name);
+        let file = |name: &str| folder.0.join(name);
+        let journal = Arc::new(Journal::create(&file("journal")).unwrap());
+        let settings = Arc::new(SettingsFile::open(&file("settings.json")).unwrap());
+        settings.set(before).unwrap();
+        let store = Arc::new(Store::open(&file("history.sqlite")).unwrap());
+        let list = Arc::new(List::new(file("list.sqlite")));
+        let topics = &[CLOWNS, INSTRUCTIONS, MEMORY, ROUTINES, TASKS];
+        let work = Arc::new(Work::new(file("work.sqlite"), topics, journal.clone()));
+        let clowns = Arc::new(Clowns::new(work.clone(), file("clowns")));
+        let instructions =
+            Instructions::new(work.clone(), settings.clone(), list.clone(), store.clone(), None, clowns.clone());
+        Self { folder, journal, settings, store, list, work, clowns, instructions: Arc::new(instructions) }
+    }
+
     fn change(&self, change: &Value) {
         let operation = json!({ "id": uuid::Uuid::now_v7().to_string(), "name": "test", "changes": [change] });
         let answer = self.list.change(serde_json::from_value(operation).unwrap()).unwrap();
@@ -101,7 +105,11 @@ impl Circus {
 
     /// The chat of the agent stands in this project.
     fn add_chat(&self, session: &str, project: &str) {
-        let identity = json!(["", "fake", session]).to_string();
+        self.add_chat_on("", session, project);
+    }
+
+    fn add_chat_on(&self, machine: &str, session: &str, project: &str) {
+        let identity = json!([machine, "fake", session]).to_string();
         self.change(&json!({
             "op": "add", "id": session, "kind": "chat", "parent": project, "identity": identity, "fields": { "name": "Chat" },
         }));
@@ -117,6 +125,12 @@ impl Circus {
         self.instructions.text(place).unwrap().text
     }
 
+    /// What the agent of this chat would get now.
+    fn parts_of(&self, chat: &Chat) -> Vec<String> {
+        let parts = self.instructions.for_chat(Some(chat), None).unwrap();
+        parts.into_iter().map(|part| part.text.text).collect()
+    }
+
     async fn run(&self, name: &str, agent: AgentSpec) -> Run {
         let folder = self.folder.0.join(name);
         let journal = Arc::new(Journal::create(&folder).unwrap());
@@ -128,6 +142,13 @@ impl Circus {
     }
 
     async fn serve(&self, hosts: &Hosts) -> Served {
+        let served = self.serve_outside(hosts).await;
+        self.add_chat(&served.session, "web");
+        served
+    }
+
+    /// The list does not have the chat of the agent.
+    async fn serve_outside(&self, hosts: &Hosts) -> Served {
         let file = |name: &str| self.folder.0.join(name);
         let reach = Reach { core: file("circus"), host: file("host.sock") };
         let commands = Commands::open_in(file("extensions"), &self.folder.0, self.settings.clone(), reach).unwrap();
@@ -166,7 +187,6 @@ impl Circus {
         let chat = served.post("/helpers", wanted).await.unwrap();
         served.session = chat["session"].as_str().unwrap().to_owned();
         served.terminal = chat["terminal"].as_str().unwrap().to_owned();
-        self.add_chat(&served.session, "web");
         served
     }
 }
@@ -360,6 +380,105 @@ async fn a_chat_in_no_project_has_the_instructions_of_the_project_around_its_fol
     // Nobody outside of a private project learns what is in it.
     assert_eq!(Codex::open(&run, 3, &circus.folder.0.join("diary"), None).await.began(), [""; 0]);
     run.agent.stop().await;
+}
+
+/// The user has the projects on one computer, and the chat works on another machine.
+#[tokio::test]
+async fn a_chat_on_another_machine_has_the_instructions_of_its_project_and_hears_each_change() {
+    let (home, far) = (Circus::new("far-home"), Circus::without_projects("far", Settings::default()));
+    let bring = |opening: &[&str]| {
+        let opening: Vec<_> = opening.iter().map(|id| (*id).to_owned()).collect();
+        far.instructions.bring(&home.instructions.share("build", &opening).unwrap()).unwrap();
+    };
+    home.tell("shop", "Shop rules");
+    home.tell("web", "Web rules");
+    home.tell("garden", "Garden rules");
+    home.tell("diary", "Diary rules");
+    let folder = far.folder.0.clone();
+    let run = far.run("run", fake_codex()).await;
+    bring(&["web"]);
+    // Another window does not know of the chat that begins.
+    bring(&[]);
+    let mut chat = Codex::open(&run, 1, &folder, Some("web")).await;
+    assert_eq!(chat.began(), ["Shop rules", "Web rules"]);
+
+    // The list has the chat now, so nobody names the project any more.
+    home.add_chat_on("build", &chat.session, "web");
+    bring(&[]);
+    assert_eq!(chat.hear().await, [""; 0]);
+    home.tell("web", "Web rules, and tabs");
+    bring(&[]);
+    let heard = chat.say().await;
+    assert!(heard.contains("Web rules, and tabs") && !heard.contains("Shop rules"), "{heard}");
+    assert!(heard.contains("for the project “web”"), "{heard}");
+
+    // A fork begins in the project of its source.
+    let params = json!({ "sessionId": chat.session, "cwd": folder, "mcpServers": [] });
+    let fork = run.request(50, "session/fork", params).await["sessionId"].as_str().unwrap().to_owned();
+    let of_fork = Chat { agent: "fake".to_owned(), session: fork };
+    assert_eq!(far.parts_of(&of_fork), ["Shop rules", "Web rules, and tabs"]);
+
+    home.change(&json!({ "op": "move", "id": chat.session, "parent": "garden" }));
+    bring(&[]);
+    let heard = chat.say().await;
+    assert!(heard.contains("Garden rules") && heard.contains("They do not count any more"), "{heard}");
+
+    // In no project, also not in the one where it began.
+    home.change(&json!({ "op": "move", "id": chat.session, "parent": null }));
+    bring(&[]);
+    chat.say().await;
+    let chat = Chat { agent: "fake".to_owned(), session: chat.session };
+    assert_eq!(far.parts_of(&chat), [""; 0]);
+}
+
+#[test]
+fn a_machine_gets_only_the_projects_of_its_chats() {
+    let (home, far) = (Circus::new("share-home"), Circus::without_projects("share-far", Settings::default()));
+    for (project, text) in [("shop", "Shop rules"), ("garden", "Garden rules"), ("diary", "Diary rules")] {
+        home.tell(project, text);
+    }
+    home.add_chat("here", "diary");
+    home.add_chat_on("build", "there", "web");
+    home.add_chat_on("other", "elsewhere", "garden");
+    let share = home.instructions.share("build", &[]).unwrap();
+    assert_eq!(share.projects.keys().collect::<Vec<_>>(), ["shop", "web"]);
+    assert_eq!(share.chats.iter().map(|placed| &*placed.chat.session).collect::<Vec<_>>(), ["there"]);
+    assert_eq!(share, home.instructions.share("build", &[]).unwrap());
+
+    // Another computer of the user has a chat there too, and brings its own.
+    let second = Circus::new("share-second");
+    second.tell("garden", "Garden rules");
+    second.add_chat_on("build", "of-second", "garden");
+    far.instructions.bring(&share).unwrap();
+    far.instructions.bring(&second.instructions.share("build", &[]).unwrap()).unwrap();
+    let parts = |session: &str| far.parts_of(&Chat { agent: "fake".to_owned(), session: session.to_owned() });
+    assert_eq!((parts("there"), parts("of-second")), (vec!["Shop rules".to_owned()], vec!["Garden rules".to_owned()]));
+    assert_eq!(parts("unknown"), [""; 0]);
+}
+
+#[tokio::test]
+async fn an_agent_reads_the_instructions_from_another_computer_and_cannot_change_them() {
+    let (home, far) = (Circus::new("read-home"), Circus::without_projects("read-far", Settings::default()));
+    let hosts = Hosts::new("read-far", Protocol::PiRpc, "fake-pi.mjs");
+    let agent = far.serve_outside(&hosts).await;
+    home.tell("web", "Web rules");
+    home.add_chat_on("build", &agent.session, "web");
+    let share = json!(home.instructions.share("build", &[]).unwrap());
+    agent.send("PUT", "/instructions/brought", share).await.unwrap();
+
+    let shown = agent.ask("/instructions/show", json!({})).await.unwrap()["instructions"].clone();
+    let told = |at: usize| (shown[at]["project"].clone(), shown[at]["text"].clone(), shown[at]["is_brought"].clone());
+    assert_eq!(told(0), (Value::Null, json!(""), json!(false)));
+    assert_eq!(told(1), (json!("web"), json!("Web rules"), json!(true)));
+    let change = json!({ "version": shown[1]["version"], "text": "Mine" });
+    let refusal = agent.ask("/instructions/change", change).await;
+    assert!(refusal.is_err(), "{refusal:?}");
+    assert_eq!(home.text("web"), "Web rules");
+
+    let shared = agent.post("/instructions/share", json!({ "machine": "other", "projects": [] })).await.unwrap();
+    assert_eq!((&shared["projects"], &shared["chats"]), (&json!({}), &json!([])));
+    assert!(agent.post("/instructions/share", json!({ "machine": "" })).await.is_err());
+    agent.post("/agents/fake/stop", Value::Null).await.unwrap();
 }
 
 #[tokio::test]
