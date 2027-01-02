@@ -119,7 +119,7 @@ An extension can bring an agent that speaks [ACP](https://agentclientprotocol.co
 }
 ```
 
-`team` is the ID of the agent: small letters, digits and `-`. `{folder}` is the folder of the extension. The command must read ACP from its input and write only ACP to its output. `env` and `icon`, the address of an SVG, are optional.
+`team` is the ID of the agent: small letters, digits and `-`. `{folder}` is the folder of the extension. The command must read ACP from its input and write only ACP to its output. `env` is optional, and so is `icon`, the path of an SVG file, such as `{folder}/icon.svg`. Circus draws only its shape.
 
 The agent is in the list at once, next to the ones of Circus, for the chats of the user and for `circus agents start --agent team`. Turn the extension off or delete its folder to remove the agent.
 

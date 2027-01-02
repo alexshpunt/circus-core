@@ -162,7 +162,7 @@ The user adds an agent in the settings of the interface, in the file `~/.circus/
 ```
 
 - **The key is the ID** of the agent, as in `circus agents start --agent team`. It has only small letters, digits and `-`, and it cannot be the one of an agent of Circus. An agent in the file comes before one of an extension with the same ID.
-- **`command`** is the program with its arguments. It speaks ACP over its input and output. `env` is optional, and so is `icon`, the address of an SVG.
+- **`command`** is the program with its arguments. It speaks ACP over its input and output. `env` is optional, and so is `icon`, the path of an SVG file. Circus draws only its shape.
 - **The agent tells its version of ACP** ([hello.rs](./src/registered/hello.rs)). The host says hello in v2. Almost every agent of v1 answers with its own version. Some repeat the 2 and go on in v1, so only an answer with `capabilities` counts as v2.
 - **A change works at once.** The host reads the files again for each list of the agents, and for an ID that it does not know. An agent whose description changed starts again with its next message.
 - **A fault touches only its own agent.** `GET /registered` tells the file, the ID and the reason. While the file is no valid JSON, the agents stay as they were.

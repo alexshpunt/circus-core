@@ -209,9 +209,13 @@ async fn an_extension_brings_an_agent_from_its_own_folder() {
     let folder = home.folder.join(".circus/extensions/team-agent");
     fs::create_dir_all(&folder).unwrap();
     fs::copy(OLD_AGENT, folder.join("agent.mjs")).unwrap();
-    let agent = json!({ "name": "Team agent", "command": ["node", "{folder}/agent.mjs"] });
+    fs::write(folder.join("mark.svg"), "<svg/>").unwrap();
+    let command = ["node", "{folder}/agent.mjs"];
+    let agent = json!({ "name": "Team agent", "command": command, "icon": "{folder}/mark.svg" });
     fs::write(folder.join("package.json"), json!({ "circus": { "agents": { "team": agent } } }).to_string()).unwrap();
     assert_eq!(home.agents().await, ["fake", "team"]);
+    let list = ask(home.address, "GET", "/agents", "").await;
+    assert!(list.contains("data:image/svg+xml;base64,PHN2Zy8+"), "{list}");
     assert_eq!(home.open_session("team").await["result"]["sessionId"], "old_1");
 
     let answer = exchange(home.address, "DELETE", "/registered/team", "", "").await;

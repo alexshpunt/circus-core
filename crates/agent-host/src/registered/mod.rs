@@ -2,6 +2,7 @@
 //! The host starts each of them as an ACP agent and learns the version of ACP from the agent itself.
 
 mod hello;
+mod icon;
 mod install;
 mod registry;
 
@@ -37,7 +38,7 @@ pub struct Registration {
     /// Variables for the process of the agent, on top of the ones of Circus.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
-    /// An SVG. The interface draws only its shape.
+    /// The path of an SVG file or a data URL. The interface draws only the shape.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// The version that Circus installed from the registry. Without it, the program is one of the user.
@@ -134,8 +135,19 @@ impl Places {
                 Ok(mut registration) => {
                     if let Some((_, folder)) = extension {
                         let folder = folder.to_string_lossy();
-                        for part in &mut registration.command {
+                        for part in registration.command.iter_mut().chain(&mut registration.icon) {
                             *part = part.replace(FOLDER, &folder);
+                        }
+                    }
+                    if let Some(icon) = registration.icon.take() {
+                        match icon::read(&icon) {
+                            Ok(icon) => registration.icon = Some(icon),
+                            // The agent works without its mark.
+                            Err(error) => found.problems.push(Problem {
+                                file: file.to_owned(),
+                                id: Some(id.clone()),
+                                message: format!("{error:#}"),
+                            }),
                         }
                     }
                     let extension = extension.map(|(name, _)| name.to_owned());
@@ -207,9 +219,15 @@ impl Places {
         let offers = self.offers().await?;
         let offer = offers.into_iter().find(|offer| offer.id == id);
         let offer = offer.with_context(|| format!("the registry has no agent {id}"))?;
-        let registration = {
+        let mut registration = {
             let _one = self.changing.lock().await;
             install::prepare(&offer, &self.folder.join(id)).await.with_context(|| format!("install {}", offer.name))?
+        };
+        registration.icon = match &offer.icon {
+            Some(url) => {
+                icon::download(url).await.inspect_err(|error| eprintln!("{} has no icon: {error:#}", offer.name)).ok()
+            }
+            None => None,
         };
         let version = registration.version.clone();
         let hello = self.save(id, registration).await?;
