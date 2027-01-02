@@ -3,7 +3,12 @@
 
 mod common;
 
-use std::{fs, net::SocketAddr, path::{Path, PathBuf}, sync::Arc};
+use std::{
+    fs,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use agent_host::{
     clowns::{CLOWNS, Clowns},
