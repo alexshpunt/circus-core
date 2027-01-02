@@ -376,6 +376,81 @@ fn a_process_that_a_finished_child_left_for_its_parent_prevents_sleep() {
     assert_eq!(s.json(&["sleep", &parent])["state"], "asleep");
 }
 
+/// How long `t` stays awake after `end_ms`.
+fn rest_after(s: &Session, t: &str, end_ms: i64) -> i64 {
+    wait_until_for("sleep after the rest", std::time::Duration::from_secs(20), || get(s, t)["state"] == "asleep");
+    get(s, t)["slept_at"].as_i64().unwrap() - end_ms
+}
+
+#[test]
+fn the_rest_of_a_parent_begins_when_its_last_child_ends() {
+    use serde_json::json;
+    let s = Session::new();
+    let parent = run(&s, &["--keep", "sleep", "100"]);
+    s.json(&["keep", &parent, "--", "sleep", "100"]);
+    s.connect().call(1, "terminal.sleep_options", json!({"terminal": parent, "sleep_after": 4}));
+    // It runs for longer than the rest, so at its end the parent was idle for long enough. A note about it would wake the
+    // parent, and the tools of an agent tell it about a command themselves.
+    let child = run(&s, &["--no-notify", "--parent", &parent, "sleep", "6"]);
+    wait_until("child finished", || get(&s, &child)["state"] == "finished");
+
+    let rest = rest_after(&s, &parent, get(&s, &child)["finished_ms"].as_i64().unwrap());
+    assert!(rest >= 3000, "{rest} ms");
+}
+
+#[test]
+fn the_rest_begins_when_a_terminal_may_sleep_again() {
+    use serde_json::json;
+    use std::time::Duration;
+    let s = Session::new();
+    for (awake, tired) in
+        [(json!({"sleep_after": 0}), json!({"sleep_after": 4})), (json!({"hold": true}), json!({"hold": false}))]
+    {
+        let t = run(&s, &["--keep", "sleep", "100"]);
+        s.json(&["keep", &t, "--", "sleep", "100"]);
+        let mut rpc = s.connect();
+        let mut set = |mut options: serde_json::Value| {
+            options["terminal"] = json!(t);
+            rpc.call(1, "terminal.sleep_options", options);
+        };
+        set(json!({"sleep_after": 4}));
+        set(awake);
+        std::thread::sleep(Duration::from_secs(6));
+        let end = herdr_core::runtime::now_ms() as i64;
+        set(tired);
+        let rest = rest_after(&s, &t, end);
+        assert!(rest >= 3000, "{rest} ms");
+    }
+}
+
+/// A terminal with an idle agent that runs `at_end` when the core ends it. After a wake, it prints what it gets.
+fn agent_that_ends_with(s: &Session, at_end: &str) -> String {
+    let body = script(s, &format!("trap '{at_end}; exit 0' HUP; r state=idle; while :; do sleep 0.05; done"));
+    let t = run(s, &["--keep", "sh", "-c", &body]);
+    let woken = script(s, "r state=idle; read line; echo \"got:$line\"; sleep 100");
+    s.json(&["keep", &t, "--", "sh", "-c", &woken]);
+    wait_until("idle report", || get(s, &t)["status"]["state"] == "idle");
+    t
+}
+
+#[test]
+fn a_turn_that_the_sleep_cut_off_goes_on() {
+    let s = Session::new();
+    let t = agent_that_ends_with(&s, "r state=working");
+    s.json(&["sleep", &t]);
+    wait_until("the agent hears of the cut", || text(&s, &t).contains("got:<circus>"));
+    assert_eq!(get(&s, &t)["state"], "live");
+}
+
+#[test]
+fn an_agent_that_its_user_stopped_sleeps_on() {
+    let s = Session::new();
+    let t = agent_that_ends_with(&s, "r state=working; r state=idle");
+    s.json(&["sleep", &t]);
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert_eq!(get(&s, &t)["state"], "asleep");
+}
+
 #[test]
 fn an_asleep_terminal_that_goes_at_its_end_is_still_there_after_a_core_restart() {
     let s = Session::new();

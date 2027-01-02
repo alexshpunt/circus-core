@@ -198,6 +198,8 @@ impl Keeper {
         self.call_host_for_mail().await;
         loop {
             tokio::select! {
+                // The core ends the agent too. What it says from then on is for `stop`.
+                biased;
                 () = &mut stopped => return Ok(End::Terminal),
                 connection = listener.accept() => {
                     let (lines, writer) = split(connection?.0);
@@ -256,10 +258,17 @@ impl Keeper {
     async fn stop(mut self, output: &mut mpsc::UnboundedReceiver<Output>) {
         if let Some(process) = &self.process {
             process.close_input();
+            let watch = &mut self.watch;
             let gone = async {
                 while let Some(output) = output.recv().await {
-                    if matches!(output, Output::Exited(_)) {
-                        return;
+                    match output {
+                        Output::Exited(_) => return,
+                        // The core has to know of a turn that began in this moment, because it wakes the agent for it. The
+                        // end of the turn comes only from the stop of the agent, so the turn still counts as work.
+                        Output::Line(line) if !watch.screen.is_working() => {
+                            watch.read_output(&line);
+                        }
+                        _ => {}
                     }
                 }
             };
@@ -282,6 +291,7 @@ impl Keeper {
             host.tell(&control_line(&Report::Exited { note })).await;
             platform::finish(&host.writer).await;
         }
+        self.watch.finish().await;
     }
 
     /// Shows the host everything since the last checkpoint. It replaces the host before it.

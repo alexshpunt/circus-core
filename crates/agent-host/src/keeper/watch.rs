@@ -1,7 +1,10 @@
 //! The agent as its terminal shows it, and what the terminal has for the agent.
 
 use anyhow::{Context, Result};
-use tokio::time::{Instant, sleep_until};
+use tokio::{
+    task::JoinHandle,
+    time::{Instant, sleep_until},
+};
 
 use super::{
     files::{SessionFiles, Start},
@@ -27,6 +30,8 @@ pub struct Watch {
     pub calls_again: bool,
     /// Until then, the called host can still come.
     pub host_comes_until: Option<Instant>,
+    /// Passes the reports of the screen to the core.
+    reports: JoinHandle<()>,
 }
 
 /// Reads the protocol of the agent.
@@ -39,7 +44,8 @@ impl Watch {
     /// `is_woken`: the terminal had this session before.
     pub fn new(start: &Start, files: &SessionFiles, is_woken: bool) -> Result<Self> {
         let program = &start.program;
-        let mut screen = Screen::open(&program.agent, start.title.clone(), reports::pass_on(start));
+        let (sender, reports) = reports::pass_on(start);
+        let mut screen = Screen::open(&program.agent, start.title.clone(), sender);
         let observer = match program.protocol {
             Protocol::PiRpc => {
                 let folder = program.folder.clone();
@@ -59,6 +65,7 @@ impl Watch {
             interrupts: false,
             calls_again: false,
             host_comes_until: None,
+            reports,
         })
     }
 
@@ -85,6 +92,13 @@ impl Watch {
             Observer::Acp(observer) => observer.read_input(line),
         };
         self.show(signs);
+    }
+
+    /// Returns when the core has the last report.
+    pub async fn finish(self) {
+        drop(self.screen);
+        // An error means that the task is gone already.
+        let _ = self.reports.await;
     }
 
     /// Reads a line of the agent. Returns `false` if the host must not get it.
