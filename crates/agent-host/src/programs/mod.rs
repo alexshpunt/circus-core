@@ -92,20 +92,16 @@ impl Program {
             // An agent has it as a tool or works with its own tools.
             Self::Codemode | Self::ClaudeAdapter | Self::CodexAdapter => return None,
             Self::Browser => {
-                "- `circus browser` is for web pages, also those of a local server: it opens a page in a browser of its own, reads it, clicks, types and takes screenshots. To work in the browser that the user has open, with the logins of the user, add `--auto-connect` to your first command, or `--auto-connect edge` for Edge. For a browser on another computer with Windows, add `--machine HOST` to that, with a name from the SSH configuration. Before the first use, run `circus browser skills get core`. It is the program agent-browser: where its texts say `agent-browser`, write `circus browser`. Your chat has its own session already, so leave out `--session`, also where its texts want it: a name from `session id` can be the same for two chats."
+                "- `circus browser`: web pages, also those of a local server, and the browser that the user has open."
             }
             Self::Desktop => {
-                "- `circus desktop` is for the windows of all other programs on the Windows desktop of the user: it starts a program, reads its window, clicks, types and takes screenshots. It also records the screen and the sound. For the pages inside an Electron program, start it with `circus desktop open PROGRAM -- --remote-debugging-port=PORT` and use `circus browser --cdp PORT`. For another computer with Windows, add `--machine HOST` to both. Before the first use, run `circus desktop --help`."
+                "- `circus desktop`: the windows of all other programs on the Windows desktop of the user, screenshots, and records of the screen and the sound."
             }
             Self::GitHub => {
-                "- `circus github` is for GitHub: pull requests, issues, CI and everything else of `gh`, with short answers. Before the first use, run `circus github --help`."
+                "- `circus github`: pull requests, issues, CI and everything else of `gh`, with short answers."
             }
-            Self::Linear => {
-                "- `circus linear` is for the tasks, projects and documents of the user in Linear. Before the first use, run `circus linear --help`."
-            }
-            Self::Websearch => {
-                "- `circus websearch` searches the web and pictures. Before the first use, run `circus websearch --help`."
-            }
+            Self::Linear => "- `circus linear`: the tasks, projects and documents of the user in Linear.",
+            Self::Websearch => "- `circus websearch`: the web and pictures.",
         };
         Some(text)
     }
@@ -148,10 +144,10 @@ impl Programs {
         if lines.is_empty() {
             return None;
         }
-        let first = "Circus has programs for work that you cannot do in a file or a terminal. Run them in your shell:";
+        let first = "Circus has programs for work that you cannot do in a file or a terminal. Before you use one for the first time, read `circus --skill programs`:";
         let instructions = [first.to_owned(), String::new()].into_iter().chain(lines).collect();
         let name = Name::try_from(NAME.to_owned()).expect("it has only small letters");
-        Some(Extension { name, entries: Vec::new(), instructions, packages: BTreeMap::new() })
+        Some(Extension { name, title: None, entries: Vec::new(), instructions, packages: BTreeMap::new() })
     }
 
     /// The command of [`crate::codemode`], also before its install.

@@ -40,6 +40,7 @@ const NAME: &str = "board";
 fn extended(agent: AgentSpec) -> AgentSpec {
     let board = Extension {
         name: NAME.to_owned().try_into().unwrap(),
+        title: None,
         entries: vec!["test:got".to_owned()],
         instructions: vec!["Move".to_owned(), "the cards".to_owned()],
         packages: BTreeMap::new(),

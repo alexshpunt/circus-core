@@ -1,4 +1,4 @@
-//! `~/.config/circus-core/config.toml`. A missing file means defaults.
+//! The file `config.toml` of [`crate::paths::Paths`]. A missing file means defaults.
 
 use crate::rpc::RpcError;
 use serde::Deserialize;
@@ -108,7 +108,7 @@ impl Config {
 }
 
 fn invalid(message: String) -> RpcError {
-    RpcError::new("config", message, "fix ~/.config/circus-core/config.toml")
+    RpcError::new("config", message, "correct this file. `circus --skill config` lists the options")
 }
 
 pub fn load(path: &Path) -> Result<Config, RpcError> {

@@ -3,26 +3,57 @@
 
 use std::borrow::Cow;
 
+use agent_host::extensions::skills::FIRST;
+
 /// In the home of the user. It has a folder for each version, and in it the files have their paths in the repository.
 const FOLDER: &str = ".local/share/circus-core/manual";
 
+pub(super) struct Text {
+    pub(super) skill: &'static str,
+    /// [`FIRST`] or the name of a page.
+    pub(super) page: &'static str,
+    /// In the repository.
+    path: &'static str,
+    built_in: &'static str,
+}
+
+macro_rules! text {
+    ($skill:literal, $page:expr, $path:literal) => {
+        Text { skill: $skill, page: $page, path: $path, built_in: include_str!(concat!("../../../../", $path)) }
+    };
+}
+
+const MANUAL: Text = text!("manual", FIRST, "docs/manual.md");
+
+/// The skills of the built-in extensions and of `circus` itself.
+pub(super) const SKILLS: [Text; 15] = [
+    text!("run", FIRST, "docs/skills/run.md"),
+    text!("helpers", FIRST, "crates/agent-host/src/extensions/commands/built-in/helpers/skill/SKILL.md"),
+    text!("machines", FIRST, "docs/skills/machines.md"),
+    text!("tasks", FIRST, "crates/agent-host/src/extensions/commands/built-in/tasks/skill/SKILL.md"),
+    text!("memory", FIRST, "crates/agent-host/src/extensions/commands/built-in/memory/skill/SKILL.md"),
+    text!("history", FIRST, "crates/agent-host/src/extensions/commands/built-in/history/skill/SKILL.md"),
+    text!("instructions", FIRST, "crates/agent-host/src/extensions/commands/built-in/instructions/skill/SKILL.md"),
+    text!("programs", FIRST, "crates/agent-host/src/extensions/commands/built-in/programs/skill/SKILL.md"),
+    text!("websearch", FIRST, "crates/agent-host/src/extensions/commands/built-in/websearch/skill/SKILL.md"),
+    text!("clowns", FIRST, "crates/agent-host/src/extensions/commands/built-in/clowns/skill/SKILL.md"),
+    text!("routines", FIRST, "crates/agent-host/src/extensions/commands/built-in/routines/skill/SKILL.md"),
+    text!("extensions", FIRST, "skills/circus-extensions/SKILL.md"),
+    text!("extensions", "interface", "docs/extensions.md"),
+    text!("config", FIRST, "docs/skills/config.md"),
+    text!("places", FIRST, "docs/skills/places.md"),
+];
+
 pub(super) fn manual() -> Cow<'static, str> {
-    text("docs/manual.md", include_str!("../../../../docs/manual.md"))
+    MANUAL.read()
 }
 
-/// How to add a command. It is also a skill that can be installed, so it begins with the header of one.
-pub(super) fn extension_steps() -> Cow<'static, str> {
-    text("skills/circus-extensions/SKILL.md", include_str!("../../../../skills/circus-extensions/SKILL.md"))
-}
-
-pub(super) fn extension_interface() -> Cow<'static, str> {
-    text("docs/extensions.md", include_str!("../../../../docs/extensions.md"))
-}
-
-fn text(path: &str, built_in: &'static str) -> Cow<'static, str> {
-    let newer = std::env::home_dir().and_then(|home| {
-        let folder = home.join(FOLDER).join(env!("CARGO_PKG_VERSION"));
-        std::fs::read_to_string(folder.join(path)).ok()
-    });
-    newer.filter(|text| !text.trim().is_empty()).map_or(Cow::Borrowed(built_in), Cow::Owned)
+impl Text {
+    pub(super) fn read(&self) -> Cow<'static, str> {
+        let newer = std::env::home_dir().and_then(|home| {
+            let folder = home.join(FOLDER).join(env!("CARGO_PKG_VERSION"));
+            std::fs::read_to_string(folder.join(self.path)).ok()
+        });
+        newer.filter(|text| !text.trim().is_empty()).map_or(Cow::Borrowed(self.built_in), Cow::Owned)
+    }
 }

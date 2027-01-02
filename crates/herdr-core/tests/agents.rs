@@ -353,7 +353,7 @@ fn an_extension_adds_a_command_to_hc_and_to_its_manual() {
 
     assert_eq!(s.json(&["greet", "you"]), json!({ "word": "you" }));
     assert!(s.json(&["ls"])["terminals"].is_array(), "a command of circus itself wins");
-    assert!(shown(&s, "--skill").contains("`circus greet [word]`"));
+    assert!(shown(&s, "--skill").contains("- `greet`: `circus greet [word]`\n"));
     assert!(shown(&s, "--help").contains("circus greet [word]"));
 
     extend(&s, "greet", "throw new Error('no voice');");
@@ -411,7 +411,7 @@ async fn hc_runs_the_commands_that_the_interface_brings_also_without_a_window() 
     drop(window);
 
     assert_eq!(s.json(&["wave"]), json!({ "waved": true }));
-    assert!(shown(&s, "--skill").contains("| `circus wave` | Waves |"));
+    assert!(shown(&s, "--skill").contains("- `wave`: Wave\n"));
     assert!(shown(&s, "--help").contains("circus wave"));
     assert_eq!(refusal(&s, &["wavy"])["kind"], "usage");
 }

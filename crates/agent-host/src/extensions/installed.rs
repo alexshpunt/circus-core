@@ -22,18 +22,19 @@ enum Package {
 
 /// In the order of the settings of Pi. Two packages can have the same name.
 pub fn find(pi: &Path, home: &Path) -> Vec<Extension> {
+    // Most packages of Pi have no part for Circus. A broken one must not stop the agents, and the window shows its problem.
+    folders(pi, home).iter().filter_map(|folder| Extension::read(folder).ok()).collect()
+}
+
+/// The folders of all packages of Pi, in the order of its settings.
+pub fn folders(pi: &Path, home: &Path) -> Vec<PathBuf> {
     let settings = std::fs::read_to_string(pi.join("settings.json")).unwrap_or_default();
     // Pi itself tells the user about settings that it cannot read.
     let settings: PiSettings = serde_json::from_str(&settings).unwrap_or_default();
     let sources = settings.packages.into_iter().map(|package| match package {
         Package::Source(source) | Package::Filtered { source } => source,
     });
-    sources.filter_map(|source| read(&folder_of(&source, pi, home))).collect()
-}
-
-/// Most packages of Pi have no part for Circus. A broken one must not stop the agents, and the window shows its problem.
-fn read(folder: &Path) -> Option<Extension> {
-    Extension::read(folder).ok()
+    sources.map(|source| folder_of(&source, pi, home)).collect()
 }
 
 /// Where Pi keeps a package that its settings name.

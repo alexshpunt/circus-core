@@ -19,7 +19,7 @@ use crate::{
     clowns::{CLOWNS, Clowns},
     codemode::{self, Places},
     extensions::{
-        Extensions, Switches,
+        Extensions, Switches, brought,
         commands::{Commands, Reach},
         packages, write_bridge,
     },
@@ -88,7 +88,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     println!("Journal: {}", journal.path().display());
 
     let programs = Arc::new(Programs::new(folder, System::here()));
-    let extensions = Extensions::open(folder.join("extensions.json"), programs.clone());
+    let extensions = Extensions::open(folder.join(brought::LIST), programs.clone());
     let bridge = write_bridge(folder)?;
     let hooks = Arc::new(Hooks::open(command, socket, folder)?);
     let recordings = folder.join("recordings");
