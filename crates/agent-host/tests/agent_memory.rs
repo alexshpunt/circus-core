@@ -57,6 +57,7 @@ const MODELS: &str = "
         while (!mayAnswer(message)) await sleep(10, undefined, { signal });
         if (message.includes('slow')) return until(signal).finally(() => log(`stopped: ${message}`));
         if (message.includes('broken')) throw Object.assign(new Error('the service is down'), { kind: 'service_failed' });
+        log(`answered ${message}`);
         const wanted = message.includes('animal') ? /cat/ : message.includes('reply') ? new RegExp(reply) : /shop/;
         return { records: records.filter(({ summary }) => wanted.test(summary)).map(({ id }) => id) };
       });
@@ -323,6 +324,11 @@ impl Core {
         timeout(PATIENCE * 2, learn).await.unwrap_or_else(|_| {
             panic!("no records come for {words}: {:?}, the models got {}", self.recalls(), self.asked())
         })
+    }
+
+    /// Waits until the decision model answered about this. A busy machine can need long before that.
+    async fn answered(&self, words: &str) {
+        self.searched(&format!("answered {words}")).await;
     }
 
     /// Waits until this reached the models.
@@ -966,7 +972,7 @@ async fn a_message_that_waits_takes_its_records_along_and_the_window_does_not_se
     core.work().await;
     core.prompts(1).await;
     core.queue("just when the shop opens").await;
-    core.searched("just when").await;
+    core.answered("just when").await;
     assert_eq!(core.later().await, None, "the agent does not have the message yet");
     let got = core.prompts(2).await.remove(1);
     assert!(got.starts_with("just when the shop opens\n") && got.contains("The shop opens at nine"), "{got}");
@@ -992,7 +998,7 @@ async fn a_message_that_waits_takes_its_records_along_and_the_window_does_not_se
     core.queue("just the shop").await;
     let request = json!({ "requestId": "just the shop" });
     core.send("_app.circus/outbox/hold", Some("hold"), request.clone()).await;
-    core.searched("just the shop").await;
+    core.answered("just the shop").await;
     let prompt = json!([{ "type": "text", "text": "Which animals live in the shop?" }]);
     core.send("_app.circus/outbox/release", Some("release"), with(&request, json!({ "prompt": prompt }))).await;
     assert_eq!(core.prompts(4).await[3], "Which animals live in the shop?", "the records of the former words are gone");
@@ -1024,7 +1030,7 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
 
     // The agent works on after a compaction.
     core.say("The compact shop").await;
-    core.searched("The compact shop").await;
+    core.answered("The compact shop").await;
     assert_eq!(core.later_of("another").await, None, "a subagent, a fork or another chat asks");
     let tools = futures_util::future::join_all((0..8).map(|_| core.later())).await;
     let told: Vec<_> = tools.into_iter().flatten().collect();
@@ -1034,13 +1040,14 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
     // The work has a second message meanwhile, and each one has its own records.
     core.say("The first shop").await;
     core.say("The second shop").await;
-    core.searched("The second shop").await;
+    core.answered("The first shop").await;
+    core.answered("The second shop").await;
     let mut told = [core.later().await.unwrap(), core.later().await.unwrap()].map(|told| told.contains("“The first"));
     told.sort();
     assert_eq!((told, core.later().await), ([false, true], None));
 
     core.say("The stopped shop").await;
-    core.searched("The stopped shop").await;
+    core.answered("The stopped shop").await;
     core.send("session/cancel", None, json!({})).await;
     core.recall_here(Some("off"));
     core.say("Again nothing").await;
@@ -1071,7 +1078,7 @@ async fn an_agent_without_the_hook_gets_only_records_that_are_ready_in_time() {
     core.work().await;
     core.prompts(2).await;
     core.queue("The waiting shop").await;
-    core.searched("The waiting shop").await;
+    core.answered("The waiting shop").await;
     let given = core.prompts(3).await;
     assert!(given[2].contains("The shop opens at nine"), "{given:?}");
     assert_eq!(core.shows(1).await[0]["isLate"], Value::Null);
