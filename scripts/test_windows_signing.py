@@ -98,7 +98,7 @@ class SigningTest(unittest.TestCase):
     def azure(self, **state):
         key, certificate = self.root / 'vault.key', self.root / 'vault.pem'
         subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:3072', '-nodes', '-subj', '/CN=Circus vault test', '-keyout', str(key),
-                        '-addext', 'extendedKeyUsage=critical,codeSigning', '-out', str(certificate)], check=True, capture_output=True)
+                        '-addext', 'basicConstraints=critical,CA:FALSE', '-addext', 'extendedKeyUsage=critical,codeSigning', '-out', str(certificate)], check=True, capture_output=True)
         server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Azure)
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)

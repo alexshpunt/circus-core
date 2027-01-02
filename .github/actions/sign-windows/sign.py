@@ -103,7 +103,7 @@ def test_identity(folder):
     key, certificate, store = folder / 'key.pem', folder / 'certificate.pem', folder / 'store.p12'
     password = secrets.token_hex(16)
     subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:3072', '-nodes', '-days', '2', '-subj', '/CN=Circus signing test',
-                    '-addext', 'keyUsage=critical,digitalSignature', '-addext', 'extendedKeyUsage=critical,codeSigning',
+                    '-addext', 'basicConstraints=critical,CA:FALSE', '-addext', 'keyUsage=critical,digitalSignature', '-addext', 'extendedKeyUsage=critical,codeSigning',
                     '-keyout', str(key), '-out', str(certificate)], check=True, stderr=subprocess.DEVNULL)
     subprocess.run(['openssl', 'pkcs12', '-export', '-inkey', str(key), '-in', str(certificate), '-out', str(store),
                     '-passout', 'env:PASSWORD'], check=True, env={**os.environ, 'PASSWORD': password})
