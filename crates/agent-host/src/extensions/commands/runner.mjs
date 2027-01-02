@@ -318,10 +318,10 @@ async function start({ extensions: wanted, ...reach }) {
 }
 
 /** A line with a command runs it. One without only asks whether this process still works. */
-async function answer({ id, command: words, argv, context, question, picker, params, stop }) {
+async function answer({ id, command: words, argv, context, question, picker, params, off, stop }) {
   if (stop) return stops.get(id)?.abort();
   if (picker) return answerWith(id, picker, (signal) => pickRecords(picker, params, signal));
-  if (question?.startsWith("on/")) return tellListeners(id, question.slice("on/".length), params);
+  if (question?.startsWith("on/")) return tellListeners(id, question.slice("on/".length), params, off);
   if (question) return answerHost(id, question, params);
   if (!words) return tell({ answer: { id, done: { text: "", json: null } } });
   const command = commands.find((known) => known.words.join(" ") === words.join(" "));
@@ -333,9 +333,10 @@ async function answer({ id, command: words, argv, context, question, picker, par
 }
 
 /** Each listener can answer with what the agent should read. One that fails does not stop the others. */
-async function tellListeners(id, event, params) {
+async function tellListeners(id, event, params, off = []) {
   const said = [];
-  for (const { extension, hear } of listeners.filter((listener) => listener.event === event)) {
+  const isOn = (listener) => listener.event === event && !off.includes(listener.extension);
+  for (const { extension, hear } of listeners.filter(isOn)) {
     try {
       const answer = await running.run(extension, () => hear(params));
       if (answer) said.push({ from: answer.from ?? extension, text: answer.text });

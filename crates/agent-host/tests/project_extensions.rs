@@ -10,7 +10,7 @@ use agent_host::{
     extensions::{
         Extensions, Switches,
         commands::{Commands, Context, Outcome, Reach, Request},
-        projects::Found,
+        projects::Scope,
     },
     history::Store,
     instructions::{INSTRUCTIONS, Instructions},
@@ -44,6 +44,11 @@ impl Circus {
         let file = |name: &str| folder.0.join(name);
         let board = json!({ "circus": { "name": "board", "instructions": ["Show the board."] } });
         write(&file(".circus/extensions/board/package.json"), &board.to_string());
+        let script = "export default (core) => {
+            core.addCommand('board', { description: 'A test', run: async () => 'The board' });
+            core.on('rest', () => ({ text: 'The board rests' }));
+        };";
+        write(&file(".circus/extensions/board/core.ts"), script);
         let settings = Arc::new(SettingsFile::open(&file("settings.json")).unwrap());
         let list = Arc::new(List::new(file("list.sqlite")));
         let journal = Arc::new(Journal::create(&file("journal")).unwrap());
@@ -100,7 +105,7 @@ impl Circus {
         self.switches(project).instructions().unwrap_or_default()
     }
 
-    async fn added(&self, project: &str) -> Vec<Found> {
+    async fn scope(&self, project: &str) -> Scope {
         self.scopes.clone().of_chat(chat_of(project)).await.unwrap()
     }
 
@@ -108,7 +113,7 @@ impl Circus {
     async fn run(&self, project: &str, command: &str) -> Option<String> {
         let context = Context { folder: self.folder.0.clone(), terminal: None, caller: "test".to_owned() };
         let request = Request { argv: vec![command.to_owned()], context };
-        match self.commands.run(request, &self.added(project).await).await {
+        match self.commands.run(request, &self.scope(project).await).await {
             Outcome::Done { text, .. } => Some(text),
             Outcome::Unknown { problems } if problems.is_empty() => None,
             other => panic!("{command}: {other:?}"),
@@ -192,9 +197,9 @@ async fn an_extension_works_only_in_its_project_and_in_those_inside_it() {
         assert!(told.contains(&own) && !told.contains(&other), "{project}: {told}");
         assert_eq!(circus.run(project, "notes").await, Some(own));
     }
-    let id = |found: Vec<Found>| found[0].id();
-    assert_ne!(id(circus.added("shop").await), id(circus.added("garden").await));
-    assert_eq!(id(circus.added("shop").await), id(circus.added("web").await));
+    let id = |scope: Scope| scope.added[0].id();
+    assert_ne!(id(circus.scope("shop").await), id(circus.scope("garden").await));
+    assert_eq!(id(circus.scope("shop").await), id(circus.scope("web").await));
 }
 
 #[tokio::test]
@@ -224,6 +229,26 @@ async fn a_project_has_its_own_choice_and_the_others_keep_the_one_for_all() {
 }
 
 #[tokio::test]
+async fn the_core_half_of_an_extension_for_all_projects_follows_the_choice_of_each() {
+    let circus = Circus::new("project-choice-core");
+    circus.choose("shop", "board", Some(false));
+    circus.choose("web", "board", Some(true));
+    for (is_off_for_all, garden) in [(false, Some("The board")), (true, None)] {
+        let extensions_off = if is_off_for_all { vec!["board".to_owned()] } else { Vec::new() };
+        circus.settings.set(Settings { extensions_off, ..circus.settings.get() }).unwrap();
+        for (project, expected) in [("shop", None), ("web", Some("The board")), ("garden", garden)] {
+            let scope = circus.scope(project).await;
+            assert_eq!(circus.run(project, "board").await.as_deref(), expected, "{project}");
+            let listed = circus.commands.list(&scope).await.unwrap().commands;
+            let has_board = listed.iter().any(|command| command.extension.to_string() == "board");
+            assert_eq!(has_board, expected.is_some(), "{project}");
+            let heard = circus.commands.tell("rest", &json!({}), &scope).await.unwrap();
+            assert_eq!(heard.iter().any(|said| said["text"] == "The board rests"), expected.is_some(), "{project}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn an_extension_of_a_project_cannot_take_the_name_of_one_for_all_projects() {
     let circus = Circus::new("project-names");
     for name in ["board", "tasks"] {
@@ -232,7 +257,7 @@ async fn an_extension_of_a_project_cannot_take_the_name_of_one_for_all_projects(
     }
     assert!(!circus.told("shop").contains("I take its place"));
     assert!(circus.told("shop").contains("Show the board."));
-    assert!(circus.added("shop").await.is_empty());
+    assert!(circus.scope("shop").await.added.is_empty());
 }
 
 #[tokio::test]

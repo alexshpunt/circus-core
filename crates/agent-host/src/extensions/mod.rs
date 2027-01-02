@@ -23,7 +23,7 @@ use tokio::sync::watch;
 use self::{
     brought::{Brought, write_files},
     packages::{Installed, Packages},
-    projects::{Around, Found, Place},
+    projects::{Around, Found, Place, Scope},
 };
 use crate::{
     name::Name,
@@ -407,6 +407,10 @@ impl Switches {
         names.into_iter().collect()
     }
 
+    pub fn scope_in(&self, projects: &[Place]) -> Scope {
+        Scope { added: self.on_in(projects), off: self.off_in(projects) }
+    }
+
     pub fn wants_limits(&self) -> bool {
         self.settings.get().provider_limits
     }
@@ -415,11 +419,9 @@ impl Switches {
     /// user trusts them, because another project can have its own choice.
     fn wanting_packages(&self) -> Vec<(String, Extension)> {
         let settings = self.settings.get();
-        let chosen = settings.extensions_in_projects.values();
-        let on_somewhere: HashSet<_> = chosen.flatten().filter(|(_, on)| **on).map(|(name, _)| name).collect();
         let mut wanting: Vec<_> =
             self.extensions.known.borrow().iter().map(|one| (one.name.to_string(), one.clone())).collect();
-        wanting.retain(|(name, _)| !settings.extensions_off.contains(name) || on_somewhere.contains(name));
+        wanting.retain(|(name, _)| settings.is_extension_on_somewhere(name));
         let trusted = settings.extensions_trusted.iter().filter(|(_, is_trusted)| **is_trusted);
         wanting.extend(trusted.filter_map(|(folder, _)| {
             let extension = Extension::read(folder).ok()?;

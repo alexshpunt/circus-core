@@ -95,6 +95,11 @@ impl Settings {
         choice.unwrap_or_else(|| !self.extensions_off.iter().any(|off| off == name))
     }
 
+    /// Whether an extension for all projects works at least in one of them.
+    pub fn is_extension_on_somewhere(&self, name: &str) -> bool {
+        self.is_extension_on(name, &[]) || self.extensions_in_projects.values().any(|own| own.get(name) == Some(&true))
+    }
+
     /// The choice of the nearest project that has one.
     pub fn choice_for_extension(&self, name: &str, projects: &[Place]) -> Option<bool> {
         projects.iter().find_map(|Place { row, .. }| self.extensions_in_projects.get(row)?.get(name).copied())

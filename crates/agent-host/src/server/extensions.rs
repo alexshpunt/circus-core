@@ -18,7 +18,7 @@ use crate::{
         Extensions, Switches,
         commands::Problem,
         packages::Installed,
-        projects::{self, Found},
+        projects::{self, Scope},
     },
     instructions::Instructions,
     keeper::Keepers,
@@ -166,20 +166,26 @@ impl Scopes {
         Switches::new(self.extensions.clone(), self.settings.clone())
     }
 
-    /// The extensions that the projects of a chat add, the ones of the nearest project first.
-    pub async fn of_chat(self, chat: Chat) -> Result<Vec<Found>> {
-        waiting(move || Ok(self.switches().on_in(&self.instructions.projects_around(Some(&chat), None)?))).await
+    /// What the projects of a chat change for it.
+    pub async fn of_chat(self, chat: Chat) -> Result<Scope> {
+        waiting(move || Ok(self.switches().scope_in(&self.instructions.projects_around(Some(&chat), None)?))).await
+    }
+
+    pub fn of_all_projects(&self) -> Scope {
+        Scope { added: Vec::new(), off: self.settings.get().extensions_off }
     }
 
     /// The same for who runs `circus` in this folder. Someone who is in no chat gets those of the project with the folder.
-    pub async fn of_caller(self, terminal: Option<String>, folder: PathBuf) -> Result<Vec<Found>> {
+    pub async fn of_caller(self, terminal: Option<String>, folder: PathBuf) -> Result<Scope> {
         waiting(move || {
             // Most users have none, and then a command does not wait for the list.
-            if !self.settings.get().extensions_trusted.values().any(|is_trusted| *is_trusted) {
-                return Ok(Vec::new());
+            let settings = self.settings.get();
+            let has_added = settings.extensions_trusted.values().any(|is_trusted| *is_trusted);
+            if !has_added && settings.extensions_in_projects.is_empty() {
+                return Ok(self.of_all_projects());
             }
             let caller = Caller::in_terminal(&self.keepers, terminal.as_deref());
-            Ok(self.switches().on_in(&self.instructions.projects_around_caller(&caller, &folder)?))
+            Ok(self.switches().scope_in(&self.instructions.projects_around_caller(&caller, &folder)?))
         })
         .await
     }

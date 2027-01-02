@@ -23,7 +23,10 @@ use self::{
     find::{MAIN, Source, find, read},
     node::{End, Node},
 };
-use super::{brought, projects::Found};
+use super::{
+    brought,
+    projects::{Found, Scope},
+};
 use crate::{name::Name, summaries::SettingsFile};
 
 /// The script that runs the extensions, and what it shares with the built-in ones.
@@ -75,6 +78,14 @@ pub(super) fn find_in_home(home: &Path) -> (Vec<Source>, Vec<Problem>) {
 /// Whether an extension with this name comes with `circus`.
 pub(super) fn is_built_in(name: &Name) -> bool {
     BUILT_IN.iter().any(|(own, _)| *own == name.to_string())
+}
+
+/// What the extensions said to an event.
+fn heard(outcome: Outcome) -> Result<Vec<Value>> {
+    match outcome {
+        Outcome::Done { json, .. } => Ok(serde_json::from_value(json)?),
+        other => bail!("the event has the answer {other:?}"),
+    }
 }
 
 /// A command as people and agents see it.
@@ -241,11 +252,11 @@ impl Commands {
         })
     }
 
-    /// `projects` are the extensions that the projects of the caller add.
-    pub async fn list(&self, projects: &[Found]) -> Result<Listed, End> {
+    /// The commands for a caller whose projects change this.
+    pub async fn list(&self, Scope { added, off }: &Scope) -> Result<Listed, End> {
         let (Running { node, .. }, mut problems) = self.ready().await?;
-        let mut commands = node.commands.clone();
-        for (Running { node, .. }, broken) in self.ready_in(projects, &mut problems).await {
+        let mut commands = node.commands_without(off);
+        for (Running { node, .. }, broken) in self.ready_in(added, &mut problems).await {
             commands.extend(node.commands.iter().cloned());
             problems.extend(broken);
         }
@@ -253,19 +264,20 @@ impl Commands {
     }
 
     /// An extension of a project cannot take the command of one for all projects. Of two projects, the nearest one counts.
-    pub async fn run(&self, Request { argv, context }: Request, projects: &[Found]) -> Outcome {
+    pub async fn run(&self, Request { argv, context }: Request, Scope { added, off }: &Scope) -> Outcome {
         let (common, mut problems) = match self.ready().await {
             Ok(ready) => ready,
             Err(end) => return Outcome::failed("unavailable", end.message, ""),
         };
-        if let Some(command) = common.command(&argv) {
+        let is_on = |command: &&Command| !off.contains(&command.extension.to_string());
+        if let Some(command) = common.command(&argv).filter(is_on) {
             return common.run(command, &argv, &context).await;
         }
         if let Some(gone) = replaced(&argv) {
             return gone;
         }
-        let mut commands = common.node.commands.clone();
-        for (running, broken) in self.ready_in(projects, &mut problems).await {
+        let mut commands = common.node.commands_without(off);
+        for (running, broken) in self.ready_in(added, &mut problems).await {
             if let Some(command) = running.command(&argv) {
                 return running.run(command, &argv, &context).await;
             }
@@ -276,15 +288,14 @@ impl Commands {
     }
 
     /// Tells all extensions of a chat what happened in it, and has the answers of those that said something.
-    pub async fn tell(&self, event: &str, params: &Value, projects: &[Found]) -> Result<Vec<Value>> {
-        let question = format!("on/{event}");
-        let mut said: Vec<Value> = serde_json::from_value(self.ask(&question, params).await?)?;
+    pub async fn tell(&self, event: &str, params: &Value, Scope { added, off }: &Scope) -> Result<Vec<Value>> {
+        let (Running { node, .. }, _) = self.ready().await.map_err(|end| anyhow!(end.message))?;
+        let mut said = heard(node.tell(event, params, off).await.map_err(|end| anyhow!(end.message))?)?;
         let mut problems = Vec::new();
-        for (Running { node, .. }, broken) in self.ready_in(projects, &mut problems).await {
-            match node.question(&question, params).await {
-                Ok(Outcome::Done { json, .. }) => said.extend(serde_json::from_value::<Vec<Value>>(json)?),
-                Ok(other) => bail!("{question} has the answer {other:?}"),
-                Err(end) => println!("Extensions: an extension of a project did not hear {question}: {}", end.message),
+        for (Running { node, .. }, broken) in self.ready_in(added, &mut problems).await {
+            match node.tell(event, params, &[]).await {
+                Ok(outcome) => said.extend(heard(outcome)?),
+                Err(end) => println!("Extensions: an extension of a project did not hear {event}: {}", end.message),
             }
             broken.iter().for_each(Problem::print);
         }
@@ -305,7 +316,10 @@ impl Commands {
 
     pub async fn pickers(&self) -> Result<Vec<RecordPicker>> {
         let (Running { node, .. }, _) = self.ready().await.map_err(|end| anyhow!(end.message))?;
-        Ok(node.pickers.clone())
+        // One that is on only in some projects is not for the memory of all.
+        let off = self.settings.get().extensions_off;
+        let on = node.pickers.iter().filter(|picker| !off.contains(&picker.extension.to_string()));
+        Ok(on.cloned().collect())
     }
 
     /// Lets this extension pick records. Whoever drops this stops the work on it.
@@ -337,9 +351,11 @@ impl Commands {
                 sources.extend(found);
                 problems.extend(broken);
             }
-            let off = settings.get().extensions_off;
+            let settings = settings.get();
             let mut names = HashSet::new();
-            sources.retain(|source| !off.contains(&source.name.to_string()) && names.insert(source.name.clone()));
+            sources.retain(|source| {
+                settings.is_extension_on_somewhere(&source.name.to_string()) && names.insert(source.name.clone())
+            });
             (sources, problems)
         };
         self.ready_with(&self.common, look).await
@@ -357,9 +373,7 @@ impl Commands {
             let found = (*found).clone();
             let name = found.name.to_string();
             let look = move || match read(&found.folder, false) {
-                Ok(source) => {
-                    (source.map(|source| Source { id: found.id(), ..source }).into_iter().collect(), Vec::new())
-                }
+                Ok(source) => (source.map(|source| source.with_id(found.id())).into_iter().collect(), Vec::new()),
                 Err(error) => {
                     (Vec::new(), vec![Problem { extension: found.name.to_string(), message: format!("{error:#}") }])
                 }

@@ -48,8 +48,8 @@ impl Extensions {
     }
 
     async fn tell_rest(&self, chat: &Chat, params: &Value) -> Result<Vec<Said>> {
-        let of_projects = self.scopes.clone().of_chat(chat.clone()).await?;
-        let said = self.commands.tell("rest", params, &of_projects).await?;
+        let scope = self.scopes.clone().of_chat(chat.clone()).await?;
+        let said = self.commands.tell("rest", params, &scope).await?;
         said.into_iter().map(|said| Ok(serde_json::from_value(said)?)).collect()
     }
 

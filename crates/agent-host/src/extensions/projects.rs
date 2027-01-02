@@ -42,6 +42,15 @@ pub struct Found {
     pub folder: PathBuf,
 }
 
+/// What the projects around a chat change for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Scope {
+    /// The extensions that they add, the ones of the nearest project first.
+    pub added: Vec<Found>,
+    /// The names of the extensions for all projects that are off here.
+    pub off: Vec<String>,
+}
+
 #[derive(Default, Deserialize)]
 struct Package {
     #[serde(default)]

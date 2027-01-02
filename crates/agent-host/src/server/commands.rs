@@ -33,11 +33,11 @@ async fn list(
     State(Shared { commands, scopes }): State<Shared>,
     Query(Asking { folder, terminal }): Query<Asking>,
 ) -> Result<Json<Listed>, Failure> {
-    let of_projects = match folder {
+    let scope = match folder {
         Some(folder) => scopes.of_caller(terminal, folder).await?,
-        None => Vec::new(),
+        None => scopes.of_all_projects(),
     };
-    Ok(Json(commands.list(&of_projects).await.map_err(|end| Failure::refused(end.message))?))
+    Ok(Json(commands.list(&scope).await.map_err(|end| Failure::refused(end.message))?))
 }
 
 /// A command that failed is an answer too. Only `circus` can tell its caller.
@@ -45,6 +45,6 @@ async fn run(
     State(Shared { commands, scopes }): State<Shared>,
     Json(request): Json<Request>,
 ) -> Result<Json<Outcome>, Failure> {
-    let of_projects = scopes.of_caller(request.context.terminal.clone(), request.context.folder.clone()).await?;
-    Ok(Json(commands.run(request, &of_projects).await))
+    let scope = scopes.of_caller(request.context.terminal.clone(), request.context.folder.clone()).await?;
+    Ok(Json(commands.run(request, &scope).await))
 }

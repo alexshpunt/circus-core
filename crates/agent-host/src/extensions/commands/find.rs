@@ -34,6 +34,12 @@ pub struct Source {
     files: Vec<(PathBuf, u64, Option<SystemTime>)>,
 }
 
+impl Source {
+    pub fn with_id(self, id: String) -> Self {
+        Self { id, ..self }
+    }
+}
+
 #[derive(Default, Deserialize)]
 struct Package {
     #[serde(default)]

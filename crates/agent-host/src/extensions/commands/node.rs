@@ -162,6 +162,17 @@ impl Node {
         self.ask_until_dropped(None, json!({ "question": question, "params": params })).await
     }
 
+    /// Tells an event to all extensions but these.
+    pub async fn tell(&self, event: &str, params: &Value, off: &[String]) -> Result<Outcome, End> {
+        let question = format!("on/{event}");
+        self.ask_until_dropped(None, json!({ "question": question, "params": params, "off": off })).await
+    }
+
+    pub fn commands_without(&self, off: &[String]) -> Vec<Command> {
+        let on = self.commands.iter().filter(|command| !off.contains(&command.extension.to_string()));
+        on.cloned().collect()
+    }
+
     async fn ask_until_dropped(&self, extension: Option<Name>, question: Value) -> Result<Outcome, End> {
         let id = self.new_id();
         let mut stop = Stop { process: &self.process, id, is_needed: true };

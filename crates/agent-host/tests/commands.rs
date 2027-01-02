@@ -13,6 +13,7 @@ use agent_host::{
         Extensions, Interface,
         brought::Brought,
         commands::{Commands, Context, Outcome, Reach, Request},
+        projects::Scope,
     },
     platform,
     summaries::{Settings, SettingsFile},
@@ -96,7 +97,7 @@ impl Home {
         let terminal = terminal.map(str::to_owned);
         let context = Context { folder: self.folder.clone(), terminal, caller: "ppid:1".into() };
         let argv = line.split(' ').map(str::to_owned).collect();
-        self.commands.run(Request { argv, context }, &[]).await
+        self.commands.run(Request { argv, context }, &self.scope()).await
     }
 
     async fn text(&self, line: &str) -> String {
@@ -119,6 +120,11 @@ impl Home {
             Outcome::Unknown { problems } => problems.into_iter().map(|problem| problem.extension).collect(),
             other => panic!("{line}: {other:?}"),
         }
+    }
+
+    /// The caller is in no project.
+    fn scope(&self) -> Scope {
+        Scope { added: Vec::new(), off: self.settings.get().extensions_off }
     }
 
     fn turn_off(&self, names: &[&str]) {
@@ -323,7 +329,7 @@ async fn the_switch_takes_the_commands_away() {
 async fn an_extension_of_the_user_stands_in_place_of_a_built_in_one() {
     let home = Home::new("replace");
     let owner = async || {
-        let commands: Value = serde_json::to_value(home.commands.list(&[]).await.unwrap()).unwrap();
+        let commands: Value = serde_json::to_value(home.commands.list(&home.scope()).await.unwrap()).unwrap();
         let commands = commands["commands"].as_array().unwrap().clone();
         commands.into_iter().map(|command| command["usage"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
     };
@@ -613,7 +619,7 @@ async fn an_extension_hears_that_an_agent_rests_and_one_that_fails_does_not_stop
          };",
     );
     let rest = |by_user| json!({ "agent": "pi", "session": "one", "byUser": by_user });
-    let said = home.commands.ask("on/rest", &rest(true)).await.unwrap();
-    assert_eq!(said, json!([{ "from": "Notes", "text": "one" }]));
-    assert_eq!(home.commands.ask("on/rest", &rest(false)).await.unwrap(), json!([]));
+    let said = home.commands.tell("rest", &rest(true), &home.scope()).await.unwrap();
+    assert_eq!(json!(said), json!([{ "from": "Notes", "text": "one" }]));
+    assert_eq!(home.commands.tell("rest", &rest(false), &home.scope()).await.unwrap(), Vec::<Value>::new());
 }
