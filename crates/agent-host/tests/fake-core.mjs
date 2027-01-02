@@ -104,7 +104,7 @@ function shell() {
   const folder = readFileSync(`${cwd}/core`, "utf8");
   const terminal = join(folder, after("--label").match(/"id":"([^"]+)"/)[1]);
   const [name, value] = after("--label").split(/=(.*)/s);
-  const record = { address: terminal, labels: { [name]: value }, state: "live", cwd, output: "$", keep: words.includes("--keep"), program };
+  const record = { address: terminal, labels: { [name]: value }, state: "live", cwd, output: "$", keep: words.includes("--keep"), env: after("--env"), program };
   writeFileSync(terminal, JSON.stringify(record));
   tell(terminal, "created", record);
   console.log(JSON.stringify(record));

@@ -41,10 +41,19 @@ impl Core {
     }
 
     /// Starts the shell of the user with the label. The core brings it back after a crash and after a restart of the
-    /// machine. A command in place of the shell runs only once.
-    pub async fn run_shell(&self, (name, value): (&str, &str), folder: &Path, command: &[String]) -> Result<()> {
+    /// machine. A command in place of the shell runs only once. `variables` are more for the environment, as `name=value`.
+    pub async fn run_shell(
+        &self,
+        (name, value): (&str, &str),
+        folder: &Path,
+        command: &[String],
+        variables: impl IntoIterator<Item = String>,
+    ) -> Result<()> {
         let mut run = self.start(&["run", "--bg", "--no-parent", "--no-notify"]);
         run.args(["--label", &format!("{name}={value}"), "--cwd"]).arg(folder);
+        for variable in variables {
+            run.args(["--env", &variable]);
+        }
         if !command.is_empty() {
             run.arg("--").args(command);
             answer(run).await?;
