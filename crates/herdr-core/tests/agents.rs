@@ -206,8 +206,9 @@ async fn a_crash_of_the_host_reaches_neither_the_core_nor_a_terminal() {
     let mut window = open_window(&s).await;
     let (core, former) = (core_pid(&s), window.journal_name().await);
 
+    let host = hosts(&s)[0];
     // SAFETY: a signal to a process of this test.
-    unsafe { libc::kill(hosts(&s)[0] as i32, libc::SIGKILL) };
+    unsafe { libc::kill(host as i32, libc::SIGKILL) };
     let gone = window.http.clone().ready().await;
     if let Ok(mut http) = gone {
         let request = Request::builder().uri("http://agents/agents").body(()).unwrap();
@@ -215,6 +216,8 @@ async fn a_crash_of_the_host_reaches_neither_the_core_nor_a_terminal() {
         assert!(timeout(PATIENCE, answer).await.expect("the window learns it").is_err());
     }
 
+    // macOS closes the newest files of a process first, so its socket still takes a window after it lost the others.
+    wait_until("the end of the host", || !pid_alive(host));
     let next = open_window(&s).await.journal_name().await;
     assert_ne!(next, former, "another run of the host");
     assert_eq!(core_pid(&s), core);
