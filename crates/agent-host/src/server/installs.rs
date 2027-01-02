@@ -35,7 +35,8 @@ pub struct Asked {
 
 /// Looks again at each request, because the user can install an agent anywhere.
 pub async fn list(State(host): State<Arc<Host>>, Query(asked): Query<Asked>) -> Json<Vec<Installed>> {
-    let found = host.agents.iter().map(async |slot| {
+    let agents = host.agents();
+    let found = agents.iter().map(async |slot| {
         let mut found = installs::look(&slot.spec.id, asked.versions).await?;
         if asked.versions {
             found.chat_version =

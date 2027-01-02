@@ -101,8 +101,8 @@ impl Host {
     }
 
     /// All agents have the same keepers.
-    pub(super) fn keepers(&self) -> Option<&Keepers> {
-        self.agents.iter().find_map(|slot| slot.spec.keepers.as_ref())
+    pub(super) fn keepers(&self) -> Option<Keepers> {
+        self.agents().iter().find_map(|slot| slot.spec.keepers.clone())
     }
 
     async fn start_helper(&self, wanted: Wanted) -> Result<Helper, Failure> {

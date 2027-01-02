@@ -1,5 +1,6 @@
 //! The handshake, the settings and the commands of ACP v1 in the form of v2.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::convert::{DELIVERY, WITHDRAW};
@@ -19,6 +20,35 @@ pub fn initialize(params: &Value) -> Value {
 
 pub fn supports_steering(initialized: &Value) -> bool {
     initialized["_meta"]["steering"]["supported"] == true
+}
+
+/// What an agent can do with its sessions. An agent of a host from before this type is OpenCode, which can do all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Abilities {
+    pub loads: bool,
+    pub resumes: bool,
+    pub lists: bool,
+    pub deletes: bool,
+}
+
+impl Default for Abilities {
+    fn default() -> Self {
+        Self { loads: true, resumes: true, lists: true, deletes: true }
+    }
+}
+
+impl Abilities {
+    pub fn of(initialized: &Value) -> Self {
+        let agent = &initialized["agentCapabilities"];
+        let session = |name: &str| agent["sessionCapabilities"][name].is_object();
+        Self {
+            loads: agent["loadSession"] == true,
+            resumes: session("resume"),
+            lists: session("list"),
+            deletes: session("delete"),
+        }
+    }
 }
 
 /// The v2 answer to `initialize` for the v1 one.
@@ -80,6 +110,29 @@ pub fn config_options(options: &Value) -> Vec<Value> {
         }
     }
     options
+}
+
+/// The modes and the models in their form from before the config options, as such options with their IDs.
+pub fn former_options(opened: &Value) -> Vec<(&'static str, Value)> {
+    let option = |id: &'static str, name: &str, current: &Value, values: &Value, value: &str| {
+        let values = values.as_array().filter(|values| !values.is_empty())?;
+        let choice =
+            |one: &Value| json!({ "value": one[value], "name": one["name"], "description": one["description"] });
+        let choices: Vec<_> = values.iter().map(choice).collect();
+        let option = json!({
+            "configId": id,
+            "name": name,
+            "category": id,
+            "type": "select",
+            "currentValue": current,
+            "options": choices,
+        });
+        Some((id, option))
+    };
+    let (modes, models) = (&opened["modes"], &opened["models"]);
+    let model = option("model", "Model", &models["currentModelId"], &models["availableModels"], "modelId");
+    let mode = option("mode", "Mode", &modes["currentModeId"], &modes["availableModes"], "id");
+    model.into_iter().chain(mode).collect()
 }
 
 pub fn available_commands(commands: &Value) -> Vec<Value> {

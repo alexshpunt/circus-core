@@ -85,7 +85,7 @@ impl Host {
                 keepers.forget(session).await?;
             }
         }
-        let recordings = self.agents.iter().find_map(|slot| slot.spec.recordings.clone());
+        let recordings = self.agents().iter().find_map(|slot| slot.spec.recordings.clone());
         let store = self.store.clone();
         let of = waiting(move || store.delete(of.conversation(), &forks, recordings.as_ref()).map(|()| of)).await?;
         self.store.clear_unused_soon();

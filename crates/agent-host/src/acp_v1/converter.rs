@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{
     session::{Prompt, Session},
-    setup,
+    setup::{self, Abilities},
     wire::Wire,
 };
 use crate::{
@@ -26,6 +26,7 @@ pub struct Converter {
     pub(super) calls: HashMap<u64, Call>,
     pub(super) sessions: HashMap<String, Session>,
     pub(super) steers: bool,
+    pub(super) abilities: Abilities,
 }
 
 pub(super) struct Call {
@@ -46,10 +47,12 @@ pub(super) enum Purpose {
     /// One of the options that the interface wants from the start.
     InitialOption {
         session: String,
+        change: Value,
         opening: Opening,
     },
     Option {
         session: String,
+        change: Value,
     },
     List,
     Prompt {
@@ -67,6 +70,8 @@ pub(super) enum Purpose {
 #[derive(Serialize, Deserialize)]
 struct Resting {
     steers: bool,
+    #[serde(default)]
+    abilities: Abilities,
     next_id: u64,
 }
 
@@ -85,7 +90,14 @@ impl Opening {
 
 impl Converter {
     pub fn new(wire: Wire, sink: Sink) -> Self {
-        Self { wire, sink, calls: HashMap::new(), sessions: HashMap::new(), steers: false }
+        Self {
+            wire,
+            sink,
+            calls: HashMap::new(),
+            sessions: HashMap::new(),
+            steers: false,
+            abilities: Abilities::default(),
+        }
     }
 
     /// Takes over an agent of a former host. A prompt without an answer means that the agent still works on it.
@@ -94,6 +106,7 @@ impl Converter {
             && let Ok(resting) = Resting::deserialize(state)
         {
             self.steers = resting.steers;
+            self.abilities = resting.abilities;
             self.wire.continue_at(resting.next_id);
         }
 
@@ -112,6 +125,7 @@ impl Converter {
                 && request["method"] == "initialize"
             {
                 self.steers = setup::supports_steering(&message["result"]);
+                self.abilities = Abilities::of(&message["result"]);
             }
         }
 
@@ -135,7 +149,7 @@ impl Converter {
     pub fn resting(&self) -> Option<Value> {
         let rests = self.calls.is_empty() && !self.sessions.values().any(|session| session.works);
         rests.then(|| {
-            let resting = Resting { steers: self.steers, next_id: self.wire.next_id() };
+            let resting = Resting { steers: self.steers, abilities: self.abilities, next_id: self.wire.next_id() };
             serde_json::to_value(resting).expect("the state has only text keys")
         })
     }
@@ -183,15 +197,35 @@ impl Converter {
                         return Err(Failure::invalid(message));
                     }
                 };
+                let Abilities { loads, resumes, .. } = self.abilities;
+                let method = match (replays, loads, resumes) {
+                    (true, true, _) | (false, true, false) => "session/load",
+                    (_, _, true) => method,
+                    (_, false, false) => {
+                        return Err(Failure::invalid(
+                            "This agent cannot go on with a chat after its process ended. Start a new chat",
+                        ));
+                    }
+                };
+                // An agent that only loads replays in any case, and the history has to know it.
+                let replays = replays || method == "session/load";
                 let id = params["sessionId"].as_str().unwrap_or_default();
                 // Known from now on, because the replay comes before the answer.
                 let session = self.sessions.entry(id.to_owned()).or_insert_with(|| Session::new(id));
-                session.awaits_replay = replays && session.works;
+                session.awaits_replay = method == "session/load" && session.works;
                 let mut opening = Opening::new(params);
                 opening.replays = replays;
                 let purpose = Purpose::Open { session: Some(id.to_owned()), opening };
-                let method = if replays { "session/load" } else { method };
                 (method, setup::open_session(params), purpose)
+            }
+            "session/list" if !self.abilities.lists => {
+                self.sink.answer(&request, Ok(Outcome { result: json!({ "sessions": [] }), cause }));
+                return Ok(());
+            }
+            // Nothing of it stays in the lists of Circus. The agent keeps its own file.
+            "session/delete" if !self.abilities.deletes => {
+                self.sink.answer(&request, Ok(Outcome { result: json!({}), cause }));
+                return Ok(());
             }
             "session/list" => {
                 let mut list = json!({});
@@ -211,8 +245,8 @@ impl Converter {
             "session/set_config_option" => {
                 let id = self.open_session_id(params)?;
                 self.session(&id).option_changes += 1;
-                let params = set_option(&id, params);
-                (method, params, Purpose::Option { session: id })
+                let (method, request) = self.session(&id).change_request(&id, params);
+                (method, request, Purpose::Option { session: id, change: params.clone() })
             }
             "session/prompt" => return self.submit(request, params, cause),
             _ => {
@@ -335,16 +369,4 @@ impl Converter {
     pub(super) fn session(&mut self, id: &str) -> &mut Session {
         self.sessions.get_mut(id).expect("the session is open")
     }
-}
-
-pub(super) fn set_option(session: &str, option: &Value) -> Value {
-    let mut params = json!({
-        "sessionId": session,
-        "configId": option["configId"],
-        "value": option["value"],
-    });
-    if option["value"].is_boolean() {
-        params["type"] = "boolean".into();
-    }
-    params
 }

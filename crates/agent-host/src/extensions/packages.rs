@@ -177,19 +177,28 @@ async fn fetch(package: &Package, new: &Path, folder: &Path) -> Result<()> {
     let files = new.join("files");
     let archive = new.join("archive");
     fs::create_dir_all(&files).with_context(|| format!("write {}", files.display()))?;
-    let Package { url, sha256: Sha256(wanted) } = package;
-
-    let mut curl = platform::system_command("curl");
-    curl.args(["-fsSL", "--retry", "2", "--connect-timeout", "10", "--speed-limit", "1000", "--speed-time", "30"]);
-    curl.arg("-o").arg(&archive).arg("--url").arg(url);
-    run(&mut curl).await.with_context(|| format!("download {url}"))?;
-    if hash(&archive).with_context(|| format!("read {}", archive.display()))? != *wanted {
-        bail!("the download of {url} has another SHA-256");
-    }
+    let Package { url, sha256 } = package;
+    download(url, &archive).await?;
+    check(&archive, sha256).with_context(|| format!("check {url}"))?;
     let mut tar = platform::system_command("tar");
     tar.arg("-xf").arg(&archive).arg("-C").arg(&files).args(["--strip-components", "1", "--no-same-owner"]);
     run(&mut tar).await.with_context(|| format!("unpack {url}"))?;
     fs::rename(&files, folder).with_context(|| format!("write {}", folder.display()))
+}
+
+pub async fn download(url: &str, file: &Path) -> Result<()> {
+    let mut curl = platform::system_command("curl");
+    curl.args(["-fsSL", "--retry", "2", "--connect-timeout", "10", "--speed-limit", "1000", "--speed-time", "30"]);
+    curl.arg("-o").arg(file).arg("--url").arg(url);
+    run(&mut curl).await.with_context(|| format!("download {url}"))?;
+    Ok(())
+}
+
+pub fn check(file: &Path, Sha256(wanted): &Sha256) -> Result<()> {
+    if hash(file).with_context(|| format!("read {}", file.display()))? != *wanted {
+        bail!("the download has another SHA-256");
+    }
+    Ok(())
 }
 
 fn hash(file: &Path) -> io::Result<String> {
@@ -198,7 +207,7 @@ fn hash(file: &Path) -> io::Result<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
-async fn run(command: &mut Command) -> Result<String> {
+pub async fn run(command: &mut Command) -> Result<String> {
     let program = command.as_std().get_program().to_string_lossy().into_owned();
     let output = command.stdin(Stdio::null()).kill_on_drop(true).output();
     let output = output.await.with_context(|| format!("start {program}"))?;
@@ -209,7 +218,7 @@ async fn run(command: &mut Command) -> Result<String> {
 }
 
 /// Removes a file, a link or a folder, if it is there.
-fn remove(path: &Path) -> io::Result<()> {
+pub fn remove(path: &Path) -> io::Result<()> {
     let removed = match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(path),
         Ok(_) => fs::remove_file(path),

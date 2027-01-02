@@ -17,7 +17,7 @@ use tokio::{sync::oneshot, time::sleep};
 use crate::{
     agents::{AgentSpec, known_agents},
     clowns::{CLOWNS, Clowns},
-    codemode::{self, Places},
+    codemode,
     extensions::{
         Extensions, Switches,
         commands::{Commands, Reach},
@@ -33,6 +33,7 @@ use crate::{
     pi::Recordings,
     platform,
     programs::{self, Programs, System},
+    registered::Places,
     routines::{ROUTINES, Routines},
     schema::Schema,
     server::{self, Host, listeners, recall::Recaller, runs::Runner},
@@ -95,7 +96,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let whole_folder = path::absolute(folder)?;
     let homes = Homes::here().context("find the home of the user")?;
     let servers = Arc::new(Servers::new(&whole_folder, programs.codemode(), homes, journal.clone()));
-    let places = Places {
+    let places = codemode::Places {
         program: programs.codemode(),
         calls: socket.to_owned(),
         opencode_plugin: codemode::write_opencode_plugin(folder)?,
@@ -126,7 +127,19 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let memory = Memory::new(work.clone());
     let changes = settings.follow();
     let recaller = Arc::new(Recaller::new(commands.clone(), memory.clone(), hooks.clone()));
-    let extend = |agent: AgentSpec| {
+    let registered = Arc::new(Places::new(
+        known_agents(None).into_iter().map(|agent| agent.id).collect(),
+        &env::home_dir().context("find the home of the user")?,
+        &whole_folder,
+        settings.clone(),
+    ));
+    let list = Arc::new(List::new(folder.join("list.sqlite")));
+    let linear = Linear::new(programs.linear());
+    let tasks =
+        Arc::new(Tasks::new(work.clone(), list.clone(), store.clone(), Some(keepers.clone()), clowns.clone(), linear));
+    let of_agents = (extensions.clone(), clowns.clone(), routines.clone(), recaller.clone(), tasks.clone());
+    let extend = move |agent: AgentSpec| {
+        let (extensions, clowns, routines, recaller, tasks) = &of_agents;
         let agent = agent.extended_by(extensions.clone(), &bridge).instructed_in(&whole_folder);
         agent
             .recording_to(recordings.clone())
@@ -137,21 +150,17 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
             .with_recall(recaller.clone())
             .with_hooks(hooks.clone())
             .with_listeners(listeners.clone())
+            .with_tasks(tasks.clone())
     };
-    let list = Arc::new(List::new(folder.join("list.sqlite")));
-    let linear = Linear::new(programs.linear());
-    let tasks =
-        Arc::new(Tasks::new(work.clone(), list.clone(), store.clone(), Some(keepers.clone()), clowns.clone(), linear));
     tokio::spawn(tasks.clone().follow());
     tokio::spawn(tasks.clone().follow_linear());
-    let host = Arc::new(Host::new(
-        known_agents(Some(keepers.clone())).into_iter().map(|agent| extend(agent).with_tasks(tasks.clone())).collect(),
-        extensions,
-        journal.clone(),
-        Arc::new(Schema::pinned()),
-        store.clone(),
-        settings,
-    ));
+    let of_product = known_agents(Some(keepers.clone())).into_iter().map(&extend).collect();
+    let own_keepers = keepers.clone();
+    let host = Host::new(of_product, extensions, journal.clone(), Arc::new(Schema::pinned()), store.clone(), settings);
+    let host =
+        Arc::new(host.with_registered(registered, move |agent| {
+            extend(AgentSpec::of_registered(agent, Some(own_keepers.clone())))
+        }));
     host.empty_old_pictures(list.clone());
     store.clear_unused_soon();
     store.index_soon();

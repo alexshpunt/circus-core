@@ -8,4 +8,4 @@ mod tools;
 mod updates;
 mod wire;
 
-pub use self::{converter::Converter, wire::Wire};
+pub use self::{converter::Converter, setup::initialize, wire::Wire};

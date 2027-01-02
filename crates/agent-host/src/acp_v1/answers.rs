@@ -3,9 +3,9 @@
 use serde_json::{Value, json};
 
 use super::{
-    converter::{Call, Converter, Opening, Purpose, set_option},
+    converter::{Call, Converter, Opening, Purpose},
     session::Session,
-    setup,
+    setup::{self, Abilities},
     updates::{Translation, token_usage},
 };
 use crate::convert::sink::{Failure, METHOD_NOT_FOUND, Outcome};
@@ -82,14 +82,13 @@ impl Converter {
             }
             (Purpose::Open { session, opening }, Ok(result)) => {
                 let id = session.or_else(|| result["sessionId"].as_str().map(str::to_owned)).unwrap_or_default();
-                self.sessions.entry(id.clone()).or_insert_with(|| Session::new(&id)).options =
-                    setup::config_options(&result["configOptions"]);
+                self.sessions.entry(id.clone()).or_insert_with(|| Session::new(&id)).learn_options(&result);
                 self.continue_opening(id, request, opening, seq);
                 return;
             }
-            (Purpose::InitialOption { session, opening }, Ok(result)) => {
+            (Purpose::InitialOption { session, change, opening }, Ok(result)) => {
                 if let Some(open) = self.sessions.get_mut(&session) {
-                    open.options = setup::config_options(&result["configOptions"]);
+                    open.changed(&change, &result);
                     self.continue_opening(session, request, opening, seq);
                     return;
                 }
@@ -111,19 +110,20 @@ impl Converter {
                 }
                 Err(Failure::from_error(&error))
             }
-            (Purpose::Option { session }, answer) => {
+            (Purpose::Option { session, change }, answer) => {
+                let mut options = Vec::new();
                 if let Some(open) = self.sessions.get_mut(&session) {
                     open.option_changes -= 1;
                     if let Ok(result) = &answer {
-                        open.options = setup::config_options(&result["configOptions"]);
+                        open.changed(&change, result);
                     }
+                    options.clone_from(&open.options);
                 }
-                answer
-                    .map(|result| json!({ "configOptions": setup::config_options(&result["configOptions"]) }))
-                    .map_err(|error| Failure::from_error(&error))
+                answer.map(|_| json!({ "configOptions": options })).map_err(|error| Failure::from_error(&error))
             }
             (Purpose::Initialize, Ok(result)) => {
                 self.steers = setup::supports_steering(&result);
+                self.abilities = Abilities::of(&result);
                 Ok(setup::initialized(&result))
             }
             (Purpose::List, Ok(mut result)) => {
@@ -143,9 +143,9 @@ impl Converter {
     /// Sets the next option that the interface wants from the start, or answers it.
     fn continue_opening(&mut self, id: String, request: Value, mut opening: Opening, cause: Option<usize>) {
         if let Some(option) = opening.options.pop_front() {
-            let params = set_option(&id, &option);
-            let purpose = Purpose::InitialOption { session: id, opening };
-            self.call("session/set_config_option", &params, request, purpose, cause);
+            let (method, params) = self.session(&id).change_request(&id, &option);
+            let purpose = Purpose::InitialOption { session: id, change: option, opening };
+            self.call(method, &params, request, purpose, cause);
             return;
         }
 
@@ -241,7 +241,8 @@ impl Converter {
             return;
         }
 
-        let mut updates = match session.translator.translate(&params["update"]) {
+        let completed = session.with_all_options(&params["update"]);
+        let mut updates = match session.translator.translate(completed.as_ref().unwrap_or(&params["update"])) {
             Translation::Updates(updates) => updates,
             Translation::Skipped(reason) => {
                 self.wire.skipped(message, reason);

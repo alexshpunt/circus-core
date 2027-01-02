@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize, Serializer};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
     clowns::{Clowns, Outfit},
@@ -20,6 +20,7 @@ use crate::{
     pi::Recordings,
     process::{Environment, agent_environment},
     programs::Programs,
+    registered::{self, Registered, Registration},
     routines::Routines,
     tasks::Tasks,
     waiting::waiting,
@@ -116,9 +117,18 @@ pub struct AgentSpec {
     /// An agent gets its task again after a compaction.
     #[serde(skip)]
     pub tasks: Option<Arc<Tasks>>,
+    /// What the user or an extension told about an agent that is not of the product. The window shows its icon.
+    #[serde(serialize_with = "about_registered")]
+    pub registered: Option<Registered>,
     /// The interface learns only whether the agent can work with it.
     #[serde(serialize_with = "is_there")]
     pub codemode: Option<Codemode>,
+}
+
+/// Without the variables, which can have keys of the user.
+fn about_registered<S: Serializer>(value: &Option<Registered>, serializer: S) -> Result<S::Ok, S::Error> {
+    let about = value.as_ref().map(|agent| json!({ "icon": agent.registration.icon, "extension": agent.extension }));
+    about.serialize(serializer)
 }
 
 fn is_there<S: Serializer>(value: &Option<Codemode>, serializer: S) -> Result<S::Ok, S::Error> {
@@ -146,8 +156,28 @@ impl AgentSpec {
             listeners: None,
             hooks: None,
             tasks: None,
+            registered: None,
             codemode: None,
         }
+    }
+
+    /// An agent that is not of the product. The first start learns which version of ACP it speaks.
+    pub fn of_registered(agent: Registered, keepers: Option<Keepers>) -> Self {
+        let Registration { name, command, .. } = &agent.registration;
+        let command: Vec<_> = command.iter().map(String::as_str).collect();
+        let spec = Self::new(&agent.id, name, Protocol::AcpV1, &command);
+        Self { registered: Some(agent), keepers, ..spec }
+    }
+
+    /// Where the process without a session runs. Some agents refuse to start in the home of the user.
+    pub fn lobby_folder(&self) -> Option<PathBuf> {
+        self.registered.as_ref().map(|_| std::env::temp_dir())
+    }
+
+    /// The environment of each process of this agent.
+    pub fn environment(&self) -> Environment {
+        let own = self.registered.iter().flat_map(|agent| agent.registration.env.clone());
+        agent_environment().into_iter().chain(own).collect()
     }
 
     /// The process with these arguments after its command.
@@ -250,6 +280,10 @@ impl AgentSpec {
 
     /// The same agent with a command that is on this machine. It can wait for an install.
     pub async fn with_adapter(mut self) -> Result<Self> {
+        if let Some(agent) = &self.registered {
+            self.protocol = registered::ask(&agent.registration).await?.protocol;
+            return Ok(self);
+        }
         if let Some(programs) = &self.programs {
             self.command = programs.command_of_agent(&self.command).await?;
             self.codemode = self.codemode.map(|codemode| codemode.asking(&self.command));

@@ -44,7 +44,6 @@ use crate::{
     },
     extensions::Switches,
     journal::AgentLog,
-    process::agent_environment,
     summaries::SettingsFile,
     waiting::waiting,
 };
@@ -79,7 +78,8 @@ impl AcpAgent {
         settings: Arc<SettingsFile>,
     ) -> Result<Self> {
         let (sink, members) = (Sink::new(sender), Arc::new(Members::default()));
-        let started = agent_process::start_child(&agent.command, None, &agent_environment(), &log)?;
+        let started =
+            agent_process::start_child(&agent.command, agent.lobby_folder().as_deref(), &agent.environment(), &log)?;
         let lobby = Member::new(agent.protocol, None, started, log.clone(), sink.clone(), members.clone());
         Ok(Self {
             shared: Arc::new(Shared {
@@ -294,7 +294,7 @@ impl Shared {
     }
 
     async fn log_in(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
-        let Some(outcome) = self.logins.run(&self.agent.command, message).await else {
+        let Some(outcome) = self.logins.run(&self.agent, message).await else {
             return self.ask_lobby(message, cause).await;
         };
         self.sink.answer(&message["id"], Ok(Outcome { cause, ..outcome? }));
@@ -316,8 +316,8 @@ impl Shared {
     async fn ask_lobby(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let mut lobby = self.lobby.lock().await;
         if !lobby.is_alive() {
-            let command = &self.agent.command;
-            let started = agent_process::start_child(command, None, &agent_environment(), &self.log)?;
+            let (command, folder) = (&self.agent.command, self.agent.lobby_folder());
+            let started = agent_process::start_child(command, folder.as_deref(), &self.agent.environment(), &self.log)?;
             *lobby = self.add(None, started);
         }
         if message["method"] != "initialize" {
@@ -348,6 +348,9 @@ impl Shared {
         let toolset = self.choose_toolset(folder).await;
         let failure = toolset.as_ref().err().map(|error| format!("{error:#}"));
         let mut toolset = toolset.unwrap_or_default();
+        if let Some(agent) = &self.agent.registered {
+            toolset.environment.extend(agent.registration.env.clone());
+        }
         if let Err(error) = self.instruct_by_file(&mut toolset) {
             self.log.note(format!("{} gets no instructions of the extensions: {error:#}", self.agent.name));
         }

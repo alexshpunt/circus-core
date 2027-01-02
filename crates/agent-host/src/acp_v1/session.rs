@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use serde_json::{Value, json};
 
-use super::updates::Translator;
+use super::{setup, updates::Translator};
 
 /// A `session/prompt` of the interface that is not in the conversation yet.
 #[derive(Clone)]
@@ -36,6 +36,9 @@ pub struct Session {
     /// How many changes of an option run. Their answers give all options.
     pub option_changes: usize,
     pub options: Vec<Value>,
+    /// The IDs of the options that the agent has in the form from before the config options. It has other requests for
+    /// them, and its answers do not tell them again.
+    former: Vec<&'static str>,
     pub commands: Vec<Value>,
     /// Why the last work stopped. Empty before the first one.
     pub last_stop: Value,
@@ -51,9 +54,71 @@ impl Session {
             opens: true,
             option_changes: 0,
             options: Vec::new(),
+            former: Vec::new(),
             commands: Vec::new(),
             last_stop: json!({}),
         }
+    }
+
+    /// Takes the options from the answer that opens the session.
+    pub fn learn_options(&mut self, opened: &Value) {
+        self.options = setup::config_options(&opened["configOptions"]);
+        self.former.clear();
+        for (id, option) in setup::former_options(opened) {
+            // An agent can tell both forms of the same setting.
+            if !self.options.iter().any(|known| known["category"] == id || known["configId"] == id) {
+                self.former.push(id);
+                self.options.push(option);
+            }
+        }
+    }
+
+    /// The request to the agent for this change.
+    pub fn change_request(&self, id: &str, change: &Value) -> (&'static str, Value) {
+        let value = &change["value"];
+        match change["configId"].as_str().filter(|option| self.former.contains(option)) {
+            Some("mode") => ("session/set_mode", json!({ "sessionId": id, "modeId": value })),
+            Some(_) => ("session/set_model", json!({ "sessionId": id, "modelId": value })),
+            None => ("session/set_config_option", set_option(id, change)),
+        }
+    }
+
+    /// The agent agreed to the change.
+    pub fn changed(&mut self, change: &Value, answer: &Value) {
+        let is_former = self.former.iter().any(|id| change["configId"] == *id);
+        self.options = if is_former {
+            self.with_value(&change["configId"], &change["value"])
+        } else {
+            self.with_former(setup::config_options(&answer["configOptions"]))
+        };
+    }
+
+    /// An update of the settings with all of them, if the agent tells only the ones in one form.
+    pub fn with_all_options(&self, update: &Value) -> Option<Value> {
+        let options = match update["sessionUpdate"].as_str()? {
+            "config_option_update" if !self.former.is_empty() => {
+                self.with_former(setup::config_options(&update["configOptions"]))
+            }
+            "current_mode_update" if self.former.contains(&"mode") => {
+                self.with_value(&"mode".into(), &update["currentModeId"])
+            }
+            _ => return None,
+        };
+        Some(json!({ "sessionUpdate": "config_option_update", "configOptions": options }))
+    }
+
+    fn with_former(&self, mut options: Vec<Value>) -> Vec<Value> {
+        let is_former = |option: &&Value| self.former.iter().any(|id| option["configId"] == *id);
+        options.extend(self.options.iter().filter(is_former).cloned());
+        options
+    }
+
+    fn with_value(&self, id: &Value, value: &Value) -> Vec<Value> {
+        let mut options = self.options.clone();
+        for option in options.iter_mut().filter(|option| option["configId"] == *id) {
+            option["currentValue"] = value.clone();
+        }
+        options
     }
 
     /// Whether the replay will tell this update again.
@@ -112,4 +177,16 @@ impl Session {
             self.queue.iter().map(|prompt| json!({ "text": prompt.text(), "requestId": prompt.request })).collect();
         json!({ "sessionId": id, "steering": [], "followUp": waiting })
     }
+}
+
+fn set_option(session: &str, option: &Value) -> Value {
+    let mut params = json!({
+        "sessionId": session,
+        "configId": option["configId"],
+        "value": option["value"],
+    });
+    if option["value"].is_boolean() {
+        params["type"] = "boolean".into();
+    }
+    params
 }

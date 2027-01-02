@@ -18,6 +18,7 @@ pub mod mcp;
 pub mod memory;
 pub mod recall;
 pub mod recordings;
+mod registered;
 pub mod routines;
 pub mod runs;
 pub mod tasks;
@@ -28,7 +29,7 @@ use std::{
     env, fs, io,
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, RwLock,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
 };
@@ -45,7 +46,7 @@ use axum::{
         IntoResponse, Response, Sse,
         sse::{Event, KeepAlive},
     },
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
     serve::IncomingStream,
 };
 use futures_util::{future, stream};
@@ -65,6 +66,7 @@ use crate::{
     keeper::{Door, Knock},
     name::Name,
     platform,
+    registered::{Places, Registered},
     schema::Schema,
     summaries::{DEFAULT_PROMPT, Settings, SettingsFile},
     tasks::{Refused, Why},
@@ -80,13 +82,22 @@ const JOURNAL_FIRST_HEADER: &str = "circus-journal-first";
 const CAUGHT_UP: &str = "caught up";
 
 pub struct Host {
-    agents: Vec<Slot>,
+    /// First those of the product. The ones of the user can change at any time.
+    agents: RwLock<Vec<Arc<Slot>>>,
+    /// Empty if only the agents of the product can run.
+    registered: Option<Source>,
     /// The agents have copies of it.
     extensions: Extensions,
     journal: Arc<Journal>,
     schema: Arc<Schema>,
     store: Arc<Store>,
     settings: Arc<SettingsFile>,
+}
+
+/// Where the agents come from that are not of the product, and what the host adds to each one.
+struct Source {
+    places: Arc<Places>,
+    extend: Box<dyn Fn(Registered) -> AgentSpec + Send + Sync>,
 }
 
 /// One agent that the host can run. The lock also stops two starts of the same agent at once.
@@ -113,13 +124,28 @@ impl Host {
         store: Arc<Store>,
         settings: Arc<SettingsFile>,
     ) -> Self {
-        let agents = specs.into_iter().map(|spec| Slot { spec, connection: Mutex::default() }).collect();
-        Self { agents, extensions, journal, schema, store, settings }
+        let agents = RwLock::new(specs.into_iter().map(Slot::new).collect());
+        Self { agents, registered: None, extensions, journal, schema, store, settings }
+    }
+
+    /// Also runs the agents of the user. `extend` makes one from its description.
+    pub fn with_registered(
+        mut self,
+        places: Arc<Places>,
+        extend: impl Fn(Registered) -> AgentSpec + Send + Sync + 'static,
+    ) -> Self {
+        self.registered = Some(Source { places, extend: Box::new(extend) });
+        self.read_registered();
+        self
+    }
+
+    fn agents(&self) -> Vec<Arc<Slot>> {
+        self.agents.read().expect("no code panics while it holds the agents").clone()
     }
 
     /// For the end of the host. What has a keeper works on.
     pub async fn leave_all(&self) {
-        future::join_all(self.agents.iter().map(Slot::leave)).await;
+        future::join_all(self.agents().iter().map(|slot| slot.leave())).await;
     }
 
     /// Opens each session with a message from its terminal, until the host ends. The session then asks for it.
@@ -145,7 +171,7 @@ impl Host {
 
     /// Writes what the chats told a moment ago, so that a reader of the file misses nothing.
     fn save_all(&self) {
-        for connection in self.agents.iter().filter_map(Slot::connection_now) {
+        for connection in self.agents().iter().filter_map(|slot| slot.connection_now()) {
             connection.save();
         }
     }
@@ -154,12 +180,19 @@ impl Host {
         self.slot(agent).ok()?.connection_now()?.later_records(session)
     }
 
-    fn slot(&self, id: &str) -> Result<&Slot, Failure> {
-        self.agents.iter().find(|slot| slot.spec.id == id).ok_or_else(|| Failure::unknown_agent(id))
+    fn slot(&self, id: &str) -> Result<Arc<Slot>, Failure> {
+        let find = || self.agents().into_iter().find(|slot| slot.spec.id == id);
+        // The user can have added it to the file a moment ago.
+        find()
+            .or_else(|| {
+                self.read_registered();
+                find()
+            })
+            .ok_or_else(|| Failure::unknown_agent(id))
     }
 
     /// The running agent. Starts it if it does not run.
-    async fn running(&self, slot: &Slot) -> Result<Arc<Connection>> {
+    async fn running(&self, slot: Arc<Slot>) -> Result<Arc<Connection>> {
         let mut current = slot.connection.lock().await;
         if let Some(connection) = current.as_ref().filter(|connection| connection.is_alive()) {
             return Ok(connection.clone());
@@ -179,6 +212,10 @@ impl Host {
 }
 
 impl Slot {
+    fn new(spec: AgentSpec) -> Arc<Self> {
+        Arc::new(Self { spec, connection: Mutex::default() })
+    }
+
     /// Does not wait for an agent that starts.
     fn connection_now(&self) -> Option<Arc<Connection>> {
         self.connection.try_lock().ok()?.clone()
@@ -234,6 +271,10 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/search", post(search))
         .route("/sessions/{session}/terminal", get(terminals::of_session))
         .route("/settings", get(tell_settings).put(change_settings))
+        .route("/registered", get(registered::list))
+        .route("/registered/{agent}", put(registered::save).delete(registered::remove))
+        .route("/registry", get(registered::offers))
+        .route("/registry/{agent}", post(registered::add))
         .route("/installs", get(installs::list))
         .route("/installs/{agent}", post(installs::start))
         .route("/shells", get(terminals::list_shells).post(terminals::start_shell))
@@ -267,7 +308,9 @@ pub fn service(router: Router) -> IntoMakeServiceWithConnectInfo<Router, Interfa
 /// Each window asks for this at its start, when it loads its halves of the extensions.
 async fn list_agents(State(host): State<Arc<Host>>) -> Response {
     host.extensions.read_again();
-    let states = future::join_all(host.agents.iter().map(Slot::state)).await;
+    host.read_registered();
+    let agents = host.agents();
+    let states = future::join_all(agents.iter().map(|slot| slot.state())).await;
     Json(states).into_response()
 }
 

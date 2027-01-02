@@ -1,8 +1,10 @@
-//! Updates of an ACP v1 session as the ones of v2. No input or output: the same updates always give the same result.
+//! Updates of an ACP v1 session as the ones of v2. No input or output: the same
+//! updates always give the same result, except for the ID of a message that the agent gives none.
 
 use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{setup, tools};
 use crate::convert::notice;
@@ -23,6 +25,8 @@ pub enum Translation {
 
 pub struct Translator {
     session: String,
+    /// The kind and the ID of the message that the agent writes without an ID of its own.
+    unnamed: Option<(String, String)>,
     /// The sessions of the calls without an end, by the IDs of the calls.
     open_calls: BTreeMap<String, String>,
     /// An update of a call does not repeat the name of the tool.
@@ -35,6 +39,7 @@ impl Translator {
     pub fn new(session: &str) -> Self {
         Self {
             session: session.to_owned(),
+            unnamed: None,
             open_calls: BTreeMap::new(),
             call_names: HashMap::new(),
             children: BTreeMap::new(),
@@ -77,6 +82,7 @@ impl Translator {
 
     /// The work is over: nothing that is still open gets an end from the agent.
     pub fn finish(&mut self) -> Vec<(String, Value)> {
+        self.unnamed = None;
         let calls = std::mem::take(&mut self.open_calls);
         let calls = calls.into_iter().map(|(id, session)| (session, tools::cancelled(&id)));
         // OpenCode reports a subagent only while a prompt runs, so its state is unknown now.
@@ -110,14 +116,21 @@ impl Translator {
     fn convert(&mut self, target: &str, child: &Value, mut update: Value) -> Result<Value, Translation> {
         use Translation::{Skipped, Unknown};
 
-        match update["sessionUpdate"].as_str().unwrap_or_default() {
+        let kind = update["sessionUpdate"].as_str().unwrap_or_default();
+        if matches!(kind, "tool_call" | "plan") {
+            self.unnamed = None;
+        }
+        match kind {
             "user_message_chunk" | "agent_message_chunk" | "agent_thought_chunk" => {
                 if update["content"]["text"] == "" {
                     return Err(Skipped("The text is empty"));
                 }
                 if update["messageId"].is_null() {
-                    return Err(Unknown);
+                    update["messageId"] = self.message_of(&update).into();
+                } else {
+                    self.unnamed = None;
                 }
+                return Ok(update);
             }
             "tool_call" | "tool_call_update" => {
                 update["sessionUpdate"] = "tool_call_update".into();
@@ -142,6 +155,21 @@ impl Translator {
             _ => return Err(Unknown),
         }
         Ok(update)
+    }
+
+    /// v1 lets an agent leave out the ID. Then a message goes on until the agent writes another kind, calls a tool or
+    /// ends its work.
+    fn message_of(&mut self, chunk: &Value) -> String {
+        let kind = chunk["sessionUpdate"].as_str().unwrap_or_default();
+        if let Some((current, id)) = &self.unnamed
+            && current == kind
+        {
+            return id.clone();
+        }
+        // Never one of a former process. The history knows a message of a replay by its text.
+        let id = format!("{kind}-{}", Uuid::now_v7());
+        self.unnamed = Some((kind.to_owned(), id.clone()));
+        id
     }
 
     fn convert_call(&mut self, target: &str, child: &Value, mut call: Value) -> Value {
