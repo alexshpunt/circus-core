@@ -28,7 +28,7 @@ export const PROGRAMS = {
   browser: { folder: "agent-browser-0.45.1.1", install: installBrowser },
   // For a new version, change also the lists of the packages in `adapters`.
   "claude-agent-acp": { folder: "claude-agent-acp-0.120.1", install: installAdapter },
-  codemode: { folder: "codemode-0.11.1", install: installCodemode },
+  codemode: { folder: "codemode-0.13.0", install: installCodemode },
   "codex-acp": { folder: "codex-acp-2.18.0", install: installAdapter },
   desktop: { folder: "desktop-axi-0.3.1", install: installDesktop },
   github: { folder: "gh-axi-0.4.2", install: installGitHub },
@@ -56,8 +56,8 @@ const FILES = {
     sha256: "9c50604f929411505438db4b14596e75cccb3b16292327e0bbde9a2dafe6555e",
   },
   codemode: {
-    url: "https://github.com/alexshpunt/pi-agent-ide/releases/download/codemode-v0.11.1/circus-codemode.tgz",
-    sha256: "723e30d88127764b24afb17a58f1ca43c88fc282b29cb46e9365eed5a5e63d4a",
+    url: "https://github.com/alexshpunt/agent-ide/releases/download/codemode-v0.13.0/circus-codemode.tgz",
+    sha256: "1d2df79382f3dd5677b581234d63a500091922aec926e82c1435b3eb23334101",
   },
   desktop: {
     url: "https://github.com/alexshpunt/desktop-axi/releases/download/v0.3.1/circus-desktop.tgz",
