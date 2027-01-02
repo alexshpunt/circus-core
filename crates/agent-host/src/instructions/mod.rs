@@ -4,6 +4,7 @@
 //! The settings have the present text for all projects, because windows and hosts from before this module know it only
 //! there. [`Instructions::adopt`] makes a version from each text that comes into the settings another way.
 
+mod brought;
 mod delivery;
 mod tables;
 
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
 pub use self::{
+    brought::{Placed, Project, Share},
     delivery::{Instructed, Opening, Origin, PROJECT, Part, for_projects},
     tables::INSTRUCTIONS,
 };

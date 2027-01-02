@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params, types::Type};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::{GLOBAL, Origin, Step, Text, What};
+use super::{GLOBAL, Origin, Share, Step, Text, What};
 use crate::{
     list::Chat,
     told::told_table,
@@ -39,6 +39,7 @@ pub const INSTRUCTIONS: Topic = Topic {
         ) STRICT;
     ",
         told_table!("instruction_marks"),
+        "CREATE TABLE brought_instructions (list TEXT PRIMARY KEY, time TEXT NOT NULL, share TEXT NOT NULL) STRICT;",
     ],
 };
 
@@ -137,5 +138,21 @@ pub fn keep_origin(change: &Change, chat: &Chat, Origin { project, folder }: &Or
 
 pub fn forget_origin(change: &Change, agent: &str, session: &str) -> Result<()> {
     change.execute("DELETE FROM instruction_chats WHERE agent = ? AND session = ?", [agent, session])?;
+    Ok(())
+}
+
+/// The newest first.
+pub fn brought(database: &Connection) -> Result<Vec<Share>> {
+    let mut find = database.prepare_cached("SELECT share FROM brought_instructions ORDER BY time DESC, list")?;
+    let shares = find.query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(shares.iter().map(|share| serde_json::from_str(share)).collect::<Result<_, _>>()?)
+}
+
+pub fn bring(change: &Change, share: &Share) -> Result<()> {
+    change.execute(
+        "INSERT INTO brought_instructions (list, time, share) VALUES (?, ?, ?)
+         ON CONFLICT DO UPDATE SET time = excluded.time, share = excluded.share",
+        params![share.list, Timestamp::now().to_string(), serde_json::to_string(share)?],
+    )?;
     Ok(())
 }

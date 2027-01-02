@@ -15,7 +15,7 @@ type Core = {
   host<Result>(method: string, path: string, body?: object): Promise<Result>;
   ownAgent(context: Context): Promise<string | null>;
 };
-type Text = { place: string; project: string | null; version: number; text: string };
+type Text = { place: string; project: string | null; version: number; text: string; is_brought?: boolean };
 type Step = { version: number; time: string; what: string; by: { agent: string; session: string } | null };
 type Where = { global?: boolean };
 type Change = Where & { version?: string; file?: string; text?: string; old?: string; new?: string };
@@ -130,8 +130,8 @@ function nameOf(project: string | null): string {
   return project === null ? "For all projects" : `For the project “${project}”`;
 }
 
-function describe({ project, version, text }: Text): string {
-  return `${nameOf(project)} (version ${version}):\n\n${text.trim() || "There are none."}`;
+function describe({ project, version, text, is_brought }: Text): string {
+  return `${nameOf(project)} (${is_brought ? "from the computer of your user, only to read here" : `version ${version}`}):\n\n${text.trim() || "There are none."}`;
 }
 
 function told(what: string, { place, project, version }: Text): { text: string; json: object } {

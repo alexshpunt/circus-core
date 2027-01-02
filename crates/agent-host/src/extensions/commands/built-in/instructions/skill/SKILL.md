@@ -19,6 +19,8 @@ circus instructions edit --global --version 0 --text "Answer in short sentences.
 - A file such as `AGENTS.md` belongs to the repository, and its rules are for everybody who works there.
 - `circus instructions clear` removes a text, `circus instructions undo` takes the last change back, and
   `circus instructions history` tells who changed it.
+- If you work on another machine than your user, the instructions of your project come from the computer of your user. You can
+  read them, but only the user can change them there, so tell your user what you want to change.
 
 ## Files
 

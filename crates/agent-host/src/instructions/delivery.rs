@@ -7,7 +7,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{GLOBAL, INSTRUCTIONS, Instructions, Text, tables};
+use super::{GLOBAL, INSTRUCTIONS, Instructions, Text, brought::Brought, tables};
 use crate::{
     extensions::Switches,
     list::{Chat, View},
@@ -40,6 +40,8 @@ pub struct Part {
     pub text: Text,
     /// The name of the project. Nothing for the text for all projects.
     pub name: Option<String>,
+    /// It came from another computer of the user, and only there it can change.
+    pub is_brought: bool,
 }
 
 /// Which of the texts an agent gets with its messages.
@@ -70,6 +72,10 @@ impl Origin {
 }
 
 impl Part {
+    pub fn for_all(text: Text) -> Self {
+        Self { text, name: None, is_brought: false }
+    }
+
     fn heading(&self) -> String {
         match &self.name {
             None if self.text.place == EXTENSIONS => "# How you work in Circus, the program of your user".to_owned(),
@@ -100,37 +106,68 @@ impl Instructions {
     /// nearest one last. Empty ones are not there. `origin` is for a session that is not stored yet.
     pub fn for_chat(&self, chat: Option<&Chat>, origin: Option<&Origin>) -> Result<Vec<Part>> {
         let texts = self.texts()?;
-        let filled =
-            |place: &str| texts.iter().find(|text| text.place == place && !text.text.trim().is_empty()).cloned();
-        let mut parts: Vec<_> = filled(GLOBAL).map(|text| Part { text, name: None }).into_iter().collect();
-        if texts.iter().all(|text| text.place == GLOBAL) {
-            return Ok(parts);
+        let brought = self.brought()?;
+        let global = texts.iter().find(|text| text.place == GLOBAL).cloned();
+        let mut parts: Vec<_> = global.map(Part::for_all).into_iter().collect();
+        if texts.iter().any(|text| text.place != GLOBAL) || !brought.is_empty() {
+            let around = self.around(&texts, &brought, chat, origin)?;
+            parts.extend(around.into_iter().rev());
         }
-
-        let view = self.view()?;
-        let mut around: Vec<_> = chat.map(|chat| view.projects_around(chat)).unwrap_or_default();
-        if around.is_empty() {
-            let stored = chat.map(|chat| self.work.read(|database| tables::origin(database, chat))).transpose()?;
-            let Origin { project, folder } = origin.cloned().or(stored).unwrap_or_default();
-            let is_in_list = chat.is_some_and(|chat| view.is_listed(chat));
-            around = project.filter(|_| !is_in_list).map(|id| view.projects_above(&id)).unwrap_or_default();
-            if around.is_empty()
-                && let Some(folder) = folder
-                && let Some(project) = self.list.project_with(Path::new(&folder))?
-            {
-                // A private project closes itself to each chat outside of it.
-                around = Some(view.projects_above(&project)).filter(|all| !view.has_private(all)).unwrap_or_default();
-            }
-        }
-        for project in around.into_iter().rev() {
-            if let Some(text) = filled(&project) {
-                parts.push(Part { text, name: Some(view.name_of_project(&project).unwrap_or_default().to_owned()) });
-            }
-        }
+        parts.retain(|part| !part.text.text.trim().is_empty());
         Ok(parts)
     }
 
-    fn view(&self) -> Result<View> {
+    /// The parts of the projects that count for the chat, the nearest one first. What this computer knows itself comes
+    /// before what came from another one.
+    fn around(
+        &self,
+        texts: &[Text],
+        brought: &Brought,
+        chat: Option<&Chat>,
+        origin: Option<&Origin>,
+    ) -> Result<Vec<Part>> {
+        let view = self.view()?;
+        let here = |rows: Vec<String>| -> Vec<Part> {
+            let part = |id: String| {
+                let text = texts.iter().find(|text| text.place == id)?.clone();
+                let name = Some(view.name_of_project(&id).unwrap_or_default().to_owned());
+                Some(Part { text, name, is_brought: false })
+            };
+            rows.into_iter().filter_map(part).collect()
+        };
+        let around = chat.map(|chat| view.projects_around(chat)).unwrap_or_default();
+        if !around.is_empty() {
+            return Ok(here(around));
+        }
+        let placed = chat.and_then(|chat| brought.of_chat(&view, chat));
+        let is_in_list = placed.is_some() || chat.is_some_and(|chat| view.is_listed(chat));
+        if let Some(parts) = placed.filter(|parts| !parts.is_empty()) {
+            return Ok(parts);
+        }
+
+        let stored = chat.map(|chat| self.work.read(|database| tables::origin(database, chat))).transpose()?;
+        let Origin { project, folder } = origin.cloned().or(stored).unwrap_or_default();
+        if let Some(project) = project.filter(|_| !is_in_list) {
+            let above = view.projects_above(&project);
+            if !above.is_empty() {
+                return Ok(here(above));
+            }
+            let parts = brought.of_project(&project);
+            if !parts.is_empty() {
+                return Ok(parts);
+            }
+        }
+        if let Some(folder) = folder
+            && let Some(project) = self.list.project_with(Path::new(&folder))?
+        {
+            // A private project closes itself to each chat outside of it.
+            let above = Some(view.projects_above(&project)).filter(|all| !view.has_private(all));
+            return Ok(here(above.unwrap_or_default()));
+        }
+        Ok(Vec::new())
+    }
+
+    pub(super) fn view(&self) -> Result<View> {
         let helpers = self.keepers.as_ref().map(|keepers| keepers.helpers()).transpose()?.unwrap_or_default();
         Ok(self.list.view(helpers, self.store.closed_chats()?)?.with_homes(self.clowns.homes()?))
     }
@@ -153,7 +190,9 @@ impl Instructions {
         if origin.project.is_none()
             && let Some(source) = source.filter(|source| *source != session).map(chat)
         {
-            let listed = self.view()?.project_of(&source).map(|(id, _)| id.to_owned());
+            let (view, brought) = (self.view()?, self.brought()?);
+            let listed = view.project_of(&source).map(|(id, _)| id).or_else(|| brought.project_of(&view, &source));
+            let listed = listed.map(str::to_owned);
             origin.project = if listed.is_some() { listed } else { stored(&source)?.project };
         }
         let chat = chat(session);
@@ -182,7 +221,14 @@ impl Instructions {
             if instructed == Instructed::WithExtensions
                 && let Some(text) = self.switches.as_ref().and_then(Switches::of_extensions)
             {
-                parts.insert(0, Part { text: Text { place: EXTENSIONS.to_owned(), version: 0, text }, name: None });
+                parts.insert(
+                    0,
+                    Part {
+                        text: Text { place: EXTENSIONS.to_owned(), version: 0, text },
+                        name: None,
+                        is_brought: false,
+                    },
+                );
             }
             news(&known, &parts)
         })
