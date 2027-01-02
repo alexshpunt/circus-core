@@ -118,7 +118,7 @@ impl Places {
                 found.problems.push(Problem { file: self.file.clone(), id: None, message: format!("{error:#}") })
             }
         }
-        let off = self.settings.get().extensions_off.clone();
+        let off = self.settings.get().extensions_off;
         for source in commands::agents_in(&self.extensions) {
             if off.contains(&source.extension) {
                 continue;

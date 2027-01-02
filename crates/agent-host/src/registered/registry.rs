@@ -124,7 +124,7 @@ pub enum Way {
 pub async fn offers(folder: &Path, product: &HashSet<String>) -> Result<Vec<Offer>> {
     let registry = load(folder).await?;
     let known: Known = serde_json::from_str(KNOWN).expect("the file of this program is valid");
-    Ok(merge(registry, known, product, |name| platform::find_program(name)))
+    Ok(merge(registry, known, product, platform::find_program))
 }
 
 fn merge(

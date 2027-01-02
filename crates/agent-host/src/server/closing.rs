@@ -16,7 +16,7 @@ use super::{Failure, Host, SessionName};
 use crate::{
     connection::Connection,
     history::{About, ClosedChat, Conversation, Owner},
-    keeper::{Keepers, Knock, Member},
+    keeper::{Knock, Member},
     list::{Chat, List},
     waiting::waiting,
 };
