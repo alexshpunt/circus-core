@@ -196,7 +196,7 @@ export default function tasks(core: Core) {
       "A text replaces the old one, and this needs the version from `circus tasks show`",
     options: {
       title: { value: "TEXT", description: "A new title" },
-      status: { value: "STATUS", description: "next or backlog. This also opens a finished task again" },
+      status: { value: "STATUS", description: "next, backlog or done, which needs a Verification. This also opens a finished task again. To cancel, use `circus tasks cancel`" },
       ...FIELDS,
       unlabel: { value: "LABEL", multiple: true, description: "Take a label away" },
       unlink: { value: "NUMBER", multiple: true, description: "Take all links to this task away" },
@@ -284,11 +284,16 @@ export default function tasks(core: Core) {
     options: {},
     run: async (_, context) => changed(await ask<Full>(context, "/tasks/leave"), "You left"),
   });
-  core.addCommand<{ reason: string }>("tasks cancel <reason>", {
-    description: "End your task without a result",
-    options: {},
-    run: async ({ reason }, context) =>
-      changed(await ask<Full>(context, "/tasks/end", { as: "canceled", reason }), "Canceled"),
+  core.addCommand<{ numbers: string[]; reason?: string }>("tasks cancel [numbers...]", {
+    description: "End tasks without a result, also those that nobody took. Without a number: the task that you work on",
+    options: { reason: { value: "TEXT", description: "Why nobody has to do it. It goes into the log, and each cancel needs it" } },
+    async run({ numbers, reason }, context) {
+      if (!reason?.trim()) throw refusal("Tell why with --reason TEXT");
+      if (!numbers.length) return changed(await ask<Full>(context, "/tasks/end", { as: "canceled", reason }), "Canceled");
+      const wanted = { status: "canceled", because: reason };
+      if (numbers.length > 1) return describeEdits(await ask<EditedAll>(context, "/tasks/edit-all", { numbers, wanted }));
+      return changed(await ask<Full>(context, "/tasks/edit", { number: numbers[0], wanted }), "Canceled");
+    },
   });
   core.addCommand<{ project: string; into?: string }>("tasks import <project>", {
     description: "Bring all tasks and milestones of a Linear project into a project of Circus. Those that are here already stay as they are, and get their parent if they have none",
