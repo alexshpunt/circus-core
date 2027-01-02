@@ -1,0 +1,36 @@
+# Signs the Windows files of Circus Core and Circus. Circus uses it from here, with the commit in place of a version.
+# docs/windows-signing.md tells how the certificate, Certum and GitHub belong together.
+name: Sign Windows files
+description: Signs each program, library and PowerShell script that has no signature yet, with a timestamp. Runs on Linux.
+inputs:
+  files:
+    description: Folders and files, one on each line. In a folder, all files below it count.
+    required: true
+  identity:
+    description: certum for the real certificate, or test for a new one that nobody trusts. Publish nothing with test.
+    required: true
+  certificates:
+    description: For certum. The certificate and its chain as PEM, the own one first.
+  login:
+    description: For certum. The email address of the account in SimplySign.
+  seed:
+    description: For certum. The secret of its one-time passwords, in Base32.
+  card:
+    description: For certum. The number of the cloud card, only if the account has several.
+outputs:
+  certificate:
+    description: The certificate that signed, as PEM. Give it to verify-windows.
+    value: ${{ steps.sign.outputs.certificate }}
+runs:
+  using: composite
+  steps:
+    - id: sign
+      shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/sign.py"
+      env:
+        SIGN_FILES: ${{ inputs.files }}
+        SIGN_IDENTITY: ${{ inputs.identity }}
+        SIGN_CERTIFICATES: ${{ inputs.certificates }}
+        SIGN_LOGIN: ${{ inputs.login }}
+        SIGN_SEED: ${{ inputs.seed }}
+        SIGN_CARD: ${{ inputs.card }}
