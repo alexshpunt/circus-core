@@ -11,6 +11,7 @@ use super::{
     milestones::{NONE, no_milestone},
     now, numbers,
     read::{Brief, full},
+    spent::end_period,
     text_of, touch,
     tree::{find_milestone, is_above, is_same_name, milestones},
 };
