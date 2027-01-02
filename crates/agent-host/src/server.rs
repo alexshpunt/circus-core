@@ -341,7 +341,8 @@ async fn tell_history(
     Path(id): Path<String>,
     Json(PageRequest { session, before }): Json<PageRequest>,
 ) -> Result<Json<Page>, Failure> {
-    let connection = host.slot(&id)?.connection_now();
+    // The user can have removed the agent. Its chats keep their messages.
+    let connection = host.slot(&id).ok().and_then(|slot| slot.connection_now());
 
     let store = host.store.clone();
     let page = spawn_blocking(move || match connection {
