@@ -26,6 +26,8 @@ pub(super) const RELATED: &str = "related";
 pub struct Edit {
     title: Option<String>,
     status: Option<Status>,
+    /// Why the task ends without a result. The status `canceled` needs it.
+    because: Option<String>,
     priority: Option<Priority>,
     reason: Option<String>,
     /// The name or the ID of one that is there.
@@ -104,6 +106,9 @@ impl Tasks {
     pub fn add(&self, reader: &Reader, edit: &Edit) -> Result<Full> {
         let title = edit.title.as_deref().map(str::trim).filter(|title| !title.is_empty());
         let title = title.ok_or_else(|| Refused::wrong("The title is empty"))?;
+        if edit.status.is_some_and(|status| !matches!(status, Status::Backlog | Status::Next)) {
+            return Err(Refused::wrong("A new task is next or backlog. With `--take` you begin to work on it at once"));
+        }
         let project = reader.project(edit.project.as_deref())?;
         let name = reader.view.projects().find(|(id, _)| *id == project).map_or("", |(_, name)| name);
         let number = self.work.change(&TASKS, |change| {
@@ -164,37 +169,51 @@ impl Tasks {
         self.show(reader, number)
     }
 
-    /// Only the agent of the task ends it.
+    /// The agent ends the task that it works on.
     pub fn end(&self, reader: &Reader, end: &End) -> Result<Full> {
         self.work.change(&TASKS, |change| {
             let (id, number) = own_task(change, reader)?;
-            let (status, what) = match end {
+            match end {
                 End::Done { verification } => {
                     if let Some(text) = verification {
                         change.execute("UPDATE tasks SET verification = ? WHERE id = ?", [text.trim(), &id])?;
                         renew_texts(change, &id)?;
                     }
-                    let find = "SELECT trim(verification) = '' FROM tasks WHERE id = ?";
-                    if change.query_row(find, [&id], |row| row.get(0))? {
-                        let way = "Write how you checked the work: `circus work done --verification TEXT`";
-                        return Err(Refused::wrong(format!("The Verification of {number} is empty. {way}")));
-                    }
-                    (Status::Done, "Finished the task".to_owned())
+                    finish(change, reader, &id, &number, "circus work done")?;
                 }
-                End::Canceled { reason } if reason.trim().is_empty() => {
-                    return Err(Refused::wrong("The reason is empty"));
-                }
-                End::Canceled { reason } => (Status::Canceled, format!("Canceled the task: {}", reason.trim())),
-            };
-            let finish = "UPDATE tasks SET status = ?, chat = NULL, ended = ?, ended_by = ? WHERE id = ?";
-            let author = reader.author(change, &id)?;
-            change.execute(finish, [&text_of(status), &now(), &author, &id])?;
-            end_period(change, &id)?;
-            log(change, &id, &author, &what)?;
+                End::Canceled { reason } => cancel(change, reader, &id, &number, reason)?,
+            }
             touch(change, "tasks", &id)?;
             full(change, reader, &id)
         })
     }
+}
+
+/// `way` is the command that takes the missing Verification.
+fn finish(change: &Change, reader: &Reader, id: &str, number: &str, way: &str) -> Result<()> {
+    let find = "SELECT trim(verification) = '' FROM tasks WHERE id = ?";
+    if change.query_row(find, [id], |row| row.get(0))? {
+        let way = format!("Write how you checked the work: `{way} --verification TEXT`");
+        return Err(Refused::wrong(format!("The Verification of {number} is empty. {way}")));
+    }
+    close(change, reader, id, Status::Done, "Finished the task")
+}
+
+fn cancel(change: &Change, reader: &Reader, id: &str, number: &str, reason: &str) -> Result<()> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        let way = format!("`circus tasks cancel {number} --reason TEXT`");
+        return Err(Refused::wrong(format!("Tell why {number} ends without a result: {way}")));
+    }
+    close(change, reader, id, Status::Canceled, &format!("Canceled the task: {reason}"))
+}
+
+fn close(change: &Change, reader: &Reader, id: &str, status: Status, what: &str) -> Result<()> {
+    let close = "UPDATE tasks SET status = ?, chat = NULL, ended = ?, ended_by = ? WHERE id = ?";
+    let author = reader.author(change, id)?;
+    change.execute(close, [&text_of(status), &now(), &author, id])?;
+    end_period(change, id)?;
+    log(change, id, &author, what)
 }
 
 /// Also writes a line into the log of the task.
@@ -211,6 +230,10 @@ fn describe(changes: &[Changed]) -> Option<String> {
     let mut parts: Vec<String> = Vec::new();
     for Changed { field, to, .. } in changes {
         let part = match *field {
+            // The end of a task has a line of its own, with the reason.
+            "status" if [Status::Done, Status::Canceled].map(text_of).iter().any(|end| to.as_ref() == Some(end)) => {
+                continue;
+            }
             "status" | "priority" | "project" | "milestone" | "parent" => {
                 format!("{field} to {}", to.as_deref().unwrap_or(NONE))
             }
@@ -244,10 +267,11 @@ fn apply(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit) -> Resu
     changes.extend(change_project(change, reader, id, edit)?);
     changes.extend(change_milestone(change, reader, id, edit)?);
     changes.extend(change_parent(change, reader, task, edit)?);
-    changes.extend(change_status(change, reader, task, edit.status)?);
+    // The end of a task needs its Verification, which can come with the same edit.
+    change_texts(change, task, edit)?;
+    changes.extend(change_status(change, reader, task, edit)?);
     changes.extend(change_labels(change, id, edit)?);
     changes.extend(change_links(change, reader, task, edit)?);
-    change_texts(change, task, edit)?;
     if !changes.is_empty() || edit.texts().next().is_some() {
         touch(change, "tasks", id)?;
     }
@@ -331,30 +355,30 @@ fn change_parent(change: &mut Change, reader: &Reader, task: &Head, edit: &Edit)
     Ok(Some(Changed { field: "parent", from: from.flatten(), to: new.map(|parent| parent.number) }))
 }
 
-fn change_status(change: &Change, reader: &Reader, task: &Head, status: Option<Status>) -> Result<Option<Changed>> {
-    let Some(status) = status.filter(|status| *status != task.status) else { return Ok(None) };
-    let number = &task.number;
-    match status {
-        Status::Working => return Err(Refused::wrong(format!("Take it with `circus work --task {number}`"))),
-        Status::Done | Status::Canceled => {
-            let way = format!(
-                "Take it with `circus work --task {number}`, then use `circus work done` or `circus tasks cancel`"
-            );
-            return Err(Refused::wrong(format!("Only the agent of a task ends it. {way}")));
-        }
-        Status::Backlog | Status::Next => {}
-    }
+/// From each status to each other one. Only the work of another chat stays as it is, because its agent would go on with a
+/// task that is over.
+fn change_status(change: &Change, reader: &Reader, task: &Head, edit: &Edit) -> Result<Option<Changed>> {
+    let Some(status) = edit.status.filter(|status| *status != task.status) else { return Ok(None) };
+    let Head { id, number, .. } = task;
     if let Some(holder) = &task.chat {
         let chat = chat_of_record(change, holder)?;
-        let who = if reader.chat() == Some(&chat) {
-            "You work".to_owned()
-        } else {
-            format!("“{}” works", reader.name_of(&chat))
-        };
-        return Err(Refused::wrong(format!("{who} on {number}. Its agent lets it go with `circus tasks leave`")));
+        if reader.chat() != Some(&chat) {
+            let message = format!("“{}” works on {number}", reader.name_of(&chat));
+            return Err(Refused::wrong(format!(
+                "{message}. Its agent ends it or lets it go with `circus tasks leave`"
+            )));
+        }
     }
-    let open = "UPDATE tasks SET status = ?, ended = NULL, ended_by = NULL WHERE id = ?";
-    change.execute(open, [&text_of(status), &task.id])?;
+    match status {
+        Status::Working => return Err(Refused::wrong(format!("Take it with `circus work --task {number}`"))),
+        Status::Done => finish(change, reader, id, number, &format!("circus tasks edit {number} --status done"))?,
+        Status::Canceled => cancel(change, reader, id, number, edit.because.as_deref().unwrap_or_default())?,
+        Status::Backlog | Status::Next => {
+            let open = "UPDATE tasks SET status = ?, chat = NULL, ended = NULL, ended_by = NULL WHERE id = ?";
+            change.execute(open, [&text_of(status), id])?;
+            end_period(change, id)?;
+        }
+    }
     Ok(Some(Changed { field: "status", from: Some(text_of(task.status)), to: Some(text_of(status)) }))
 }
 

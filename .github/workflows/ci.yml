@@ -68,6 +68,7 @@ jobs:
           python3 scripts/fork-rename.py --check
           python3 scripts/test_fork_sync.py
           python3 scripts/test_fork_release.py
+          python3 scripts/test_windows_signing.py
       - run: cargo fmt --all -- --check
       # Advisories (RustSec), licenses, sources: deny.toml.
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
@@ -137,6 +138,16 @@ jobs:
       - shell: bash
         run: bash scripts/keep-source-times.sh save
 
+  # Windows itself checks the signatures of the test, and refuses the bad ones.
+  signing:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python scripts/test_windows_signing.py
+
   # The tests of the agent manual and of the agents in the core run only here. Those of the agent host run on Windows too.
   linux:
     runs-on: ubuntu-latest
@@ -175,9 +186,9 @@ jobs:
 
   # Keep the required check name stable.
   ci-ok:
-    needs: [lint, test, linux]
+    needs: [lint, test, signing, linux]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: '[ "${{ needs.lint.result }}" = success ] && [ "${{ needs.test.result }}" = success ] && [ "${{ needs.linux.result }}" = success ]'
+      - run: '[ "${{ needs.lint.result }}" = success ] && [ "${{ needs.test.result }}" = success ] && [ "${{ needs.signing.result }}" = success ] && [ "${{ needs.linux.result }}" = success ]'

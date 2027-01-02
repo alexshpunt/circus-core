@@ -1,4 +1,6 @@
 # GitHub releases of the personal fork. No upstream credentials or v* tags.
+# Only a push to master and a start by hand on master publish. A start on another branch builds, signs and checks the same
+# files with a test certificate, and the nightly does it for master with the real one. docs/windows-signing.md tells more.
 name: fork release
 run-name: fork release ${{ github.sha }}
 
@@ -6,12 +8,19 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Build, sign and check this branch, and publish nothing.
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: fork-core-release
+  # A check never takes the place of a release that waits.
+  group: fork-core-release-${{ inputs.ref && 'check' || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -19,8 +28,38 @@ env:
 
 # The jobs check the owner, not the name: with a fixed name they were skipped in silence after a rename.
 jobs:
+  plan:
+    if: github.repository_owner == 'alexshpunt'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      publish: ${{ steps.plan.outputs.publish }}
+      identity: ${{ steps.plan.outputs.identity }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - id: plan
+        env:
+          CHECK: ${{ inputs.ref }}
+          CERTIFICATES: ${{ vars.WINDOWS_CERTIFICATES }}
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD) publish=false identity=test
+          if [[ -z "$CHECK" && "$GITHUB_REF" == refs/heads/master ]]; then publish=true; fi
+          if [[ "$publish" == true || "$CHECK" == master ]]; then
+            # Until the variable has the certificate, a release has no signature, as before.
+            if [[ -n "$CERTIFICATES" ]]; then identity=certum; elif [[ "$publish" == true ]]; then identity=none; fi
+          fi
+          printf '%s\n' "commit=$commit" "publish=$publish" "identity=$identity" >>"$GITHUB_OUTPUT"
+          echo "Commit $commit. Publish: $publish. Signature: $identity" >>"$GITHUB_STEP_SUMMARY"
+
   verify:
-    if: github.repository_owner == 'alexshpunt' && github.ref == 'refs/heads/master'
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 100
     permissions:
@@ -56,7 +95,7 @@ jobs:
           [ "$actual" = "$GITHUB_SHA" ] || { echo 'CI ran on another commit'; exit 1; }
 
   build:
-    if: github.repository_owner == 'alexshpunt' && github.ref == 'refs/heads/master'
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
@@ -76,6 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.plan.outputs.commit }}
           submodules: true
           persist-credentials: false
           fetch-depth: 0
@@ -102,7 +142,7 @@ jobs:
           printf '%s\n' "$release" > 'dist/build-${{ matrix.name }}.txt'
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }} -p herdr-core
-      - name: Pack Windows
+      - name: Put the files for Windows together
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -117,12 +157,18 @@ jobs:
           Copy-Item crates/herdr-core/THIRD-PARTY-NOTICES stage/THIRD-PARTY-NOTICES/herdr-core.txt
           scripts/fetch-conpty.ps1 -Dest stage
           Copy-Item distribution/windows/* stage/THIRD-PARTY-NOTICES/
-          python scripts/fork_pack.py stage '${{ matrix.name }}' dist
-          if ($LASTEXITCODE) { throw 'packing failed' }
-      - name: Test Windows installer with an isolated core
+          Copy-Item dist/build-*.txt, distribution/fork-install.ps1 .
+      # The job `windows` signs and packs them, and `windows-check` tests them.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/test-fork-install.ps1 -Source "$pwd/stage"
+        with:
+          name: unsigned-windows
+          path: |
+            stage
+            build-*.txt
+            fork-install.ps1
+          if-no-files-found: error
+          retention-days: 7
       # Without an account of Apple the signature is ad hoc. It still carries the texts for the privacy requests of macOS.
       - name: Sign macOS
         if: runner.os == 'macOS'
@@ -144,6 +190,7 @@ jobs:
         if: runner.os != 'Windows'
         run: python3 scripts/test_fork_install.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os != 'Windows'
         with:
           name: circus-core-${{ matrix.name }}
           path: |
@@ -153,9 +200,82 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Only this job can use the key. It runs no compiler and no package of others, except the pinned Jsign.
+  windows:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ needs.plan.outputs.identity == 'certum' && 'signing' || '' }}
+    permissions:
+      contents: read
+    outputs:
+      certificate: ${{ steps.sign.outputs.certificate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-windows
+          path: work
+      - id: sign
+        if: needs.plan.outputs.identity != 'none'
+        uses: ./.github/actions/sign-windows
+        with:
+          files: |
+            work/stage
+            work/fork-install.ps1
+          identity: ${{ needs.plan.outputs.identity }}
+          certificates: ${{ vars.WINDOWS_CERTIFICATES }}
+          login: ${{ secrets.CERTUM_LOGIN }}
+          seed: ${{ secrets.CERTUM_SEED }}
+          card: ${{ vars.CERTUM_CARD }}
+      - name: Pack Windows
+        run: |
+          python3 scripts/fork_pack.py work/stage windows-x86_64 dist
+          mv work/build-windows-x86_64.txt work/fork-install.ps1 dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: circus-core-windows-x86_64
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  # The files that users get.
+  windows-check:
+    needs: [plan, windows]
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: circus-core-windows-x86_64
+          path: dist
+      - name: Unpack
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in 'circus-core', 'herdr-core') { Expand-Archive "dist/$name-windows-x86_64.zip" "unpacked/$name" }
+          Copy-Item dist/fork-install.ps1 unpacked/
+          Copy-Item dist/fork-install.ps1 distribution/ -Force
+      - if: needs.plan.outputs.identity != 'none'
+        uses: ./.github/actions/verify-windows
+        with:
+          files: unpacked
+          certificate: ${{ needs.windows.outputs.certificate }}
+          trust: ${{ needs.plan.outputs.identity == 'test' }}
+      - name: Test the installer with an isolated core
+        shell: pwsh
+        run: ./scripts/test-fork-install.ps1 -Source "$pwd/unpacked/herdr-core"
+
   publish:
-    needs: [verify, build]
-    if: github.repository_owner == 'alexshpunt' && github.ref == 'refs/heads/master'
+    needs: [plan, verify, build, windows, windows-check]
+    if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -172,8 +292,10 @@ jobs:
       - name: Publish fork assets
         env:
           GH_TOKEN: ${{ github.token }}
+          IDENTITY: ${{ needs.plan.outputs.identity }}
         run: |
           set -euo pipefail
+          if [[ "$IDENTITY" == certum ]]; then windows='The files for Windows are signed.'; else windows='Windows is unsigned.'; fi
           head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
           if [ "$head" != "$GITHUB_SHA" ]; then
             echo "Master advanced; this build will not become latest."
@@ -184,10 +306,10 @@ jobs:
           release=$(cat dist/build-windows-x86_64.txt)
           tag="fork-${count}-${release}"
           python3 scripts/fork_release.py manifest . "$count" "$release"
-          gh release create "$tag" dist/manifest.json dist/circus-core-* dist/herdr-core-* distribution/fork-install.ps1 distribution/fork-install.sh \
+          gh release create "$tag" dist/manifest.json dist/circus-core-* dist/herdr-core-* dist/fork-install.ps1 distribution/fork-install.sh \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Circus Core build ${count}.${release}" \
-            --notes "Build from ${GITHUB_SHA}. Windows is unsigned. Download a circus-core file. The herdr-core files are the same build for the update of older versions." --draft
+            --notes "Build from ${GITHUB_SHA}. ${windows} Download a circus-core file. The herdr-core files are the same build for the update of older versions." --draft
           head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
           if [ "$head" != "$GITHUB_SHA" ]; then
             gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
