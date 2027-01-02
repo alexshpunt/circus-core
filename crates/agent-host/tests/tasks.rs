@@ -275,7 +275,7 @@ impl Core {
     }
 
     async fn reply(&self, agent: &Agent, action: &str) {
-        let content = json!({ "action": action, "content": { "confirmed": true } });
+        let content = json!({ "action": action, "content": { "answer": true } });
         let id = &self.question(agent).unwrap()["id"];
         self.message(json!({ "jsonrpc": "2.0", "id": id, "result": content })).await;
     }
