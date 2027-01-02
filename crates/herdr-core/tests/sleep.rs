@@ -308,6 +308,84 @@ fn sleep_ends_program_descendants_as_well_as_the_terminal_program() {
     wait_until("descendant ended", || !pid_alive(child));
 }
 
+/// A shell line that leaves a process behind, as `nohup` does, and writes its ID to `pidfile`. Not `sleep`: macOS
+/// hides the environment of its own programs.
+fn leave_behind(pidfile: &std::path::Path) -> String {
+    format!("(python3 -c 'import time; time.sleep(100)' & echo $! > '{}')", pidfile.display())
+}
+
+/// The process that `leave_behind` started, ended with the test.
+struct Background(i64);
+
+impl Background {
+    fn read(pidfile: &std::path::Path) -> Self {
+        let pid = || std::fs::read_to_string(pidfile).ok()?.trim().parse().ok();
+        wait_until("background process started", || pid().is_some());
+        Self(pid().unwrap())
+    }
+
+    fn end(&self) {
+        unsafe { libc::kill(self.0 as i32, libc::SIGKILL) };
+    }
+}
+
+impl Drop for Background {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+#[test]
+fn a_process_that_left_the_program_prevents_sleep_until_it_ends() {
+    use serde_json::json;
+    use std::time::Duration;
+    let s = Session::new();
+    let pidfile = s.root.join("background.pid");
+    let t = run(&s, &["--keep", "sh", "-c", &format!("{}; exec sleep 100", leave_behind(&pidfile))]);
+    s.json(&["keep", &t, "--", "sleep", "100"]);
+    let background = Background::read(&pidfile);
+
+    assert_eq!(s.err(&["sleep", &t]).1["error"]["kind"], "not_eligible");
+    s.connect().call(1, "server.sleep_settings", json!({"sleep_after": 1}));
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(get(&s, &t)["state"], "live");
+    assert!(pid_alive(background.0));
+
+    background.end();
+    wait_until_for("sleep after its end", Duration::from_secs(30), || get(&s, &t)["state"] == "asleep");
+}
+
+#[test]
+fn a_process_that_a_finished_child_left_for_its_parent_prevents_sleep() {
+    let s = Session::new();
+    let pidfile = s.root.join("background.pid");
+    let parent = run(&s, &["--keep", "sleep", "100"]);
+    s.json(&["keep", &parent, "--", "sleep", "100"]);
+    // An agent runs its commands in child terminals, with its own address in their environment.
+    let own = format!("HC_TERMINAL_ID={parent}");
+    let command = format!("{}; sleep 1", leave_behind(&pidfile));
+    let child = run(&s, &["--parent", &parent, "env", &own, "sh", "-c", &command]);
+    let background = Background::read(&pidfile);
+    wait_until("child finished", || get(&s, &child)["state"] == "finished");
+    assert!(pid_alive(background.0));
+
+    assert_eq!(s.err(&["sleep", &parent]).1["error"]["kind"], "not_eligible");
+    background.end();
+    wait_until("process ended", || !pid_alive(background.0));
+    assert_eq!(s.json(&["sleep", &parent])["state"], "asleep");
+}
+
+#[test]
+fn an_asleep_terminal_that_goes_at_its_end_is_still_there_after_a_core_restart() {
+    let s = Session::new();
+    let t = run(&s, &["--rm", "--keep", "sleep", "100"]);
+    s.json(&["keep", &t, "--", "sleep", "100"]);
+    s.json(&["sleep", &t]);
+    s.json(&["server", "restart"]);
+    assert_eq!(get(&s, &t)["state"], "asleep");
+    assert_eq!(s.json(&["wake", &t])["state"], "live");
+}
+
 #[test]
 fn a_sleeping_child_still_ends_with_its_parent() {
     let s = Session::new();
