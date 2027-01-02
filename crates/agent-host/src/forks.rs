@@ -212,6 +212,5 @@ mod tests {
 
         fork(&second, "window/2", "copy", "copy of the copy");
         assert!(says(&second, "copy of the copy", "Hello", ok()).unwrap().contains("fake/copy"));
-        fs::remove_dir_all(&folder).unwrap();
     }
 }
