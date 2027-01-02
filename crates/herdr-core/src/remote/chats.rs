@@ -10,11 +10,12 @@ use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::task::JoinSet;
 
 /// What a computer hears from a machine that it dialed.
 pub(super) const ANSWER: &str = "agents.answer";
 
-/// A computer that is asleep keeps its line for a while. It must not hold up the questions of the chats of another one.
+/// A computer that is asleep keeps its line for a while. It holds up only the questions that no other one answers.
 const LOOK_LIMIT: Duration = Duration::from_secs(10);
 const ANSWER_LIMIT: Duration = Duration::from_secs(120);
 /// The answer travels as a text in JSON, which at most doubles it.
@@ -28,9 +29,10 @@ pub async fn ask(core: &Core, params: AgentsAskParams) -> Result<AgentsAskResult
         let line = |id: &String| st.peer_lines.get(id).map(|(_, line)| line.clone());
         st.peers.iter().map(|(id, peer)| (peer.name.clone(), line(id))).collect()
     };
-    let looks = looks.into_iter().map(|(name, line)| {
+    let mut looking = JoinSet::new();
+    for (name, line) in looks {
         let chats = json!({"chats": params.chats});
-        tokio::spawn(async move {
+        looking.spawn(async move {
             let problem = match &line {
                 None => Some("is not connected".to_owned()),
                 Some(line) => match line.call(&name, ANSWER, chats, LOOK_LIMIT).await {
@@ -41,11 +43,11 @@ pub async fn ask(core: &Core, params: AgentsAskParams) -> Result<AgentsAskResult
                 },
             };
             Err(AgentsComputer { name, problem })
-        })
-    });
+        });
+    }
     let mut computers = Vec::new();
-    for look in looks.collect::<Vec<_>>() {
-        match look.await.map_err(|error| RpcError::internal(error.to_string()))? {
+    while let Some(look) = looking.join_next().await {
+        match look.map_err(|error| RpcError::internal(error.to_string()))? {
             Ok((name, line)) => {
                 let answer = match line.call(&name, ANSWER, json!(params), ANSWER_LIMIT).await {
                     Ok(answer) => serde_json::from_value(answer)

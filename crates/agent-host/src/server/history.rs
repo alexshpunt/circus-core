@@ -535,12 +535,12 @@ fn whole_text(step: &Step) -> String {
     [input, step.text.clone()].into_iter().filter(|text| !text.trim().is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
-/// The ID of a step as an agent writes it into a command. The steps of Codex and Pi can have a pipe in their IDs.
 /// How many hits an answer has at most.
 pub(super) fn limit_of(wanted: Option<usize>) -> usize {
     wanted.unwrap_or(LIMIT).min(MAX_LIMIT)
 }
 
+/// The ID of a step as an agent writes it into a command. The steps of Codex and Pi can have a pipe in their IDs.
 fn told_id(agent: &str, session: &str, step: &str) -> String {
     format!("{agent}/{session}/{step}").replace('|', TOLD_PIPE)
 }
