@@ -148,6 +148,10 @@ impl SettingsFile {
         Ok(())
     }
 
+    pub fn set_instructions(&self, text: &str) -> Result<()> {
+        self.set(Settings { instructions: text.to_owned(), ..self.get() })
+    }
+
     /// Chooses a small model for an agent when it tells its models for the first time.
     pub fn learn(&self, agent: &str, options: &serde_json::Value) -> Result<()> {
         let mut settings = self.get();

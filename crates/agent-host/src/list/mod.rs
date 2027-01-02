@@ -1,6 +1,6 @@
 //! The list of projects and chats, which all windows and apps on this computer share. The host understands only
 //! two fields, `private` of a project and `parked` of a chat in the archive. It keeps all others as they are, so an
-//! older host keeps what a newer app writes.
+//! older host keeps what a newer app writes. A project that the user closed is one of them: it keeps its row with `closed`.
 
 mod access;
 mod edit;

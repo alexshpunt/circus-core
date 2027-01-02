@@ -434,6 +434,11 @@ impl Connection {
                     {
                         self.log.note(format!("A clown gets its instructions again: {error:#}"));
                     }
+                    if let Some((instructions, _)) = self.agent.instructed()
+                        && let Err(error) = instructions.hear(&self.agent.id, &message)
+                    {
+                        self.log.note(format!("A chat gets its instructions again: {error:#}"));
+                    }
                     if let Peer::Acp(agent) = &self.peer {
                         agent.offer_logins(&mut message);
                     }

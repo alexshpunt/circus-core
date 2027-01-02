@@ -155,6 +155,11 @@ impl Connection {
                 self.log.note(format!("A clown does not get its conversation: {error:#}"));
             }
         }
+        if let Some((instructions, instructed)) = self.agent.instructed()
+            && let Err(error) = instructions.add_news(&self.agent.id, message, instructed)
+        {
+            self.log.note(format!("A chat does not get its new instructions: {error:#}"));
+        }
         if let Some(clowns) = &self.agent.clowns
             && let Err(error) = clowns.add_news(&self.agent.id, message)
         {
@@ -179,6 +184,11 @@ impl Connection {
             && let Err(error) = clowns.compacted(&self.agent.id, session)
         {
             self.log.note(format!("A clown can miss its new instructions: {error:#}"));
+        }
+        if let Some((instructions, _)) = self.agent.instructed()
+            && let Err(error) = instructions.compacted(&self.agent.id, session)
+        {
+            self.log.note(format!("A chat can miss its new instructions: {error:#}"));
         }
     }
 

@@ -7,6 +7,7 @@ mod bulk;
 mod former;
 mod links;
 mod meaning;
+mod remove;
 mod tables;
 mod words;
 

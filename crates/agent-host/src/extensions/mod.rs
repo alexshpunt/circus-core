@@ -62,8 +62,17 @@ something, and when you need a decision or a fact: a record is shorter and more 
 - `circus memory add` stores what another chat of your project needs and cannot see in the code, with its source. Correct a \
 record that is wrong with `circus memory edit`. Before the first change, run `circus memory add --help`.";
 
+const INSTRUCTIONS: &str =
+    "Your user can give instructions to all agents in Circus: one text for all projects, and one for each project. You have \
+those that count for your chat already.
+
+- When your user wants a rule for the agents of this project, or of all projects, change these instructions: \
+`circus instructions show` prints them with their versions, and `circus instructions edit` changes them. The change counts at \
+once for all agents, and your user sees it in the chat with an Undo. So change only what your user wants.
+- A file such as `AGENTS.md` belongs to the repository, and its rules are for everybody who works there.";
+
 /// The built-in commands that agents do not find without a text about them.
-const TOLD: [(&str, &str); 2] = [("memory", MEMORY), ("history", HISTORY)];
+const TOLD: [(&str, &str); 3] = [("instructions", INSTRUCTIONS), ("memory", MEMORY), ("history", HISTORY)];
 
 /// The part `circus` of a `package.json`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +156,8 @@ pub struct Told {
 pub struct Switches {
     extensions: Extensions,
     settings: Arc<SettingsFile>,
+    /// The instructions of the projects around one session, as they are now. Empty if there are none.
+    projects: Option<Arc<dyn Fn() -> String + Send + Sync>>,
     /// What only the agent of one session has to know. The user cannot turn it off.
     own: Option<Switch>,
 }
@@ -267,9 +278,16 @@ pub fn write_bridge(folder: &Path) -> Result<PathBuf> {
     path::absolute(&path).with_context(context)
 }
 
+/// Nothing if no switch that is on has a text.
+fn joined(switches: Vec<Switch>) -> Option<String> {
+    let texts = switches.into_iter().filter(|switch| switch.on && !switch.instructions.is_empty());
+    let texts: Vec<_> = texts.map(|switch| switch.instructions).collect();
+    (!texts.is_empty()).then(|| texts.join("\n\n"))
+}
+
 impl Switches {
     pub fn new(extensions: Extensions, settings: Arc<SettingsFile>) -> Self {
-        Self { extensions, settings, own: None }
+        Self { extensions, settings, projects: None, own: None }
     }
 
     /// The same switches for one session, whose agent also gets these instructions.
@@ -278,21 +296,36 @@ impl Switches {
         Self { own, ..self.clone() }
     }
 
+    /// The same switches for one session, whose agent also gets the instructions of its projects.
+    pub fn within(&self, projects: impl Fn() -> String + Send + Sync + 'static) -> Self {
+        Self { projects: Some(Arc::new(projects)), ..self.clone() }
+    }
+
     /// Both can change what [`Self::current`] returns.
     pub fn follow(&self) -> (watch::Receiver<Settings>, watch::Receiver<Vec<Extension>>) {
         (self.settings.follow(), self.extensions.known.subscribe())
     }
 
     pub fn current(&self) -> Vec<Switch> {
-        let Settings { extensions_off: off, instructions, .. } = self.settings.get();
+        let Settings { instructions, .. } = self.settings.get();
         // An extension name cannot contain an underscore. Send the off switch too: Pi can outlive its host.
         let common = Switch { name: "user_instructions".to_owned(), on: !instructions.trim().is_empty(), instructions };
+        let projects = self.projects.as_ref().map(|projects| projects()).map(|instructions| Switch {
+            name: "project_instructions".to_owned(),
+            on: !instructions.is_empty(),
+            instructions,
+        });
+        std::iter::once(common).chain(projects).chain(self.extension_switches()).chain(self.own.clone()).collect()
+    }
+
+    fn extension_switches(&self) -> Vec<Switch> {
+        let off = self.settings.get().extensions_off;
         let known = self.extensions.known.borrow();
-        let extensions = known.iter().map(|extension| {
+        let switches = known.iter().map(|extension| {
             let name = extension.name.to_string();
             Switch { on: !off.contains(&name), name, instructions: self.instructions_of(extension) }
         });
-        std::iter::once(common).chain(extensions).chain(self.own.clone()).collect()
+        switches.collect()
     }
 
     pub fn wants_limits(&self) -> bool {
@@ -315,12 +348,12 @@ impl Switches {
 
     /// The instructions of the user, the active extensions and this session. Nothing if they have none.
     pub fn instructions(&self) -> Option<String> {
-        let switches = self.current().into_iter();
-        let texts: Vec<_> = switches
-            .filter(|switch| switch.on && !switch.instructions.is_empty())
-            .map(|switch| switch.instructions)
-            .collect();
-        (!texts.is_empty()).then(|| texts.join("\n\n"))
+        joined(self.current())
+    }
+
+    /// The ones of the active extensions alone.
+    pub fn of_extensions(&self) -> Option<String> {
+        joined(self.extension_switches())
     }
 
     /// Whether an extension reads this entry. One that is off can be turned on again, so it counts too.

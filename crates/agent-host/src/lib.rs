@@ -15,6 +15,7 @@ mod entries;
 pub mod extensions;
 pub mod history;
 pub mod installs;
+pub mod instructions;
 pub mod journal;
 mod json_line;
 pub mod keeper;
@@ -42,6 +43,7 @@ mod stored;
 pub mod summaries;
 pub mod tasks;
 mod terminal;
+mod told;
 mod waiting;
 pub mod work;
 

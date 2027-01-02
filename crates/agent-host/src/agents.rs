@@ -15,6 +15,7 @@ use crate::{
     connection::{Listeners, Recall},
     context,
     extensions::Extensions,
+    instructions::{Instructed, Instructions},
     keeper::Keepers,
     later::Hooks,
     pi::Recordings,
@@ -102,6 +103,9 @@ pub struct AgentSpec {
     /// The permanent agents of the user. They have to know that they are some.
     #[serde(skip)]
     pub clowns: Option<Arc<Clowns>>,
+    /// What the user tells all agents and those of a project.
+    #[serde(skip)]
+    pub instructions: Option<Arc<Instructions>>,
     /// Bring the results of the routines to the clowns.
     #[serde(skip)]
     pub routines: Option<Arc<Routines>>,
@@ -151,6 +155,7 @@ impl AgentSpec {
             ask_once: Vec::new(),
             programs: None,
             clowns: None,
+            instructions: None,
             routines: None,
             recall: None,
             listeners: None,
@@ -234,6 +239,28 @@ impl AgentSpec {
 
     pub fn with_clowns(self, clowns: Arc<Clowns>) -> Self {
         Self { clowns: Some(clowns), ..self }
+    }
+
+    pub fn with_instructions(self, instructions: Arc<Instructions>) -> Self {
+        Self { instructions: Some(instructions), ..self }
+    }
+
+    /// Which instructions come with the messages. Nothing for Pi, which takes the present ones in each turn.
+    pub fn instructed(&self) -> Option<(&Arc<Instructions>, Instructed)> {
+        let instructions = self.instructions.as_ref().filter(|_| self.protocol != Protocol::PiRpc)?;
+        let instructed = if self.hears_all_in_messages() {
+            Instructed::WithExtensions
+        } else if self.instructions_file.is_some() {
+            Instructed::ForProjects
+        } else {
+            Instructed::Whole
+        };
+        Some((instructions, instructed))
+    }
+
+    /// ACP has no field for instructions, so an agent of the user gets even those of the extensions with a message.
+    pub fn hears_all_in_messages(&self) -> bool {
+        self.registered.is_some()
     }
 
     pub fn with_routines(self, routines: Arc<Routines>) -> Self {

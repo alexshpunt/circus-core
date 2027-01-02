@@ -60,6 +60,10 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   memory. `circus memory model` shows and chooses the model
   that picks [the records for each message](../crates/agent-host/README.md#records-with-each-message). These are commands of
   the built-in extension [Memory](../crates/agent-host/src/extensions/commands/built-in/memory/core.ts).
+- `circus instructions` shows and changes what the user tells the agents of a project, or with `--global` all agents. Each
+  agent gets the change at once, and the user can undo it in the chat. A change needs the version that the agent read. These
+  are commands of the built-in extension
+  [Instructions](../crates/agent-host/src/extensions/commands/built-in/instructions/core.ts).
 - `circus tasks` keeps the tasks of each project, and `circus todo` the steps of the work of one agent. Both stay after a
   compaction and a restart. A chat has one task at most, and a task has one chat at most. A text is replaced only with
   the version that the agent read. These are commands of the built-in extension

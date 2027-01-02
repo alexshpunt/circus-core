@@ -19,11 +19,12 @@ use serde_json::{Map, Value};
 
 pub use follows::{FOLLOWS, UNKNOWN_SIZE};
 pub use told::Opening;
-use told::Told;
 
 use crate::{
+    asides,
     list::{self, Chat, ClownChat, Former},
     server::from_home,
+    told::Told,
     waiting::waiting,
     work::{New, Topic, Work},
 };
@@ -87,7 +88,8 @@ pub struct Clowns {
     work: Arc<Work>,
     /// Has the homes.
     folder: PathBuf,
-    told: Told,
+    told: Told<Vec<Former>>,
+    histories: told::Histories,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -156,7 +158,8 @@ pub struct Wanted {
 
 impl Clowns {
     pub fn new(work: Arc<Work>, folder: PathBuf) -> Self {
-        Self { work, folder, told: Told::default() }
+        let told = Told::new(work.clone(), &CLOWNS, told::NAME, asides::CLOWN);
+        Self { work, folder, told, histories: told::Histories::default() }
     }
 
     /// The oldest first.

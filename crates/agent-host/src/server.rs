@@ -12,6 +12,7 @@ mod files;
 mod helpers;
 pub mod history;
 mod installs;
+pub mod instructions;
 pub mod list;
 pub mod listeners;
 pub mod mcp;
@@ -70,6 +71,7 @@ use crate::{
     schema::Schema,
     summaries::{DEFAULT_PROMPT, Settings, SettingsFile},
     tasks::{Refused, Why},
+    waiting::waiting,
     work::Stale,
 };
 
@@ -470,8 +472,18 @@ async fn change_settings(
     wanted.entry("instructions").or_insert_with(|| json!(now.instructions));
     let settings: Settings =
         serde_json::from_value(Value::Object(wanted)).map_err(|error| Failure::refused(error.to_string()))?;
+    let is_outdated = match host.instructions() {
+        Some(instructions) => {
+            let sent = settings.instructions.clone();
+            waiting(move || instructions.is_outdated(&sent)).await?
+        }
+        None => false,
+    };
     // A window sends all settings as it read them, and the user can have chosen another model since then.
-    host.settings.set(Settings { memory_model: now.memory_model, ..settings })?;
+    // The same with the instructions, which an agent can have changed, also in this moment.
+    let now = host.settings.get();
+    let instructions = if is_outdated { now.instructions } else { settings.instructions };
+    host.settings.set(Settings { memory_model: now.memory_model, instructions, ..settings })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -552,6 +564,7 @@ impl From<anyhow::Error> for Failure {
             Some(Why::Missing) => StatusCode::NOT_FOUND,
             Some(Why::Stale) => StatusCode::CONFLICT,
             None if error.is::<Stale>() || error.is::<Kept>() => StatusCode::CONFLICT,
+            None if error.is::<crate::instructions::Refused>() => StatusCode::BAD_REQUEST,
             None if error.is::<crate::memory::Refused>() || error.is::<crate::mcp::Refused>() => {
                 StatusCode::BAD_REQUEST
             }

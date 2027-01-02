@@ -28,7 +28,10 @@ use std::{
 
 use futures_util::future;
 use serde_json::{Value, json};
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{
+    sync::{mpsc, watch},
+    time::timeout,
+};
 use uuid::Uuid;
 
 pub use self::voice::Recordings;
@@ -48,8 +51,10 @@ use crate::{
         sink::{Failure, METHOD_NOT_FOUND, Outcome, Sink, Told},
     },
     extensions::{SEND, Switches},
+    instructions::for_projects,
     journal::AgentLog,
     json_line,
+    list::Chat,
     process::Output,
     summaries::SettingsFile,
     waiting::waiting,
@@ -141,10 +146,14 @@ async fn follow_switches(agent: Weak<Shared>) {
     let Some((mut settings, mut extensions)) = agent.upgrade().map(|agent| agent.switches.follow()) else {
         return;
     };
+    let of_projects = agent.upgrade().and_then(|agent| agent.agent.instructions.clone());
+    let mut instructions = of_projects.as_ref().map(|instructions| instructions.follow());
+    drop(of_projects);
     loop {
         let changed = tokio::select! {
             changed = settings.changed() => changed,
             changed = extensions.changed() => changed,
+            () = changed_in(instructions.as_mut()) => Ok(()),
         };
         if changed.is_err() {
             return;
@@ -154,10 +163,18 @@ async fn follow_switches(agent: Weak<Shared>) {
             agent.limits.clear();
         }
         let sessions: Vec<_> = agent.sessions().values().cloned().collect();
-        for session in sessions {
-            session.tell_switches();
-        }
+        waiting(move || sessions.iter().for_each(|session| session.tell_switches())).await;
     }
+}
+
+/// Never, if nothing can change.
+async fn changed_in(receiver: Option<&mut watch::Receiver<()>>) {
+    if let Some(receiver) = receiver
+        && receiver.changed().await.is_ok()
+    {
+        return;
+    }
+    future::pending().await
 }
 
 impl Shared {
@@ -293,6 +310,8 @@ impl Shared {
         if letter.is_none() {
             session.user_writes();
         }
+        // The user can have moved the chat to another project.
+        session.tell_switches();
         session.submit(Prompt {
             request: message["id"].clone(),
             command: prompt_command(&text, &images, delivery),
@@ -432,6 +451,22 @@ impl Shared {
         program.toolset.has_record_hook = self.agent.hooks.is_some();
         let started = open_pi(self.agent.keepers.as_ref(), &program, &id, self.log.clone()).await?;
         let clown = self.agent.outfit_of_clown(Some(&id), params).await.map(|outfit| outfit.instructions);
+        let mut switches = self.switches.telling(clowns::NAME, clown.clone());
+        if let Some(instructions) = self.agent.instructions.clone() {
+            let chat = Chat { agent: self.agent.id.clone(), session: id.clone() };
+            let (known, opened, params) = (instructions.clone(), chat.clone(), params.clone());
+            if let Err(error) = waiting(move || known.opened(&opened.agent, &opened.session, &params)).await {
+                self.log.note(format!("The place of {id} is not stored: {error:#}"));
+            }
+            let log = self.log.clone();
+            switches = switches.within(move || {
+                let parts = instructions.for_chat(Some(&chat), None).unwrap_or_else(|error| {
+                    log.note(format!("{} gets no instructions of its project: {error:#}", chat.session));
+                    Vec::new()
+                });
+                for_projects(&parts)
+            });
+        }
         if let Some(clowns) = self.agent.clowns.clone() {
             // Pi takes new instructions each time.
             let opening = Opening::new(params, clown.as_deref());
@@ -441,15 +476,8 @@ impl Shared {
             }
         }
         let keepers = self.agent.keepers.clone();
-        let session = Session::new(
-            id.clone(),
-            folder,
-            started,
-            self.sink.clone(),
-            self.switches.telling(clowns::NAME, clown),
-            self.limits.clone(),
-            keepers,
-        );
+        let session =
+            Session::new(id.clone(), folder, started, self.sink.clone(), switches, self.limits.clone(), keepers);
         // Known from the start: an extension can ask a question before the session is ready.
         self.sessions().insert(id, session.clone());
         Ok(session)
