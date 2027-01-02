@@ -75,7 +75,7 @@ export async function measure(decide: Decide, signal: AbortSignal): Promise<Meas
   const wanted = CASES.reduce((sum, { helps }) => sum + helps.length, 0);
   const rated = STEPS.map((limit) => ({ limit, quality: rate(judged.filter(({ score }) => score >= limit), wanted) }));
   const best = Math.max(...rated.map(({ quality }) => quality));
-  if (best < WORST) throw new Error("the model picked mostly wrong records in a test, so the memory cannot use it");
+  if (best < WORST) throw new Error("The model picked mostly wrong records in a test, so the memory cannot use it");
   // The middle of the best ones is the farthest from both mistakes.
   const good = rated.filter(({ quality }) => quality === best);
   return { limit: good[Math.floor(good.length / 2)].limit, orders: ORDERS };
