@@ -372,7 +372,8 @@ cannot observe them.
   event; `recovery.state` is `failed` after 10 in a row. A program sets its own:
   `circus keep "$HC_TERMINAL_ID" -- claude --resume <id>`.
 - Idle, done, or unreported kept terminals with recovery, no live child and no hold sleep after 900 seconds of inactivity.
-  `circus sleep <t>` freezes the screen and refuses input; `circus wake <t>` or `circus send` wakes it. Reattach after `woke`.
+  `circus sleep <t>` freezes the screen and refuses input; `circus wake <t>`, `circus send` or a note about its child wakes it.
+  Reattach after `woke`.
   `wake_attempt_id` identifies the current or last failed attempt (`waking`, `woke`, `wake_failed`) and clears on success.
   Sleep and failed attempt IDs survive restarts. A live or waking child gives `not_eligible` with `reason: "live_child"`,
   `blocker_count`, and `blocker: {terminal, name, program}` (RPC `error.data` or CLI `error` with `--json`; absent on older cores).
