@@ -27,3 +27,16 @@ jobs:
   ci:
     if: ${{ !inputs.simulate_failure }}
     uses: ./.github/workflows/ci.yml
+
+  # Builds, signs and checks the files of a release from master, also when nothing changed. So an access or a certificate
+  # that ended shows in the next night and not in the next release.
+  release:
+    if: ${{ !inputs.simulate_failure }}
+    permissions:
+      actions: read
+      checks: read
+      contents: write # Only its job `publish` uses it, and that does not run here.
+      id-token: write
+    uses: ./.github/workflows/fork-release.yml
+    with:
+      ref: master

@@ -1,0 +1,22 @@
+# Checks the signatures of a release as Windows does. Runs on Windows, on the files that users get.
+name: Verify Windows files
+description: Fails when a program, library or PowerShell script has no valid signature with a timestamp from us or from Microsoft.
+inputs:
+  files:
+    description: Folders and files, one on each line. In a folder, all files below it count.
+    required: true
+  certificate:
+    description: The output certificate of sign-windows. Our files must have this publisher.
+    required: true
+  trust:
+    description: true makes this computer trust the certificate first. Only for the identity test, on a computer that is deleted after the job.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: '& "$env:GITHUB_ACTION_PATH/verify.ps1"'
+      env:
+        VERIFY_FILES: ${{ inputs.files }}
+        VERIFY_CERTIFICATE: ${{ inputs.certificate }}
+        VERIFY_TRUST: ${{ inputs.trust }}
