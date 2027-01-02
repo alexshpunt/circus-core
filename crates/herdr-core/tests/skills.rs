@@ -102,6 +102,21 @@ fn an_extension_tells_about_itself_with_its_own_texts() {
 }
 
 #[test]
+fn places_follow_a_core_that_still_has_its_former_folders() {
+    let s = Session::new();
+    let places = || skill(&s, &["places"]);
+    let (present, former) = (s.root.join("state/circus-core/test"), s.root.join("state/herdr-core/test")); // fork-rename: keep
+    assert!(places().contains(&format!("`{}`", present.display())), "{}", places());
+
+    std::fs::create_dir_all(former.join("agents")).unwrap();
+    write(s.root.join("config/herdr-core/config.toml"), ""); // fork-rename: keep
+    let places = places();
+    assert!(places.contains(&format!("`{}`", former.display())), "{places}");
+    assert!(places.contains(&format!("`{}`", s.root.join("config/herdr-core/config.toml").display())), "{places}"); // fork-rename: keep
+    assert!(!places.contains("circus-core/"), "{places}");
+}
+
+#[test]
 fn an_extension_without_texts_gets_a_skill_from_what_circus_knows() {
     let s = Session::new();
     extend(&s, "plain");
