@@ -64,7 +64,8 @@ circus attach t5                     # a person takes it over; ctrl+\ leaves it
   `circus keep <t> -- <command>` sets the command that does it, such as `circus keep <t> -- claude --resume <id>`. Never put a
   secret into it. `--no-recover` forgets the command, `--off` ends the keeping.
 - A kept terminal with such a command sleeps after 900 idle seconds. `circus sleep <t>` does it now. `circus wake <t>` or
-  `circus send` wakes it. A child that runs prevents the sleep.
+  `circus send` wakes it. A child that runs prevents the sleep, and so does a process that
+  left the terminal, such as one behind `nohup`. End what you no longer need.
 - `circus restart <t>` runs the command again in place, also while the terminal is busy.
 - `circus process <t> --pid <pid>` gives a token for one process. With `--token` it tells whether that process is in front.
 

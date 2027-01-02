@@ -106,6 +106,11 @@ fn about(pid: i32, _reported_cwd: impl FnOnce() -> Option<String>) -> Option<For
     Some(Foreground { pid, name, argv, cwd })
 }
 
+/// The name of a process as the OS has it, if it is still there to read.
+pub(crate) fn process_name(pid: i32) -> Option<String> {
+    about(pid, || Some(String::new())).map(|f| f.name)
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn process_cwd(pid: i32) -> Option<String> {
     read_process_cwd(pid).ok()
