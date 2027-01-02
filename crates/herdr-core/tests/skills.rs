@@ -133,7 +133,7 @@ fn an_extension_without_texts_gets_a_skill_from_what_circus_knows() {
 #[test]
 fn a_command_leads_to_the_skill_of_its_extension() {
     let s = Session::new();
-    s.json(&["todo"]);
+    s.json(&["tasks", "ls"]);
     assert_eq!(skill(&s, &["todo"]), skill(&s, &["tasks"]));
 }
 

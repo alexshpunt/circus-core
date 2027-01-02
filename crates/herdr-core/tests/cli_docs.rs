@@ -119,6 +119,10 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
         if matches!(word, "--" | "#" | "|" | ";" | "&&") {
             break;
         }
+        // The words after it name a skill and not a command.
+        if word == "--skill" {
+            break;
+        }
         if word.starts_with("--") {
             let flag = word.split('=').next().unwrap();
             let known = if start.is_some() {
@@ -126,7 +130,7 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
             } else {
                 reference.values().find_map(|help| flag_value(help, flag))
             }
-            .or_else(|| ["--skill", "--licenses"].contains(&flag).then_some(flag == "--skill"));
+            .or_else(|| (flag == "--licenses").then_some(false));
             let Some(takes_value) = known else {
                 return Err(format!("unknown flag {flag} for circus {path}"));
             };
@@ -243,7 +247,11 @@ fn skills() -> BTreeMap<String, String> {
 /// The commands without commands of their own that no skill names.
 fn unnamed<'a>(text: &str, reference: &'a Reference) -> Vec<&'a str> {
     let is_group = |path: &str| reference.keys().any(|other| other.starts_with(&format!("{path} ")));
-    let names = |path: &str| text.split(&format!("`circus {path}")).skip(1).any(|after| after.starts_with(['`', ' ']));
+    let names = |path: &str| {
+        // In the text of a skill, or at the start of a line in a block of code.
+        let starts = ["`", "\n"].map(|before| format!("{before}circus {path}"));
+        starts.iter().any(|start| text.split(start).skip(1).any(|after| after.starts_with(['`', ' ', '\n'])))
+    };
     reference.keys().map(String::as_str).filter(|path| !path.is_empty() && !is_group(path) && !names(path)).collect()
 }
 
