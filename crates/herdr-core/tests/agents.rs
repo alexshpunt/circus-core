@@ -298,9 +298,9 @@ impl Away {
         Away { home, rohan }
     }
 
-    /// Starts a chat on the machine. Its terminal there and its session.
+    /// Starts a chat on the machine, which is ready for the next message. Its terminal there and its session.
     fn start(&self) -> (String, String) {
-        start_chat(&self.rohan, "Go")
+        start_chat(&self.rohan, "just Go")
     }
 
     /// Puts the chat into a project of the list at home, as the window does.
@@ -379,16 +379,16 @@ async fn an_agent_on_another_machine_works_with_the_tasks_memory_and_history_of_
     let found = || far(&["history", "search", "Go"]);
     wait_until("the history of both", || found()["chats"] == 2);
 
-    away.rohan.json(&["send", &chat, "Go and compact"]);
-    wait_until("the task after the compaction", || text(&away.rohan, &chat).contains("Fix the cart"));
     let of_chat = json!({ "agent": "pi", "session": session });
     let mut there = open_window(&away.rohan).await;
     // This stands for the hook of the agent. The core knows by the first request that it has one.
-    assert_eq!(read(&mut there, "POST", "/memory/later", of_chat.clone()).await, Value::Null);
-    away.rohan.json(&["send", &chat, "Why is the cart slow?"]);
+    assert_eq!(read(&mut there, "POST", "/memory/later", of_chat.clone()).await["text"], Value::Null);
+    // The agent waits for an answer to its question then, so its turn does not end.
+    away.rohan.json(&["send", &chat, "Why is the cart slow? Then compact"]);
+    wait_until("the task after the compaction", || text(&away.rohan, &chat).contains("Fix the cart"));
     let told = timeout(Duration::from_secs(20), async {
         loop {
-            match read(&mut there, "POST", "/memory/later", of_chat.clone()).await {
+            match read(&mut there, "POST", "/memory/later", of_chat.clone()).await["text"].take() {
                 Value::String(told) => break told,
                 _ => sleep(Duration::from_millis(50)).await,
             }
