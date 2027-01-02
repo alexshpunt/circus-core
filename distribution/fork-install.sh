@@ -26,9 +26,9 @@ fi
 
 case "$(uname -s)-$(uname -m)" in
   Linux-x86_64 | Linux-amd64) target=linux-x86_64 needs="glibc 2.35 or later" ;;
-  Darwin-arm64) target=macos-aarch64 needs="macOS 13 or later" ;;
+  Darwin-arm64) target=macos-aarch64 needs="macOS 11 or later" ;;
   Darwin-x86_64)
-    target=macos-x86_64 needs="macOS 13 or later"
+    target=macos-x86_64 needs="macOS 11 or later"
     # A terminal that runs in Rosetta names an Apple processor so.
     if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then target=macos-aarch64; fi
     ;;

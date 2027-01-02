@@ -65,7 +65,7 @@ fn launchd_core_and_program_survive_the_launcher_and_leave_no_job() {
         return;
     }
     let s = Session::new();
-    let child = s.cmd().args(["server", "status"]).stdout(Stdio::piped()).spawn().unwrap();
+    let child = s.cmd().args(["server", "start"]).stdout(Stdio::piped()).spawn().unwrap();
     let launcher = child.id();
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -203,7 +203,7 @@ fn resource_limits_survive_launchd_except_the_raised_nofile_soft_limit() {
         .collect();
     let starter_limits = limits.clone();
     let mut cmd = s.cmd();
-    cmd.args(["server", "status"]);
+    cmd.args(["server", "start"]);
     unsafe {
         cmd.pre_exec(move || {
             for &(resource, soft, hard) in &starter_limits {
@@ -284,7 +284,7 @@ fn launchd_failure_logs_once_and_preserves_direct_start() {
     let s = Session::new();
     let cwd = s.root.join("line\rbreak");
     std::fs::create_dir(&cwd).unwrap();
-    let out = s.cmd().current_dir(cwd).args(["server", "status"]).output().unwrap();
+    let out = s.cmd().current_dir(cwd).args(["server", "start"]).output().unwrap();
     assert!(out.status.success(), "{out:?}");
     let status: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(coalition(status["pid"].as_i64().unwrap()), coalition(std::process::id() as i64));

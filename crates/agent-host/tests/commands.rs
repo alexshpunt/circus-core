@@ -558,7 +558,8 @@ async fn a_program_of_circus_that_is_not_installed_tells_why() {
     let Outcome::Program { file, args, .. } = home.run("linear").await else { panic!("it is there") };
     // On Windows, Node.js runs the command.
     let started = args.first().map_or(file, PathBuf::from);
-    assert_eq!(started, command);
+    // macOS has its temporary files behind a link.
+    assert_eq!(started.canonicalize().unwrap(), command.canonicalize().unwrap());
 }
 
 #[tokio::test]
