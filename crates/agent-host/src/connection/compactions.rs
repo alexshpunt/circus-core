@@ -169,12 +169,17 @@ impl Connection {
         }
     }
 
-    /// Adds what the agent has to know again after a compaction, and what is new for a clown, also the conversation that
+    /// Adds what the agent has to know again after a compaction, that it is a fork, and what is new for a clown, also the conversation that
     /// a former agent of it had.
     pub(super) fn remind(&self, message: &mut Value) {
         let Some(session) = message["params"]["sessionId"].as_str().map(str::to_owned) else {
             return;
         };
+        if let Some(forks) = &self.agent.forks
+            && let Err(error) = forks.add_note(&self.agent.id, message)
+        {
+            self.log.note(format!("A fork does not hear that it is one: {error:#}"));
+        }
         let is_after_compaction = prompt_of(message).is_some() && self.compactions.take_for(&session, &message["id"]);
         if is_after_compaction {
             self.look_for_lost_instructions(&session);

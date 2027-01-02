@@ -7,11 +7,14 @@ use std::{cell::Cell, fs, net::SocketAddr, path::Path, sync::Arc};
 use agent_host::{
     agents::Protocol,
     extensions::Extensions,
+    forks::{FORKS, Forks},
     history::{Recorder, Store},
     journal::{AgentLog, Journal},
+    list::List,
     schema::Schema,
     server::Host,
     summaries::SettingsFile,
+    work::Work,
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -38,6 +41,7 @@ fn stored(history: &Path) -> Vec<(String, i64)> {
 struct Chats {
     folder: Folder,
     journal: Arc<Journal>,
+    list: Arc<List>,
     address: SocketAddr,
     requests: Cell<u64>,
 }
@@ -49,10 +53,13 @@ impl Chats {
         let journal = Arc::new(Journal::create(&folder.0.join("journal")).unwrap());
         let settings = Arc::new(SettingsFile::open(&folder.0.join("settings.json")).unwrap());
         let store = Arc::new(Store::open(&folder.0.join("history.sqlite")).unwrap());
-        let agents = vec![fake_agent(Protocol::PiRpc, "fake-pi.mjs")];
+        let work = Arc::new(Work::new(folder.0.join("work.sqlite"), &[FORKS], journal.clone()));
+        let list = Arc::new(List::new(folder.0.join("list.sqlite")));
+        let agents =
+            vec![fake_agent(Protocol::PiRpc, "fake-pi.mjs").with_forks(Arc::new(Forks::new(work, list.clone())))];
         let schema = Arc::new(Schema::pinned());
         let address = serve(Host::new(agents, Extensions::default(), journal.clone(), schema, store, settings)).await;
-        Self { folder, journal, address, requests: Cell::new(0) }
+        Self { folder, journal, list, address, requests: Cell::new(0) }
     }
 
     fn told(&self, matches: impl Fn(&Value) -> bool) -> Option<Value> {
@@ -155,6 +162,37 @@ async fn ten_opened_forks_store_the_shared_part_once() {
     assert_eq!(chats.search("just", &sessions).await.len(), 10);
     let family = [sessions[3].clone(), chats.fork(&sessions[3]).await];
     assert_eq!(chats.search("done", &family).await, [(sessions[3].clone(), 1)], "a fork and its fork");
+    ask(chats.address, "POST", "/agents/fake/stop", "").await;
+}
+
+#[tokio::test]
+async fn the_agent_of_a_fork_hears_that_it_is_one_and_no_window_shows_it() {
+    let chats = Chats::new("forks-note").await;
+    let source = chats.request("session/new", None, json!({})).await["sessionId"].as_str().unwrap().to_owned();
+    let add = json!({
+        "op": "add", "id": "row", "kind": "chat", "parent": null, "identity": json!(["", "fake", source]).to_string(),
+        "fields": { "name": "Keep the cart" },
+    });
+    let operation = json!({ "id": "add", "name": "add", "changes": [add] });
+    chats.list.change(serde_json::from_value(operation).unwrap()).unwrap();
+    chats.say(&source, "just the source").await;
+    let fork = chats.fork(&source).await;
+    chats.open(&fork).await;
+    chats.say(&fork, "just one").await;
+    chats.say(&fork, "just two").await;
+
+    // The lines that Pi got.
+    let records = records(&chats.journal);
+    let got = |text: &str| {
+        let mut messages = records.iter().filter_map(|record| record["native"]["message"].as_str());
+        messages.find(|message| message.starts_with(text)).unwrap_or_else(|| panic!("Pi did not get {text}")).to_owned()
+    };
+    let first = got("just one");
+    assert!(first.contains("<circus from=\"Fork\">"), "{first}");
+    assert!(first.contains(&format!("“Keep the cart” (fake/{source})")), "{first}");
+    assert_eq!(got("just two"), "just two");
+    assert_eq!(got("just the source"), "just the source");
+    assert_eq!(chats.texts(&fork).await, ["just the source", "just one", "just two"]);
     ask(chats.address, "POST", "/agents/fake/stop", "").await;
 }
 
