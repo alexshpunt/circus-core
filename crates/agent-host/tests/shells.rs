@@ -174,7 +174,7 @@ async fn a_program_in_a_terminal_on_wsl_can_open_the_browser() {
 
     let release = fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     let needs_help = release.to_lowercase().contains("microsoft") && std::env::var_os("BROWSER").is_none();
-    let script = terminal["env"].as_str().and_then(|variable| variable.strip_prefix("BROWSER="));
+    let script = terminal["env"]["BROWSER"].as_str();
     assert_eq!(script.is_some_and(|script| fs::exists(script).unwrap()), needs_help, "{terminal}");
 }
 

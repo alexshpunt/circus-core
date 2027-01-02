@@ -1,6 +1,6 @@
 //! The commands of Circus Core that the host and the keepers need.
 
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{collections::HashMap, path::Path, process::Stdio, time::Duration};
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -41,29 +41,30 @@ impl Core {
     }
 
     /// Starts the shell of the user with the label. The core brings it back after a crash and after a restart of the
-    /// machine. A command in place of the shell runs only once. `variables` are more for the environment, as `name=value`.
+    /// machine, with the same `environment`, which has the variables on top of those of the core.
     pub async fn run_shell(
         &self,
         (name, value): (&str, &str),
         folder: &Path,
-        command: &[String],
-        variables: impl IntoIterator<Item = String>,
+        environment: &HashMap<&str, String>,
     ) -> Result<()> {
-        let mut run = self.start(&["run", "--bg", "--no-parent", "--no-notify"]);
-        run.args(["--label", &format!("{name}={value}"), "--cwd"]).arg(folder);
-        for variable in variables {
-            run.args(["--env", &variable]);
-        }
-        if !command.is_empty() {
-            run.arg("--").args(command);
-            answer(run).await?;
-            return Ok(());
-        }
-        run.arg("--keep");
-        let started: Value = serde_json::from_slice(&answer(run).await?).context("read the new terminal")?;
+        // The command `run` takes no variables.
+        let wanted = json!({
+            "labels": { name: value }, "cwd": folder, "env": environment,
+            "no_parent": true, "no_notify": true, "keep": true,
+        });
+        let started = self.ask("terminal.run", &wanted).await?;
         let address = started["address"].as_str().context("the new terminal has no address")?;
         // An agent that the user starts in it does not tell its background work.
         self.sleep_after(address, NEVER).await
+    }
+
+    /// Runs the command once in a terminal with the label. The terminal stays with the output.
+    pub async fn run_once(&self, (name, value): (&str, &str), folder: &Path, command: &[String]) -> Result<()> {
+        let mut run = self.start(&["run", "--bg", "--no-parent", "--no-notify"]);
+        run.args(["--label", &format!("{name}={value}"), "--cwd"]).arg(folder).arg("--").args(command);
+        answer(run).await?;
+        Ok(())
     }
 
     /// Runs the recovery command of a terminal that sleeps. One that is awake stays as it is.
@@ -85,7 +86,8 @@ impl Core {
         if find(self.get(terminal), label).await?.is_none() {
             return Ok(());
         }
-        self.ask("terminal.kill", &json!({ "terminal": terminal, "caller": owner })).await
+        self.ask("terminal.kill", &json!({ "terminal": terminal, "caller": owner })).await?;
+        Ok(())
     }
 
     /// Whether the program in the terminal ended or sleeps. One that the core starts again after a crash did not.
@@ -142,29 +144,34 @@ impl Core {
 
     async fn sleep_after(&self, terminal: &str, rest: Duration) -> Result<()> {
         let options = json!({ "terminal": terminal, "sleep_after": rest.as_secs() });
-        self.ask("terminal.sleep_options", &options).await
+        self.ask("terminal.sleep_options", &options).await?;
+        Ok(())
     }
 
     /// Tells the agent that follows the one in this terminal about its stop.
     pub async fn stopped(&self, terminal: &str, stop: &Stop) -> Result<()> {
         let waits_for = if stop.has_own_work { "own_work" } else { "unknown" };
         let stop = json!({ "answer": stop.answer, "waits_for": waits_for });
-        self.ask("terminal.stopped", &json!({ "terminal": terminal, "stop": stop })).await
+        self.ask("terminal.stopped", &json!({ "terminal": terminal, "stop": stop })).await?;
+        Ok(())
     }
 
     /// The user talks with the agent in this terminal, so its stops are for the user.
     pub async fn user_writes(&self, terminal: &str) -> Result<()> {
-        self.ask("terminal.stopped", &json!({ "terminal": terminal, "with_user": true })).await
+        self.ask("terminal.stopped", &json!({ "terminal": terminal, "with_user": true })).await?;
+        Ok(())
     }
 
     /// The stops of the agent are for its owner again.
     pub async fn give_back(&self, terminal: &str) -> Result<()> {
-        self.ask("terminal.stopped", &json!({ "terminal": terminal, "with_user": false })).await
+        self.ask("terminal.stopped", &json!({ "terminal": terminal, "with_user": false })).await?;
+        Ok(())
     }
 
     /// The agent in the terminal `to` gets the children and the owner of the other one.
     pub async fn hand_over(&self, terminal: &str, to: &str) -> Result<()> {
-        self.ask("terminal.hand_over", &json!({ "terminal": terminal, "to": to })).await
+        self.ask("terminal.hand_over", &json!({ "terminal": terminal, "to": to })).await?;
+        Ok(())
     }
 
     /// Prints all terminals and then each change, one JSON line each, until the core ends.
@@ -176,18 +183,18 @@ impl Core {
     }
 
     /// Calls a method that has no command.
-    async fn ask(&self, method: &str, params: &Value) -> Result<()> {
+    async fn ask(&self, method: &str, params: &Value) -> Result<Value> {
         let request = json!({ "id": 1, "method": method, "params": params });
         let mut child = self.connect().spawn().with_context(|| format!("run {}", self.0))?;
         let mut stdin = child.stdin.take().expect("the input is a pipe");
         stdin.write_all(format!("{request}\n").as_bytes()).await?;
         drop(stdin);
         let output = child.wait_with_output().await?;
-        let answer: Value = serde_json::from_slice(&output.stdout).context("read the answer")?;
+        let mut answer: Value = serde_json::from_slice(&output.stdout).context("read the answer")?;
         if let Some(error) = answer.get("error") {
             bail!("Circus Core refused {method}: {error}");
         }
-        Ok(())
+        Ok(answer["result"].take())
     }
 
     /// The API of the core over the input and the output of the command.

@@ -110,9 +110,13 @@ impl Keepers {
         let is_free = |number: &usize| own.iter().all(|shell| shell.number != *number);
         let number = (1..).find(is_free).expect("the list has an end");
         let shell = Shell { id: id.to_owned(), chat: chat.to_owned(), number, started: Timestamp::now() };
-        // A command of Circus gets no more than before: only the user starts programs that open a page.
-        let browser = if command.is_empty() { browser::variable(self.folder())? } else { None };
-        self.core.run_shell((Shell::LABEL, &serde_json::to_string(&shell)?), folder, command, browser).await?;
+        let label = (Shell::LABEL, &*serde_json::to_string(&shell)?);
+        if command.is_empty() {
+            let environment = browser::variable(self.folder())?.into_iter().collect();
+            self.core.run_shell(label, folder, &environment).await?;
+        } else {
+            self.core.run_once(label, folder, command).await?;
+        }
 
         // The window attaches at once, so the terminal must be known.
         let mut shells = self.shells.follow();

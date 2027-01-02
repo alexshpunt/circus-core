@@ -11,14 +11,14 @@ const VARIABLE: &str = "BROWSER";
 const FILE: &str = "open-in-windows";
 const SCRIPT: &str = include_str!("open-in-windows.sh");
 
-/// The variable for a new terminal, as `name=value`. Its script goes into `folder`. Nothing if programs need no help, or
+/// The variable for a new terminal, as its name and value. Its script goes into `folder`. Nothing if programs need no help, or
 /// if the user has a browser of their own there.
-pub fn variable(folder: &Path) -> Result<Option<String>> {
+pub fn variable(folder: &Path) -> Result<Option<(&'static str, String)>> {
     let is_wsl = cfg!(unix) && System::here() == System::WindowsOrWsl;
     if is_wsl { with_script(folder, env::var_os(VARIABLE)) } else { Ok(None) }
 }
 
-fn with_script(folder: &Path, known: Option<OsString>) -> Result<Option<String>> {
+fn with_script(folder: &Path, known: Option<OsString>) -> Result<Option<(&'static str, String)>> {
     let script = folder.join(FILE);
     // Programs take the value as a command line, so a space would end the path.
     let path = script.to_str().filter(|path| !path.contains(char::is_whitespace));
@@ -29,7 +29,7 @@ fn with_script(folder: &Path, known: Option<OsString>) -> Result<Option<String>>
         fs::write(&script, SCRIPT).with_context(|| format!("write {path}"))?;
         platform::make_program(&script).with_context(|| format!("make {path} a program"))?;
     }
-    Ok(Some(format!("{VARIABLE}={path}")))
+    Ok(Some((VARIABLE, path.to_owned())))
 }
 
 #[cfg(all(test, unix))]
@@ -55,8 +55,7 @@ mod tests {
     #[test]
     fn windows_opens_addresses_as_they_are_and_files_by_their_path_there() {
         let folder = folder();
-        let variable = with_script(folder.path(), None).unwrap().unwrap();
-        let program = variable.strip_prefix("BROWSER=").unwrap();
+        let (name, program) = with_script(folder.path(), None).unwrap().unwrap();
         let fake = |name: &str, script: &str| {
             let file = folder.path().join(name);
             fs::write(&file, format!("#!/bin/sh\n{script}\n")).unwrap();
@@ -74,7 +73,7 @@ mod tests {
             // As sensible-browser starts it.
             let run = Command::new("sh")
                 .args(["-c", r#"$BROWSER "$@""#, "sh", given])
-                .envs([("PATH", path.as_str()), ("BROWSER", program)])
+                .envs([("PATH", path.as_str()), (name, program.as_str())])
                 .output();
             let output = String::from_utf8(run.unwrap().stdout).unwrap();
             assert_eq!(output, format!("url.dll,FileProtocolHandler|{opened}|"));
