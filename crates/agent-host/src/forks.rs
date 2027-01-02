@@ -147,9 +147,9 @@ fn note(name: Option<&str>, Chat { agent, session }: &Chat, made: Timestamp) -> 
     format!(
         "Your user made the copy on {made} from the chat {name}({agent}/{session}). The conversation before the first \
          message with this note comes from there. What that chat did after this place is not here.\n\n\
-         That chat can go on at the same time, also in the same files, so check what you build on. Its task, its helpers \
-         and its background commands stay with it, and their results do not come to you. Do not go on with its work on \
-         your own: do what your user asks here."
+         The task, the helpers and the background commands that you remember belong to that chat. They report to it and \
+         never to you, so do not wait for them. That chat can go on at the same time, also in the same files, so check \
+         what you build on. Do not go on with its work on your own: do what your user asks here."
     )
 }
 
