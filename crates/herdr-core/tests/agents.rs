@@ -457,25 +457,13 @@ async fn an_agent_starts_a_helper_with_a_chat_on_another_machine() {
     let number = own(&["tasks", "new", "Fix the cart"])["number"].as_str().unwrap().to_owned();
     own(&["take", &number]);
 
-    let mut window = open_window(&away.home).await;
-    let mut journal = window.journal().await;
-    let started = own(&["agents", "start", "--on", "rohan", "--title", "Tests", "just help"]);
+    let turns = || away.home.json(&["get", &chat])["turn"].as_u64().unwrap();
+    let before = turns();
+    let started = own(&["agents", "start", "--on", "rohan", "--title", "Tests", "say<<It works>>"]);
     let helper = started["terminal"].as_str().unwrap().to_owned();
     assert!(helper.starts_with("rohan/t") && started["followed"] == true, "{started}");
-    let tells_stop = |message: &Value| {
-        message["params"]["update"]["sessionUpdate"] == "user_message" && message.to_string().contains(&helper)
-    };
-    if timeout(Duration::from_secs(20), journal.until(tells_stop)).await.is_err() {
-        let there = helper.split_once('/').unwrap().1;
-        panic!(
-            "no stop\nHOME {}\nTHERE {}\nOWNER {}\nTEXT {}",
-            away.home.json(&["get", &helper]),
-            away.rohan.json(&["get", there]),
-            away.home.json(&["get", &chat]),
-            text(&away.home, &chat)
-        );
-    }
-    assert!(own(&["agents", "last", &helper])["answer"].as_str().unwrap().contains("help"));
+    wait_until("the owner hears of the stop", || turns() > before);
+    assert_eq!(own(&["agents", "last", &helper])["answer"], "It works");
 
     let mut there = open_window(&away.rohan).await;
     let listed = there.get("/helpers").await;
