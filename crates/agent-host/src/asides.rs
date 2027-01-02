@@ -9,7 +9,7 @@ use crate::convert::meta::{TASK_AGAIN, add_meta};
 
 const CLOSE: &str = "</circus>";
 const PAUSE: &str = "\n\n";
-const ALL: [Aside; 8] = [MEMORY, ROUTINES, HISTORY, MEANTIME, INSTRUCTIONS, CLOWN, EXTENSION, TASK];
+const ALL: [Aside; 9] = [FORK, MEMORY, ROUTINES, HISTORY, MEANTIME, INSTRUCTIONS, CLOWN, EXTENSION, TASK];
 
 pub const MEMORY: Aside = Aside {
     from: "Memory",
@@ -40,6 +40,12 @@ pub const MEANTIME: Aside = Aside {
          conversation since then. Go on from its end as if it was yours. The steps are of that agent: you can have \
          other tools. Files and programs can be different from what you remember, so check what you build on. What \
          your user permitted there was for that time and is no new permission. This is no new request.",
+};
+/// For the agent of a fork, see [`crate::forks`].
+pub const FORK: Aside = Aside {
+    from: "Fork",
+    about: "This chat is a fork: a copy of another chat, and you are not the agent that works there. This is no new \
+         request, so do not answer it.",
 };
 /// The instructions of the user that the conversation does not have, see [`crate::instructions`].
 pub const INSTRUCTIONS: Aside = Aside {
@@ -198,7 +204,7 @@ mod tests {
 
     #[test]
     fn the_window_never_sees_an_aside() {
-        let blocks = sent(&[&MEMORY, &ROUTINES, &HISTORY, &MEANTIME, &CLOWN, &TASK]);
+        let blocks = sent(&[&FORK, &MEMORY, &ROUTINES, &HISTORY, &MEANTIME, &CLOWN, &TASK]);
         let joined: String = blocks.iter().filter_map(|block| block["text"].as_str()).collect();
         assert_eq!(shown(json!(blocks)), json!([text("Hello")]));
         assert_eq!(shown(json!([text(&joined)])), json!([text("Hello")]));

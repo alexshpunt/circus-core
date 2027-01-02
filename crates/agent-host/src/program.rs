@@ -24,6 +24,7 @@ use crate::{
         commands::{Commands, Reach},
         packages, write_bridge,
     },
+    forks::{FORKS, Forks},
     history::Store,
     home::Home,
     instructions::{INSTRUCTIONS, Instructions},
@@ -48,7 +49,7 @@ use crate::{
 
 const USAGE: &str = "usage: host <socket> <folder> <Circus Core> | keep <folder> <session> | later <socket> <agent>";
 /// What the file of the work has in it.
-const TOPICS: &[Topic] = &[CLOWNS, INSTRUCTIONS, MEMORY, ROUTINES, TASKS];
+const TOPICS: &[Topic] = &[CLOWNS, FORKS, INSTRUCTIONS, MEMORY, ROUTINES, TASKS];
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 /// In the home of the user, with a folder for each clown.
 const CLOWN_HOMES: &str = ".circus/clowns";
@@ -136,6 +137,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         settings.clone(),
     ));
     let list = Arc::new(List::new(folder.join("list.sqlite")));
+    let forks = Arc::new(Forks::new(work.clone(), list.clone()));
     let instructions = Arc::new(
         Instructions::new(
             work.clone(),
@@ -178,6 +180,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
             .adapted_by(programs.clone())
             .with_clowns(clowns.clone())
             .with_instructions(instructions.clone())
+            .with_forks(forks.clone())
             .with_routines(routines.clone())
             .with_recall(recaller.clone())
             .with_hooks(hooks.clone())

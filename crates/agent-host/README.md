@@ -266,6 +266,7 @@ A fork [has only its own part](./src/history/forks.rs) in the file. The table `f
 - Some agents give the shared messages other IDs in the fork. The interface gets the IDs of the source. The table `fork_cursors` has the cursors of the fork next to these messages, because the agent takes no others.
 - If the source goes back to an earlier message, its forks first get a copy of what it loses.
 - If a fork has something between the shared messages that the source does not have, it gets its own copy from there on.
+- The agent of a fork remembers the work of the source as its own. So the first message of the user in the fork has a note at its end: the chat is a copy, of which chat, and that the task, the helpers and the background commands stay with the source ([forks.rs](./src/forks.rs)). No window shows it. It comes again after a refused message and after the user went back. A helper with `--fork` and a run of a routine get none, because their task tells it.
 - The search finds a shared message in the source. It finds it in the fork only if the request does not have the source.
 
 The interface gets the end of the conversation at once, without the agent: `POST /agents/<id>/history` with `{session, before}` answers `{updates, before}` from the file, also while the agent sleeps, starts or replays. Without `before` it is the last part. The next `before` tells where the older part ends, or is `null` if there is none. Each part begins with a message of the user. A part has no data of the pictures in results of tools, because the interface does not show them.
