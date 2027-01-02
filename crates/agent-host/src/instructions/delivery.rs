@@ -71,9 +71,13 @@ impl Part {
         }
     }
 
-    /// The text for the system prompt. The one for all projects has no heading there.
+    /// As an agent reads it. The agent has to know which text counts if two of them disagree.
     fn with_heading(&self) -> String {
-        let order = if self.name.is_some() { "They come before those for all projects.\n\n" } else { "" };
+        let order = if self.name.is_some() {
+            "Where others for all projects or for a project around this one disagree, these count.\n\n"
+        } else {
+            ""
+        };
         format!("{}\n\n{order}{}", self.heading(), self.text.text.trim())
     }
 }

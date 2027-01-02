@@ -38,7 +38,7 @@ export default function instructions(core: Core) {
     },
     async run({ global, version }, context) {
       const isOne = global || version !== undefined;
-      const body = { place: isOne ? toPlace({ global }) : undefined, version: version && toVersion(version) };
+      const body = { place: isOne ? toPlace({ global }) : undefined, version: version && toVersion(version, "show") };
       const shown = await ask<{ instructions: Text[] }>("show", body, context);
       return { text: shown.instructions.map(describe).join("\n\n"), json: shown };
     },
@@ -118,11 +118,11 @@ async function contentOf(file: string): Promise<string> {
 /** An agent that did not read the text would write over the change of another one. */
 function needVersion(version: string | undefined, command: string): number {
   if (version === undefined) throw refusal("--version is missing. `circus instructions show` tells it", command);
-  return toVersion(version);
+  return toVersion(version, command);
 }
 
-function toVersion(text: string): number {
-  if (!/^\d{1,16}$/.test(text)) throw refusal(`--version needs a number, not ${text}`, "show");
+function toVersion(text: string, command: string): number {
+  if (!/^\d{1,16}$/.test(text)) throw refusal(`--version needs a number, not ${text}`, command);
   return Number(text);
 }
 

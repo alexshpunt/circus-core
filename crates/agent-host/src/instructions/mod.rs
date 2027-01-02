@@ -141,7 +141,7 @@ impl Instructions {
     /// `from` is the version that the caller read.
     pub fn change(&self, by: Option<&Chat>, place: &str, from: i64, text: &str) -> Result<Text> {
         if text.chars().count() > MAX_CHARS {
-            return Err(Refused(format!("Instructions can have {MAX_CHARS} characters")).into());
+            return Err(Refused(format!("Instructions can have at most {MAX_CHARS} characters")).into());
         }
         self.replace(by, place, from, What::Changed, |_| Ok(text.to_owned()))
     }
@@ -214,8 +214,8 @@ impl Instructions {
                 let Text { version, .. } = tables::text(change, project)?;
                 if version != 0 {
                     change.replace("instructions", project, version)?;
-                    tables::remove(change, project)?;
                 }
+                tables::remove(change, project)?;
             }
             Ok(())
         })?;
