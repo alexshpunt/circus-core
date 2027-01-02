@@ -292,6 +292,19 @@ impl Core {
         spent["usage"].as_array().unwrap().iter().map(line).collect()
     }
 
+    /// The journal has the end of a turn a moment before the task has its usage.
+    async fn until_usage(&self, number: &str, wanted: &[(bool, u64, u64, u64, f64)]) {
+        let mut last = Vec::new();
+        for _ in 0..500 {
+            last = self.usage(number).await;
+            if last == wanted {
+                return;
+            }
+            sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(last, wanted);
+    }
+
     async fn stop(&self) {
         exchange(self.now().address, "POST", "/agents/fake/stop", "", "").await;
     }
@@ -894,14 +907,14 @@ async fn a_task_has_what_its_chat_and_the_helpers_used_while_they_worked_on_it()
     core.say(&pay, "Before the task say<<Done>>").await;
     core.take(&pay, "SHO-1").await.unwrap();
     core.say(&pay, "First part say<<Done>>").await;
-    assert_eq!(core.usage("SHO-1").await, [(false, 7, 2, 3, 0.25)]);
+    core.until_usage("SHO-1", &[(false, 7, 2, 3, 0.25)]).await;
 
     core.ask(&pay, "/tasks/leave", json!({})).await.unwrap();
     core.say(&pay, "Something else say<<Done>>").await;
     core.take(&pay, "SHO-1").await.unwrap();
     let helper = core.open(Some(&pay)).await;
     core.say(&helper, "Help say<<Done>>").await;
-    assert_eq!(core.usage("SHO-1").await, [(false, 7, 2, 3, 0.25), (true, 7, 2, 3, 0.25)]);
+    core.until_usage("SHO-1", &[(false, 7, 2, 3, 0.25), (true, 7, 2, 3, 0.25)]).await;
 
     // The last answer comes after the end of the task, in the same turn.
     core.begin(&pay).await;
@@ -909,11 +922,11 @@ async fn a_task_has_what_its_chat_and_the_helpers_used_while_they_worked_on_it()
     core.reply(&pay, "accept").await;
     core.until_state(&pay, "idle").await;
     let all = [(false, 21, 6, 9, 0.75), (true, 7, 2, 3, 0.25)];
-    assert_eq!(core.usage("SHO-1").await, all);
+    core.until_usage("SHO-1", &all).await;
     core.say(&pay, "After the task say<<Done>>").await;
 
     core.next_host().await;
-    assert_eq!(core.usage("SHO-1").await, all);
+    core.until_usage("SHO-1", &all).await;
     let told = core.send("GET", "/tasks/statistics", "").await.unwrap();
     let task = &told["tasks"][0];
     assert_eq!((&task["number"], &task["usage"][0]["model"]), (&json!("SHO-1"), &json!("fake/small")));
@@ -938,7 +951,7 @@ async fn an_epic_has_the_sum_of_its_parts_and_earlier_periods_come_once() {
     assert_eq!(core.ask(&pay, "/tasks/restore", wanted.clone()).await.unwrap()["periods"], 1);
     assert_eq!(core.ask(&pay, "/tasks/restore", wanted).await.unwrap()["periods"], 0);
 
-    assert_eq!(core.usage("SHO-1").await, [(false, 10, 4, 2, 1.5)]);
+    core.until_usage("SHO-1", &[(false, 10, 4, 2, 1.5)]).await;
     let epic = core.send("GET", "/tasks/SHO-1", "").await.unwrap();
     assert_eq!((&epic["spent"]["clock_ms"], &epic["spent"]["worked_ms"]), (&json!(300_000), &json!(1000)));
     let told = core.send("GET", "/tasks/statistics", "").await.unwrap();
