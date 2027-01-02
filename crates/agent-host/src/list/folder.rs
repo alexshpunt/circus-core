@@ -21,12 +21,14 @@ pub enum Folder {
     Unknown,
 }
 
+// The windows store this computer as `laptop-wsl`, on each system, and every other one with its address.
+
 const FIND: &str = "SELECT parent, nullif(fields ->> 'folder', ''), fields ->> '$.lastLaunch.folder',
-    nullif(fields ->> '$.lastLaunch.machine', '') FROM rows WHERE id = ?";
+    coalesce(fields ->> '$.lastLaunch.machine', '') NOT IN ('', 'laptop-wsl') FROM rows WHERE id = ?";
 
 /// The projects that work on this computer in a folder of their own.
 const FOLDERS: &str = "SELECT id, fields ->> 'folder' FROM rows WHERE kind = 'project'
-    AND nullif(fields ->> 'folder', '') IS NOT NULL AND nullif(fields ->> '$.lastLaunch.machine', '') IS NULL";
+    AND nullif(fields ->> 'folder', '') IS NOT NULL AND coalesce(fields ->> '$.lastLaunch.machine', '') IN ('', 'laptop-wsl')";
 
 impl List {
     /// The project whose folder has this one in it. Of several, the innermost folder counts.
@@ -53,8 +55,8 @@ impl List {
             while let Some(id) = next.take().filter(|id| seen.insert(id.clone())) {
                 let read = |row: &rusqlite::Row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?));
                 let found = database.query_row(FIND, [&id], read).optional()?;
-                let Some((parent, chosen, last, machine)) = found else { break };
-                if Option::<String>::is_some(&machine) {
+                let Some((parent, chosen, last, is_elsewhere)) = found else { break };
+                if is_elsewhere {
                     return Ok(Folder::Elsewhere);
                 }
                 if let Some(folder) = Option::<String>::or(chosen, last) {
