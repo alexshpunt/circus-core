@@ -138,7 +138,7 @@ const votes = await core.host("GET", `/entries?${new URLSearchParams({ ...chat, 
 
 ## Bring an agent
 
-An extension can bring an agent that speaks [ACP](https://agentclientprotocol.com), version 1 or 2. Put it into the `package.json` of the extension, such as `~/.circus/extensions/team-agent/package.json`. An extension with only an agent needs no `core.ts`:
+An extension can bring an agent that speaks [ACP](https://agentclientprotocol.com), version 1 or 2. Put it into the `package.json` of the extension, such as `{extensions}/team-agent/package.json`. An extension with only an agent needs no `core.ts`:
 
 ```json
 {
@@ -158,9 +158,9 @@ An extension can bring an agent that speaks [ACP](https://agentclientprotocol.co
 
 The agent is in the list at once, next to the ones of Circus, for the chats of the user and for `circus agents start --agent team`. Turn the extension off or delete its folder to remove the agent.
 
-An ID that Circus or `~/.circus/agents.json` has already is refused, and the other agents stay. `core.host("GET", "/registered")` and the settings of the interface tell each fault with its reason.
+An ID that Circus or the file `{circus}/agents.json` of the user has already is refused, and the other agents stay. `core.host("GET", "/registered")` and the settings of the interface tell each fault with its reason.
 
-For an agent without an extension, write the same entry into `~/.circus/agents.json`: `{ "team": { "name": "Team agent", "command": ["/opt/team/agent", "--acp"] } }`.
+For an agent without an extension, write the same entry into `{circus}/agents.json`, a file in the folder `.circus` of your home folder: `{ "team": { "name": "Team agent", "command": ["/opt/team/agent", "--acp"] } }`.
 
 ## Rules
 
