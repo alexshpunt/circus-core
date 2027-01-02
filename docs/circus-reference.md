@@ -22,6 +22,10 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   `--model` there is no fallback.
 - `circus agents start --fork "<task>"` starts the helper with your whole conversation. This works for an agent that is
   itself a chat of the host, and only with the same agent.
+- `circus agents start --on <machine> "<task>"` starts the helper on another machine. `--cwd` is a folder there, by default
+  the home folder. The profiles and the usual options are those of your computer, but the agent must be on the machine. The
+  other commands for helpers take its address, such as `vps/t5`. `--fork` does not work there. If the connection is lost, the
+  news of the helper wait for it, and a helper whose owner ended meanwhile ends as soon as the machine is back.
 - The core tells you about each stop: the last answer of the helper comes as a message and starts your turn. A stop
   that needs nothing from you waits for the next `<circus>` message to you: the helper waits for its own work, asks a
   person, or talks with a person. If you leave a helper that waits for you alone, one reminder comes five minutes
@@ -39,8 +43,8 @@ An agent can start other agents and follow them. Each helper is a chat of its ow
   windows, and a message there wakes them. One that you claimed stays.
 - `circus agents last <t>` prints the last answer whole, up to 20,000 characters. The record of `circus get` and `circus ls` has
   only its beginning. `circus read <t>` shows the conversation as text. Write to a helper with `circus send`.
-- `circus agents claim <t>` follows an agent that runs already, `circus agents release <t>` ends that. One agent has one owner,
-  and both are on the same machine.
+- `circus agents claim <t>` follows an agent that runs already, `circus agents release <t>` ends that. One agent has one owner.
+  It can be on another machine: `circus agents claim vps/t5`.
 - When a person writes to a helper in a window, its stops are for that person. `circus agents give-back <t>` returns it.
 - `circus work` is from the app Circus and not from the core. It names the chat of the agent that runs it, takes and finishes
   its task, and marks the chat as finished. It took the place of four commands of the core: "circus agents rename", "circus

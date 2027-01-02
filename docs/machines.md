@@ -121,6 +121,12 @@ circus read box/build --lines 100
 circus attach box/build
 ```
 
+An agent starts a helper on box in the same way. The helper has a chat there, and each of its stops comes back as a message:
+
+```sh
+circus agents start --on box --cwd /srv/app --title "Restarts" "Find out why the service restarts."
+```
+
 A returned address such as `box/t3` points to a terminal on box.
 Use the full address when sending, reading, waiting, or attaching from here.
 Ctrl+\ leaves an attached terminal without ending its program.

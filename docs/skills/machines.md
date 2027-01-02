@@ -25,9 +25,10 @@ printf 'text' | circus file write --on vps /srv/app/note.txt
   `<route_id>/t7`.
 - If a host of ssh and a network device share a name, `circus machine rm --ssh <name>` removes the host of ssh.
 
-`circus agents start` works only on this machine. To start an agent on another one, see `circus --skill helpers`.
+`circus agents start --on vps "..."` starts a helper with a chat there, see `circus --skill helpers`.
 
-A chat that your user opened on another machine belongs to the computer whose list has it. There, `circus tasks`, `circus todo`,
+A chat that your user opened on another machine belongs to the computer whose list has it, and a helper there to the computer of
+its owner. There, `circus tasks`, `circus todo`,
 `circus memory` and `circus history` work with the data of that computer. They fail as long as it is not connected.
 
 ## Files

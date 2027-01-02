@@ -483,7 +483,7 @@ async fn an_agent_starts_a_helper_with_a_chat_on_another_machine() {
         "Shop"
     );
 
-    let (other, _) = start_chat(&away.home, "just Go");
+    let (other, next) = start_chat(&away.home, "just Go");
     assert_eq!(refusal_as(&away.home, &other, &["agents", "claim", &helper])["kind"], "conflict");
     assert_eq!(refusal_as(&away.home, &other, &["agents", "close", &helper])["kind"], "invalid_params");
     own(&["agents", "release", &helper]);
@@ -491,7 +491,19 @@ async fn an_agent_starts_a_helper_with_a_chat_on_another_machine() {
     own(&["send", &helper, "just more"]);
     as_parent(&away.home, &other, &["agents", "release", &helper]);
     own(&["agents", "claim", &helper]);
-    let closed = own(&["agents", "close", &helper]);
+
+    // As when the user begins a new conversation in the chat of the owner.
+    let to = json!({ "terminal": chat, "to": other, "chat": { "agent": "pi", "session": next } });
+    let handed_over = away.home.connect().call(1, "terminal.hand_over", to);
+    assert!(handed_over["error"].is_null(), "{handed_over}");
+    let owner_is_next = async {
+        while open_window(&away.rohan).await.get("/helpers").await[0]["owner"]["session"] != *next {
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), owner_is_next).await.expect("the machine hears of the next owner");
+    assert_eq!(refusal_as(&away.home, &chat, &["agents", "close", &helper])["kind"], "invalid_params");
+    let closed = as_parent(&away.home, &other, &["agents", "close", &helper]);
     assert_eq!(closed["closed"][0]["terminal"], helper, "{closed}");
     wait_until("no helper there", || away.rohan.json(&["ls", "--all"])["terminals"].as_array().unwrap().is_empty());
 }
