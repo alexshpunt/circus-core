@@ -316,7 +316,7 @@ async fn an_agent_of_the_user_gets_all_instructions_once_with_its_first_message(
     let circus = Circus { instructions: told_all, ..circus };
     let registered = Registered {
         id: "fake".to_owned(),
-        registration: Registration::default(),
+        registration: Registration { command: fake_codex().command, ..Registration::default() },
         extension: None,
         login: PathBuf::default(),
     };

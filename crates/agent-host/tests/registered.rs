@@ -14,7 +14,7 @@ use agent_host::{
     extensions::Extensions,
     journal::Journal,
     keeper::Keepers,
-    registered::{Places, Registered, Registration},
+    registered::{Places, Registered},
     schema::Schema,
     server::Host,
     summaries::SettingsFile,
@@ -154,10 +154,9 @@ async fn a_login_counts_for_the_next_sessions_and_after_a_new_start() {
     let login = Path::new(env!("CARGO_TARGET_TMPDIR")).join("old-agent-login/old");
     let _ = fs::remove_file(&login);
     let agent = || {
-        let (id, registration) = ("fake".to_owned(), Registration::default());
-        let registered = Registered { id, registration, extension: None, login: login.clone() };
-        let spec = AgentSpec::new("fake", "Fake", Protocol::AcpV1, &["node", OLD_AGENT, "needs-login"]);
-        AgentSpec { registered: Some(registered), ..spec }
+        let registration = serde_json::from_value(old_agent(&["needs-login"])).unwrap();
+        let registered = Registered { id: "fake".to_owned(), registration, extension: None, login: login.clone() };
+        AgentSpec::of_registered(registered, None)
     };
     let run = Run::start_agent("old-agent-login-run", agent()).await;
     let params = json!({ "cwd": run.folder });
