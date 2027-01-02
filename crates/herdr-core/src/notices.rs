@@ -149,7 +149,7 @@ mod tests {
                 let (mut notices, (before, after)) = (Notices::default(), output.as_bytes().split_at(split));
                 let mut all = notices.feed(before, Instant::now());
                 all.extend(notices.feed(after, Instant::now()));
-                assert_eq!(all, [expected.clone()], "{output:?} at {split}");
+                assert_eq!(all, std::slice::from_ref(&expected), "{output:?} at {split}");
             }
         }
     }
