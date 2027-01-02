@@ -133,10 +133,14 @@ jobs:
           cache-bin: false
       - name: Give this build its unique fork version
         shell: bash
+        env:
+          CHECK: ${{ inputs.ref }}
         run: |
           # Pair run and attempt without a fixed-width limit; keep 1 for develop.
           sum=$((GITHUB_RUN_NUMBER + GITHUB_RUN_ATTEMPT))
           release=$((sum * (sum + 1) / 2 + GITHUB_RUN_ATTEMPT + 1))
+          # The nightly counts its own runs. Its build must be newer than the release of the same commit, which it updates in a test.
+          if [[ -n "$CHECK" ]]; then release=$GITHUB_RUN_ID; fi
           python scripts/fork_release.py version . "$(git rev-list --count HEAD)" "$release"
           mkdir -p dist
           printf '%s\n' "$release" > 'dist/build-${{ matrix.name }}.txt'
