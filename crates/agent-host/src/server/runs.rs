@@ -526,8 +526,12 @@ impl Runner {
             return Ok(());
         };
         let (store, clowns, agent) = (self.host.store.clone(), self.clowns.clone(), run.agent.clone());
+        let instructions = self.host.instructions();
         waiting(move || {
             clowns.forget_session(&agent, &session)?;
+            if let Some(instructions) = instructions {
+                instructions.forget_session(&agent, &session)?;
+            }
             store.let_pictures_go(Conversation { agent: &agent, session: &session })
         })
         .await?;

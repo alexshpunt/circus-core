@@ -191,6 +191,11 @@ impl Shared {
     /// Passes a message to its session at once, so that the messages keep their order.
     fn pass_on(&self, message: &Value, cause: Option<usize>) {
         let session = session_of(message);
+        if message["method"] == "session/prompt"
+            && let Err(error) = self.write_instructions()
+        {
+            self.log.note(format!("{} works with its former instructions: {error:#}", self.agent.name));
+        }
         if let Some(member) = self.members.of_session(session) {
             let id = message["id"].as_str().unwrap_or_default();
             let purpose = match id.strip_prefix(LETTER) {
@@ -292,11 +297,12 @@ impl Shared {
     async fn instructions_for(&self, session: Option<&str>, params: &Value) -> Vec<Part> {
         let Some(instructions) = self.agent.instructions.clone() else { return Vec::new() };
         let agent = self.agent.id.clone();
-        let chat = session.map(|session| Chat { agent: agent.clone(), session: session.to_owned() });
-        let params = params.clone();
+        let (is_known, params) = (session.is_some(), params.clone());
         let found = waiting(move || {
-            if let Some(chat) = &chat {
-                instructions.opened(&agent, &chat.session, &params)?;
+            // A fork begins in the projects of its source.
+            let chat = params["sessionId"].as_str().map(|session| Chat { agent, session: session.to_owned() });
+            if let Some(chat) = chat.as_ref().filter(|_| is_known) {
+                instructions.opened(&chat.agent, &chat.session, &params)?;
             }
             instructions.for_chat(chat.as_ref(), chat.is_none().then(|| Origin::new(&params)).as_ref())
         });
@@ -419,17 +425,21 @@ impl Shared {
         }
     }
 
-    /// All sessions share the file, and OpenCode reads it before each turn.
     fn instruct_by_file(&self, toolset: &mut Toolset) -> Result<()> {
-        let Some(file) = &self.agent.instructions_file else { return Ok(()) };
+        match self.write_instructions()? {
+            Some(file) => toolset.add_settings("OPENCODE_CONFIG_CONTENT", &json!({ "instructions": [file] })),
+            None => Ok(()),
+        }
+    }
+
+    /// All sessions share the file, and OpenCode reads it before each turn. Nothing if the agent needs no file.
+    fn write_instructions(&self) -> Result<Option<&Path>> {
+        let Some(file) = self.agent.instructions_file.as_deref() else { return Ok(None) };
         let text = self.switches.instructions().unwrap_or_default();
         if fs::read_to_string(file).ok().as_ref() != Some(&text) {
             fs::write(file, &text).with_context(|| format!("write {}", file.display()))?;
         }
-        if text.is_empty() {
-            return Ok(());
-        }
-        toolset.add_settings("OPENCODE_CONFIG_CONTENT", &json!({ "instructions": [file] }))
+        Ok((!text.is_empty()).then_some(file))
     }
 
     fn add(&self, name: Option<&str>, started: Started) -> Arc<Member> {

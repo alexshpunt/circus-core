@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::{Failure, Host, titles::set_title};
 use crate::{
     connection::Connection,
+    instructions::Instructions,
     journal::{Direction, Entry},
     keeper::{Keepers, Knock},
     options::{can_change, choose},
@@ -103,6 +104,11 @@ impl Host {
     /// All agents have the same keepers.
     pub(super) fn keepers(&self) -> Option<&Keepers> {
         self.agents.iter().find_map(|slot| slot.spec.keepers.as_ref())
+    }
+
+    /// All agents have the same ones.
+    pub(super) fn instructions(&self) -> Option<Arc<Instructions>> {
+        self.agents.iter().find_map(|slot| slot.spec.instructions.clone())
     }
 
     async fn start_helper(&self, wanted: Wanted) -> Result<Helper, Failure> {

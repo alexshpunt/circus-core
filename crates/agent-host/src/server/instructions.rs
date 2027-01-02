@@ -219,13 +219,15 @@ impl Shared {
             && let Some(chat) = reader.caller.chat()
         {
             let own = own_project(&reader);
-            // Those without a text too: a change needs to know that there is none.
             let parts = self.instructions.for_chat(Some(chat), None)?;
-            let has = |place: &str| parts.iter().any(|part| part.text.place == place);
-            let missing: Vec<_> = [Some(GLOBAL), own].into_iter().flatten().filter(|place| !has(place)).collect();
-            let missing = missing.into_iter().map(|place| self.instructions.text(place)).collect::<Result<Vec<_>>>()?;
-            let all = parts.into_iter().map(|part| part.text).chain(missing);
-            let told: Vec<_> = all.map(|text| tell(&reader, &text)).collect();
+            let mut places: Vec<_> = parts.iter().map(|part| &*part.text.place).collect();
+            // Those without a text too: a change needs to know that there is none.
+            if !places.contains(&GLOBAL) {
+                places.insert(0, GLOBAL);
+            }
+            places.extend(own.filter(|own| !places.contains(own)));
+            let texts = places.into_iter().map(|place| self.instructions.text(place)).collect::<Result<Vec<_>>>()?;
+            let told: Vec<_> = texts.iter().map(|text| tell(&reader, text)).collect();
             return Ok(json!({ "instructions": told }));
         }
         let place = place_of(&reader, wanted.of.place.as_ref())?;

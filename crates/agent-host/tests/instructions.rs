@@ -264,6 +264,11 @@ async fn an_agent_begins_with_the_instructions_of_all_projects_around_it_and_hea
     assert_eq!(codex.began(), ["For everybody", "Shop rules", "Web rules"]);
     circus.add_chat(&codex.session, "web");
     assert_eq!(codex.hear().await, [""; 0]);
+    // A fork has those of its source, wherever its folder is.
+    let fork = circus.folder.0.join("fork");
+    fs::create_dir_all(&fork).unwrap();
+    run.request(2, "session/fork", json!({ "sessionId": codex.session, "cwd": fork, "mcpServers": [] })).await;
+    assert_eq!(told(&fs::read_to_string(fork.join("instructions")).unwrap(), &WORDS), codex.began());
 
     circus.tell("shop", "New. Shop rules");
     assert_eq!(codex.hear().await, ["Shop rules"]);
@@ -331,6 +336,12 @@ async fn an_agent_with_the_global_text_in_a_file_gets_only_those_of_its_projects
         };
         until("the prompt", || prompts().len() as u64 == id - 1).await;
         assert_eq!(told(&prompts().pop().unwrap(), &WORDS), expected);
+        // OpenCode reads the file before each turn.
+        let file = fs::read_to_string(folder.join("opencode-instructions.md")).unwrap();
+        assert_eq!(file.contains("New. For everybody"), id == 3, "{file}");
+        if id == 2 {
+            circus.tell(GLOBAL, "New. For everybody");
+        }
     }
     run.agent.stop().await;
 }
@@ -391,6 +402,11 @@ async fn an_agent_changes_the_instructions_of_its_project_and_the_user_takes_it_
     let circus = Circus::new("changed");
     let hosts = Hosts::new("changed", Protocol::PiRpc, "fake-pi.mjs");
     let agent = circus.serve(&hosts).await;
+    circus.tell("shop", "Shop rules");
+    let shown = agent.ask("/instructions/show", json!({})).await.unwrap()["instructions"].clone();
+    let versions = shown.as_array().unwrap().iter().map(|text| (text["place"].as_str().unwrap(), text["version"] == 0));
+    // It learns from the version 0 that it can write the first text.
+    assert_eq!(versions.collect::<Vec<_>>(), [("global", true), ("shop", false), ("web", true)]);
     let first = agent.ask("/instructions/change", json!({ "version": 0, "text": "Use tabs." })).await.unwrap();
     assert_eq!((&first["place"], &first["project"]), (&json!("web"), &json!("web")));
     let edit = json!({ "version": first["version"], "old": "tabs", "new": "spaces" });
@@ -487,12 +503,21 @@ async fn a_deleted_project_loses_all_that_belongs_to_it_and_no_other_one_does() 
             agent.ask("/tasks/new", json!({ "wanted": { "title": name } })).await.unwrap();
         }
     }
+    let tasks = agent.send("GET", "/tasks", Value::Null).await.unwrap();
+    let of_web = tasks["tasks"].as_array().unwrap().iter().find(|task| task["project"] == "web").unwrap();
+    agent.ask("/tasks/take", json!({ "number": of_web["number"] })).await.unwrap();
+    let periods = || {
+        let count = "SELECT COUNT(*) FROM task_periods";
+        circus.work.read(|database| Ok(database.query_row(count, [], |row| row.get::<_, i64>(0))?)).unwrap()
+    };
+    assert_eq!(periods(), 1);
     let count = async |project: &str| agent.post("/projects/contents", json!({ "projects": [project] })).await.unwrap();
     let full = json!({ "tasks": 2, "records": 1, "instructions": 1 });
     assert_eq!((count("web").await, count("garden").await), (full.clone(), full.clone()));
     agent.post("/projects/delete", json!({ "projects": ["web"] })).await.unwrap();
     assert_eq!(count("web").await, json!({ "tasks": 0, "records": 0, "instructions": 0 }));
     assert_eq!(count("garden").await, full);
+    assert_eq!(periods(), 0);
     assert_eq!(circus.instructions.steps("web").unwrap().len(), 0);
     assert_eq!(agent.post("/projects/delete", json!({ "projects": [GLOBAL] })).await, Err(400));
     agent.post("/agents/fake/stop", Value::Null).await.unwrap();

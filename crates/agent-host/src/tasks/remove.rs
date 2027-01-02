@@ -6,11 +6,14 @@ use rusqlite::Connection;
 use super::{TASKS, Tasks};
 
 /// A chat keeps its own steps, and a task of another project only loses its link.
-const REMOVE: [&str; 6] = [
+const REMOVE: [&str; 9] = [
     "DELETE FROM task_links WHERE ?1 IN (task, other)",
     "DELETE FROM task_steps WHERE owner = ?1",
     "DELETE FROM task_log WHERE task = ?1",
     "DELETE FROM task_linear WHERE id = ?1",
+    "DELETE FROM task_usage WHERE period IN (SELECT id FROM task_periods WHERE task = ?1)",
+    "DELETE FROM task_periods WHERE task = ?1",
+    "UPDATE task_chats SET lost = NULL, lost_because = NULL WHERE lost = ?1",
     "UPDATE tasks SET parent = NULL WHERE parent = ?1",
     "DELETE FROM tasks WHERE id = ?1",
 ];
@@ -28,16 +31,13 @@ impl Tasks {
             for project in projects {
                 // First the link to Linear, or else the next round would bring the tasks back.
                 change.execute("DELETE FROM task_linear_projects WHERE project = ?", [project])?;
-                for table in ["tasks", "task_milestones"] {
-                    let ids = ids_of(change, table, project)?;
-                    for id in ids.iter().filter(|_| table == "tasks") {
-                        for remove in REMOVE {
-                            change.execute(remove, [id])?;
-                        }
-                    }
-                    change.tell_again(ids);
+                let tasks = ids_of(change, "tasks", project)?;
+                for (task, remove) in tasks.iter().flat_map(|task| REMOVE.map(|remove| (task, remove))) {
+                    change.execute(remove, [task])?;
                 }
+                let milestones = ids_of(change, "task_milestones", project)?;
                 change.execute("DELETE FROM task_milestones WHERE project = ?", [project])?;
+                change.tell_again(tasks.into_iter().chain(milestones));
             }
             // The prefix stays, so that a new project does not use the old numbers again.
             Ok(())

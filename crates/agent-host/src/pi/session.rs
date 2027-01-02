@@ -41,6 +41,7 @@ use crate::{
     json_line,
     keeper::{CommandTerminal, Keepers, Past, Typed, background_of},
     process::Output,
+    waiting::waiting,
 };
 
 const EXITED: &str = "Pi exited";
@@ -194,13 +195,15 @@ impl Session {
             self.set_option(option, cause).await?;
         }
         let commands = self.call(json!({ "type": "get_commands" }), cause).await?;
+        let switches = self.switches.clone();
+        let current = waiting(move || switches.current()).await;
 
         let mut state = self.state();
         let list = commands.result["commands"].as_array();
         state.bridge.find_in(list.map_or(&[], Vec::as_slice));
         let rewinds = state.bridge.rewinds();
         state.translator.set_rewinds(rewinds);
-        self.tell_switches_with(&mut state);
+        self.tell_switches_with(&mut state, current);
         state.commands = available_commands(&commands.result["commands"]);
         Ok(Outcome {
             result: json!({

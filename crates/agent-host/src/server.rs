@@ -429,14 +429,16 @@ async fn change_settings(
     wanted.entry("instructions").or_insert_with(|| json!(now.instructions));
     let settings: Settings =
         serde_json::from_value(Value::Object(wanted)).map_err(|error| Failure::refused(error.to_string()))?;
-    // A window sends all settings as it read them, and the user can have chosen another model since then.
-    // The same with the instructions, which an agent can have changed.
-    let known = host.agents.iter().find_map(|agent| agent.spec.instructions.clone());
-    let sent = settings.instructions.clone();
-    let is_outdated = match known {
-        Some(known) => waiting(move || known.is_outdated(&sent)).await?,
+    let is_outdated = match host.instructions() {
+        Some(instructions) => {
+            let sent = settings.instructions.clone();
+            waiting(move || instructions.is_outdated(&sent)).await?
+        }
         None => false,
     };
+    // A window sends all settings as it read them, and the user can have chosen another model since then.
+    // The same with the instructions, which an agent can have changed, also in this moment.
+    let now = host.settings.get();
     let instructions = if is_outdated { now.instructions } else { settings.instructions };
     host.settings.set(Settings { memory_model: now.memory_model, instructions, ..settings })?;
     Ok(StatusCode::NO_CONTENT)

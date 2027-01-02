@@ -172,6 +172,12 @@ impl Instructions {
         self.told.compacted(agent, session)
     }
 
+    /// Nobody writes into this session any more.
+    pub fn forget_session(&self, agent: &str, session: &str) -> Result<()> {
+        self.told.forget_session(agent, session)?;
+        self.work.change(&INSTRUCTIONS, |change| tables::forget_origin(change, agent, session))
+    }
+
     pub(super) fn remember_former_chats(&self) -> Result<()> {
         let Chat { agent, session } = FORMER;
         if self.work.read(|database| self.told.known(database, &agent, &session))?.is_some() {

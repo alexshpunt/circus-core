@@ -163,9 +163,7 @@ async fn follow_switches(agent: Weak<Shared>) {
             agent.limits.clear();
         }
         let sessions: Vec<_> = agent.sessions().values().cloned().collect();
-        for session in sessions {
-            session.tell_switches();
-        }
+        waiting(move || sessions.iter().for_each(|session| session.tell_switches())).await;
     }
 }
 

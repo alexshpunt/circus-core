@@ -134,3 +134,8 @@ pub fn keep_origin(change: &Change, chat: &Chat, Origin { project, folder }: &Or
     )?;
     Ok(())
 }
+
+pub fn forget_origin(change: &Change, agent: &str, session: &str) -> Result<()> {
+    change.execute("DELETE FROM instruction_chats WHERE agent = ? AND session = ?", [agent, session])?;
+    Ok(())
+}
