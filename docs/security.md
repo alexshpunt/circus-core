@@ -53,6 +53,8 @@ Core does not add another encryption layer or authenticate a remote user itself.
 Adding a machine gives local clients access to its circus account's commands, files, and terminals.
 Trust the destination, the SSH target, and any custom connection command.
 Machine installation or update copies executable code there and restarts that session's core.
+An agent of a chat that your list has on that machine, and its helpers, can read and change the tasks and the memory here, and read the
+history of the chats that are not private, as an agent here can. Another chat of the machine gets nothing.
 Forgetting a machine removes the connection here, not its remote programs or state.
 See [machines](machines.md).
 

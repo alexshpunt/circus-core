@@ -27,6 +27,9 @@ printf 'text' | circus file write --on vps /srv/app/note.txt
 
 `circus agents start` works only on this machine. To start an agent on another one, see `circus --skill helpers`.
 
+A chat that your user opened on another machine belongs to the computer whose list has it. There, `circus tasks`, `circus todo`,
+`circus memory` and `circus history` work with the data of that computer. They fail as long as it is not connected.
+
 ## Files
 
 - `{state}/machines.json`: the machines. Change it only with `circus machine`.

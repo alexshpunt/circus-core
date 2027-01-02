@@ -383,6 +383,18 @@ A hook of the agent asks the host after each tool with `POST /memory/later`. The
 - **Codex runs a hook only after somebody trusts it.** The host [gives this trust](./src/later/codex.rs) only for its own command, and only when a chat of Codex starts while something picks records for the agents, which is so until the user chooses nobody. A chat that ran before the choice gets no records until its process starts again. Codex writes the trust to its `config.toml` as one entry in `hooks.state`. The host removes the entry when no chat gets records any more, and changes no other line.
 - Pi and OpenCode have the text in the result of the tool, so the host takes it out before a window sees it.
 
+### Chats on another machine
+
+A chat in the list can work on another machine. Its tasks, its memory and the history of all chats stay on the computer with the list, which is the [home](./src/home.rs) of the chat. The machine never dials the home. Its question takes this way:
+
+1. The agent there runs, for example, `circus tasks show`, and the host there gets the request. [at_home.rs](./src/server/at_home.rs) stands before the routes for agents. For a chat that is not in the list of this machine, it asks its core with `agents.ask`.
+2. The core asks the computers that dialed the machine, over their lines. The core of the home gives the question to its own host with `POST /afar`.
+3. [afar.rs](./src/server/afar.rs) looks for the chat, or for the nearest agent that started it, in the list with this machine. Then the same routes answer as for an agent at home. So [private projects](#private-projects) stay closed, and nothing but these routes answers.
+
+- **Without an answer**, the host there looks at the list that [came with the instructions](#instructions-of-the-user). If the chat is in it, the command fails with the reason, because an answer from this machine would be wrong. Otherwise the chat has no home, and the machine answers from its own files.
+- **The steps of the chat** are only on the machine, so `circus history search` joins the hits of both.
+- **After a compaction** and **with a message**, the host there asks in the same way for the [task](#tasks) and for the [records](#records-with-each-message). The agent works meanwhile, and the task comes as a message.
+
 ### List of projects and chats
 
 All windows and apps on a computer show one list, so the host has it. It asks no other machine for a list: a chat there is a row of this one.
@@ -623,6 +635,8 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `POST /memory/later` | The records for the message that this `{agent, session}` works on, for [its hook](#records-after-a-tool): `{text}`, once, or `null` |
 | `POST /memory/key` | Saves the `{key}` of a `{service}` for all extensions. The host tries it first, and refuses one that does not work with status 400. Without a key it forgets the saved one |
 | `POST /memory/list`, `/memory/search`, `/memory/show`, `/memory/add`, `/memory/correct`, `/memory/delete`, `/memory/undo`, `/memory/catalog` | What `circus memory` asks for the agent in the `terminal`. With `user: true` a window asks for the user, who can read, correct, delete and undo everything. New records and catalogs of a project come only from its agents |
+| `POST /afar` | A question of a chat on another machine, from the core: `{machine, chats, path, body}`, see [Chats on another machine](#chats-on-another-machine). Answers `{status, text}`, or `null` if none of the chats is in the list with this machine. Without a `path` it only tells if one is |
+| `POST /tasks/again`, `/memory/recall` | For the same chats: the task after a compaction as a text, and the records for a `{message, reply}` as `{text, entry}`. Both can be `null` |
 | `POST /history/search`, `/history/show`, `/history/prompt` | What `circus history` asks for an agent, see [Search of the agents](#search-of-the-agents) |
 | `GET /branch?path=~/dev/shop` | `{branch}`: the Git branch that is checked out in the folder, or the start of the commit without a branch. `null` outside of a repository |
 | `POST /blocks` | The messages with a code block of one language in many chats, see [History](#history). Status 422 if the language has other characters than small letters, digits and `-` |

@@ -278,6 +278,138 @@ async fn a_window_reaches_the_host_of_another_machine() {
     assert_eq!((&notes["path"], &notes["size"]), (&json!(rohan.root.join("notes.md")), &json!(5)));
 }
 
+/// The computer of the user and a machine on which the chats of its projects Shop and Secret work.
+struct Away {
+    home: Session,
+    rohan: Session,
+}
+
+impl Away {
+    fn new() -> Away {
+        let rohan = Session::new();
+        install_fake_pi(&rohan);
+        extend_with_work(&rohan);
+        let mut home = Session::new();
+        install_fake_pi(&home);
+        home.env.push(fake_ssh(&home, &[("rohan", &rohan)]));
+        home.json(&["machine", "add", "rohan"]);
+        Away { home, rohan }
+    }
+
+    /// Starts a chat on the machine. Its terminal there and its session.
+    fn start(&self) -> (String, String) {
+        let chat =
+            self.rohan.json(&["agents", "start", "--agent", "pi", "Go"])["terminal"].as_str().unwrap().to_owned();
+        let session = as_parent(&self.rohan, &chat, &["finished"])["session"].as_str().unwrap().to_owned();
+        (chat, session)
+    }
+
+    /// Puts the chat into a project of the list at home, as the window does.
+    async fn list(&self, session: &str, project: &str, is_private: bool) {
+        let fields = json!({ "name": project, "private": is_private });
+        let identity = json!(["rohan", "pi", session]).to_string();
+        let changes = json!([
+            { "op": "add", "id": project, "kind": "project", "fields": fields },
+            { "op": "add", "id": session, "kind": "chat", "parent": project, "identity": identity, "fields": { "name": "Chat" } },
+        ]);
+        let operation = json!({ "id": project, "window": "w", "name": "test", "changes": changes });
+        read(&mut open_window(&self.home).await, "POST", "/list/changes", operation).await;
+    }
+
+    /// The window brings the list of the chats to the machine, together with the instructions.
+    async fn bring(&self) {
+        let wanted = json!({ "machine": "rohan" });
+        let share = read(&mut open_window(&self.home).await, "POST", "/instructions/share", wanted).await;
+        let (_, mut done) = open_window(&self.rohan).await.ask("PUT", "/instructions/brought", Some(share)).await;
+        while next(&mut done).await.is_some() {}
+    }
+}
+
+async fn read(window: &mut Window, method: &str, path: &str, body: Value) -> Value {
+    let (_, mut answer) = window.ask(method, path, Some(body)).await;
+    let mut whole = Vec::new();
+    while let Some(piece) = next(&mut answer).await {
+        whole.extend(piece);
+    }
+    serde_json::from_slice(&whole).unwrap()
+}
+
+fn refusal_as(s: &Session, agent: &str, args: &[&str]) -> Value {
+    let out = s.cmd().env("HC_TERMINAL_ID", agent).args(args).output().unwrap();
+    assert!(!out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stdout));
+    serde_json::from_slice::<Value>(&out.stderr).unwrap()["error"].take()
+}
+
+#[tokio::test]
+async fn an_agent_on_another_machine_works_with_the_tasks_memory_and_history_of_its_home() {
+    let away = Away::new();
+    let (chat, session) = away.start();
+    away.list(&session, "Shop", false).await;
+    let far = |args: &[&str]| as_parent(&away.rohan, &chat, args);
+
+    let number = far(&["tasks", "new", "Fix the cart"])["number"].as_str().unwrap().to_owned();
+    far(&["take", &number]);
+    far(&["todo", "add", "Look"]);
+    let mut home = open_window(&away.home).await;
+    let seen = home.get(&format!("/todo?agent=pi&session={session}")).await;
+    assert_eq!((&seen["task"]["number"], &seen["task"]["todo"][0]["text"]), (&json!(number), &json!("Look")), "{seen}");
+    assert_eq!(home.get("/tasks").await["tasks"][0]["project"], "Shop");
+    assert_eq!(open_window(&away.rohan).await.get("/tasks").await["tasks"], json!([]));
+
+    let record = ["memory", "add", "The cart", "--catalog", "Shop", "--about", "All", "--summary", "It is slow"];
+    assert_eq!(far(&record)["project"], "Shop");
+    assert_eq!(home.get("/memory").await["records"][0]["name"], "The cart");
+
+    // The first message of the chat is only on the machine there, and the other chat only at home.
+    away.home.json(&["agents", "start", "--agent", "pi", "Go home"]);
+    let found = || far(&["history", "search", "Go"]);
+    wait_until("the history of both", || found()["chats"] == 2);
+
+    let helper = far(&["agents", "start", "--agent", "pi", "just help"])["terminal"].as_str().unwrap().to_owned();
+    assert_eq!(as_parent(&away.rohan, &helper, &["tasks", "show"])["task"]["number"], number);
+}
+
+#[tokio::test]
+async fn a_machine_gets_answers_only_for_the_chats_in_the_list() {
+    let away = Away::new();
+    let ((shop, shop_session), (secret, secret_session), (stranger, _)) = (away.start(), away.start(), away.start());
+    away.list(&shop_session, "Shop", false).await;
+    away.list(&secret_session, "Secret", true).await;
+
+    let hidden = as_parent(&away.rohan, &secret, &["tasks", "new", "Hide"])["number"].as_str().unwrap().to_owned();
+    assert_eq!(refusal_as(&away.rohan, &shop, &["tasks", "show", &hidden])["kind"], "not_found");
+    // Somebody started it there, so it keeps the store of the machine.
+    as_parent(&away.rohan, &stranger, &["tasks", "new", "Own work"]);
+    assert_eq!(open_window(&away.rohan).await.get("/tasks").await["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(open_window(&away.home).await.get("/tasks").await["tasks"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn without_its_home_an_agent_gets_the_reason_and_no_other_store() {
+    let away = Away::new();
+    let (chat, session) = away.start();
+    away.list(&session, "Shop", false).await;
+    away.bring().await;
+    let number =
+        as_parent(&away.rohan, &chat, &["tasks", "new", "Fix the cart"])["number"].as_str().unwrap().to_owned();
+
+    std::fs::write(away.home.root.join("down"), "").unwrap();
+    away.rohan.json(&["server", "restart"]);
+    wait_until("rohan unreachable", || away.home.json(&["machine", "ls"])["machines"][0]["state"] == "unreachable");
+    let failed = refusal_as(&away.rohan, &chat, &["tasks", "show", &number]);
+    assert_eq!(failed["kind"], "unavailable");
+    assert!(failed["message"].as_str().unwrap().contains("is not connected"), "{failed}");
+
+    std::fs::remove_file(away.home.root.join("down")).unwrap();
+    wait_until("rohan is back", || away.home.json(&["machine", "ls"])["machines"][0]["state"] == "connected");
+    assert_eq!(as_parent(&away.rohan, &chat, &["tasks", "show", &number])["title"], "Fix the cart");
+
+    let gone = json!({ "id": "gone", "name": "test", "changes": [{ "op": "remove", "id": session }] });
+    read(&mut open_window(&away.home).await, "POST", "/list/changes", gone).await;
+    let failed = refusal_as(&away.rohan, &chat, &["tasks", "show", &number]);
+    assert!(failed["message"].as_str().unwrap().contains("in its list any more"), "{failed}");
+}
+
 #[tokio::test]
 async fn a_window_learns_the_projects_of_the_machine() {
     let s = Session::new();
