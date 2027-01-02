@@ -389,7 +389,7 @@ async fn an_agent_on_another_machine_works_with_the_tasks_memory_and_history_of_
     away.rohan.json(&["send", &chat, "Why is the cart slow? Then compact"]);
     let has_task =
         |message: &Value| message["method"] == "session/prompt" && message.to_string().contains("Fix the cart");
-    let mut journal = open_window(&away.rohan).await.journal().await;
+    let mut journal = there.journal().await;
     timeout(Duration::from_secs(20), journal.until(has_task)).await.expect("the task comes after the compaction");
     let told = timeout(Duration::from_secs(20), async {
         loop {
