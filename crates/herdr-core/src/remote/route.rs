@@ -422,9 +422,12 @@ pub(super) fn named(core: &Core, st: &State, prefix: &str) -> Result<Option<To>,
 pub fn route(core: &Core, method: &str, params: &Value) -> Result<Option<(To, Value)>, RpcError> {
     let mut params = params.clone();
     let is_on_terminal = ON_A_TERMINAL.contains(&method) && params["children"].is_null();
-    if is_on_terminal && params["terminal"].as_str().is_some_and(|terminal| terminal.contains('/')) {
+    if is_on_terminal
+        && params["terminal"].as_str().is_some_and(|terminal| terminal.contains('/'))
+        && let Some(caller) = params["caller"].as_str()
+    {
         // The machine knows only the agent itself as the parent, and not the terminals of its commands.
-        params["caller"] = core.speaker(params["caller"].as_str()).into();
+        params["caller"] = core.speaker(Some(caller)).into();
     }
     let st = core.lock();
     let to = if matches!(

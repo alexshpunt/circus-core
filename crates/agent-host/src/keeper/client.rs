@@ -103,11 +103,6 @@ impl Past {
     }
 }
 
-/// The address of a terminal on another computer has the name of the computer in front.
-fn is_afar(terminal: &str) -> bool {
-    terminal.contains('/')
-}
-
 /// A session that an agent started for its own work.
 pub struct Helper {
     pub session: Knock,
@@ -214,16 +209,16 @@ impl Keepers {
     pub fn owner_of(&self, session: &str) -> Option<Knock> {
         let files = self.files(session);
         let terminal = files.owner().filter(|terminal| !terminal.is_empty())?;
-        if !is_afar(&terminal) {
-            return self.session_in(&terminal);
+        match files.owner_chat() {
+            Some(list::Chat { agent, session }) => Some(Knock { agent, session, folder: String::new() }),
+            None => self.session_in(&terminal),
         }
-        let list::Chat { agent, session } = files.owner_chat()?;
-        Some(Knock { agent, session, folder: String::new() })
     }
 
     /// Whether the agent works for one on another computer.
     pub fn has_owner_afar(&self, session: &str) -> bool {
-        self.files(session).owner().is_some_and(|terminal| is_afar(&terminal))
+        let files = self.files(session);
+        files.owner().is_some_and(|terminal| !terminal.is_empty()) && files.owner_chat().is_some()
     }
 
     /// Remembers that the agent has helpers on the machine.
