@@ -141,6 +141,13 @@ impl Hosts {
         assert!(status.success(), "{command}");
     }
 
+    /// The core ends the terminal, and the agent hears of it before the keeper.
+    #[cfg(unix)]
+    pub fn sleep_agent_first(&self) {
+        let status = Command::new(CORE).args(["sleep", &self.terminal(), "--agent-first"]).status().unwrap();
+        assert!(status.success());
+    }
+
     /// Kills the keeper before it can say anything. The terminal then has this state, or it is gone.
     pub fn end_silently(&self, state: Option<&str>) {
         let terminal = self.terminal();

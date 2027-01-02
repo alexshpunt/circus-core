@@ -272,6 +272,20 @@ async fn turn_that_begins_while_the_core_stops_the_keeper_still_counts_as_work()
     assert_eq!(hosts.states(), ["idle", "working"]);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn cut_turn_still_counts_as_work_if_the_agent_ends_before_the_keeper() {
+    let (hosts, folder) = (hosts("cut-first"), Folder::new("cut-first"));
+    let run = hosts.start(1).await;
+    run.request(1, "session/new", json!({ "cwd": folder.0 })).await;
+    until("the core knows the state", || hosts.states() == ["idle"]).await;
+    until("the core can start the keeper again", || hosts.recovers()).await;
+
+    folder.write("works-at-its-end");
+    hosts.sleep_agent_first();
+    assert_eq!(hosts.states(), ["idle", "working"]);
+}
+
 #[tokio::test]
 async fn sleeping_session_can_be_closed() {
     let hosts = hosts("asleep");
