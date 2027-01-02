@@ -448,7 +448,7 @@ if view.has_closed_to(&caller) { /* the answer has LEFT_OUT */ }
 
 The agents keep their tasks and the steps of their work in [`work.sqlite`](./src/work/README.md), in the topic `tasks` ([tasks](./src/tasks), [the requests](./src/server/tasks.rs), [the commands](./src/extensions/commands/built-in/tasks/core.ts)).
 
-- A task has one chat at most, and a chat has one task at most. Only the agent of a task ends it, and not without a Verification. A helper without a task reads the one of its owner. It can take another one, so a manager can give each helper its task.
+- A task has one chat at most, and a chat has one task at most. An agent can give a task each status without taking it first, except `working`, which comes only with a chat. While a chat works on a task, only its agent changes the status, because it would go on with a task that is over. `done` needs a Verification and `canceled` a reason. A helper without a task reads the one of its owner. It can take another one, so a manager can give each helper its task.
 - A task becomes free when its chat goes to the archive or is deleted, or when its agent crashed or cannot start again. Its texts and steps stay. If the chat comes back before another one takes the task, it gets the task again. A chat that sleeps keeps its task, also after a restart of the host or of Herdr Core.
 - The host learns of a crash only while it is connected to the agent. After a crash without a host, the task is free when the chat is closed or when its agent cannot start.
 - The steps belong to the task, or to the chat while it has none. They move into the task that the chat takes. A chat that gets a new session keeps its task and its steps, because its row in the list stays the same.

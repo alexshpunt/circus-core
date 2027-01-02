@@ -351,7 +351,7 @@ async fn a_task_has_one_chat_and_a_chat_has_one_task() {
 }
 
 #[tokio::test]
-async fn only_its_agent_finishes_a_task_and_only_with_a_verification() {
+async fn only_its_agent_finishes_a_task_in_work_and_only_with_a_verification() {
     let core = Core::start("tasks-end").await;
     let (pay, cart) = (core.chat("Pay", "shop").await, core.chat("Cart", "shop").await);
     core.add(&pay, json!({ "title": "Card numbers" })).await;
@@ -374,6 +374,52 @@ async fn only_its_agent_finishes_a_task_and_only_with_a_verification() {
     core.ask(&cart, "/tasks/end", json!({ "as": "canceled", "reason": "" })).await.unwrap_err();
     core.ask(&cart, "/tasks/end", json!({ "as": "canceled", "reason": "Nobody pays" })).await.unwrap();
     assert_eq!(core.task("SHO-1").await, ("canceled".to_owned(), None));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_task_that_nobody_works_on_gets_each_status_without_a_chat() {
+    let core = Core::start("tasks-status").await;
+    let (pay, cart) = (core.chat("Pay", "shop").await, core.chat("Cart", "shop").await);
+    for title in ["Card numbers", "Receipts", "Refunds"] {
+        core.add(&pay, json!({ "title": title })).await;
+    }
+    let canceled = json!({ "status": "canceled", "because": "Nobody pays" });
+    let done = json!({ "status": "done", "verification": "I saw it" });
+
+    core.edit(&cart, "SHO-1", json!({ "status": "canceled" })).await.unwrap_err();
+    let task = core.edit(&cart, "SHO-1", canceled.clone()).await.unwrap();
+    assert_eq!((&task["status"], &task["ended_by"]), (&json!("canceled"), &json!("Cart")));
+    let log = task["log"].as_array().unwrap();
+    assert_eq!(log.len(), 2, "one line for the end: {log:?}");
+    assert!(log[1]["text"].as_str().unwrap().contains("Nobody pays"), "{log:?}");
+
+    // From one end to the other, and open again.
+    core.edit(&cart, "SHO-1", json!({ "status": "done" })).await.unwrap_err();
+    assert_eq!(core.edit(&cart, "SHO-1", done.clone()).await.unwrap()["status"], "done");
+    assert_eq!(core.edit(&cart, "SHO-1", canceled.clone()).await.unwrap()["status"], "canceled");
+    let task = core.edit(&cart, "SHO-1", json!({ "status": "backlog" })).await.unwrap();
+    assert_eq!((&task["status"], &task["ended_by"]), (&json!("backlog"), &Value::Null));
+
+    // The work of another chat stays, and then none of the tasks changes.
+    core.take(&pay, "SHO-2").await.unwrap();
+    for status in [&canceled, &done, &json!({ "status": "next" })] {
+        let (_, message) = core.edit(&cart, "SHO-2", status.clone()).await.unwrap_err();
+        assert!(message.contains("Pay"), "{message}");
+    }
+    core.edit_all(&cart, &["SHO-3", "SHO-2"], canceled.clone()).await.unwrap_err();
+    assert_eq!(core.task("SHO-3").await, ("next".to_owned(), None));
+
+    // Its own agent can change it in the same way, and is free for the next task.
+    core.edit(&pay, "SHO-2", json!({ "status": "backlog" })).await.unwrap();
+    assert_eq!(core.task("SHO-2").await, ("backlog".to_owned(), None));
+    core.take(&pay, "SHO-2").await.unwrap();
+    core.edit_all(&pay, &["SHO-3", "SHO-2"], canceled).await.unwrap();
+    assert_eq!(core.task("SHO-2").await, ("canceled".to_owned(), None));
+    core.take(&pay, "SHO-1").await.unwrap();
+    core.edit(&pay, "SHO-1", json!({ "status": "working" })).await.unwrap();
+
+    core.ask(&pay, "/tasks/new", json!({ "wanted": { "title": "Old", "status": "done" } })).await.unwrap_err();
     core.stop().await;
 }
 

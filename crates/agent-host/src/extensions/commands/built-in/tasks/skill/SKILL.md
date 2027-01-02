@@ -32,7 +32,10 @@ The app adds the commands that take and finish a task: `circus work --task CIR-1
   `--append` it adds to the text and needs no version. It also changes several tasks at once:
   `circus tasks edit CIR-2 CIR-3 --milestone Beta --parent CIR-1`.
 - `circus tasks note <number> <text>` adds to the log of a task.
-- `circus tasks leave` lets your task go, and `circus tasks cancel <reason>` ends it without a result.
+- `circus tasks leave` lets your task go.
+- You need not take a task to end it. `circus tasks cancel CIR-2 CIR-3 --reason "..."` ends tasks without a result, and
+  without a number it ends yours. `circus tasks edit CIR-2 --status done --verification "..."` is for work that is done already,
+  and `--status next` or `backlog` opens a task again. Only a task that another chat works on stays with that chat.
 - A helper without a task reads the one of its owner with `circus tasks show`. It takes a task only if you give it one: write
   "take SHO-7" into its message.
 
