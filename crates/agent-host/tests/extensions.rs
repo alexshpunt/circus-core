@@ -220,6 +220,17 @@ async fn extensions_of_the_interface_reach_the_agents_and_stay_without_a_window(
     assert_eq!(instructions(machine.extensions.clone()), expected);
     assert_eq!(bring(json!([])).await, "204");
     assert_eq!(instructions(machine.extensions.clone()), Some("Move\nthe cards".to_owned()));
+
+    // One that the user wrote or installed from npm stands in place of a package of Pi.
+    let own = machine.home.0.join(".circus/extensions/board");
+    fs::create_dir_all(&own).unwrap();
+    let package = json!({ "circus": { "name": NAME, "instructions": ["Sort the cards"] } });
+    fs::write(own.join("package.json"), package.to_string()).unwrap();
+    ask(machine.address, "GET", "/agents", "").await;
+    assert_eq!(instructions(machine.extensions.clone()), Some("Sort the cards".to_owned()));
+    fs::remove_dir_all(own).unwrap();
+    ask(machine.address, "GET", "/agents", "").await;
+    assert_eq!(instructions(machine.extensions.clone()), Some("Move\nthe cards".to_owned()));
     machine.stop().await;
 }
 
@@ -679,4 +690,16 @@ async fn agent_that_tells_only_the_total_has_no_parts() {
     let opened = run.request(1, "session/new", json!({ "cwd": run.folder })).await;
     assert_eq!(run.agent.context(opened["sessionId"].as_str().unwrap()).await.unwrap(), None);
     run.agent.stop().await;
+}
+
+#[tokio::test]
+async fn an_old_window_does_not_bring_back_the_trust_that_the_user_took_away() {
+    let machine = Machine::start("extensions-old-window").await;
+    let folder = PathBuf::from("/shop/.circus/extensions/notes");
+    machine.settings.trust_extension(folder.clone(), Some(true)).unwrap();
+    let old = serde_json::to_string(&machine.settings.get()).unwrap();
+    machine.settings.trust_extension(folder, None).unwrap();
+    let answer = exchange(machine.address, "PUT", "/settings", "", &old).await;
+    assert!(answer.starts_with("HTTP/1.1 204"), "{answer}");
+    assert!(machine.settings.get().extensions_trusted.is_empty());
 }

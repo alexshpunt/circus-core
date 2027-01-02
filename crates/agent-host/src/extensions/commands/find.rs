@@ -29,7 +29,15 @@ pub struct Source {
     pub folder: PathBuf,
     pub main: PathBuf,
     pub is_built_in: bool,
+    /// How its stored keys are named. Extensions of two projects can have the same name.
+    pub id: String,
     files: Vec<(PathBuf, u64, Option<SystemTime>)>,
+}
+
+impl Source {
+    pub fn with_id(self, id: String) -> Self {
+        Self { id, ..self }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -67,7 +75,7 @@ pub fn agents_in(folder: &Path) -> Vec<Agents> {
     agents.collect()
 }
 
-fn folders_in(folder: &Path) -> Vec<PathBuf> {
+pub fn folders_in(folder: &Path) -> Vec<PathBuf> {
     // Most users have no such folder.
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     let mut folders: Vec<_> = entries.map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
@@ -75,7 +83,7 @@ fn folders_in(folder: &Path) -> Vec<PathBuf> {
     folders
 }
 
-fn name_of(folder: &Path) -> String {
+pub fn name_of(folder: &Path) -> String {
     folder.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
@@ -94,7 +102,8 @@ pub fn find(folder: &Path, is_built_in: bool) -> (Vec<Source>, Vec<Problem>) {
     (sources, problems)
 }
 
-fn read(folder: &Path, is_built_in: bool) -> Result<Option<Source>> {
+/// Nothing if the extension has no part for the core.
+pub fn read(folder: &Path, is_built_in: bool) -> Result<Option<Source>> {
     let part = read_part(&folder.join("package.json"))?;
     let main = folder.join(part.core.as_deref().unwrap_or(Path::new(MAIN)));
     if part.core.is_none() && !main.exists() {
@@ -104,7 +113,7 @@ fn read(folder: &Path, is_built_in: bool) -> Result<Option<Source>> {
         Some(name) => name,
         None => name_of(folder).try_into()?,
     };
-    Ok(Some(Source { name, folder: folder.to_owned(), main, is_built_in, files: files(folder) }))
+    Ok(Some(Source { id: name.to_string(), name, folder: folder.to_owned(), main, is_built_in, files: files(folder) }))
 }
 
 fn read_part(package: &Path) -> Result<Part> {

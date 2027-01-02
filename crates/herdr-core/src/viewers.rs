@@ -237,7 +237,7 @@ impl Core {
     }
 
     /// Program output: through the relay to the screen and every viewer,
-    /// then whatever status or title it reported.
+    /// then whatever status, title or notification it reported.
     pub fn output(self: &Arc<Self>, st: &mut State, id: u32, bytes: &[u8]) {
         self.resume_output(st, id, bytes, crate::runtime::now_ms());
         st.last_output.insert(id, Instant::now());
@@ -255,6 +255,7 @@ impl Core {
         let Some(screen) = screens.get_mut(&id) else { return };
         let relay = relays.entry(id).or_default();
         relay.win32_input = terminal.as_ref().is_some_and(|t| t.win32_input);
+        let notices = relay.notices.feed(bytes, Instant::now());
         let mut recovery_formats = [false; 2];
         for viewer in viewers.get(&id).into_iter().flatten().filter(|v| v.recovering) {
             recovery_formats[viewer.paint_slot()] = true;
@@ -340,6 +341,9 @@ impl Core {
             st.reg.terminals.get_mut(&id).expect("live terminal").title = title.clone();
             self.save_soon(id);
             self.emit(st, "title", id, serde_json::json!({"title": title}));
+        }
+        for notice in notices {
+            self.emit(st, "notification", id, serde_json::json!(notice));
         }
     }
 

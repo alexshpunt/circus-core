@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::time::timeout;
+use tokio::{sync::broadcast, time::timeout};
 
 use super::{
     Keepers, browser,
@@ -37,6 +37,17 @@ pub struct ListedShell {
     started_at: Timestamp,
     ended_at: Option<Timestamp>,
     exit_code: Value,
+    /// Where it works now.
+    folder: Option<String>,
+}
+
+/// A notification that a program in the terminal printed for the user.
+#[derive(Clone, Debug, Serialize)]
+pub struct ShellNotice {
+    id: String,
+    chat: String,
+    title: Option<String>,
+    body: String,
 }
 
 impl About for Shell {
@@ -65,7 +76,7 @@ impl Terminal<Shell> {
     fn listed(&self) -> ListedShell {
         let Shell { id, chat, number, started } = self.about.clone();
         let (ended_at, exit_code) = self.end.as_ref().map(|end| (end.time, end.exit_code.clone())).unwrap_or_default();
-        ListedShell { id, chat, number, started_at: started, ended_at, exit_code }
+        ListedShell { id, chat, number, started_at: started, ended_at, exit_code, folder: self.folder.clone() }
     }
 }
 
@@ -88,6 +99,27 @@ impl Keepers {
                 told = now;
             }
         }
+    }
+
+    /// Each notification from a shell of the user from now on.
+    pub fn shell_notices(&self) -> broadcast::Receiver<ShellNotice> {
+        self.shell_notices.subscribe()
+    }
+
+    pub(super) fn pass_notice(&self, event: &Value) {
+        if event["type"] != "notification" {
+            return;
+        }
+        let shells = self.shells.follow();
+        let Some(shell) = event["terminal"].as_str().and_then(|address| shells.borrow().get(address).cloned()) else {
+            return;
+        };
+        let Shell { id, chat, .. } = shell.about;
+        let data = &event["data"];
+        let title = data["title"].as_str().map(str::to_owned);
+        let body = data["body"].as_str().unwrap_or_default().to_owned();
+        // Nobody listens in a host without windows.
+        let _ = self.shell_notices.send(ShellNotice { id, chat, title, body });
     }
 
     /// Starts the shell of the user in the folder. A second request with the same ID starts nothing.

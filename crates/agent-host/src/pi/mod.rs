@@ -50,8 +50,7 @@ use crate::{
         opening::OpeningLocks,
         sink::{Failure, METHOD_NOT_FOUND, Outcome, Sink, Told},
     },
-    extensions::{SEND, Switches},
-    instructions::for_projects,
+    extensions::{SEND, Switches, projects::Around},
     journal::AgentLog,
     json_line,
     list::Chat,
@@ -460,11 +459,12 @@ impl Shared {
             }
             let log = self.log.clone();
             switches = switches.within(move || {
-                let parts = instructions.for_chat(Some(&chat), None).unwrap_or_else(|error| {
-                    log.note(format!("{} gets no instructions of its project: {error:#}", chat.session));
-                    Vec::new()
-                });
-                for_projects(&parts)
+                let parts = instructions.for_chat(Some(&chat), None);
+                let around = parts.and_then(|parts| instructions.around(Some(&chat), None, &parts));
+                around.unwrap_or_else(|error| {
+                    log.note(format!("{} gets nothing of its project: {error:#}", chat.session));
+                    Around::default()
+                })
             });
         }
         if let Some(clowns) = self.agent.clowns.clone() {
