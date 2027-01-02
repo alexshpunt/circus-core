@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn github_urls_use_latest_or_the_immutable_exact_build() {
-        let base = "https://github.com/alexshpunt/herdr-core/releases";
+        let base = "https://github.com/alexshpunt/circus-core/releases";
         assert_eq!(manifest_url(None, None).unwrap(), format!("{base}/latest/download/manifest.json"));
         assert_eq!(
             manifest_url(Some("0.1.21-fork.18.2"), None).unwrap(),
