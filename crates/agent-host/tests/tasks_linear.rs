@@ -258,9 +258,9 @@ async fn a_task_gets_its_texts_from_an_earlier_tool_and_keeps_newer_ones() {
         json!(circus.tasks.restore(&circus.tasks.user().unwrap(), &earlier).unwrap())
     };
     let (different, missing) = (json!([["SHO-2", "findings"]]), json!(["SHO-9"]));
-    let first = json!({ "texts": 2, "lines": 1, "copies": 1, "different": different, "missing": missing });
+    let first = json!({ "texts": 2, "lines": 1, "periods": 0, "copies": 1, "different": different, "missing": missing });
     assert_eq!(restore(), first);
-    let again = json!({ "texts": 0, "lines": 0, "copies": 0, "different": different, "missing": missing });
+    let again = json!({ "texts": 0, "lines": 0, "periods": 0, "copies": 0, "different": different, "missing": missing });
     assert_eq!(restore(), again);
 
     let task = circus.show("SHO-1");
