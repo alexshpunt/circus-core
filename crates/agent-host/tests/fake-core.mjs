@@ -150,7 +150,13 @@ const commands = {
     write(address, { ...read(address), recovery });
   },
   sleep() {
-    stop(address, pid(address));
+    const keeper = pid(address);
+    // The signal goes to all programs of the terminal, and here the agent is the first to react.
+    if (words.includes("--agent-first")) {
+      execFileSync("pkill", ["-TERM", "-P", String(keeper)]);
+      waitUntil(() => readFileSync(part(address, "screen"), "utf8").includes("state=working"));
+    }
+    stop(address, keeper);
     // Returns when the program is gone, as the core does.
     waitUntil(() => !pid(address));
   },

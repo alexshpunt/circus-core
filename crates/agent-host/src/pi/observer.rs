@@ -40,11 +40,19 @@ pub struct Observer {
     prompts: HashSet<String>,
     /// Pi can queue a message before it tells that it works, such as when a background command just ended.
     has_queue: bool,
+    /// The host stopped the work.
+    pub is_stopped: bool,
 }
 
 impl Observer {
     pub fn new(folder: PathBuf) -> Self {
-        Self { translator: Translator::new(folder.clone()), folder, prompts: HashSet::new(), has_queue: false }
+        Self {
+            translator: Translator::new(folder.clone()),
+            folder,
+            prompts: HashSet::new(),
+            has_queue: false,
+            is_stopped: false,
+        }
     }
 
     /// The commands for the title and the stored conversation. Their answers are only for the observer.
@@ -65,6 +73,10 @@ impl Observer {
                 vec![self.accepted()]
             }
             Some("extension_ui_response") => vec![Sign::Answered { id }],
+            Some("abort") => {
+                self.is_stopped = true;
+                Vec::new()
+            }
             _ => Vec::new(),
         }
     }
@@ -92,7 +104,10 @@ impl Observer {
 
     fn follow_messages(&mut self, kind: &str, record: &Value) {
         match kind {
-            "agent_start" => self.prompts.clear(),
+            "agent_start" => {
+                self.prompts.clear();
+                self.is_stopped = false;
+            }
             "queue_update" => {
                 let queues = [&record["steering"], &record["followUp"]];
                 let mut queues = queues.into_iter().filter_map(Value::as_array);

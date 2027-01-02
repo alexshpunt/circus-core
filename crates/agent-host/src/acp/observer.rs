@@ -25,6 +25,8 @@ pub struct Observer {
     is_shown: bool,
     can_open_again: bool,
     answered_letter: Option<String>,
+    /// The host stopped the work.
+    pub is_stopped: bool,
 }
 
 enum Request {
@@ -63,6 +65,7 @@ impl Observer {
             is_shown: is_woken,
             can_open_again: is_woken,
             answered_letter: None,
+            is_stopped: false,
         }
     }
 
@@ -100,6 +103,7 @@ impl Observer {
                 self.requests.insert(id, Request::Open { is_stored: true });
             }
             "session/prompt" => return self.read_prompt(id, &params["prompt"]),
+            "session/cancel" => self.is_stopped = true,
             "_session/steering" => {
                 let prompt = params["prompt"].clone();
                 self.requests.insert(id, Request::Steer { prompt });
@@ -152,7 +156,11 @@ impl Observer {
     fn read_update(&mut self, update: &Value) -> Vec<Sign> {
         let kind = update["sessionUpdate"].as_str().unwrap_or_default();
         if kind == "state_update" {
+            let worked = self.works;
             self.works = update["state"] != "idle";
+            if self.works && !worked {
+                self.is_stopped = false;
+            }
             if self.works {
                 self.starts = false;
                 for request in self.requests.values_mut() {

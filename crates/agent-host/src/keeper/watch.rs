@@ -34,6 +34,14 @@ pub struct Watch {
     reports: JoinHandle<()>,
 }
 
+/// What one line of the agent says. Nobody sees it before `Watch::show`.
+pub struct Seen {
+    signs: Vec<Sign>,
+    is_for_host: bool,
+    /// The line ends a turn that nobody in Circus stopped. The end of the agent does this too.
+    pub is_cut: bool,
+}
+
 /// Reads the protocol of the agent.
 enum Observer {
     Pi(Box<pi::observer::Observer>),
@@ -91,7 +99,7 @@ impl Watch {
             Observer::Pi(observer) => observer.read_input(line),
             Observer::Acp(observer) => observer.read_input(line),
         };
-        self.show(signs);
+        self.show_signs(signs);
     }
 
     /// Returns when the core has the last report.
@@ -101,20 +109,23 @@ impl Watch {
         let _ = self.reports.await;
     }
 
-    /// Reads a line of the agent. Returns `false` if the host must not get it.
-    pub fn read_output(&mut self, line: &str) -> bool {
-        match &mut self.observer {
+    /// Reads a line of the agent.
+    pub fn read_output(&mut self, line: &str) -> Seen {
+        let (signs, is_for_host, is_stopped) = match &mut self.observer {
             Observer::Pi(observer) => {
                 let seen = observer.read_output(line);
-                self.show(seen.signs);
-                !seen.is_own
+                (seen.signs, !seen.is_own, observer.is_stopped)
             }
-            Observer::Acp(observer) => {
-                let signs = observer.read_output(line);
-                self.show(signs);
-                true
-            }
-        }
+            Observer::Acp(observer) => (observer.read_output(line), true, observer.is_stopped),
+        };
+        let is_cut = self.screen.is_working() && !is_stopped && signs.iter().any(is_cancelled);
+        Seen { signs, is_for_host, is_cut }
+    }
+
+    /// Shows what a line said. Returns `false` if the host must not get the line.
+    pub fn show(&mut self, seen: Seen) -> bool {
+        self.show_signs(seen.signs);
+        seen.is_for_host
     }
 
     /// The message from the terminal that the last line of the agent answered. Only the host can know this for Pi and
@@ -126,7 +137,7 @@ impl Watch {
         }
     }
 
-    fn show(&mut self, signs: Vec<Sign>) {
+    fn show_signs(&mut self, signs: Vec<Sign>) {
         for sign in signs {
             self.screen.show(sign);
         }
@@ -151,4 +162,8 @@ impl Watch {
             }
         }
     }
+}
+
+fn is_cancelled(sign: &Sign) -> bool {
+    matches!(sign, Sign::Update(update) if update["state"] == "idle" && update["stopReason"] == "cancelled")
 }

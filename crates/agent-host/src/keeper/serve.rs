@@ -24,7 +24,7 @@ use super::{
     recovery::Recovery,
     split,
     transcript::Transcript,
-    watch::Watch,
+    watch::{Seen, Watch},
 };
 use crate::{
     platform::{self, Listener, Stop, Writer},
@@ -40,7 +40,7 @@ const LAST_LOOK: Duration = Duration::from_secs(10);
 const HOST_LIMIT: Duration = Duration::from_secs(30);
 /// How long the agent may finish its work when the core ends the terminal.
 const STOP_LIMIT: Duration = Duration::from_secs(2);
-/// A signal goes to the agent and to the keeper. The exit of the agent can be here first.
+/// A signal goes to the agent and to the keeper. The exit of the agent, or the end of its turn, can be here first.
 const SIGNAL_DELAY: Duration = Duration::from_millis(200);
 /// The core gives these to each terminal. With them, what the agent starts belongs to its chat.
 const OWN_TERMINAL: [&str; 3] = ["HC_TERMINAL_ID", "HC_TERMINAL_SOCKET", "HC_SCOPE"];
@@ -209,8 +209,15 @@ impl Keeper {
                 Some(typed) = keys.recv() => self.type_in(&typed).await?,
                 () = self.watch.next_change() => {}
                 printed = output.recv() => match printed {
-                    Some(Output::Line(line)) => self.print(Pipe::Output, &line).await?,
-                    Some(Output::ErrorLine(line)) => self.print(Pipe::Error, &line).await?,
+                    Some(Output::Line(line)) => {
+                        let seen = self.watch.read_output(&line);
+                        // The core wakes the agent for this turn only if the last state is work.
+                        if seen.is_cut && timeout(SIGNAL_DELAY, &mut stopped).await.is_ok() {
+                            return Ok(End::Terminal);
+                        }
+                        self.print(&line, seen).await?;
+                    }
+                    Some(Output::ErrorLine(line)) => self.pass_on(Pipe::Error, &line).await?,
                     Some(Output::Typed(_) | Output::Room(_) | Output::LongAnswer { .. }) => {}
                     Some(Output::Exited(note)) => {
                         if timeout(SIGNAL_DELAY, &mut stopped).await.is_ok() {
@@ -266,7 +273,8 @@ impl Keeper {
                         // The core has to know of a turn that began in this moment, because it wakes the agent for it. The
                         // end of the turn comes only from the stop of the agent, so the turn still counts as work.
                         Output::Line(line) if !watch.screen.is_working() => {
-                            watch.read_output(&line);
+                            let seen = watch.read_output(&line);
+                            watch.show(seen);
                         }
                         _ => {}
                     }
@@ -324,19 +332,21 @@ impl Keeper {
         self.show_delivery();
     }
 
-    async fn print(&mut self, pipe: Pipe, line: &str) -> io::Result<()> {
-        if pipe == Pipe::Output {
-            let is_for_host = self.watch.read_output(line);
-            if let Some(letter) = self.watch.answered_letter() {
-                // The host does this too, but it can be gone when the answer comes.
-                self.watch.mail.taken(&letter, &self.files)?;
-                self.show_delivery();
-            }
-            self.learn();
-            if !is_for_host {
-                return Ok(());
-            }
+    async fn print(&mut self, line: &str, seen: Seen) -> io::Result<()> {
+        let is_for_host = self.watch.show(seen);
+        if let Some(letter) = self.watch.answered_letter() {
+            // The host does this too, but it can be gone when the answer comes.
+            self.watch.mail.taken(&letter, &self.files)?;
+            self.show_delivery();
         }
+        self.learn();
+        if is_for_host {
+            self.pass_on(Pipe::Output, line).await?;
+        }
+        Ok(())
+    }
+
+    async fn pass_on(&mut self, pipe: Pipe, line: &str) -> io::Result<()> {
         let line = self.transcript.append(pipe, line)?;
         self.tell(&line).await;
         Ok(())
