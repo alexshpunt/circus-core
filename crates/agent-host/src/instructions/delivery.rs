@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::{GLOBAL, INSTRUCTIONS, Instructions, Text, tables};
 use crate::{
-    list::Chat,
+    list::{Chat, View},
     told::{self, News, mark},
 };
 
@@ -100,8 +100,7 @@ impl Instructions {
             return Ok(parts);
         }
 
-        let helpers = self.keepers.as_ref().map(|keepers| keepers.helpers()).transpose()?.unwrap_or_default();
-        let view = self.list.view(helpers, self.store.closed_chats()?)?.with_homes(self.clowns.homes()?);
+        let view = self.view()?;
         let mut around: Vec<_> = chat.map(|chat| view.projects_around(chat)).unwrap_or_default();
         if around.is_empty() {
             let stored = chat.map(|chat| self.work.read(|database| tables::origin(database, chat))).transpose()?;
@@ -124,6 +123,11 @@ impl Instructions {
         Ok(parts)
     }
 
+    fn view(&self) -> Result<View> {
+        let helpers = self.keepers.as_ref().map(|keepers| keepers.helpers()).transpose()?.unwrap_or_default();
+        Ok(self.list.view(helpers, self.store.closed_chats()?)?.with_homes(self.clowns.homes()?))
+    }
+
     /// The answer to this request has the name of the new session. `began` are the texts that the agent takes with it.
     pub fn opens(&self, agent: &str, request: &Value, params: &Value, began: Option<&[Part]>) -> Result<()> {
         self.told.opens(agent, request, opening(params, began)?);
@@ -132,15 +136,24 @@ impl Instructions {
 
     /// The agent opened this session, or goes on with it.
     pub fn opened(&self, agent: &str, session: &str, params: &Value) -> Result<()> {
-        self.keep_origin(agent, session, &Origin::new(params))
+        self.keep_origin(agent, session, params["sessionId"].as_str(), Origin::new(params))
     }
 
-    fn keep_origin(&self, agent: &str, session: &str, origin: &Origin) -> Result<()> {
-        let chat = Chat { agent: agent.to_owned(), session: session.to_owned() };
-        if self.work.read(|database| tables::origin(database, &chat))? == *origin {
+    /// A fork belongs to the project of its `source`, also as long as the list does not have it.
+    fn keep_origin(&self, agent: &str, session: &str, source: Option<&str>, mut origin: Origin) -> Result<()> {
+        let chat = |session: &str| Chat { agent: agent.to_owned(), session: session.to_owned() };
+        let stored = |chat: &Chat| self.work.read(|database| tables::origin(database, chat));
+        if origin.project.is_none()
+            && let Some(source) = source.filter(|source| *source != session).map(chat)
+        {
+            let listed = self.view()?.project_of(&source).map(|(id, _)| id.to_owned());
+            origin.project = if listed.is_some() { listed } else { stored(&source)?.project };
+        }
+        let chat = chat(session);
+        if stored(&chat)? == origin {
             return Ok(());
         }
-        self.work.change(&INSTRUCTIONS, |change| tables::keep_origin(change, &chat, origin))
+        self.work.change(&INSTRUCTIONS, |change| tables::keep_origin(change, &chat, &origin))
     }
 
     /// Adds to a message the texts that its conversation does not have.
@@ -166,7 +179,7 @@ impl Instructions {
     /// Hears each message of an agent. After an error, the next message of the user has the texts again.
     pub fn hear(&self, agent: &str, message: &Value) -> Result<()> {
         match self.told.hear(agent, message)? {
-            Some((session, Opening { own, .. })) => self.keep_origin(agent, &session, &own),
+            Some((session, Opening { source, own, .. })) => self.keep_origin(agent, &session, source.as_deref(), own),
             None => Ok(()),
         }
     }

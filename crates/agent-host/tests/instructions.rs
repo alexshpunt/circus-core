@@ -214,6 +214,8 @@ struct Codex<'run> {
     run: &'run Run,
     folder: PathBuf,
     session: String,
+    /// The IDs of its messages begin after this one.
+    requests: u64,
     said: u64,
 }
 
@@ -224,7 +226,7 @@ impl<'run> Codex<'run> {
         fs::write(folder.join("go-on"), "").unwrap();
         let params = json!({ "cwd": folder, "mcpServers": [], "_meta": { PROJECT: project } });
         let session = run.request(id, "session/new", params).await["sessionId"].as_str().unwrap().to_owned();
-        Self { run, folder: folder.to_owned(), session, said: 0 }
+        Self { run, folder: folder.to_owned(), session, requests: 100, said: 0 }
     }
 
     /// The instructions with which it began.
@@ -241,7 +243,7 @@ impl<'run> Codex<'run> {
         };
         let prompt = json!([{ "type": "text", "text": "alone" }]);
         let params = json!({ "sessionId": self.session, "prompt": prompt });
-        self.run.request(100 + self.said, "session/prompt", params).await;
+        self.run.request(self.requests + self.said, "session/prompt", params).await;
         until("the prompt", || prompts().len() as u64 == self.said).await;
         prompts().pop().unwrap()
     }
@@ -267,8 +269,14 @@ async fn an_agent_begins_with_the_instructions_of_all_projects_around_it_and_hea
     // A fork has those of its source, wherever its folder is.
     let fork = circus.folder.0.join("fork");
     fs::create_dir_all(&fork).unwrap();
-    run.request(2, "session/fork", json!({ "sessionId": codex.session, "cwd": fork, "mcpServers": [] })).await;
-    assert_eq!(told(&fs::read_to_string(fork.join("instructions")).unwrap(), &WORDS), codex.began());
+    fs::write(fork.join("go-on"), "").unwrap();
+    let params = json!({ "sessionId": codex.session, "cwd": fork, "mcpServers": [] });
+    let session = run.request(2, "session/fork", params).await["sessionId"].as_str().unwrap().to_owned();
+    let mut fork = Codex { run: &run, folder: fork, session, requests: 200, said: 0 };
+    assert_eq!(fork.began(), codex.began());
+    // The list does not have it yet, and it still belongs to the project of its source.
+    let first = fork.say().await;
+    assert!(!first.contains("do not count any more"), "{first}");
 
     circus.tell("shop", "New. Shop rules");
     assert_eq!(codex.hear().await, ["Shop rules"]);
