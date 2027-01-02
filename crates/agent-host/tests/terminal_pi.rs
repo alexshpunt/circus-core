@@ -155,6 +155,7 @@ async fn command_for_the_bridge_is_no_turn() {
     let hosts = hosts("bridge");
     let board = Extension {
         name: "board".to_owned().try_into().unwrap(),
+        title: None,
         entries: vec!["test:got".to_owned()],
         instructions: Vec::new(),
         packages: std::collections::BTreeMap::new(),

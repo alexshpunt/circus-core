@@ -3,8 +3,12 @@ use crate::holder_proto as proto;
 use crate::rpc::{LiveChildBlocker, LiveChildRefusal, RpcError};
 use crate::runtime::{Core, State, WakeReceiver, now_ms};
 use serde_json::json;
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// A background process can run for days, and a look for it reads the environment of every process.
+const LOOK_AGAIN: Duration = Duration::from_secs(10);
 
 // Reserve under the state lock, even before a restart has finished sleeping.
 fn reserve_wake(st: &mut State, id: u32) -> WakeReceiver {
@@ -12,7 +16,7 @@ fn reserve_wake(st: &mut State, id: u32) -> WakeReceiver {
 }
 
 fn eligible(st: &State, id: u32) -> Result<(), RpcError> {
-    let t = st.reg.terminals.get(&id).expect("resolved terminal");
+    let t = st.reg.terminals.get(&id).ok_or_else(|| RpcError::new("not_found", "terminal removed", ""))?;
     let why = if !t.is_live() || t.pid.is_none() || t.sleeping {
         Some("its program is not running")
     } else if !t.has_kept_recovery() {
@@ -90,11 +94,37 @@ fn blocker_program(foreground: Option<&str>, argv0: Option<&str>) -> Option<Stri
 
 impl Core {
     pub(crate) async fn sleep_terminal(self: &Arc<Self>, id: u32) -> Result<crate::terminals::Terminal, RpcError> {
+        self.refuse_for_background(id).await?;
         self.begin_sleep(id, false)?;
         let core = self.clone();
         tokio::spawn(async move { core.finish_sleep_task(id).await })
             .await
             .map_err(|e| RpcError::internal(e.to_string()))?
+    }
+
+    /// Refuses the sleep while a process runs that left the program, such as one behind `nohup`: the sleep would end it,
+    /// and nobody would tell the agent that started it.
+    async fn refuse_for_background(&self, id: u32) -> Result<(), RpcError> {
+        let (address, program, scope) = {
+            let st = self.lock();
+            eligible(&st, id)?;
+            let t = &st.reg.terminals[&id];
+            (t.address.clone(), t.pid.expect("an eligible terminal has a program"), t.scope.clone().unwrap_or_default())
+        };
+        let socket = self.paths.socket.display().to_string();
+        tokio::task::spawn_blocking(move || {
+            let Some(pid) = crate::sweep::detached(program as i32, &scope, &address, &socket).into_iter().min() else {
+                return Ok(());
+            };
+            let name = crate::foreground::process_name(pid).unwrap_or_else(|| "a process".into());
+            Err(RpcError::new(
+                "not_eligible",
+                format!("{address} cannot sleep: {name} (pid {pid}) runs in the background"),
+                "wait for its end, or end it",
+            ))
+        })
+        .await
+        .map_err(|e| RpcError::internal(e.to_string()))?
     }
 
     fn begin_sleep(&self, id: u32, automatic: bool) -> Result<(), RpcError> {
@@ -469,8 +499,10 @@ impl Core {
     }
 
     pub(crate) async fn auto_sleep(self: Arc<Self>) {
+        let mut kept_awake: HashMap<u32, Instant> = HashMap::new();
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
+            kept_awake.retain(|_, looked| looked.elapsed() < LOOK_AGAIN);
             let ids = {
                 let st = self.lock();
                 let now = now_ms();
@@ -480,12 +512,17 @@ impl Core {
                     .filter(|t| {
                         t.effective_sleep_after > 0
                             && now.saturating_sub(t.activity_ms) >= t.effective_sleep_after.saturating_mul(1000)
+                            && !kept_awake.contains_key(&t.id())
                             && eligible(&st, t.id()).is_ok()
                     })
                     .map(|t| t.id())
                     .collect::<Vec<_>>()
             };
             for id in ids {
+                if self.refuse_for_background(id).await.is_err() {
+                    kept_awake.insert(id, Instant::now());
+                    continue;
+                }
                 if self.begin_sleep(id, true).is_ok() {
                     tokio::spawn(self.clone().finish_sleep_task(id));
                 }

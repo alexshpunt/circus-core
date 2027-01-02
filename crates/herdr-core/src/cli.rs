@@ -23,6 +23,7 @@ mod output;
 mod restart;
 mod run;
 mod server;
+mod skills;
 mod streams;
 mod update;
 use file::*;
@@ -205,7 +206,7 @@ enum AgentsCmd {
     GiveBack { terminal: String },
 }
 
-/// The manual names all commands, so a second list here would only become old.
+/// The skills name all commands, so a second list here would only become old.
 const HELP: &str = "Read the manual: circus --skill. The options of one command: circus <command> --help\n";
 
 pub fn main() -> i32 {
@@ -250,13 +251,15 @@ pub fn main() -> i32 {
             println!("{}", update::version_line(std::env::args_os().next().as_deref()));
             return 0;
         }
-        [Some("--skill")] => {
-            print!("{}", extensions::skill());
-            return 0;
-        }
-        [Some("--skill"), Some("extensions")] => {
-            print!("{}", extensions::guide());
-            return 0;
+        [Some("--skill"), words @ ..] => {
+            let words: Vec<_> = words.iter().flatten().copied().collect();
+            return match skills::show(&words) {
+                Ok(text) => {
+                    print!("{text}");
+                    0
+                }
+                Err(error) => fail(&error, !std::io::stdout().is_terminal()),
+            };
         }
         [Some("--licenses")] => {
             print!("{}", include_str!("../THIRD-PARTY-NOTICES"));

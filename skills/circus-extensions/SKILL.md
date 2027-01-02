@@ -5,14 +5,15 @@ description: "Use when the user wants a command of their own in circus, or wants
 
 # Add your own command to circus
 
-The command is a TypeScript file, `~/.circus/extensions/<name>/core.ts`. It works in the next call, without a build and without a restart of the core.
+The command is a TypeScript file, `<name>/core.ts` in the folder `.circus/extensions` of your home folder. It works in the next call, without a build and without a restart of the core.
 
-1. Run `circus --skill extensions` and read its part Extensions. It has the interface and an example for the installed version of circus.
-2. Look at the commands in `circus --skill` and at the folders in `~/.circus/extensions`. If an extension for the same subject exists, add the command to it.
+1. Run `circus --skill extensions interface`. It has the interface and an example for the installed version of circus.
+2. Look at the list in `circus --skill` and at the folders beside yours. If an extension for the same subject exists, add the command to it.
 3. Choose words that no command has. If `circus` itself has a command with these words, that one runs, and nothing tells you about it.
-4. Write the file. In `description`, tell what the command does and when to use it: `circus --skill` shows this line to all agents.
-5. Run the command with real arguments, with a wrong argument and with `--help`. Add `--json` to see what an agent gets.
-6. Tell the user the command and the path of the file.
+4. Write the file. In `description`, tell what the command does and when to use it.
+5. Write `skill/SKILL.md` beside it: what the commands are good for, the usual steps, and the files. The list in `circus --skill` shows its description to all agents. Read it back with `circus --skill <name>`.
+6. Run the command with real arguments, with a wrong argument and with `--help`. Add `--json` to see what an agent gets.
+7. Tell the user the command and the path of the file.
 
 To remove a command, delete the folder of its extension.
 
@@ -38,5 +39,5 @@ All extensions run in one Node.js process in the background, not in the terminal
 ## If it does not work
 
 - The error of `circus` names the extension and the reason. If a command is missing, run it: the error lists the extensions that did not load.
-- The full error is at the end of `~/.local/state/herdr-core/default/agents.log`.
+- The full error is at the end of the log of the agents. `circus --skill places` tells where it is.
 - An extension that ended or blocked Node.js stays off until one of its files changes. Correct the file and run the command again.

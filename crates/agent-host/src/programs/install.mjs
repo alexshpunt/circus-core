@@ -31,7 +31,7 @@ export const PROGRAMS = {
   codemode: { folder: "codemode-0.11.1", install: installCodemode },
   "codex-acp": { folder: "codex-acp-2.18.0", install: installAdapter },
   desktop: { folder: "desktop-axi-0.3.1", install: installDesktop },
-  github: { folder: "gh-axi-0.4.1", install: installGitHub },
+  github: { folder: "gh-axi-0.4.2", install: installGitHub },
   linear: { folder: "linear-axi-0.4.8", install: installLinear },
   // The installs in `websearch-axi-0.2.2` have the former name of the command of Circus in their texts.
   websearch: { folder: "websearch-axi-0.2.2.1", install: installWebsearch },
@@ -64,8 +64,8 @@ const FILES = {
     sha256: "8ffef83a71feb049bc77cadf2089935f30adb51ac5d9ecdd05e1180f1b1fe825",
   },
   github: {
-    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.1/circus-github.tgz",
-    sha256: "dd4e35db9d1c4b2276ad41962845a8c7abbcc8f7342503ca0ee1948e7f824371",
+    url: "https://github.com/alexshpunt/gh-axi/releases/download/v0.4.2/circus-github.tgz",
+    sha256: "c2e20c0c8b98a84840b688176fe5f6fc94e04a2566745b7283e4ef96372df51a",
   },
   gh: IS_WINDOWS
     ? {

@@ -5,6 +5,7 @@ pub mod brought;
 pub mod commands;
 mod installed;
 pub mod packages;
+pub mod skills;
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -35,6 +36,9 @@ pub const ENTRIES: &str = "_app.circus/entries";
 /// Data from the window half of an extension to its half in the agent.
 pub const SEND: &str = "_app.circus/session/send";
 
+/// The folder for the packages of all extensions, in the folder of the host.
+const PACKAGES: &str = "packages";
+
 const BRIDGE: &str = include_str!("bridge.js");
 /// The part of the bridge that tells what fills the context.
 const CONTEXT: &str = include_str!("circus-context.js");
@@ -44,32 +48,17 @@ const RECORDS: &str = include_str!("circus-records.js");
 const LIMITS: &str = include_str!("circus-limits.js");
 
 /// Without it, agents look for the work of others in the session files of their own kind, and find nothing.
-const HISTORY: &str =
-    "Circus keeps the history of all chats of your user with agents of all kinds. When you need what you or \
-another agent found, decided or did before, search it first. Your own session files have only a part of it.
+const HISTORY: &str = "Circus keeps the history of all chats of your user with agents of all kinds. When you need what you or \
+another agent found, decided or did before, or what a compaction took out of your context, search it first: \
+`circus history search port 5432`. Your own session files have only a part of it. `circus --skill history` tells more.";
 
-- `circus history search port 5432` finds the messages and steps with all these words, so take few and exact ones. `--own` \
-searches only your own chat, also what a compaction took out of your context.
-- `circus history show <id>` shows a result whole, with the steps around it.";
+const MEMORY: &str = "Circus keeps a memory for the agents: decisions with their reasons, facts and lessons, for each project and for all of them. \
+Search it when you begin a task and when you need a decision or a fact: `circus memory search payment retry`. Store there what \
+another chat of your project needs and cannot see in the code. Before your first change, read `circus --skill memory`.";
 
-const MEMORY: &str =
-    "Circus keeps a memory for the agents: decisions with their reasons, facts and lessons. Each project has its own, which \
-only the agents in this project read, and the global memory is for all agents. What you store there stays when your chat ends.
-
-- `circus memory search payment retry` finds records of your project about a subject. Search when you begin a task, before you store \
-something, and when you need a decision or a fact: a record is shorter and more certain than the history of a chat. \
-`circus memory show m12` shows a record whole.
-- `circus memory add` stores what another chat of your project needs and cannot see in the code, with its source. Correct a \
-record that is wrong with `circus memory edit`. Before the first change, run `circus memory add --help`.";
-
-const INSTRUCTIONS: &str =
-    "Your user can give instructions to all agents in Circus: one text for all projects, and one for each project. You have \
-those that count for your chat already.
-
-- When your user wants a rule for the agents of this project, or of all projects, change these instructions: \
-`circus instructions show` prints them with their versions, and `circus instructions edit` changes them. The change counts at \
-once for all agents, and your user sees it in the chat with an Undo. So change only what your user wants.
-- A file such as `AGENTS.md` belongs to the repository, and its rules are for everybody who works there.";
+const INSTRUCTIONS: &str = "Your user can give instructions to all agents in Circus, and more to those of one project. You have those that count for \
+your chat already. When your user wants a rule for the agents of this project or of all projects, change these instructions \
+and not a file such as `AGENTS.md`, which is for everybody who works in the repository: read `circus --skill instructions`.";
 
 /// The built-in commands that agents do not find without a text about them.
 const TOLD: [(&str, &str); 3] = [("instructions", INSTRUCTIONS), ("memory", MEMORY), ("history", HISTORY)];
@@ -78,6 +67,9 @@ const TOLD: [(&str, &str); 3] = [("instructions", INSTRUCTIONS), ("memory", MEMO
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Extension {
     pub name: Name,
+    /// The name that the user sees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     /// The types of the stored entries that it reads. The entries of all extensions of a session can take 100 MB.
     #[serde(default)]
     pub entries: Vec<String>,
@@ -191,7 +183,7 @@ impl Extensions {
     }
 
     fn from_places(home: PathBuf, brought: PathBuf, programs: Option<Arc<Programs>>) -> Self {
-        let packages = Packages::new(brought.with_file_name("packages"));
+        let packages = Packages::new(brought.with_file_name(PACKAGES));
         let sources = Sources { brought, home, packages, programs };
         let extensions = Self { sources: Some(sources), ..Self::default() };
         extensions.read_again();
@@ -243,9 +235,7 @@ impl Extensions {
 impl Sources {
     /// The first extension with a name wins, as in the window.
     fn read(&self) -> Vec<Extension> {
-        let brought = fs::read_to_string(&self.brought).unwrap_or_default();
-        // Without a good file they are missing only until the next window brings them again.
-        let brought: Vec<Extension> = serde_json::from_str(&brought).unwrap_or_default();
+        let brought = read_brought(&self.brought);
         let installed = installed::find(&self.home.join(".pi/agent"), &self.home);
         let mut names = HashSet::new();
         let programs = self.programs.as_ref().and_then(|programs| programs.extension());
@@ -257,11 +247,18 @@ impl Sources {
     }
 }
 
+/// The extensions in the list that the interface left.
+fn read_brought(list: &Path) -> Vec<Extension> {
+    let list = fs::read_to_string(list).unwrap_or_default();
+    // Without a good file they are missing only until the next window brings them again.
+    serde_json::from_str(&list).unwrap_or_default()
+}
+
 /// Tells the agents about the built-in command with this name.
 fn tell_about(command: &str, text: &str) -> Extension {
     let name = Name::try_from(command.to_owned()).expect("it has only small letters");
     let instructions = text.lines().map(str::to_owned).collect();
-    Extension { name, entries: Vec::new(), instructions, packages: BTreeMap::new() }
+    Extension { name, title: None, entries: Vec::new(), instructions, packages: BTreeMap::new() }
 }
 
 /// Writes the extension that connects Pi to the host. Pi reads it again when it reloads its extensions.

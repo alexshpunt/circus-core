@@ -68,9 +68,14 @@ impl Packages {
 
     pub fn tell(&self, extension: &Name, package: &Name) -> Installed {
         let place = self.place(extension, package);
-        let current = place.join(CURRENT);
         let problems = self.problems.lock().expect("no code panics while it has the problems");
-        Installed { folder: current.is_dir().then_some(current), problem: problems.get(&place).cloned() }
+        Installed { folder: self.folder_of(extension, package), problem: problems.get(&place).cloned() }
+    }
+
+    /// The folder of the version in use, if it is there.
+    pub fn folder_of(&self, extension: &Name, package: &Name) -> Option<PathBuf> {
+        let current = self.place(extension, package).join(CURRENT);
+        current.is_dir().then_some(current)
     }
 
     /// The instructions with the folder of each package in place of its name, such as `{studio}`. An agent cannot use
@@ -78,7 +83,7 @@ impl Packages {
     pub fn complete(&self, extension: &Extension) -> String {
         let mut text = extension.instructions.join("\n");
         for package in extension.packages.keys() {
-            let Some(folder) = self.tell(&extension.name, package).folder else { return String::new() };
+            let Some(folder) = self.folder_of(&extension.name, package) else { return String::new() };
             text = text.replace(&format!("{{{package}}}"), &folder.to_string_lossy());
         }
         text
