@@ -465,7 +465,16 @@ async fn an_agent_starts_a_helper_with_a_chat_on_another_machine() {
     let tells_stop = |message: &Value| {
         message["params"]["update"]["sessionUpdate"] == "user_message" && message.to_string().contains(&helper)
     };
-    timeout(Duration::from_secs(20), journal.until(tells_stop)).await.expect("the owner hears of the stop");
+    if timeout(Duration::from_secs(20), journal.until(tells_stop)).await.is_err() {
+        let there = helper.split_once('/').unwrap().1;
+        panic!(
+            "no stop\nHOME {}\nTHERE {}\nOWNER {}\nTEXT {}",
+            away.home.json(&["get", &helper]),
+            away.rohan.json(&["get", there]),
+            away.home.json(&["get", &chat]),
+            text(&away.home, &chat)
+        );
+    }
     assert!(own(&["agents", "last", &helper])["answer"].as_str().unwrap().contains("help"));
 
     let mut there = open_window(&away.rohan).await;
