@@ -891,16 +891,16 @@ async fn a_task_has_what_its_chat_and_the_helpers_used_while_they_worked_on_it()
     let mut core = Core::start("tasks-spent").await;
     let pay = core.chat("Pay", "shop").await;
     core.add(&pay, json!({ "title": "Card numbers" })).await;
-    core.say(&pay, "Before the task").await;
+    core.say(&pay, "Before the task say<<Done>>").await;
     core.take(&pay, "SHO-1").await.unwrap();
-    core.say(&pay, "First part").await;
+    core.say(&pay, "First part say<<Done>>").await;
     assert_eq!(core.usage("SHO-1").await, [(false, 7, 2, 3, 0.25)]);
 
     core.ask(&pay, "/tasks/leave", json!({})).await.unwrap();
-    core.say(&pay, "Something else").await;
+    core.say(&pay, "Something else say<<Done>>").await;
     core.take(&pay, "SHO-1").await.unwrap();
     let helper = core.open(Some(&pay)).await;
-    core.say(&helper, "Help").await;
+    core.say(&helper, "Help say<<Done>>").await;
     assert_eq!(core.usage("SHO-1").await, [(false, 7, 2, 3, 0.25), (true, 7, 2, 3, 0.25)]);
 
     // The last answer comes after the end of the task, in the same turn.
@@ -910,7 +910,7 @@ async fn a_task_has_what_its_chat_and_the_helpers_used_while_they_worked_on_it()
     core.until_state(&pay, "idle").await;
     let all = [(false, 21, 6, 9, 0.75), (true, 7, 2, 3, 0.25)];
     assert_eq!(core.usage("SHO-1").await, all);
-    core.say(&pay, "After the task").await;
+    core.say(&pay, "After the task say<<Done>>").await;
 
     core.next_host().await;
     assert_eq!(core.usage("SHO-1").await, all);
