@@ -171,7 +171,7 @@ The user adds an agent in the settings of the interface, in the file `~/.circus/
 
 [registry.rs](./src/registered/registry.rs) reads [the registry of ACP](https://agentclientprotocol.com/registry), at most once an hour, and keeps a copy for the time without a network. [known.json](./src/registered/known.json) adds what the registry does not have: more agents, the command of each agent for a program that the user installed, and the entries to hide, because Circus has these agents itself.
 
-[install.rs](./src/registered/install.rs) installs an agent of the registry for Circus alone, with npm, as an archive or with `uvx`. It checks the SHA-256 if the registry has one. A program of the user in `PATH` comes first, and Circus never updates that one. `POST /registry/{id}` with a newer version installs it next to the former one, so a running chat goes on with the files that it has.
+[install.rs](./src/registered/install.rs) installs an agent of the registry for Circus alone, with npm, as an archive or with `uvx`. It checks the SHA-256 if the registry has one. A program of the user in `PATH` comes first, and Circus never updates that one. `POST /registry/{id}` with a newer version installs it next to the former one, so a running chat goes on with the files that it has. The variables that the user set stay.
 
 What an agent cannot do is missing and breaks nothing else. An agent of v1 that can neither load nor resume a session works until its process ends, and then it tells the user to start a new chat. The [history](#history) keeps the messages in each case.
 
