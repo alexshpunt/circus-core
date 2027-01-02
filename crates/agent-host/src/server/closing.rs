@@ -28,8 +28,19 @@ pub(super) const CLOSE_LIMIT: Duration = Duration::from_secs(60);
 pub struct Wanted {
     /// The terminal of the helper.
     terminal: String,
-    /// The terminal of the agent that asks.
-    owner: String,
+    #[serde(flatten)]
+    owner: Asks,
+}
+
+/// The agent that asks.
+#[derive(Deserialize)]
+enum Asks {
+    /// Its terminal.
+    #[serde(rename = "owner")]
+    Here(String),
+    /// Its chat on another computer.
+    #[serde(rename = "owner_chat")]
+    Afar(Chat),
 }
 
 #[derive(Serialize)]
@@ -59,7 +70,15 @@ impl Host {
     async fn close_helper(&self, Wanted { terminal, owner }: &Wanted) -> Result<Vec<Closed>, Failure> {
         let keepers = self.keepers().ok_or_else(|| Failure::refused("The agents have no terminals for helpers"))?;
         let family = keepers.family(terminal).await?;
-        check(&family, terminal, owner)?;
+        let is_owner = |helper: &Member| match owner {
+            Asks::Here(terminal) => helper.owner.as_ref() == Some(terminal),
+            Asks::Afar(chat) => {
+                let session = &helper.chat.session;
+                keepers.has_owner_afar(session)
+                    && keepers.owner_of(session).is_some_and(|owner| Chat::from(owner) == *chat)
+            }
+        };
+        check(&family, terminal, is_owner)?;
 
         // The lowest ones first: the core ends the helpers of an agent with it, and a failure leaves no helper without
         // its owner.
@@ -73,10 +92,7 @@ impl Host {
             let about = About {
                 title: keepers.chat_in(&member.terminal).and_then(|chat| chat.title),
                 folder: Some(chat.folder.clone()),
-                owner: owner
-                    .as_deref()
-                    .and_then(|terminal| keepers.session_in(terminal))
-                    .map(|Knock { agent, session, .. }| Owner { agent, session }),
+                owner: keepers.owner_of(&chat.session).map(|Knock { agent, session, .. }| Owner { agent, session }),
             };
             keepers.end_for(owner.as_deref().expect("each member has an owner"), member).await?;
             connection.ask("session/close", json!({ "sessionId": chat.session }), CLOSE_LIMIT).await?;
@@ -139,7 +155,7 @@ async fn read_rest(connection: &Connection, Knock { session, folder, .. }: &Knoc
 }
 
 /// An agent must not take a chat from the user or from another agent, so one such chat stops everything.
-fn check(family: &[Member], terminal: &str, asks: &str) -> Result<(), Failure> {
+fn check(family: &[Member], terminal: &str, is_owner: impl Fn(&Member) -> bool) -> Result<(), Failure> {
     let Some(helper) = family.first() else {
         return Err(Failure::refused(format!(
             "{terminal} has no chat of Circus. End it with `circus kill {terminal}`"
@@ -147,7 +163,7 @@ fn check(family: &[Member], terminal: &str, asks: &str) -> Result<(), Failure> {
     };
     match &helper.owner {
         None => return Err(Failure::refused(format!("{terminal} is not your helper"))),
-        Some(owner) if owner != asks => {
+        Some(owner) if !is_owner(helper) => {
             return Err(Failure::refused(format!("{terminal} works for another agent, {owner}")));
         }
         Some(_) => {}

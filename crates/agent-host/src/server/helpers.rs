@@ -1,6 +1,12 @@
 //! The chats that an agent starts for its own work. The agent asks for them with `circus agents start`.
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    path::PathBuf,
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::Result;
 use axum::{
@@ -11,12 +17,13 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Failure, Host, titles::set_title};
+use super::{Failure, Host, Slot, files::from_home, titles::set_title};
 use crate::{
     connection::Connection,
     instructions::Instructions,
     journal::{Direction, Entry},
     keeper::{Keepers, Knock},
+    list::Chat,
     options::{can_change, choose},
 };
 
@@ -31,7 +38,12 @@ pub struct Wanted {
     owner: Option<String>,
     /// The ID of the new agent. Without it, the same one as the owner.
     agent: Option<String>,
+    /// From the home folder, which is also the default.
+    #[serde(default)]
     folder: PathBuf,
+    /// What the user chose for every new session of this agent, by the ID of the option. An agent on another computer
+    /// brings it from there. Without it, the settings here count.
+    usual: Option<BTreeMap<String, Value>>,
     /// The helper knows everything from the conversation of its owner.
     #[serde(default)]
     fork: bool,
@@ -77,6 +89,30 @@ pub async fn list(State(host): State<Arc<Host>>) -> Result<Json<Vec<Listed>>, Fa
     Ok(Json(host.helpers()?))
 }
 
+/// An agent here gets a helper on a machine.
+#[derive(Deserialize)]
+pub struct Afar {
+    /// The terminal of the agent.
+    owner: String,
+    machine: String,
+}
+
+/// Answers with the chat of the owner, by which the machine knows it.
+pub async fn add_machine(State(host): State<Arc<Host>>, Json(wanted): Json<Afar>) -> Result<Json<Chat>, Failure> {
+    let keepers = host.keepers().ok_or_else(|| Failure::refused("The agents have no terminals for helpers"))?;
+    let Some(Knock { agent, session, .. }) = keepers.session_in(&wanted.owner) else {
+        return Err(Failure::refused("Only a chat of Circus can have a helper with a chat on another machine"));
+    };
+    keepers.add_machine(&session, &wanted.machine)?;
+    host.announce_helper(&agent, &session)?;
+    Ok(Json(Chat { agent, session }))
+}
+
+/// A window looks for helpers there, also when no chat in its list uses the machine.
+pub async fn machines(State(host): State<Arc<Host>>) -> Result<Json<BTreeSet<String>>, Failure> {
+    Ok(Json(host.keepers().map(|keepers| keepers.machines()).transpose()?.unwrap_or_default()))
+}
+
 pub async fn give_back(State(host): State<Arc<Host>>, Path(session): Path<String>) -> Result<StatusCode, Failure> {
     let keepers = host.keepers().ok_or_else(|| Failure::refused("The agents have no terminals for helpers"))?;
     keepers.give_back(&session).await?;
@@ -111,11 +147,28 @@ impl Host {
         self.agents().iter().find_map(|slot| slot.spec.instructions.clone())
     }
 
+    /// An agent on another computer sees only the agents there, so the failure names those of this machine.
+    fn slot_for_afar(&self, agent: &str) -> Result<Arc<Slot>, Failure> {
+        let found = self.slot(agent);
+        if found.as_ref().is_ok_and(|slot| slot.spec.is_installed()) {
+            return found;
+        }
+        let agents = self.agents();
+        let here: Vec<_> =
+            agents.iter().filter(|slot| slot.spec.is_installed()).map(|slot| slot.spec.id.as_str()).collect();
+        let here = if here.is_empty() { "no agents".to_owned() } else { here.join(", ") };
+        let Failure { status, message } = Failure::unknown_agent(agent);
+        Err(Failure { status, message: format!("{message} there. It has {here}") })
+    }
+
     async fn start_helper(&self, wanted: Wanted) -> Result<Helper, Failure> {
         let owner = wanted.owner.as_ref().and_then(|terminal| self.keepers()?.session_in(terminal));
         let agent = wanted.agent.as_ref().or(owner.as_ref().map(|owner| &owner.agent));
         let agent = agent.ok_or_else(|| Failure::refused("Name the agent: you are not in a chat of Circus"))?;
-        let slot = self.slot(agent)?;
+        let slot = match wanted.usual {
+            Some(_) => self.slot_for_afar(agent)?,
+            None => self.slot(agent)?,
+        };
         let Some(keepers) = slot.spec.keepers.clone() else {
             return Err(Failure::refused(format!("{} has no terminals for helpers", slot.spec.name)));
         };
@@ -125,7 +178,10 @@ impl Host {
             return Err(Failure::refused("The title is empty"));
         }
 
-        let mut params = json!({ "cwd": wanted.folder, "mcpServers": [] });
+        let home = env::home_dir().unwrap_or_default();
+        // Without the slash at the end that an empty folder leaves.
+        let folder: PathBuf = home.join(from_home(&wanted.folder, &home)).components().collect();
+        let mut params = json!({ "cwd": folder, "mcpServers": [] });
         let mut method = "session/new";
         if wanted.fork {
             let Some(owner) = owner.as_ref().filter(|owner| owner.agent == *agent) else {
@@ -145,7 +201,10 @@ impl Host {
             let mut known = set_options(&connection, &session, opened["configOptions"].take(), model).await?;
             // A fork goes on with the values of its owner.
             if !wanted.fork {
-                known = self.set_usual_options(&connection, agent, &session, known).await;
+                known = match &wanted.usual {
+                    Some(usual) => set_known_options(&connection, &session, known, usual).await,
+                    None => self.set_usual_options(&connection, agent, &session, known).await,
+                };
             }
             set_options(&connection, &session, known, options).await
         };
@@ -164,25 +223,16 @@ impl Host {
         Ok(Helper { agent: agent.clone(), session, terminal, untitled_because })
     }
 
-    /// Sets what the user chose for every new session of this agent. A value that the agent does not take is no reason to
-    /// refuse the helper.
+    /// Sets what the user chose for every new session of this agent.
     pub(super) async fn set_usual_options(
         &self,
         connection: &Connection,
         agent: &str,
         session: &str,
-        mut known: Value,
+        known: Value,
     ) -> Value {
-        for (id, value) in self.settings.get().agent_options.get(agent).into_iter().flatten() {
-            if !can_change(&known, id, value) {
-                continue;
-            }
-            match set_option(connection, session, id, value).await {
-                Ok(now) => known = now,
-                Err(failure) => eprintln!("A helper starts without an option of the user: {}", failure.message),
-            }
-        }
-        known
+        let settings = self.settings.get();
+        set_known_options(connection, session, known, settings.agent_options.get(agent).into_iter().flatten()).await
     }
 
     /// The windows ask for the list again.
@@ -206,6 +256,25 @@ impl Host {
         });
         Ok(listed.collect())
     }
+}
+
+/// A value that the agent does not take is no reason to refuse the helper.
+async fn set_known_options<'a>(
+    connection: &Connection,
+    session: &str,
+    mut known: Value,
+    wanted: impl IntoIterator<Item = (&'a String, &'a Value)>,
+) -> Value {
+    for (id, value) in wanted {
+        if !can_change(&known, id, value) {
+            continue;
+        }
+        match set_option(connection, session, id, value).await {
+            Ok(now) => known = now,
+            Err(failure) => eprintln!("A helper starts without an option of the user: {}", failure.message),
+        }
+    }
+    known
 }
 
 pub(super) async fn set_options(

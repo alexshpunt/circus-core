@@ -14,6 +14,7 @@ use super::{
     Keepers, Knock,
     files::{SessionFiles, helpers, session_in},
 };
+use crate::list::Chat;
 
 const LISTEN_AGAIN: Duration = Duration::from_secs(1);
 const KNOW_LIMIT: Duration = Duration::from_secs(10);
@@ -24,6 +25,8 @@ struct Relation {
     terminal: String,
     /// The terminal of the agent that follows this one.
     owner: Option<String>,
+    /// The chat of an owner on another computer.
+    owner_chat: Option<Chat>,
     with_user: bool,
 }
 
@@ -101,12 +104,13 @@ impl Keepers {
         };
         let files = SessionFiles::new(self.folder(), &session);
         let owner = relation.owner.as_deref().unwrap_or_default();
-        let has_new_owner = files.owner().unwrap_or_default() != owner;
+        let has_new_owner = files.owner().unwrap_or_default() != owner || files.owner_chat() != relation.owner_chat;
         if has_new_owner {
             // An agent that starts a chat writes its owner first.
             if files.owner().is_none() {
                 files.mark_claimed().context("mark the claimed chat")?;
             }
+            files.write_owner_chat(relation.owner_chat.as_ref()).context("write the chat of the owner")?;
             files.write_owner(owner).context("write the owner of the helper")?;
         }
         let has_new_talk = self.set_with_user(&relation.terminal, relation.with_user);
@@ -124,6 +128,7 @@ fn told(message: &Value) -> Option<Relation> {
     Some(Relation {
         terminal: event["terminal"].as_str()?.to_owned(),
         owner: data["parent"].as_str().filter(|_| data["followed"] == true).map(str::to_owned),
+        owner_chat: serde_json::from_value(data["owner_chat"].clone()).unwrap_or_default(),
         with_user: data["with_user"] == true,
     })
 }
@@ -139,6 +144,7 @@ fn found(terminal: &Value) -> Option<Relation> {
     Some(Relation {
         terminal: terminal["address"].as_str()?.to_owned(),
         owner: terminal["parent"].as_str().filter(|_| following.is_object()).map(str::to_owned),
+        owner_chat: serde_json::from_value(following["owner_chat"].clone()).unwrap_or_default(),
         with_user: following["with_user"] == true,
     })
 }

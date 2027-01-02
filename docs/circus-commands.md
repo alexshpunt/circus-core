@@ -185,8 +185,9 @@ Options:
   --title <TITLE>       A few words that name its chat for your user. Without it, the chat shows the start of the task
   --profile <NAME>      One of `circus agents profiles`: it sets the agent, the model and the effort. Your own options win
   --agent <AGENT>       claude, codex, opencode, pi or an agent that the user added (default: the same as yours)
+  --on <MACHINE>        Run it on another machine, see `circus machine ls`
   --fork                Let the helper start with your whole conversation
-  --cwd <CWD>           Its folder (default: this one)
+  --cwd <CWD>           Its folder (default: this one, or the home folder with --on)
   --model <MODEL>       The model, or a part of its name that only one model has
   --effort <EFFORT>     How much it thinks, such as low or high
   --set <OPTION=VALUE>  Another option of the agent

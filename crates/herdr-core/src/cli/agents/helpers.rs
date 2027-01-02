@@ -24,7 +24,14 @@ pub(in crate::cli) fn claim(paths: &Paths, terminal: &str) -> Result<Out, RpcErr
         let hint = "run it in the terminal or the chat of the agent that will be the owner";
         return Err(RpcError::new("invalid_params", "only an agent can follow another one", hint));
     };
-    let json = call(paths, "terminal.follow", json!({ "terminal": terminal, "owner": owner }))?;
+    let found = call(paths, "terminal.get", json!({ "terminal": terminal, "fields": ["address"] }))?;
+    let address = found["address"].as_str().unwrap_or(terminal);
+    let chat = match machine_of(address) {
+        Some((machine, _)) => owner_on(paths, &owner, machine)?,
+        None => Value::Null,
+    };
+    let wanted = json!({ "terminal": address, "owner": owner, "owner_chat": chat });
+    let json = call(paths, "terminal.follow", wanted)?;
     Ok(Out { human: format!("{terminal} is your helper: its stops come to you as messages"), json })
 }
 
@@ -43,8 +50,17 @@ pub(in crate::cli) fn close(paths: &Paths, terminal: &str) -> Result<Out, RpcErr
         Err(error) if error.kind == "not_found" => terminal.to_owned(),
         found => found?["address"].as_str().unwrap_or(terminal).to_owned(),
     };
-    let wanted = json!({ "terminal": terminal, "owner": owner });
-    let closed = ask_host(paths, "POST", "/helpers/closed", Some(&wanted))?;
+    let closed = match machine_of(&terminal) {
+        Some((machine, there)) => {
+            let wanted = json!({ "terminal": there, "owner_chat": owner_on(paths, &owner, machine)? });
+            let mut closed = ask_host_on(paths, machine, "/helpers/closed", &wanted)?;
+            for helper in closed.as_array_mut().into_iter().flatten() {
+                helper["terminal"] = format!("{machine}/{}", helper["terminal"].as_str().unwrap_or_default()).into();
+            }
+            closed
+        }
+        None => ask_host(paths, "POST", "/helpers/closed", Some(&json!({ "terminal": terminal, "owner": owner })))?,
+    };
     let under = closed.as_array().map_or(0, Vec::len).saturating_sub(1);
     let human = match under {
         0 => format!("{terminal} is closed"),
@@ -57,6 +73,37 @@ pub(in crate::cli) fn close(paths: &Paths, terminal: &str) -> Result<Out, RpcErr
 pub(in crate::cli) fn give_back(paths: &Paths, terminal: &str) -> Result<Out, RpcError> {
     let json = call(paths, "terminal.stopped", json!({ "terminal": terminal, "with_user": false }))?;
     Ok(Out { human: format!("{terminal} works for its owner again"), json })
+}
+
+/// The machine of a terminal that is not here, and its address there.
+fn machine_of(address: &str) -> Option<(&str, &str)> {
+    address.split_once('/')
+}
+
+/// The chat of the agent here that has helpers on the machine. The windows look for them there from now on.
+fn owner_on(paths: &Paths, owner: &str, machine: &str) -> Result<Value, RpcError> {
+    ask_host(paths, "POST", "/helpers/afar", Some(&json!({ "owner": owner, "machine": machine })))
+}
+
+fn ask_host_on(paths: &Paths, machine: &str, path: &str, body: &Value) -> Result<Value, RpcError> {
+    let wanted = json!({ "on": machine, "method": "POST", "path": path, "body": body });
+    let answer = call(paths, "agents.call", wanted)?;
+    let text = answer["text"].as_str().unwrap_or_default();
+    match answer["status"].as_u64() {
+        Some(200) => serde_json::from_str(text).map_err(lost),
+        status => {
+            let is_wrong = status.is_some_and(|status| (400..500).contains(&status));
+            Err(refused(is_wrong, &format!("{machine}: {text}")))
+        }
+    }
+}
+
+fn refused(is_wrong: bool, text: &str) -> RpcError {
+    if is_wrong {
+        RpcError::new("invalid_params", text, "see `circus agents --help`")
+    } else {
+        RpcError::new("unavailable", text, "")
+    }
 }
 
 /// The agent that runs this command. A person at a shell needs no messages about a helper.
@@ -101,9 +148,6 @@ pub(in crate::cli) fn ask_host(
     let (head, body) = answer.split_once("\r\n\r\n").ok_or_else(|| lost("it gave no answer"))?;
     match head.split_whitespace().nth(1) {
         Some("200") => serde_json::from_str(body).map_err(lost),
-        Some(status) if status.starts_with('4') => {
-            Err(RpcError::new("invalid_params", body, "see `circus agents --help`"))
-        }
-        _ => Err(RpcError::new("unavailable", body, "")),
+        status => Err(refused(status.is_some_and(|status| status.starts_with('4')), body)),
     }
 }

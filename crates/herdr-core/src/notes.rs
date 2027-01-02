@@ -52,7 +52,10 @@ fn is_reminder(t: &Terminal) -> bool {
 
 /// Whether the owner of a followed child that ended is there and does not know of the end yet.
 pub(crate) fn must_hear_end(st: &State, t: &Terminal) -> bool {
-    let has_owner = || parent_id(t).and_then(|id| st.reg.terminals.get(&id)).is_some_and(|p| p.state != "finished");
+    let has_owner = || match parent_id(t) {
+        Some(id) => st.reg.terminals.get(&id).is_some_and(|parent| parent.state != "finished"),
+        None => t.parent.as_deref().is_some_and(|parent| crate::remote::called_there(st, parent).is_some()),
+    };
     t.following.is_some() && t.notify && t.news > t.seen.max(t.noted) && has_owner()
 }
 
@@ -427,12 +430,16 @@ impl Core {
         let forgotten = |t: &&mut Terminal| t.notify && crate::followed::is_forgotten(t, now, limit);
         let mut reminded = Vec::new();
         for t in st.reg.terminals.values_mut().filter(forgotten) {
-            let Some(owner) = parent_id(t) else { continue };
+            let job = match (parent_id(t), &t.parent) {
+                (Some(owner), _) => Job::Notes(owner),
+                (None, Some(owner)) => Job::NotesAfar(owner.clone()),
+                (None, None) => continue,
+            };
             if let Some(following) = &mut t.following {
                 following.reminder = crate::followed::Reminder::Due;
             }
             reminded.push(t.id());
-            let _ = self.jobs.send(Job::Notes(owner));
+            let _ = self.jobs.send(job);
         }
         self.save_facts(&st, reminded);
     }
@@ -503,12 +510,10 @@ impl Core {
                             )
                         })
                         .collect();
-                    for id in &kids {
-                        let t = st.reg.terminals.get_mut(id).expect("listed");
-                        t.noted = t.noted.max(t.news);
-                    }
-                    self.save_facts(&st, kids);
                     crate::remote::tell_peer(&self, &mut st, &parent, &notes);
+                    let told: Vec<_> = kids.iter().map(|id| (*id, st.reg.terminals[id].news)).collect();
+                    drop(st);
+                    self.mark_told(&told);
                 }
                 Job::Orphaned(parent) => {
                     let address = crate::terminals::address(parent);

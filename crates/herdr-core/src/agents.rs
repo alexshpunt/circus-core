@@ -27,6 +27,9 @@ const KEEPER: &str = if cfg!(windows) { "circus-host.exe" } else { "circus-host"
 /// A profile can take seconds before the host itself starts.
 pub const START_LIMIT: Duration = Duration::from_secs(20);
 
+/// The host can start an agent for an answer, and set each of its options.
+pub const CALL_LIMIT: Duration = Duration::from_secs(300);
+
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 const FIRST_PAUSE: Duration = Duration::from_millis(250);
 const LONGEST_PAUSE: Duration = Duration::from_secs(30);

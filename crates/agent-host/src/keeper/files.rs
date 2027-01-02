@@ -10,15 +10,19 @@ use std::{
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::{agents::Program, platform, process::Environment};
+use crate::{agents::Program, list::Chat, platform, process::Environment};
 
 const START: &str = "start";
 const MAIL: &str = "mail";
 const OWNER: &str = "owner";
 /// An empty file: no agent started this chat, one only claimed it later.
 const CLAIMED: &str = "claimed";
+/// The chat of an owner on another computer, as JSON.
+const OWNER_CHAT: &str = "owner-chat";
+/// The names of the machines where the agent started or claimed helpers, one on each line.
+const MACHINES: &str = "machines";
 /// The files that stay without a keeper.
-const KEPT: [&str; 4] = [START, MAIL, OWNER, CLAIMED];
+const KEPT: [&str; 6] = [START, MAIL, OWNER, CLAIMED, OWNER_CHAT, MACHINES];
 
 #[derive(Clone, Debug)]
 pub struct SessionFiles {
@@ -92,6 +96,28 @@ impl SessionFiles {
 
     pub fn write_owner(&self, terminal: &str) -> io::Result<()> {
         self.replace(OWNER, terminal.as_bytes())
+    }
+
+    pub fn owner_chat(&self) -> Option<Chat> {
+        serde_json::from_slice(&fs::read(self.with_ending(OWNER_CHAT)).ok()?).ok()
+    }
+
+    /// Nothing for an owner on this computer.
+    pub fn write_owner_chat(&self, chat: Option<&Chat>) -> Result<()> {
+        match chat {
+            Some(chat) => self.replace(OWNER_CHAT, &serde_json::to_vec(chat)?)?,
+            None => remove(&self.with_ending(OWNER_CHAT))?,
+        }
+        Ok(())
+    }
+
+    pub fn machines(&self) -> Vec<String> {
+        let text = fs::read_to_string(self.with_ending(MACHINES)).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    pub fn write_machines(&self, machines: &[String]) -> io::Result<()> {
+        self.replace(MACHINES, machines.join("\n").as_bytes())
     }
 
     pub fn is_claimed(&self) -> bool {

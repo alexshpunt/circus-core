@@ -26,11 +26,13 @@ pub(crate) fn grant_key(network_id: Option<[u8; 32]>, m: &Machine) -> Option<Str
 
 impl<'a> RunGrant<'a> {
     fn start(core: &'a Core, m: &Machine, method: &str, params: &Value) -> Option<Self> {
-        // An explicit parent is resolved on the destination, not on this core.
-        if method != "terminal.run" || params["no_parent"] == true || !params["parent"].is_null() {
-            return None;
-        }
-        let caller = crate::addr::local(params["caller"].as_str()?, &core.info.id, &core.info.name).ok()?;
+        let parent = match method {
+            // An explicit parent is resolved on the destination, not on this core.
+            "terminal.run" if params["no_parent"] != true && params["parent"].is_null() => &params["caller"],
+            "terminal.follow" => &params["owner"],
+            _ => return None,
+        };
+        let caller = crate::addr::local(parent.as_str()?, &core.info.id, &core.info.name).ok()?;
         let parent = crate::terminals::parse_id(caller)?;
         let network_id = core.network().map(|n| n.id());
         let grant = grant_key(network_id, m)?;
@@ -76,7 +78,7 @@ impl Drop for RunGrant<'_> {
 fn not_started(e: &RpcError) -> bool {
     match e.kind.as_str() {
         "invalid_params" | "invalid_template" | "config" | "name_taken" | "not_found" | "machine_unknown"
-        | "unknown_method" | "unsupported" => true,
+        | "unknown_method" | "unsupported" | "conflict" => true,
         "spawn_failed" => e.message != "the holder did not answer",
         "unavailable" => {
             e.message == "the core is stopping"
@@ -117,6 +119,13 @@ fn check_compatibility(line: &Line, m: &Machine, method: &str, params: &Value) -
         return Err(RpcError::new(
             "needs_update",
             format!("{}'s circus does not support replacing the environment", m.name),
+            crate::machines::update_hint(&m.name, m.is_network()),
+        ));
+    }
+    if method == "terminal.follow" && !line.features.iter().any(|f| f == "follow_afar") {
+        return Err(RpcError::new(
+            "needs_update",
+            format!("{}'s circus is older, and its agents work only for agents there", m.name),
             crate::machines::update_hint(&m.name, m.is_network()),
         ));
     }

@@ -1,9 +1,10 @@
 //! Who works for whom: an agent becomes the followed child of another one, and stops being it.
 
-use super::{Ctx, Public, record, resolve};
+use super::{AgentsChat, Ctx, Public, from_afar, record, resolve};
 use crate::followed::{Following, Reason, Stop, WaitsFor, reason};
+use crate::remote::{display_address, handed_over_afar};
 use crate::rpc::RpcError;
-use crate::runtime::State;
+use crate::runtime::{Core, State};
 use crate::terminals::{Terminal, address, parse_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -17,6 +18,9 @@ pub struct FollowParams {
     /// End it when the owner ends, as for a helper that the owner started for its own work.
     #[serde(default)]
     pub ends_with_owner: bool,
+    /// The chat of the owner, if that is on another computer than the terminal.
+    #[serde(default)]
+    pub owner_chat: Option<AgentsChat>,
 }
 
 /// Another agent goes on with the work of the one in `terminal`.
@@ -25,6 +29,9 @@ pub struct HandOverParams {
     pub terminal: String,
     /// The terminal of the agent that goes on.
     pub to: String,
+    /// The chat in it. The children on other machines tell it to the windows.
+    #[serde(default)]
+    pub chat: Option<AgentsChat>,
 }
 
 /// What the program in a terminal tells about its stop. An absent field stays as it is.
@@ -38,13 +45,17 @@ pub struct StoppedParams {
 
 pub async fn follow(core: Ctx<'_>, p: FollowParams) -> Result<Public, RpcError> {
     let id = resolve(core, &p.terminal)?;
-    let owner = p.owner.as_deref().map(|owner| resolve(core, owner)).transpose()?;
+    let (owner, owner_chat) = match p.owner.as_deref() {
+        Some(owner) if from_afar(core) && owner.contains('/') => (Some(owner_afar(core, owner)?), p.owner_chat),
+        // The host here knows the chat of an owner here, so no one else can name it.
+        Some(owner) => (Some(address(resolve(core, owner)?)), None),
+        None => (None, None),
+    };
     {
         let mut st = core.lock();
-        if let Some(owner) = owner {
+        if let Some(owner) = &owner {
             check_owner(&st, id, owner)?;
         }
-        let owner = owner.map(address);
         let t = st.reg.terminals.get_mut(&id).expect("resolved terminal");
         let is_new = match owner {
             Some(_) => t.following.is_none() || t.parent != owner,
@@ -58,6 +69,9 @@ pub async fn follow(core: Ctx<'_>, p: FollowParams) -> Result<Public, RpcError> 
             // What happened before is not news for the new owner.
             t.seen = t.news;
             t.parent = owner;
+        }
+        if let Some(following) = &mut t.following {
+            following.owner_chat = owner_chat;
         }
         core.save(&st);
         told(core, &mut st, id);
@@ -92,6 +106,7 @@ pub async fn hand_over(core: Ctx<'_>, p: HandOverParams) -> Result<Public, RpcEr
             second.seen = second.news;
             moved.extend([from, to]);
         }
+        handed_over_afar(core, &mut st, from, to, p.chat.as_ref());
         core.save(&st);
         for id in moved {
             told(core, &mut st, id);
@@ -102,17 +117,32 @@ pub async fn hand_over(core: Ctx<'_>, p: HandOverParams) -> Result<Public, RpcEr
     Ok(Public(record(core, to)?))
 }
 
-fn check_owner(st: &State, id: u32, owner: u32) -> Result<(), RpcError> {
+/// Only the computer that dialed in can name its own agents.
+fn owner_afar(core: Ctx<'_>, owner: &str) -> Result<String, RpcError> {
+    let peer = core.conn.and_then(|conn| conn.peer_id.get());
+    let is_its_own = owner
+        .split_once('/')
+        .is_some_and(|(computer, terminal)| peer.is_some_and(|peer| peer == computer) && parse_id(terminal).is_some());
+    if !is_its_own {
+        return Err(RpcError::new("denied", format!("{owner} is no agent of the computer that asks"), ""));
+    }
+    Ok(display_address(&core.lock(), owner))
+}
+
+fn check_owner(st: &State, id: u32, owner: &str) -> Result<(), RpcError> {
     let child = &st.reg.terminals[&id];
-    let parent = child.parent.as_deref().and_then(parse_id).filter(|parent| *parent != owner);
-    let is_taken = child.following.is_some()
-        && parent.is_some_and(|parent| st.reg.terminals.get(&parent).is_some_and(|parent| parent.state != "finished"));
+    // Nobody here knows whether an agent on another computer still works.
+    let works = |parent: &str| {
+        parse_id(parent)
+            .is_none_or(|parent| st.reg.terminals.get(&parent).is_some_and(|parent| parent.state != "finished"))
+    };
+    let is_taken = child.following.is_some() && child.parent.as_deref().is_some_and(|p| p != owner && works(p));
     if is_taken {
-        let hint = "ask that agent to release it";
+        let hint = format!("ask that agent to release it, or use `circus agents release {}`", child.address);
         return Err(RpcError::new("conflict", format!("{} works for another agent", child.address), hint));
     }
 
-    if is_below(st, owner, id) {
+    if parse_id(owner).is_some_and(|owner| is_below(st, owner, id)) {
         let hint = "name an agent outside its own helpers";
         return Err(RpcError::new("invalid_params", format!("{} would work for itself", child.address), hint));
     }
@@ -168,9 +198,11 @@ pub async fn stopped(core: Ctx<'_>, p: StoppedParams) -> Result<Public, RpcError
 }
 
 /// Windows show the owner, and who talks with the child.
-fn told(core: Ctx<'_>, st: &mut State, id: u32) {
+pub(crate) fn told(core: &Core, st: &mut State, id: u32) {
     let Terminal { parent, following, .. } = &st.reg.terminals[&id];
     let with_user = following.as_ref().is_some_and(|following| following.with_user);
-    let data = json!({"parent": parent, "followed": following.is_some(), "with_user": with_user});
+    let owner_chat = following.as_ref().and_then(|following| following.owner_chat.as_ref());
+    let followed = following.is_some();
+    let data = json!({"parent": parent, "followed": followed, "with_user": with_user, "owner_chat": owner_chat});
     core.emit(st, "follow", id, data);
 }

@@ -3,6 +3,7 @@
 use anyhow::{Context, Result};
 
 use super::{Keepers, Knock, files::helpers};
+use crate::list::Chat;
 
 /// A chat in the family of a helper.
 pub struct Member {
@@ -74,9 +75,14 @@ impl Keepers {
             && new.owner().is_none()
             && let Some(owner) = files.owner().filter(|owner| !owner.is_empty())
         {
+            new.write_owner_chat(files.owner_chat().as_ref())?;
             new.write_owner(&owner).context("write the owner of the helper")?;
         }
-        self.core.hand_over(&terminal, &to).await.context("give the helpers to the next agent")
+        for machine in files.machines() {
+            self.add_machine(next, &machine)?;
+        }
+        let chat = Chat { agent: new.start().context("read the next agent")?.program.agent, session: next.to_owned() };
+        self.core.hand_over(&terminal, &to, &chat).await.context("give the helpers to the next agent")
     }
 
     /// Ends the terminal of the chat for its owner. The core also ends one that sleeps.

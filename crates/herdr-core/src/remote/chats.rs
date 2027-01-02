@@ -3,9 +3,10 @@
 
 use super::{Core, Machine, RpcError};
 use crate::api::{AgentsAnswer, AgentsAskParams, AgentsAskResult, AgentsComputer};
+use crate::remote::grant_key;
 use crate::wire;
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::{Request, body::Bytes, client::conn::http1};
+use hyper::{Method, Request, body::Bytes, client::conn::http1};
 use hyper_util::rt::TokioIo;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -77,8 +78,28 @@ pub(super) async fn answer(
         return Ok(Value::Null);
     }
     params["machine"] = machine.name.as_str().into();
+    params["owners"] = json!(owners_on(core, machine));
+    let AgentsAnswer { status, text } = call_host(core, "POST", "/afar", &params).await?;
+    let wrong = |problem: String| RpcError::internal(format!("the agent host gave a wrong answer: {problem}"));
+    if !(200..300).contains(&status) {
+        return Err(wrong(format!("{status}: {text}")));
+    }
+    serde_json::from_str(&text).map_err(|error| wrong(error.to_string()))
+}
+
+/// The terminals here that started or claimed something on the machine. Their chats answer for it.
+fn owners_on(core: &Core, machine: &Machine) -> Vec<String> {
+    let st = core.lock();
+    let Some(grant) = grant_key(st.network_id, machine) else { return Vec::new() };
+    let live = st.reg.terminals.values().filter(|t| t.state != "finished" && t.afar.contains(&grant));
+    live.map(|t| t.address.clone()).collect()
+}
+
+/// Asks the agent host of this machine.
+pub async fn call_host(core: &Arc<Core>, method: &str, path: &str, body: &Value) -> Result<AgentsAnswer, RpcError> {
+    let method = method.parse().map_err(|_| RpcError::invalid_params(format!("{method} is no method of HTTP")))?;
     let socket = crate::agents::start(core).await?.socket;
-    post(&socket, "/afar", &params).await.map_err(|error| {
+    request(&socket, method, path, body).await.map_err(|error| {
         let log = crate::agents::log(&core.paths);
         RpcError::new(
             "unavailable",
@@ -88,19 +109,23 @@ pub(super) async fn answer(
     })
 }
 
-async fn post(socket: &str, path: &str, body: &Value) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+async fn request(
+    socket: &str,
+    method: Method,
+    path: &str,
+    body: &Value,
+) -> Result<AgentsAnswer, Box<dyn std::error::Error + Send + Sync>> {
     let stream = agent_host::platform::connect(socket.as_ref()).await?;
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream)).await?;
     tokio::spawn(connection);
-    let request = Request::post(path)
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
         .header(hyper::header::HOST, "circus")
         .header(hyper::header::CONTENT_TYPE, "application/json")
         .body(Full::new(Bytes::from(body.to_string())))?;
     let response = sender.send_request(request).await?;
-    let status = response.status();
+    let status = response.status().as_u16();
     let body = Limited::new(response.into_body(), LARGEST_ANSWER).collect().await?.to_bytes();
-    if !status.is_success() {
-        return Err(format!("{status}: {}", String::from_utf8_lossy(&body)).into());
-    }
-    Ok(serde_json::from_slice(&body)?)
+    Ok(AgentsAnswer { status, text: String::from_utf8_lossy(&body).into_owned() })
 }

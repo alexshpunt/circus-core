@@ -270,6 +270,8 @@ pub fn router(host: Arc<Host>) -> Router {
         .route("/folders", get(list_folders))
         .route("/helpers", get(helpers::list).post(helpers::start))
         .route("/helpers/closed", get(closing::list).post(closing::close))
+        .route("/helpers/afar", post(helpers::add_machine))
+        .route("/helpers/machines", get(helpers::machines))
         .route("/helpers/{session}/give-back", post(helpers::give_back))
         .route("/journal", get(stream_journal))
         .route("/notices", post(calls::give_notice))

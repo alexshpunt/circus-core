@@ -246,6 +246,7 @@ impl Stats {
         let method = match method {
             "$/cancelRequest" => "$/cancelRequest",
             "$/orphaned" => "$/orphaned",
+            "$/handed_over" => "$/handed_over",
             "notes" => "notes",
             method => crate::api::METHOD_NAMES.iter().copied().find(|&m| m == method).unwrap_or("<unknown>"),
         };
