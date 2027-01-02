@@ -778,6 +778,7 @@ async fn handle(
             Err(RpcError::new("denied", "this method is unavailable over a network line", ""))
         }
         _ if method == "$/orphaned" => crate::remote::orphaned(core, conn, &params).await,
+        _ if method == "$/handed_over" => crate::remote::handed_over(core, conn, &params),
         Ok(Some((crate::remote::To::Machine(machine), params))) if method == "terminal.attach" => match conn {
             Some(conn) => crate::remote::attach(core, conn, &machine, params).await,
             None => Err(RpcError::new(

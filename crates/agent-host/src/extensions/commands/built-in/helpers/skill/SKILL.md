@@ -14,6 +14,7 @@ choose another model. If none fits, name the options yourself.
 circus agents profiles
 circus agents start --title "Review of x.rs" --profile Reviewer "Review src/x.rs for bugs. Read-only. End with the list of bugs."
 circus agents start --title "Failing tests" --agent codex --effort low --cwd /srv/app "Run the tests and tell me what fails."
+circus agents start --title "Restarts" --on vps --cwd /srv/app "Find out why the service restarts."   # on another machine
 circus agents start --title "Documents" --fork "Write the documents for what we just built."   # knows your whole conversation
 ```
 
@@ -33,6 +34,11 @@ Give each helper a `--title`: a few words, with the number of its task if there 
    own helpers too and takes the chats away from your user's list. `circus kill` leaves them there. Before you finish your
    own work, look for helpers that you left.
 
+On another machine (`circus machine ls`) a helper lives in the same way, and its address has the name of the machine:
+`circus send vps/t5 "..."`. `--cwd` is a folder there, and without it the helper works in the home folder. The profiles of your
+user count there too. The helper sees the files of that machine only, but it has the tasks, the memory and the history of
+your project. `--fork` does not work there.
+
 ## Several helpers
 
 - They work at the same time. Give each one that changes files an area of its own, such as a folder or a worktree.
@@ -48,12 +54,11 @@ Give each helper a `--title`: a few words, with the number of its task if there 
 
 ## An agent without a chat
 
-`circus agents start` works on this machine and for the four agents above. For another agent program, for a template of
-`circus templates` and for another machine, start it as a program. Your user sees it only as a terminal.
+`circus agents start` works for the agents above. Start another agent program or a template of `circus templates` as a
+program. Your user sees it only as a terminal.
 
 ```sh
 circus run --bg --name review reviewer "Review src/x.rs for bugs. Read-only."   # a template with its task
-circus run --bg --on vps --cwd /srv/app claude "Find out why the service restarts."
 ```
 
 You get a message when it finishes a turn, asks something, fails or exits. Read its result with `circus read <t>`. End it with

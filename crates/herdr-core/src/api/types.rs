@@ -1112,6 +1112,19 @@ pub struct AgentsStartResult {
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AgentsCallParams {
+    /// Ask the host of another machine (see `circus machine ls`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
+    /// The method of HTTP, such as `POST`.
+    pub method: String,
+    pub path: String,
+    /// Goes along as JSON.
+    #[serde(default)]
+    pub body: serde_json::Value,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct AgentsAskParams {
     /// The chat that asks, then the chat that started it, and so on.
     pub chats: Vec<AgentsChat>,
@@ -1120,7 +1133,7 @@ pub struct AgentsAskParams {
     pub body: serde_json::Value,
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema, Clone, Debug, PartialEq)]
 pub struct AgentsChat {
     pub agent: String,
     pub session: String,

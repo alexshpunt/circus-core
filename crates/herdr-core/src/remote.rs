@@ -56,7 +56,7 @@ mod route;
 mod run;
 mod viewers;
 use callback::{CALLS_BACK, from_machine};
-pub use chats::ask;
+pub use chats::{ask, call_host};
 pub use peers::Peer;
 pub(crate) use peers::forget_network_peers;
 use peers::save_peers;

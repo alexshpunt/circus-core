@@ -1,7 +1,10 @@
 //! Who can read the projects of the user. A private project closes itself and all that is in it to every agent outside
 //! of it. The memory, the search and all copies ask only here.
 
-use std::{collections::HashMap, sync::PoisonError};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::PoisonError,
+};
 
 use anyhow::Result;
 use jiff::Timestamp;
@@ -114,6 +117,8 @@ pub struct View {
     chats_afar: HashMap<Chat, String>,
     /// The owner of each helper.
     owners: HashMap<Chat, Chat>,
+    /// The helpers on other machines.
+    helpers_afar: HashSet<Chat>,
     /// The projects of clowns.
     homes: HashMap<Chat, String>,
     /// The present session of the chat of each former one.
@@ -223,6 +228,7 @@ impl List {
         });
         let helpers = helpers.into_iter().filter_map(|helper| Some((helper.session.into(), helper.owner?.into())));
         let afar = self.owners_afar.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let helpers_afar = afar.keys().cloned().collect();
         // A helper that works again counts as it is now.
         let owners = afar.into_iter().chain(closed).chain(helpers).collect();
         self.file.with(|database| {
@@ -231,6 +237,7 @@ impl List {
                 chats: HashMap::new(),
                 chats_afar: HashMap::new(),
                 owners,
+                helpers_afar,
                 homes: HashMap::new(),
                 present: HashMap::new(),
             };
@@ -493,8 +500,12 @@ impl View {
         self.chats.get(&identity).is_some_and(|id| self.places[id].is_there)
     }
 
-    /// Whether the chat or its nearest owner with a row works on another machine.
+    /// Whether the chat works on another machine. Without a row of its own it is where its nearest owner with a row is,
+    /// unless that machine told of it.
     pub fn is_afar(&self, chat: &Chat) -> bool {
+        if self.helpers_afar.contains(chat) {
+            return true;
+        }
         let nearest = self.with_owners(chat).into_iter().find(|chat| self.was_listed(chat));
         nearest.is_some_and(|chat| !self.chats.contains_key(&chat.identity()))
     }

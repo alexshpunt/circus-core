@@ -448,6 +448,95 @@ async fn without_its_home_an_agent_gets_the_reason_and_no_other_store() {
 }
 
 #[tokio::test]
+async fn an_agent_starts_a_helper_with_a_chat_on_another_machine() {
+    let away = Away::new();
+    let (chat, session) = start_chat(&away.home, "just Go");
+    away.list(&session, "Shop", false).await;
+    away.add_to("", &session, "Shop").await;
+    let own = |args: &[&str]| as_parent(&away.home, &chat, args);
+    let number = own(&["tasks", "new", "Fix the cart"])["number"].as_str().unwrap().to_owned();
+    own(&["take", &number]);
+
+    let mut journal = open_window(&away.home).await.journal().await;
+    let started = own(&["agents", "start", "--on", "rohan", "--title", "Tests", "just help"]);
+    let helper = started["terminal"].as_str().unwrap().to_owned();
+    assert!(helper.starts_with("rohan/t") && started["followed"] == true, "{started}");
+    let tells_stop = |message: &Value| {
+        message["params"]["update"]["sessionUpdate"] == "user_message" && message.to_string().contains(&helper)
+    };
+    timeout(Duration::from_secs(20), journal.until(tells_stop)).await.expect("the owner hears of the stop");
+    assert!(own(&["agents", "last", &helper])["answer"].as_str().unwrap().contains("help"));
+
+    let mut there = open_window(&away.rohan).await;
+    let listed = there.get("/helpers").await;
+    assert_eq!((&listed[0]["title"], &listed[0]["owner"]["session"]), (&json!("Tests"), &json!(session)), "{listed}");
+    assert_eq!(listed[0]["folder"].as_str().unwrap(), away.rohan.root.to_str().unwrap());
+    assert_eq!(open_window(&away.home).await.get("/helpers/machines").await, json!(["rohan"]));
+
+    // The second question comes after the home knows the helper.
+    let there_as = |args: &[&str]| as_parent(&away.rohan, helper.split_once('/').unwrap().1, args);
+    for _ in 0..2 {
+        assert_eq!(there_as(&["tasks", "show"])["task"]["number"], number);
+    }
+    assert_eq!(there_as(&["memory", "add", "The cart", "--catalog", "Shop", "--about", "All", "--summary", "Slow"])["project"], "Shop");
+
+    let (other, _) = start_chat(&away.home, "just Go");
+    assert_eq!(refusal_as(&away.home, &other, &["agents", "claim", &helper])["kind"], "conflict");
+    assert_eq!(refusal_as(&away.home, &other, &["agents", "close", &helper])["kind"], "invalid_params");
+    own(&["agents", "release", &helper]);
+    as_parent(&away.home, &other, &["agents", "claim", &helper]);
+    own(&["send", &helper, "just more"]);
+    as_parent(&away.home, &other, &["agents", "release", &helper]);
+    own(&["agents", "claim", &helper]);
+    let closed = own(&["agents", "close", &helper]);
+    assert_eq!(closed["closed"][0]["terminal"], helper, "{closed}");
+    wait_until("no helper there", || away.rohan.json(&["ls", "--all"])["terminals"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_helper_on_another_machine_takes_the_profiles_of_its_owner() {
+    let away = Away::new();
+    let (chat, _) = start_chat(&away.home, "just Go");
+    let scout = json!({
+        "name": "Scout", "description": "", "agent": "missing",
+        "fallback": { "agent": "pi", "model": "fake/small" },
+    });
+    let lost = json!({ "name": "Lost", "description": "", "agent": "missing" });
+    let settings = json!({ "profiles": [scout, lost] });
+    let _ = open_window(&away.home).await.ask("PUT", "/settings", Some(settings)).await;
+
+    let start = ["agents", "start", "--on", "rohan", "--profile"];
+    let started = as_parent(&away.home, &chat, &[&start[..], &["Scout", "just help"]].concat());
+    assert!(started["fallback_because"].as_str().unwrap().contains("There is no agent missing there. It has "));
+    let refused = refusal_as(&away.home, &chat, &[&start[..], &["Lost", "just help"]].concat());
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.starts_with("rohan: There is no agent missing there. It has ") && message.contains("pi"), "{message}");
+
+    let fork = refusal_as(&away.home, &chat, &["agents", "start", "--on", "rohan", "--fork", "just help"]);
+    assert_eq!(fork["kind"], "usage");
+}
+
+#[tokio::test]
+async fn a_helper_on_another_machine_ends_with_its_owner_also_after_a_lost_connection() {
+    let away = Away::new();
+    let (chat, _) = start_chat(&away.home, "just Go");
+    let started = as_parent(&away.home, &chat, &["agents", "start", "--on", "rohan", "just help"]);
+    let helper = started["terminal"].as_str().unwrap().split_once('/').unwrap().1.to_owned();
+
+    std::fs::write(away.home.root.join("down"), "").unwrap();
+    away.rohan.json(&["server", "restart"]);
+    let state = || away.home.json(&["machine", "ls"])["machines"][0]["state"].take();
+    wait_until("rohan unreachable", || state() == "unreachable");
+    let failed = refusal_as(&away.rohan, &helper, &["tasks", "show"]);
+    assert_eq!(failed["kind"], "unavailable", "the store of the machine is wrong for it: {failed}");
+    away.home.json(&["kill", &chat]);
+    assert_eq!(away.rohan.json(&["ls"])["terminals"].as_array().unwrap().len(), 1);
+
+    std::fs::remove_file(away.home.root.join("down")).unwrap();
+    wait_until("the helper ended", || away.rohan.json(&["ls"])["terminals"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_window_learns_the_projects_of_the_machine() {
     let s = Session::new();
     for folder in ["dev/shop", "dev/api", "dev/.cache"] {

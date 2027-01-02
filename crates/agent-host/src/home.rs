@@ -70,7 +70,7 @@ pub fn is_of_agents(path: &str) -> bool {
 pub enum Belongs {
     /// It is in the list of this computer.
     Here,
-    /// It was in the list that another computer brought with its instructions.
+    /// It was in the list that another computer brought with its instructions, or an agent there is its owner.
     Elsewhere,
     Unknown,
 }

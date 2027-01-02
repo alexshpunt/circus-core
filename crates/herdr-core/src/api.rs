@@ -36,6 +36,7 @@ pub const FEATURES: &[&str] = &[
     "terminal_get_fields",
     "terminal_label_return_record",
     "recovery_record",
+    "follow_afar",
     crate::network::FEATURE,
     crate::stream::FEATURE,
 ];
@@ -46,6 +47,7 @@ pub const IDENTITY_VARS: &[&str] = &["TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSI
 
 mod doc;
 mod follow;
+pub(crate) use follow::told;
 mod keep;
 mod put;
 mod run;
@@ -179,9 +181,9 @@ methods! { Ctx<'_>;
     "terminal.sleep_options" => terminal_sleep_options, SleepOptionsParams => Public,
         "Set the terminal sleep timeout override or hold; null resets and an absent field is unchanged.", errors ["not_found", "machine_unknown", "unavailable", "denied"];
     "terminal.follow" => follow::follow, follow::FollowParams => Public,
-        "Make an agent the followed child of `owner`: the owner gets a note when the child stops and needs it, hears of its other stops with the next note, and gets one reminder after 5 minutes. A null owner ends that.", errors ["not_found", "invalid_params", "conflict", "unavailable", "denied"];
+        "Make an agent the followed child of `owner`: the owner gets a note when the child stops and needs it, hears of its other stops with the next note, and gets one reminder after 5 minutes. A null owner ends that. An owner here can follow an agent on a machine.", errors ["not_found", "invalid_params", "conflict", "unavailable", "denied"];
     "terminal.hand_over" => follow::hand_over, follow::HandOverParams => Public,
-        "Another agent goes on with the work of this one: the one in `to` gets its children with their news, and its owner if it has none. Children on other machines stay. Returns `to`.", errors ["not_found", "invalid_params", "unavailable", "denied"];
+        "Another agent goes on with the work of this one: the one in `to` gets its children with their news, and its owner if it has none. Children on other machines move too, as soon as the machine is connected. Returns `to`.", errors ["not_found", "invalid_params", "unavailable", "denied"];
     "terminal.stopped" => follow::stopped, follow::StoppedParams => Public,
         "For the program of a followed child: its last answer and what it waits for, sent before the status that ends the turn, and whether a person talks with it. Changes nothing for other terminals.", errors ["not_found", "unavailable", "denied"];
     "terminal.label" => terminal_label, LabelParams => LabelResult,
@@ -235,6 +237,9 @@ methods! { Ctx<'_>;
     "agents.start" => agents_start, AgentsStartParams => AgentsStartResult,
         "Start the agent host here or on a machine (`on`), if it does not run, and answer when it listens. It talks with agents such as Codex, Claude Code, Pi and OpenCode in their own protocols and serves HTTP/2 without TLS on a Unix socket. `circus agents connect` leads there, also on another machine. From then on the core starts it with itself, and again after a crash. Its agents run in terminals and outlive it.",
         errors ["unsupported", "unavailable", "internal", "machine_unknown", "needs_update", "denied"];
+    "agents.call" => agents_call, AgentsCallParams => AgentsAnswer,
+        "Ask the agent host here or on a machine (`on`) over HTTP, and start it first if it does not run. The README of the host lists the paths. Any status is an answer and not an error.",
+        errors ["invalid_params", "unavailable", "machine_unknown", "needs_update", "denied"];
     "agents.ask" => agents_ask, AgentsAskParams => AgentsAskResult,
         "Ask the computer whose list of chats has one of `chats`, over the connection that it opened to this machine. The first of them is the chat that asks, the others are the chats that started it, the closest one first. The host of that computer answers what an agent can ask it with a POST to `path`. Without such a computer there is no answer, and `computers` tells what was wrong with each one. Local only.",
         errors ["denied", "unavailable", "invalid_params", "internal"];
@@ -810,6 +815,10 @@ async fn machine_exec(core: Ctx<'_>, p: ExecParams) -> Result<ExecResult, RpcErr
 
 async fn agents_start(core: Ctx<'_>, _: AgentsStartParams) -> Result<AgentsStartResult, RpcError> {
     crate::agents::start(core.core).await
+}
+
+async fn agents_call(core: Ctx<'_>, p: AgentsCallParams) -> Result<AgentsAnswer, RpcError> {
+    crate::remote::call_host(core.core, &p.method, &p.path, &p.body).await
 }
 
 async fn agents_ask(core: Ctx<'_>, p: AgentsAskParams) -> Result<AgentsAskResult, RpcError> {

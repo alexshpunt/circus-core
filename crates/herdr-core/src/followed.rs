@@ -1,6 +1,7 @@
 //! A followed child: an agent that works for its parent, the owner. The owner hears of every stop, but a stop starts
 //! a turn of the owner only when it needs the owner. The other children keep the rules of [`crate::notes`].
 
+use crate::api::AgentsChat;
 use crate::terminals::Terminal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,9 @@ pub struct Following {
     /// It waits for its own work for so long that the owner has to know.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waits_long: bool,
+    /// The chat of an owner on another computer, which only that computer knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_chat: Option<AgentsChat>,
     /// Since when nothing can start its next turn, although it waits for its own work.
     #[serde(skip)]
     pub(crate) lost_ms: Option<u64>,

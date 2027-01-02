@@ -1118,6 +1118,7 @@ pub const API_ONLY: &[&str] = &[
     "machine.exec_stream",
     "agents.start",
     "agents.ask",
+    "agents.call",
     "terminal.put_begin",
     "terminal.put_chunk",
     "terminal.put_finish",

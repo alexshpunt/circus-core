@@ -34,10 +34,18 @@ type Profile = Choice & {
   /** Go to the helper before its task. */
   instructions?: string;
 };
+/** A chat, as another computer knows it. */
+type Chat = { agent: string; session: string };
+type Options = Record<string, string | boolean>;
 type Wanted = {
   owner?: string;
   agent?: string;
-  folder: string;
+  /** Without it, the home folder there. */
+  folder?: string;
+  /** The machine of the helper. Without it, this one. */
+  on?: string;
+  /** What the user chose for the new chats of each agent. Another machine has other settings. */
+  usual?: Record<string, Options>;
   title?: string;
   fork: boolean;
   model?: string;
@@ -45,6 +53,7 @@ type Wanted = {
 };
 type Start = {
   message: string;
+  on?: string;
   title?: string;
   profile?: string;
   agent?: string;
@@ -71,8 +80,9 @@ export default function helpers(core: Core) {
         description: "One of `circus agents profiles`: it sets the agent, the model and the effort. Your own options win",
       },
       agent: { value: "AGENT", description: "claude, codex, opencode, pi or an agent that the user added (default: the same as yours)" },
+      on: { value: "MACHINE", description: "Run it on another machine, see `circus machine ls`" },
       fork: { description: "Let the helper start with your whole conversation" },
-      cwd: { value: "CWD", description: "Its folder (default: this one)" },
+      cwd: { value: "CWD", description: "Its folder (default: this one, or the home folder with --on)" },
       model: { value: "MODEL", description: "The model, or a part of its name that only one model has" },
       effort: { value: "EFFORT", description: "How much it thinks, such as low or high" },
       set: { value: "OPTION=VALUE", multiple: true, description: "Another option of the agent" },
@@ -92,7 +102,7 @@ async function start(core: Core, args: Start, context: Context) {
   if (args.effort) options.effort = args.effort;
   // A person at a shell needs no messages about a helper.
   const owner = (await core.ownAgent(context)) ?? undefined;
-  const wanted = {
+  const wanted: Wanted = {
     owner,
     agent: args.agent,
     folder: resolve(folder, args.cwd ?? "."),
@@ -101,6 +111,17 @@ async function start(core: Core, args: Start, context: Context) {
     model: args.model,
     options,
   };
+  let ownerChat: Chat | undefined;
+  if (args.on !== undefined) {
+    if (args.fork) {
+      const hint = "write what it has to know into its task";
+      throw refusal("usage", "--fork works only on this machine: your conversation is here", hint);
+    }
+    Object.assign(wanted, { on: args.on, folder: args.cwd, usual: (await readSettings(core)).agent_options });
+    // The windows look for the helper there from now on.
+    if (owner) ownerChat = await core.host<Chat>("POST", "/helpers/afar", { owner, machine: args.on });
+    wanted.agent ??= args.profile === undefined ? ownerChat?.agent : undefined;
+  }
   const profile = args.profile === undefined ? undefined : await findProfile(core, args.profile);
   const helper = profile ? await startByProfile(core, wanted, profile) : await startChat(core, wanted);
 
@@ -109,7 +130,8 @@ async function start(core: Core, args: Start, context: Context) {
   const letter = { terminal: helper.terminal, text: args.fork ? COPY + task : task, caller };
   let sent: object;
   try {
-    if (owner) await core.call<object>("terminal.follow", { terminal: helper.terminal, owner, ends_with_owner: true });
+    const follow = { terminal: helper.terminal, owner, owner_chat: ownerChat, ends_with_owner: true };
+    if (owner) await core.call<object>("terminal.follow", follow);
     // Typed in, so that the helper sees who writes. A prompt over the host is a message of the user.
     sent = await core.call<object>("terminal.send", letter);
   } catch (error) {
@@ -172,9 +194,13 @@ function withChoice(wanted: Wanted, { agent, model, effort }: Choice): Wanted {
 
 /** The profiles that agents can use now, in the order of the user. */
 async function readProfiles(core: Core): Promise<Profile[]> {
-  type Answer = { settings: { extensions_off: string[]; profiles: Profile[] } };
-  const { settings } = await core.host<Answer>("GET", "/settings");
+  const settings = await readSettings(core);
   return settings.extensions_off.includes(WORKFLOW) ? [] : settings.profiles;
+}
+
+type Settings = { extensions_off: string[]; profiles: Profile[]; agent_options: Record<string, Options> };
+async function readSettings(core: Core): Promise<Settings> {
+  return (await core.host<{ settings: Settings }>("GET", "/settings")).settings;
 }
 
 async function findProfile(core: Core, name: string): Promise<Profile> {
@@ -201,11 +227,24 @@ function aboutProfile(profile: Profile): string {
 
 async function startChat(core: Core, wanted: Wanted): Promise<Helper> {
   try {
-    return await core.host<Helper>("POST", "/helpers", wanted);
+    return wanted.on === undefined ? await core.host<Helper>("POST", "/helpers", wanted) : await startAfar(core, wanted);
   } catch (error) {
     if ((error as Refusal).kind === "invalid_params") (error as Refusal).hint = "see `circus agents start --help`";
     throw error;
   }
+}
+
+/** The host there starts the chat. It knows nothing of the agent here and of the settings of its user. */
+async function startAfar(core: Core, { on, owner: _, usual, ...wanted }: Wanted): Promise<Helper> {
+  if (!wanted.agent) throw refusal("invalid_params", "Name the agent: you are not in a chat of Circus", "");
+  const body = { ...wanted, usual: usual?.[wanted.agent] ?? {} };
+  type Answer = { status: number; text: string };
+  const answer = await core.call<Answer>("agents.call", { on, method: "POST", path: "/helpers", body });
+  if (answer.status !== 200) {
+    throw refusal(answer.status < 500 ? "invalid_params" : "unavailable", `${on}: ${answer.text}`, "");
+  }
+  const helper: Helper = JSON.parse(answer.text);
+  return { ...helper, terminal: `${on}/${helper.terminal}` };
 }
 
 function refusal(kind: string, message: string, hint: string): Refusal {

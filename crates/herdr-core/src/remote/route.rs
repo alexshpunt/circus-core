@@ -1,9 +1,11 @@
 //! Peer lines, call routing, forwarding, and address localization.
 
 use super::{CALLS_BACK, Line, LineState, forward_once, negotiate_size, put, save_peers};
+use crate::api::AgentsChat;
 use crate::machines::Machine;
 use crate::rpc::RpcError;
 use crate::runtime::{Core, State};
+use crate::terminals::address;
 use crate::wire::Conn;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -241,9 +243,30 @@ pub fn tell_peer(core: &Core, st: &mut State, parent: &str, notes: &[String]) {
 /// A parent here finished: machines it started work on end its children that
 /// asked to die with it (once the line is back, if it is down).
 pub fn orphaned_afar(core: &Core, st: &mut State, parent: u32) {
+    let params = json!({"parent": format!("{}/{}", core.info.id, address(parent))});
+    tell_machines_of(st, parent, &json!({"jsonrpc": "2.0", "method": "$/orphaned", "params": params}));
+}
+
+/// The agent in `to` goes on with the work of the one in `from`, also with its children on machines.
+pub(crate) fn handed_over_afar(core: &Core, st: &mut State, from: u32, to: u32, chat: Option<&AgentsChat>) {
+    let grants = st.reg.terminals[&from].afar.clone();
+    if grants.is_empty() {
+        return;
+    }
+    // The old one keeps them for a child that a machine with an older circus could not move.
+    st.reg.terminals.get_mut(&to).expect("resolved terminal").afar.extend(grants);
+    if let Some(notes) = st.afar_notes.remove(&from) {
+        st.afar_notes.entry(to).or_default().extend(notes);
+    }
+    let of = |terminal| format!("{}/{}", core.info.id, address(terminal));
+    let params = json!({"parent": of(from), "to": of(to), "chat": chat});
+    tell_machines_of(st, from, &json!({"jsonrpc": "2.0", "method": "$/handed_over", "params": params}));
+}
+
+/// Tells each machine where the terminal has children, once its line is back if it is down.
+fn tell_machines_of(st: &mut State, parent: u32, message: &Value) {
     let afar = st.reg.terminals.get(&parent).map(|t| t.afar.clone()).unwrap_or_default();
     let network_id = st.network_id;
-    let message = json!({"jsonrpc": "2.0", "method": "$/orphaned", "params": {"parent": format!("{}/{}", core.info.id, crate::terminals::address(parent))}});
     let targets: Vec<String> = st
         .machines
         .iter()
@@ -252,7 +275,7 @@ pub fn orphaned_afar(core: &Core, st: &mut State, parent: u32) {
         .collect();
     for id in targets {
         match st.lines.get(&id) {
-            Some(LineState::Connected(line)) => line.message(&message),
+            Some(LineState::Connected(line)) => line.message(message),
             _ => st.machine_outbox.entry(id).or_default().push(message.clone()),
         }
     }
@@ -261,34 +284,54 @@ pub fn orphaned_afar(core: &Core, st: &mut State, parent: u32) {
 /// From a peer: its terminal `parent` finished. Children here that asked to
 /// die with it end.
 pub async fn orphaned(core: &Arc<Core>, conn: Option<&Arc<Conn>>, params: &Value) -> Result<Value, RpcError> {
-    let denied = || RpcError::new("denied", "only a core that dialed in says its terminals finished", "");
-    let (id, terminal) = params["parent"].as_str().and_then(|parent| parent.split_once('/')).ok_or_else(denied)?;
-    let caller = conn.ok_or_else(denied)?;
     let kids: Vec<u32> = {
         let mut st = core.lock();
-        if st.peer_lines.get(id).is_none_or(|(current, _)| !Arc::ptr_eq(current, caller)) {
-            return Err(denied());
-        }
-        let peer = st.peers.get(id).ok_or_else(denied)?;
-        let address = format!("{}/{terminal}", peer.name);
-        let legacy = format!("{id}/{terminal}");
-        let unambiguous = unambiguous_id(&st, id);
-        let kids: Vec<u32> = st
-            .reg
-            .terminals
-            .values()
-            .filter(|t| {
-                t.is_live()
-                    && t.die_with_parent
-                    && t.parent.as_ref().is_some_and(|p| if p == &legacy { unambiguous } else { p == &address })
-            })
-            .map(|t| t.id())
-            .collect();
+        let kids = children_of(&st, conn, &params["parent"])?;
+        let ends = |id: &u32| st.reg.terminals[id].is_live() && st.reg.terminals[id].die_with_parent;
+        let kids: Vec<u32> = kids.into_iter().filter(ends).collect();
         st.killing.extend(&kids);
         kids
     };
     core.kill(&kids).await;
     Ok(json!({}))
+}
+
+/// From a peer: another terminal there goes on with the children here of `parent`.
+pub(crate) fn handed_over(core: &Core, conn: Option<&Arc<Conn>>, params: &Value) -> Result<Value, RpcError> {
+    let mut st = core.lock();
+    let kids = children_of(&st, conn, &params["parent"])?;
+    // It names a terminal of the same peer.
+    children_of(&st, conn, &params["to"])?;
+    let to = display_address(&st, params["to"].as_str().unwrap_or_default());
+    let chat: Option<AgentsChat> = serde_json::from_value(params["chat"].clone()).unwrap_or_default();
+    for id in &kids {
+        let t = st.reg.terminals.get_mut(id).expect("listed");
+        t.parent = Some(to.clone());
+        if let Some(following) = &mut t.following {
+            following.owner_chat = chat.clone();
+        }
+    }
+    core.save(&st);
+    for id in kids {
+        crate::api::told(core, &mut st, id);
+    }
+    Ok(json!({}))
+}
+
+/// The children here of a terminal on the peer that says something about it.
+fn children_of(st: &State, conn: Option<&Arc<Conn>>, parent: &Value) -> Result<Vec<u32>, RpcError> {
+    let denied = || RpcError::new("denied", "only a core that dialed in tells of its terminals", "");
+    let (id, terminal) = parent.as_str().and_then(|parent| parent.split_once('/')).ok_or_else(denied)?;
+    let caller = conn.ok_or_else(denied)?;
+    if st.peer_lines.get(id).is_none_or(|(current, _)| !Arc::ptr_eq(current, caller)) {
+        return Err(denied());
+    }
+    let peer = st.peers.get(id).ok_or_else(denied)?;
+    let address = format!("{}/{terminal}", peer.name);
+    let legacy = format!("{id}/{terminal}");
+    let unambiguous = unambiguous_id(st, id);
+    let is_child = |p: &String| if *p == legacy { unambiguous } else { *p == address };
+    Ok(st.reg.terminals.values().filter(|t| t.parent.as_ref().is_some_and(is_child)).map(|t| t.id()).collect())
 }
 
 /// Resolve a parent on a dialing core directly to its stable wait key.
@@ -326,6 +369,7 @@ const ON_A_TERMINAL: &[&str] = &[
     "terminal.restart",
     "terminal.sleep_options",
     "terminal.stopped",
+    "terminal.follow",
     "terminal.read",
     "terminal.send",
     "terminal.keys",
@@ -376,8 +420,13 @@ pub(super) fn named(core: &Core, st: &State, prefix: &str) -> Result<Option<To>,
 /// Where a call goes: here (`None`), or elsewhere with the params to send,
 /// addresses as they are seen there.
 pub fn route(core: &Core, method: &str, params: &Value) -> Result<Option<(To, Value)>, RpcError> {
-    let st = core.lock();
     let mut params = params.clone();
+    let is_on_terminal = ON_A_TERMINAL.contains(&method) && params["children"].is_null();
+    if is_on_terminal && params["terminal"].as_str().is_some_and(|terminal| terminal.contains('/')) {
+        // The machine knows only the agent itself as the parent, and not the terminals of its commands.
+        params["caller"] = core.speaker(params["caller"].as_str()).into();
+    }
+    let st = core.lock();
     let to = if matches!(
         method,
         "terminal.run"
@@ -387,6 +436,7 @@ pub fn route(core: &Core, method: &str, params: &Value) -> Result<Option<(To, Va
             | "machine.exec"
             | "machine.exec_stream"
             | "agents.start"
+            | "agents.call"
             | "file.read"
             | "file.write"
             | "file.edit"
@@ -401,7 +451,7 @@ pub fn route(core: &Core, method: &str, params: &Value) -> Result<Option<(To, Va
             Some(To::Peer { name, .. }) => return Err(crate::machines::unknown(&st.machines, &name)),
             to => to,
         }
-    } else if ON_A_TERMINAL.contains(&method) && params["children"].is_null() {
+    } else if is_on_terminal {
         let Some((prefix, local)) =
             params["terminal"].as_str().and_then(|t| t.split_once('/')).map(|(a, b)| (a.to_string(), b.to_string()))
         else {
@@ -412,6 +462,11 @@ pub fn route(core: &Core, method: &str, params: &Value) -> Result<Option<(To, Va
             && !CALLS_BACK.contains(&method)
         {
             return Err(RpcError::new("denied", format!("{name} only takes send, read, get and wait from here"), ""));
+        }
+        if method == "terminal.follow"
+            && let (Some(To::Machine(m)), Some(owner)) = (&to, params["owner"].as_str())
+        {
+            params["owner"] = own_owner(core, &st, owner, &format!("{}/{local}", m.name))?.into();
         }
         params["terminal"] = local.into();
         to
@@ -425,6 +480,20 @@ pub fn route(core: &Core, method: &str, params: &Value) -> Result<Option<(To, Va
         params["caller"] = format!("{}/{caller}", core.info.id).into();
     }
     Ok(Some((to, params)))
+}
+
+/// The agent here that follows `child` on a machine, as that machine knows it.
+fn own_owner(core: &Core, st: &State, owner: &str, child: &str) -> Result<String, RpcError> {
+    let id = st.reg.resolve(crate::addr::local(owner, &core.info.id, &core.info.name)?)?;
+    let mut above = Some(id);
+    while let Some(terminal) = above.and_then(|id| st.reg.terminals.get(&id)) {
+        if terminal.parent.as_deref() == Some(child) {
+            let hint = "name an agent outside its own helpers";
+            return Err(RpcError::new("invalid_params", format!("{child} would work for itself"), hint));
+        }
+        above = terminal.parent.as_deref().and_then(crate::terminals::parse_id);
+    }
+    Ok(format!("{}/{}", core.info.id, address(id)))
 }
 
 // A network handshake replaces the provisional id with the peer's core id.
@@ -502,6 +571,9 @@ pub(super) fn deadline_for(core: &Core, method: &str, params: &Value) -> Duratio
     }
     if method == "agents.start" {
         return config.machine_timeout() + crate::agents::START_LIMIT;
+    }
+    if method == "agents.call" {
+        return config.machine_timeout() + crate::agents::CALL_LIMIT;
     }
     let waits = waits(method, params);
     let wait = match params["timeout"].as_f64() {

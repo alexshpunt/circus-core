@@ -9,7 +9,7 @@ use tokio::{
     process::{Child, Command},
 };
 
-use crate::{platform, terminal::Stop};
+use crate::{list::Chat, platform, terminal::Stop};
 
 const LABEL: &str = "circus";
 const OUTPUT_LINES: &str = "1000";
@@ -168,9 +168,9 @@ impl Core {
         Ok(())
     }
 
-    /// The agent in the terminal `to` gets the children and the owner of the other one.
-    pub async fn hand_over(&self, terminal: &str, to: &str) -> Result<()> {
-        self.ask("terminal.hand_over", &json!({ "terminal": terminal, "to": to })).await?;
+    /// The agent in the terminal `to`, which has this chat, gets the children and the owner of the other one.
+    pub async fn hand_over(&self, terminal: &str, to: &str, chat: &Chat) -> Result<()> {
+        self.ask("terminal.hand_over", &json!({ "terminal": terminal, "to": to, "chat": chat })).await?;
         Ok(())
     }
 

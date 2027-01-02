@@ -1,7 +1,7 @@
 //! The side of the host: starts keepers in terminals of Circus Core and talks to them.
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     mem,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -33,7 +33,7 @@ use crate::{
     agents::Program,
     codemode::Toolset,
     entries::{Entries, Spooled},
-    json_line,
+    json_line, list,
     platform::{self, Reader, Writer},
     process::{Output, limit},
 };
@@ -101,6 +101,11 @@ impl Past {
         let records = self.records.iter();
         records.filter(|record| record.pipe == Pipe::Output).count()
     }
+}
+
+/// The address of a terminal on another computer has the name of the computer in front.
+fn is_afar(terminal: &str) -> bool {
+    terminal.contains('/')
 }
 
 /// A session that an agent started for its own work.
@@ -207,7 +212,34 @@ impl Keepers {
 
     /// The agent that this one works for.
     pub fn owner_of(&self, session: &str) -> Option<Knock> {
-        self.session_in(&self.files(session).owner().filter(|terminal| !terminal.is_empty())?)
+        let files = self.files(session);
+        let terminal = files.owner().filter(|terminal| !terminal.is_empty())?;
+        if !is_afar(&terminal) {
+            return self.session_in(&terminal);
+        }
+        let list::Chat { agent, session } = files.owner_chat()?;
+        Some(Knock { agent, session, folder: String::new() })
+    }
+
+    /// Whether the agent works for one on another computer.
+    pub fn has_owner_afar(&self, session: &str) -> bool {
+        self.files(session).owner().is_some_and(|terminal| is_afar(&terminal))
+    }
+
+    /// Remembers that the agent has helpers on the machine.
+    pub fn add_machine(&self, session: &str, machine: &str) -> Result<()> {
+        let files = self.files(session);
+        let mut machines = files.machines();
+        if !machines.iter().any(|known| known == machine) {
+            machines.push(machine.to_owned());
+            files.write_machines(&machines).context("write where the agent has helpers")?;
+        }
+        Ok(())
+    }
+
+    /// Where the agents of this computer have helpers.
+    pub fn machines(&self) -> Result<BTreeSet<String>> {
+        Ok(self.sessions()?.iter().flat_map(|session| self.files(session).machines()).collect())
     }
 
     /// The chat of the agent in this terminal, with the title that it had last.
@@ -237,7 +269,7 @@ impl Keepers {
         let known = sessions.into_iter().filter_map(|session| {
             let files = self.files(&session);
             let start = files.start().ok()?;
-            let owner = files.owner().and_then(|terminal| self.session_in(&terminal));
+            let owner = self.owner_of(&session);
             let with_user = start.terminal.as_ref().is_some_and(|terminal| self.talks_with_user(terminal));
             Some(Helper { session: Knock::new(&session, &start), title: start.title, owner, with_user })
         });

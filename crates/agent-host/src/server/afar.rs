@@ -35,18 +35,21 @@ struct Asked {
     machine: String,
     /// The chat that asks, then the chat that started it, and so on.
     chats: Vec<Chat>,
+    /// The terminals here whose agents have helpers on the machine.
+    #[serde(default)]
+    owners: Vec<String>,
     /// Without it, the question is only whether one of the chats is in the list.
     path: Option<String>,
     #[serde(default)]
     body: Value,
 }
 
-/// Nothing if none of the chats is in the list with this machine.
+/// Nothing if none of the chats is in the list with this machine, or is the owner of a helper there.
 async fn answer(State(shared): State<Arc<Shared>>, Json(asked): Json<Asked>) -> Result<Json<Option<Value>>, Failure> {
-    let Asked { machine, chats, path, mut body } = asked;
+    let Asked { machine, chats, owners, path, mut body } = asked;
     let caller = {
         let shared = shared.clone();
-        waiting(move || shared.caller(&machine, &chats)).await?
+        waiting(move || shared.caller(&machine, &chats, &owners)).await?
     };
     let Some(caller) = caller else { return Ok(Json(None)) };
     let Some(path) = path else { return Ok(Json(Some(json!({ "status": 204, "text": "" })))) };
@@ -67,11 +70,20 @@ async fn answer(State(shared): State<Arc<Shared>>, Json(asked): Json<Asked>) -> 
 }
 
 impl Shared {
-    /// The chat that asks, if it or one of its owners is in the list with this machine.
-    fn caller(&self, machine: &str, chats: &[Chat]) -> anyhow::Result<Option<Chat>> {
+    /// The chat that asks, if it or one of its owners is in the list with this machine. The owner can also be an agent
+    /// here. The core knows which ones have a helper on the machine, so the machine cannot name any other.
+    fn caller(&self, machine: &str, chats: &[Chat], owners: &[String]) -> anyhow::Result<Option<Chat>> {
         let view = self.chats.reader(None)?.view;
-        let Some(listed) = chats.iter().position(|chat| view.is_listed_on(machine, chat)) else { return Ok(None) };
-        let helpers = &chats[..listed];
+        let keepers = self.chats.host.keepers();
+        let here = owners.iter().filter_map(|terminal| keepers.as_ref()?.session_in(terminal));
+        let here: Vec<Chat> = here.map(Chat::from).collect();
+        // No agent here can ask from there.
+        let is_helper_of_ours = |at: usize| at > 0 && here.contains(&chats[at]);
+        let mut all = 0..chats.len();
+        let Some(known) = all.find(|at| view.is_listed_on(machine, &chats[*at]) || is_helper_of_ours(*at)) else {
+            return Ok(None);
+        };
+        let helpers = &chats[..known];
         // A machine must not get the rights of a chat of another one as its helper.
         if helpers.iter().any(|chat| view.is_known(chat)) {
             return Ok(None);

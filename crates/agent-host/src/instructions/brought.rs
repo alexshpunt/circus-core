@@ -150,12 +150,16 @@ impl Instructions {
         let chats: Vec<_> = view.with_owners(chat).into_iter().cloned().collect();
         let belongs = if view.home_of(chat) != Home::Unknown {
             Belongs::Here
-        } else if self.brought()?.find(&view, chat).is_some() {
+        } else if chats.iter().any(|chat| self.has_owner_afar(chat)) || self.brought()?.find(&view, chat).is_some() {
             Belongs::Elsewhere
         } else {
             Belongs::Unknown
         };
         Ok((chats, belongs))
+    }
+
+    fn has_owner_afar(&self, chat: &Chat) -> bool {
+        self.keepers.as_ref().is_some_and(|keepers| keepers.has_owner_afar(&chat.session))
     }
 
     pub(super) fn brought(&self) -> Result<Brought> {
