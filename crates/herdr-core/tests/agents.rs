@@ -478,7 +478,10 @@ async fn an_agent_starts_a_helper_with_a_chat_on_another_machine() {
     for _ in 0..2 {
         assert_eq!(there_as(&["tasks", "show"])["task"]["number"], number);
     }
-    assert_eq!(there_as(&["memory", "add", "The cart", "--catalog", "Shop", "--about", "All", "--summary", "Slow"])["project"], "Shop");
+    assert_eq!(
+        there_as(&["memory", "add", "The cart", "--catalog", "Shop", "--about", "All", "--summary", "Slow"])["project"],
+        "Shop"
+    );
 
     let (other, _) = start_chat(&away.home, "just Go");
     assert_eq!(refusal_as(&away.home, &other, &["agents", "claim", &helper])["kind"], "conflict");
@@ -510,7 +513,10 @@ async fn a_helper_on_another_machine_takes_the_profiles_of_its_owner() {
     assert!(started["fallback_because"].as_str().unwrap().contains("There is no agent missing there. It has "));
     let refused = refusal_as(&away.home, &chat, &[&start[..], &["Lost", "just help"]].concat());
     let message = refused["message"].as_str().unwrap();
-    assert!(message.starts_with("rohan: There is no agent missing there. It has ") && message.contains("pi"), "{message}");
+    assert!(
+        message.starts_with("rohan: There is no agent missing there. It has ") && message.contains("pi"),
+        "{message}"
+    );
 
     let fork = refusal_as(&away.home, &chat, &["agents", "start", "--on", "rohan", "--fork", "just help"]);
     assert_eq!(fork["kind"], "usage");
