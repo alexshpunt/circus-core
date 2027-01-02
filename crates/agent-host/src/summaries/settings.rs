@@ -17,8 +17,10 @@ use tokio::sync::watch;
 
 use super::models::small_model;
 use crate::{
+    extensions::projects::Place,
     list::Reads,
     memory::{OwnRules, Rules},
+    name::Name,
     profiles::Profile,
     stored::write_json,
 };
@@ -38,6 +40,11 @@ pub struct Settings {
     pub instructions: String,
     /// The names of the extensions that the user turned off.
     pub extensions_off: Vec<String>,
+    /// What the user said about the extensions in the folders of projects, by the real folder of each one. One that is not
+    /// here waits for an answer, and nothing of it runs.
+    pub extensions_trusted: BTreeMap<PathBuf, bool>,
+    /// The extensions that are on or off in one project, by its row in the list and by their names.
+    pub extensions_in_projects: BTreeMap<String, BTreeMap<String, bool>>,
     /// In the order of the user.
     pub profiles: Vec<Profile>,
     /// Whether Pi asks the providers of its models for the limits of the account.
@@ -66,6 +73,8 @@ impl Default for Settings {
             summaries: Summaries::default(),
             instructions: String::new(),
             extensions_off: Vec::new(),
+            extensions_trusted: BTreeMap::new(),
+            extensions_in_projects: BTreeMap::new(),
             profiles: Vec::new(),
             provider_limits: true,
             codemode_agents: Vec::new(),
@@ -76,6 +85,19 @@ impl Default for Settings {
             memory_projects: BTreeMap::new(),
             agent_options: BTreeMap::new(),
         }
+    }
+}
+
+impl Settings {
+    /// Whether an extension for all projects is on for a chat in these projects, the nearest one first.
+    pub fn is_extension_on(&self, name: &str, projects: &[Place]) -> bool {
+        let choice = self.choice_for_extension(name, projects);
+        choice.unwrap_or_else(|| !self.extensions_off.iter().any(|off| off == name))
+    }
+
+    /// The choice of the nearest project that has one.
+    pub fn choice_for_extension(&self, name: &str, projects: &[Place]) -> Option<bool> {
+        projects.iter().find_map(|Place { row, .. }| self.extensions_in_projects.get(row)?.get(name).copied())
     }
 }
 
@@ -165,11 +187,33 @@ impl SettingsFile {
         self.set(Settings { instructions: text.to_owned(), ..self.get() })
     }
 
+    /// Without an answer, the user has to decide again.
+    pub fn trust_extension(&self, folder: PathBuf, answer: Option<bool>) -> Result<()> {
+        let mut settings = self.get();
+        match answer {
+            Some(is_trusted) => settings.extensions_trusted.insert(folder, is_trusted),
+            None => settings.extensions_trusted.remove(&folder),
+        };
+        self.set(settings)
+    }
+
+    /// Without a choice, the project does as the ones around it and the choice for all projects say.
+    pub fn switch_extension(&self, project: &str, name: &Name, choice: Option<bool>) -> Result<()> {
+        let mut settings = self.get();
+        let own = settings.extensions_in_projects.entry(project.to_owned()).or_default();
+        match choice {
+            Some(is_on) => own.insert(name.to_string(), is_on),
+            None => own.remove(&name.to_string()),
+        };
+        settings.extensions_in_projects.retain(|_, own| !own.is_empty());
+        self.set(settings)
+    }
+
     pub fn forget_projects(&self, projects: &[String]) -> Result<()> {
         let mut settings = self.get();
-        let count = settings.memory_projects.len();
         settings.memory_projects.retain(|project, _| !projects.contains(project));
-        if settings.memory_projects.len() == count { Ok(()) } else { self.set(settings) }
+        settings.extensions_in_projects.retain(|project, _| !projects.contains(project));
+        if settings == self.get() { Ok(()) } else { self.set(settings) }
     }
 
     /// Chooses a small model for an agent when it tells its models for the first time.

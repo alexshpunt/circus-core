@@ -96,7 +96,7 @@ impl Home {
         let terminal = terminal.map(str::to_owned);
         let context = Context { folder: self.folder.clone(), terminal, caller: "ppid:1".into() };
         let argv = line.split(' ').map(str::to_owned).collect();
-        self.commands.run(Request { argv, context }).await
+        self.commands.run(Request { argv, context }, &[]).await
     }
 
     async fn text(&self, line: &str) -> String {
@@ -323,7 +323,7 @@ async fn the_switch_takes_the_commands_away() {
 async fn an_extension_of_the_user_stands_in_place_of_a_built_in_one() {
     let home = Home::new("replace");
     let owner = async || {
-        let commands: Value = serde_json::to_value(home.commands.list().await.unwrap()).unwrap();
+        let commands: Value = serde_json::to_value(home.commands.list(&[]).await.unwrap()).unwrap();
         let commands = commands["commands"].as_array().unwrap().clone();
         commands.into_iter().map(|command| command["usage"].as_str().unwrap().to_owned()).collect::<Vec<_>>()
     };

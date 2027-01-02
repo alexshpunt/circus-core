@@ -225,11 +225,21 @@ async function ownChat({ core, host }, terminal) {
   }
 }
 
+/** An extension of a project is alone in its process, so the host runs the commands of the others for it. */
+async function runElsewhere({ host }, argv, context) {
+  const { done, failed, program } = await ask(host, "POST", "/commands", { ...context, argv });
+  if (failed) throw refusal(failed.kind, failed.message, failed.hint);
+  if (program) throw refusal("invalid_params", `circus ${argv.join(" ")} starts a program`);
+  if (!done) throw refusal("not_found", `no extension has the command circus ${argv.join(" ")}`);
+  return done;
+}
+
 /** Runs the command of any extension for another one, which then needs no copy of its texts. */
-async function runCommand(argv, context) {
+async function runCommand(reach, argv, context) {
   const command = commands
     .filter(({ words }) => words.every((word, at) => argv[at] === word))
     .sort((one, other) => other.words.length - one.words.length)[0];
+  if (!command && !reach.isWhole) return runElsewhere(reach, argv, context);
   if (!command) throw refusal("not_found", `no extension has the command circus ${argv.join(" ")}`);
   if (command.isProgram) throw refusal("invalid_params", `circus ${command.words.join(" ")} starts a program`);
   const values = readArguments(command, argv.slice(command.words.length));
@@ -260,7 +270,7 @@ function readPicked(picked, records) {
   });
 }
 
-async function load({ name, main }, reach) {
+async function load({ name, id, main }, reach) {
   const { core: program, host } = reach;
   tell({ loading: name });
   try {
@@ -274,11 +284,11 @@ async function load({ name, main }, reach) {
         host: (method, path, body) => ask(host, method, path, body),
         ownAgent: ({ terminal }) => ownAgent(program, terminal),
         ownChat: ({ terminal }) => ownChat(reach, terminal),
-        run: runCommand,
+        run: (argv, context) => runCommand(reach, argv, context),
         answer: (question, run) => answers.set(`${name}/${question}`, run),
         addRecordPicker: (picker) => addRecordPicker(name, picker),
         on: (event, hear) => listeners.push({ extension: name, event, hear }),
-        keys: keysOf(name),
+        keys: keysOf(id),
         decisions,
         createLineProcess,
       });

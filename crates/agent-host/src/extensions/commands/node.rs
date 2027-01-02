@@ -87,8 +87,9 @@ impl Node {
             message: format!("cannot start Node.js: {error:#}. Commands of extensions need Node.js 22.18 or later"),
         })?;
         let extensions: Vec<_> =
-            sources.iter().map(|source| json!({ "name": source.name, "main": source.main })).collect();
-        let first = json!({ "extensions": extensions, "core": reach.core, "host": reach.host });
+            sources.iter().map(|source| json!({ "name": source.name, "id": source.id, "main": source.main })).collect();
+        let is_whole = sources.iter().any(|source| source.is_built_in);
+        let first = json!({ "extensions": extensions, "core": reach.core, "host": reach.host, "isWhole": is_whole });
         // If Node.js is gone already, its end is the next thing to read.
         let _ = process.write_line(first.to_string());
 

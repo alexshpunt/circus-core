@@ -5,10 +5,11 @@ pub mod brought;
 pub mod commands;
 mod installed;
 pub mod packages;
+pub mod projects;
 pub mod skills;
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     env, fs,
     path::{self, Path, PathBuf},
     sync::{Arc, Mutex, Weak},
@@ -22,6 +23,7 @@ use tokio::sync::watch;
 use self::{
     brought::{Brought, write_files},
     packages::{Installed, Packages},
+    projects::{Around, Found, Place},
 };
 use crate::{
     name::Name,
@@ -143,13 +145,19 @@ pub struct Told {
     packages: BTreeMap<Name, Installed>,
 }
 
+/// An extension of a project that the user trusts, with the one word about it that counts for a chat.
+struct Trusted {
+    found: Found,
+    on: bool,
+}
+
 /// The known extensions with the choice of the user.
 #[derive(Clone)]
 pub struct Switches {
     extensions: Extensions,
     settings: Arc<SettingsFile>,
-    /// The instructions of the projects around one session, as they are now. Empty if there are none.
-    projects: Option<Arc<dyn Fn() -> String + Send + Sync>>,
+    /// The projects around one session, as they are now. Without them, only what counts for all projects is there.
+    around: Option<Arc<dyn Fn() -> Around + Send + Sync>>,
     /// What only the agent of one session has to know. The user cannot turn it off.
     own: Option<Switch>,
 }
@@ -221,10 +229,26 @@ impl Extensions {
         let Some(packages) = self.packages() else { return Vec::new() };
         let tell = |extension: &Extension| {
             let names = extension.packages.keys();
-            let packages = names.map(|name| (name.clone(), packages.tell(&extension.name, name))).collect();
+            let id = extension.name.to_string();
+            let packages = names.map(|name| (name.clone(), packages.tell(&id, name))).collect();
             Told { name: extension.name.clone(), packages }
         };
         self.known.borrow().iter().map(tell).collect()
+    }
+
+    /// Whether an extension for all projects has this name. One of a project cannot stand in its place.
+    pub fn takes(&self, name: &Name) -> bool {
+        let is_known = self.known.borrow().iter().any(|extension| extension.name == *name);
+        is_known || commands::is_built_in(name) || self.sources.as_ref().is_some_and(|sources| sources.has_folder(name))
+    }
+
+    /// The packages of an extension of a project that the user trusts.
+    pub fn packages_of(&self, found: &Found) -> BTreeMap<Name, Installed> {
+        let (Some(packages), Ok(extension)) = (self.packages(), Extension::read(&found.folder)) else {
+            return BTreeMap::new();
+        };
+        let id = found.id();
+        extension.packages.keys().map(|name| (name.clone(), packages.tell(&id, name))).collect()
     }
 
     fn packages(&self) -> Option<&Packages> {
@@ -233,6 +257,11 @@ impl Extensions {
 }
 
 impl Sources {
+    /// The user can have an extension that has only commands. It needs no `package.json`, so nothing else knows it.
+    fn has_folder(&self, name: &Name) -> bool {
+        self.home.join(commands::FOLDER).join(name.to_string()).is_dir()
+    }
+
     /// The first extension with a name wins, as in the window.
     fn read(&self) -> Vec<Extension> {
         let brought = read_brought(&self.brought);
@@ -284,7 +313,7 @@ fn joined(switches: Vec<Switch>) -> Option<String> {
 
 impl Switches {
     pub fn new(extensions: Extensions, settings: Arc<SettingsFile>) -> Self {
-        Self { extensions, settings, projects: None, own: None }
+        Self { extensions, settings, around: None, own: None }
     }
 
     /// The same switches for one session, whose agent also gets these instructions.
@@ -293,9 +322,9 @@ impl Switches {
         Self { own, ..self.clone() }
     }
 
-    /// The same switches for one session, whose agent also gets the instructions of its projects.
-    pub fn within(&self, projects: impl Fn() -> String + Send + Sync + 'static) -> Self {
-        Self { projects: Some(Arc::new(projects)), ..self.clone() }
+    /// The same switches for one session, which also gets what its projects have.
+    pub fn within(&self, around: impl Fn() -> Around + Send + Sync + 'static) -> Self {
+        Self { around: Some(Arc::new(around)), ..self.clone() }
     }
 
     /// Both can change what [`Self::current`] returns.
@@ -307,38 +336,102 @@ impl Switches {
         let Settings { instructions, .. } = self.settings.get();
         // An extension name cannot contain an underscore. Send the off switch too: Pi can outlive its host.
         let common = Switch { name: "user_instructions".to_owned(), on: !instructions.trim().is_empty(), instructions };
-        let projects = self.projects.as_ref().map(|projects| projects()).map(|instructions| Switch {
+        let around = self.around.as_ref().map(|around| around());
+        let projects = around.as_ref().map(|around| &*around.projects).unwrap_or_default();
+        let extensions = self.extension_switches(projects);
+        let of_projects = around.map(|Around { instructions, .. }| Switch {
             name: "project_instructions".to_owned(),
             on: !instructions.is_empty(),
             instructions,
         });
-        std::iter::once(common).chain(projects).chain(self.extension_switches()).chain(self.own.clone()).collect()
+        std::iter::once(common).chain(of_projects).chain(extensions).chain(self.own.clone()).collect()
     }
 
-    fn extension_switches(&self) -> Vec<Switch> {
-        let off = self.settings.get().extensions_off;
-        let known = self.extensions.known.borrow();
-        let switches = known.iter().map(|extension| {
+    fn extension_switches(&self, projects: &[Place]) -> Vec<Switch> {
+        let settings = self.settings.get();
+        let known = self.extensions.known.borrow().clone();
+        let for_all = known.iter().map(|extension| {
             let name = extension.name.to_string();
-            Switch { on: !off.contains(&name), name, instructions: self.instructions_of(extension) }
+            let on = settings.is_extension_on(&name, projects);
+            Switch { on, instructions: self.instructions_of(&name, extension), name }
         });
-        switches.collect()
+        let of_projects = self.trusted_in(projects).into_iter().map(|Trusted { found, on }| {
+            // The commands work without the part that this reads, and the window shows what is wrong with it.
+            let extension = Extension::read(&found.folder).ok();
+            let instructions = extension.map(|extension| self.instructions_of(&found.id(), &extension));
+            Switch { name: found.name.to_string(), on, instructions: instructions.unwrap_or_default() }
+        });
+        let mut switches: Vec<_> = for_all.chain(of_projects).collect();
+        // Send the off switch too: a Pi can work on without the host that hears how the user takes the trust away.
+        let untrusted =
+            self.found_in(projects).filter(|found| settings.extensions_trusted.get(&found.folder) != Some(&true));
+        for Found { name, .. } in untrusted {
+            let name = name.to_string();
+            if !switches.iter().any(|switch| switch.name == name) {
+                switches.push(Switch { name, on: false, instructions: String::new() });
+            }
+        }
+        switches
+    }
+
+    fn found_in(&self, projects: &[Place]) -> impl Iterator<Item = Found> {
+        projects.iter().filter_map(|project| project.folder.as_deref()).flat_map(|folder| projects::find(folder).0)
+    }
+
+    /// The extensions in the folders of these projects that the user trusts, the ones of the nearest project first.
+    fn trusted_in(&self, projects: &[Place]) -> Vec<Trusted> {
+        let settings = self.settings.get();
+        let mut names = HashSet::new();
+        let trusted =
+            self.found_in(projects).filter(|found| settings.extensions_trusted.get(&found.folder) == Some(&true));
+        let ours = trusted.filter(|found| !self.extensions.takes(&found.name) && names.insert(found.name.clone()));
+        let with_choice = ours.map(|found| {
+            // The choice for all projects is about another extension with this name.
+            let on = settings.choice_for_extension(&found.name.to_string(), projects).unwrap_or(true);
+            Trusted { found, on }
+        });
+        with_choice.collect()
+    }
+
+    /// The extensions of these projects that work in them now, the ones of the nearest project first.
+    pub fn on_in(&self, projects: &[Place]) -> Vec<Found> {
+        self.trusted_in(projects).into_iter().filter(|trusted| trusted.on).map(|trusted| trusted.found).collect()
+    }
+
+    /// The names of the extensions for all projects that are off in these ones.
+    pub fn off_in(&self, projects: &[Place]) -> Vec<String> {
+        let settings = self.settings.get();
+        let chosen = projects.iter().filter_map(|project| settings.extensions_in_projects.get(&project.row));
+        let names = chosen.flat_map(|own| own.keys()).chain(&settings.extensions_off);
+        let names: BTreeSet<_> = names.filter(|name| !settings.is_extension_on(name, projects)).cloned().collect();
+        names.into_iter().collect()
     }
 
     pub fn wants_limits(&self) -> bool {
         self.settings.get().provider_limits
     }
 
-    fn on(&self) -> Vec<Extension> {
-        let off = self.settings.get().extensions_off;
-        let mut extensions = self.extensions.known.borrow().clone();
-        extensions.retain(|extension| !off.contains(&extension.name.to_string()));
-        extensions
+    /// Each extension that is on, with the name of the folder for its packages. Those of projects count as long as the
+    /// user trusts them, because another project can have its own choice.
+    fn wanting_packages(&self) -> Vec<(String, Extension)> {
+        let settings = self.settings.get();
+        let chosen = settings.extensions_in_projects.values();
+        let on_somewhere: HashSet<_> = chosen.flatten().filter(|(_, on)| **on).map(|(name, _)| name).collect();
+        let mut wanting: Vec<_> =
+            self.extensions.known.borrow().iter().map(|one| (one.name.to_string(), one.clone())).collect();
+        wanting.retain(|(name, _)| !settings.extensions_off.contains(name) || on_somewhere.contains(name));
+        let trusted = settings.extensions_trusted.iter().filter(|(_, is_trusted)| **is_trusted);
+        wanting.extend(trusted.filter_map(|(folder, _)| {
+            let extension = Extension::read(folder).ok()?;
+            let found = Found { name: extension.name.clone(), title: None, folder: folder.clone() };
+            Some((found.id(), extension))
+        }));
+        wanting
     }
 
-    fn instructions_of(&self, extension: &Extension) -> String {
+    fn instructions_of(&self, id: &str, extension: &Extension) -> String {
         match self.extensions.packages() {
-            Some(packages) => packages.complete(extension),
+            Some(packages) => packages.complete(id, extension),
             None => extension.instructions.join("\n"),
         }
     }
@@ -348,17 +441,37 @@ impl Switches {
         joined(self.current())
     }
 
-    /// The ones of the active extensions alone.
-    pub fn of_extensions(&self) -> Option<String> {
-        joined(self.extension_switches())
+    /// The ones of the extensions alone that are on in these projects.
+    pub fn of_extensions(&self, projects: &[Place]) -> Option<String> {
+        joined(self.extension_switches(projects))
+    }
+
+    /// What an agent has to know on top of the extensions for all projects, if it knows those already.
+    pub fn of_projects(&self, projects: &[Place]) -> Option<String> {
+        let for_all = self.extension_switches(&[]);
+        let was_on = |name: &str| for_all.iter().any(|switch| switch.on && switch.name == name);
+        let (on, off): (Vec<_>, Vec<_>) = self.extension_switches(projects).into_iter().partition(|switch| switch.on);
+        let off: Vec<_> = off.into_iter().map(|switch| switch.name).filter(|name| was_on(name)).collect();
+        let on = joined(on.into_iter().filter(|switch| !was_on(&switch.name)).collect());
+        let off = (!off.is_empty()).then(|| {
+            format!("Your user turned these extensions off in this project, so do not use them: {}.", off.join(", "))
+        });
+        let texts: Vec<_> = off.into_iter().chain(on).collect();
+        (!texts.is_empty()).then(|| texts.join("\n\n"))
     }
 
     /// Whether an extension reads this entry. One that is off can be turned on again, so it counts too.
     pub fn want(&self, entry: &Value) -> bool {
-        let Some(kind) = entry["customType"].as_str() else {
+        let (Some(kind), true) = (entry["customType"].as_str(), entry["type"] == "custom") else {
             return false;
         };
-        let known = self.extensions.known.borrow();
-        entry["type"] == "custom" && known.iter().any(|extension| extension.entries.iter().any(|wanted| wanted == kind))
+        let reads = |extension: &Extension| extension.entries.iter().any(|wanted| wanted == kind);
+        if self.extensions.known.borrow().iter().any(reads) {
+            return true;
+        }
+        // The same entry of another project does not disturb, and a session can have thousands of them.
+        let settings = self.settings.get();
+        let trusted = settings.extensions_trusted.iter().filter(|(_, is_trusted)| **is_trusted);
+        trusted.filter_map(|(folder, _)| Extension::read(folder).ok()).any(|extension| reads(&extension))
     }
 }

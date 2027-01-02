@@ -1,5 +1,6 @@
 //! The commands that extensions add to `circus`. One Node.js runs all of them. It starts with the first command, and again
-//! after a change of an extension. An extension that ended it stays out until its files change.
+//! after a change of an extension. An extension that ended it stays out until its files change. An extension of a project
+//! has a Node.js of its own, so it cannot disturb the other projects.
 
 mod find;
 mod node;
@@ -12,16 +13,17 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use futures_util::future;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::{sync::Mutex, task::spawn_blocking};
 
-pub use self::find::agents_in;
+pub use self::find::{agents_in, folders_in, name_of};
 use self::{
-    find::{MAIN, Source, find},
+    find::{MAIN, Source, find, read},
     node::{End, Node},
 };
-use super::brought;
+use super::{brought, projects::Found};
 use crate::{name::Name, summaries::SettingsFile};
 
 /// The script that runs the extensions, and what it shares with the built-in ones.
@@ -68,6 +70,11 @@ const REPLACED: [([&str; 2], &str); 4] = [
 /// The extensions of the user that have commands, without the built-in ones.
 pub(super) fn find_in_home(home: &Path) -> (Vec<Source>, Vec<Problem>) {
     find(&home.join(FOLDER), false)
+}
+
+/// Whether an extension with this name comes with `circus`.
+pub(super) fn is_built_in(name: &Name) -> bool {
+    BUILT_IN.iter().any(|(own, _)| *own == name.to_string())
 }
 
 /// A command as people and agents see it.
@@ -171,9 +178,16 @@ pub struct Commands {
     settings: Arc<SettingsFile>,
     runner: PathBuf,
     reach: Reach,
-    state: Mutex<State>,
+    /// The extensions for all projects.
+    common: Mutex<State>,
+    /// Those of projects, by their folders.
+    of_projects: Mutex<HashMap<PathBuf, Arc<Mutex<State>>>>,
 }
 
+/// A Node.js that works, and the extensions that are not in it.
+type Ready = (Running, Vec<Problem>);
+
+/// One Node.js and what it has.
 #[derive(Default)]
 struct State {
     current: Option<Running>,
@@ -215,42 +229,67 @@ impl Commands {
             fs::write(built_in.join(name).join(file), text).with_context(context)?;
         }
         let brought = folder.join(brought::FOLDER);
-        Ok(Self { extensions, brought, built_in, settings, runner, reach, state: Mutex::default() })
+        Ok(Self {
+            extensions,
+            brought,
+            built_in,
+            settings,
+            runner,
+            reach,
+            common: Mutex::default(),
+            of_projects: Mutex::default(),
+        })
     }
 
-    pub async fn list(&self) -> Result<Listed, End> {
-        let (Running { node, .. }, problems) = self.ready().await?;
-        Ok(Listed { commands: node.commands.clone(), problems })
+    /// `projects` are the extensions that the projects of the caller add.
+    pub async fn list(&self, projects: &[Found]) -> Result<Listed, End> {
+        let (Running { node, .. }, mut problems) = self.ready().await?;
+        let mut commands = node.commands.clone();
+        for (Running { node, .. }, broken) in self.ready_in(projects, &mut problems).await {
+            commands.extend(node.commands.iter().cloned());
+            problems.extend(broken);
+        }
+        Ok(Listed { commands, problems })
     }
 
-    pub async fn run(&self, Request { argv, context }: Request) -> Outcome {
-        let (Running { sources, node }, problems) = match self.ready().await {
+    /// An extension of a project cannot take the command of one for all projects. Of two projects, the nearest one counts.
+    pub async fn run(&self, Request { argv, context }: Request, projects: &[Found]) -> Outcome {
+        let (common, mut problems) = match self.ready().await {
             Ok(ready) => ready,
             Err(end) => return Outcome::failed("unavailable", end.message, ""),
         };
-        let Some(command) = node
-            .commands
-            .iter()
-            .filter(|command| argv.starts_with(&command.words))
-            .max_by_key(|command| command.words.len())
-        else {
-            return replaced(&argv).or_else(|| group(&node.commands, &argv)).unwrap_or(Outcome::Unknown { problems });
-        };
-        let rest = &argv[command.words.len()..];
-        if !command.is_program
-            && rest.iter().take_while(|word| *word != "--").any(|word| NEEDS_NO_COMMAND.contains(&word.as_str()))
-        {
-            return Outcome::Help(command.help.clone());
+        if let Some(command) = common.command(&argv) {
+            return common.run(command, &argv, &context).await;
         }
-        let is_ours = |source: &&Source| source.name == command.extension && !source.is_built_in;
-        let suspect = sources.iter().find(is_ours);
-        match node.run(command, suspect.map(|source| source.name.clone()), rest, &context).await {
-            Ok(Outcome::Program { file, args, env, .. }) => {
-                Outcome::Program { words: command.words.len(), file, args, env }
+        if let Some(gone) = replaced(&argv) {
+            return gone;
+        }
+        let mut commands = common.node.commands.clone();
+        for (running, broken) in self.ready_in(projects, &mut problems).await {
+            if let Some(command) = running.command(&argv) {
+                return running.run(command, &argv, &context).await;
             }
-            Ok(outcome) => outcome,
-            Err(end) => broken(command, suspect, end),
+            commands.extend(running.node.commands.iter().cloned());
+            problems.extend(broken);
         }
+        group(&commands, &argv).unwrap_or(Outcome::Unknown { problems })
+    }
+
+    /// Tells all extensions of a chat what happened in it, and has the answers of those that said something.
+    pub async fn tell(&self, event: &str, params: &Value, projects: &[Found]) -> Result<Vec<Value>> {
+        let question = format!("on/{event}");
+        let mut said: Vec<Value> = serde_json::from_value(self.ask(&question, params).await?)?;
+        let mut problems = Vec::new();
+        for (Running { node, .. }, broken) in self.ready_in(projects, &mut problems).await {
+            match node.question(&question, params).await {
+                Ok(Outcome::Done { json, .. }) => said.extend(serde_json::from_value::<Vec<Value>>(json)?),
+                Ok(other) => bail!("{question} has the answer {other:?}"),
+                Err(end) => println!("Extensions: an extension of a project did not hear {question}: {}", end.message),
+            }
+            broken.iter().for_each(Problem::print);
+        }
+        problems.iter().for_each(Problem::print);
+        Ok(said)
     }
 
     /// Asks a built-in extension for something that no command shows, such as `memory/judge`. Whoever drops this stops
@@ -288,20 +327,65 @@ impl Commands {
         }
     }
 
-    /// The Node.js with the extensions as they are now, and the extensions that are not in it.
-    async fn ready(&self) -> Result<(Running, Vec<Problem>), End> {
-        let mut state = self.state.lock().await;
-        loop {
-            let (user, brought, built_in) = (self.extensions.clone(), self.brought.clone(), self.built_in.clone());
-            let found = spawn_blocking(move || [find(&user, false), find(&brought, false), find(&built_in, true)]);
+    /// The Node.js with the extensions for all projects as they are now.
+    async fn ready(&self) -> Result<Ready, End> {
+        let (user, brought, built_in) = (self.extensions.clone(), self.brought.clone(), self.built_in.clone());
+        let settings = self.settings.clone();
+        let look = move || {
             let (mut sources, mut problems) = (Vec::new(), Vec::new());
-            for (found, broken) in found.await.expect("no code panics while it looks for extensions") {
+            for (found, broken) in [find(&user, false), find(&brought, false), find(&built_in, true)] {
                 sources.extend(found);
                 problems.extend(broken);
             }
-            let off = self.settings.get().extensions_off;
+            let off = settings.get().extensions_off;
             let mut names = HashSet::new();
             sources.retain(|source| !off.contains(&source.name.to_string()) && names.insert(source.name.clone()));
+            (sources, problems)
+        };
+        self.ready_with(&self.common, look).await
+    }
+
+    /// A Node.js for each of these extensions that has commands. What does not work goes to the `problems`.
+    async fn ready_in(&self, projects: &[Found], problems: &mut Vec<Problem>) -> Vec<Ready> {
+        let states: Vec<_> = {
+            let mut all = self.of_projects.lock().await;
+            let trusted = self.settings.get().extensions_trusted;
+            all.retain(|folder, _| trusted.get(folder) == Some(&true));
+            projects.iter().map(|found| (found, all.entry(found.folder.clone()).or_default().clone())).collect()
+        };
+        let starts = states.iter().map(|(found, state)| {
+            let found = (*found).clone();
+            let name = found.name.to_string();
+            let look = move || match read(&found.folder, false) {
+                Ok(source) => {
+                    (source.map(|source| Source { id: found.id(), ..source }).into_iter().collect(), Vec::new())
+                }
+                Err(error) => {
+                    (Vec::new(), vec![Problem { extension: found.name.to_string(), message: format!("{error:#}") }])
+                }
+            };
+            async move { (name, self.ready_with(state, look).await) }
+        });
+        let mut ready = Vec::new();
+        for (extension, started) in future::join_all(starts).await {
+            match started {
+                Ok(started) => ready.push(started),
+                Err(End { message, .. }) => problems.push(Problem { extension, message }),
+            }
+        }
+        ready
+    }
+
+    /// `look` finds the extensions that have to be there, and those that are broken.
+    async fn ready_with(
+        &self,
+        state: &Mutex<State>,
+        look: impl Fn() -> (Vec<Source>, Vec<Problem>) + Clone + Send + 'static,
+    ) -> Result<Ready, End> {
+        let mut state = state.lock().await;
+        loop {
+            let found = spawn_blocking(look.clone()).await;
+            let (mut sources, mut problems) = found.expect("no code panics while it looks for extensions");
 
             state.put_out_the_suspect();
             state.out.retain(|_, (source, _)| sources.contains(source));
@@ -330,6 +414,38 @@ impl Commands {
                 Err(end) => return Err(end),
             }
         }
+    }
+}
+
+impl Running {
+    /// The command with the most words that the caller wrote.
+    fn command(&self, argv: &[String]) -> Option<&Command> {
+        let begins = self.node.commands.iter().filter(|command| argv.starts_with(&command.words));
+        begins.max_by_key(|command| command.words.len())
+    }
+
+    async fn run(&self, command: &Command, argv: &[String], context: &Context) -> Outcome {
+        let rest = &argv[command.words.len()..];
+        if !command.is_program
+            && rest.iter().take_while(|word| *word != "--").any(|word| NEEDS_NO_COMMAND.contains(&word.as_str()))
+        {
+            return Outcome::Help(command.help.clone());
+        }
+        let is_ours = |source: &&Source| source.name == command.extension && !source.is_built_in;
+        let suspect = self.sources.iter().find(is_ours);
+        match self.node.run(command, suspect.map(|source| source.name.clone()), rest, context).await {
+            Ok(Outcome::Program { file, args, env, .. }) => {
+                Outcome::Program { words: command.words.len(), file, args, env }
+            }
+            Ok(outcome) => outcome,
+            Err(end) => broken(command, suspect, end),
+        }
+    }
+}
+
+impl Problem {
+    fn print(&self) {
+        println!("Extensions: {}: {}", self.extension, self.message);
     }
 }
 

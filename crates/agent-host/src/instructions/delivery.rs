@@ -9,8 +9,11 @@ use serde_json::Value;
 
 use super::{GLOBAL, INSTRUCTIONS, Instructions, Text, brought::Brought, tables};
 use crate::{
-    extensions::Switches,
-    list::{Chat, View},
+    extensions::{
+        Switches,
+        projects::{Around, Place},
+    },
+    list::{Caller, Chat, View},
     told::{self, News, mark},
 };
 
@@ -95,8 +98,16 @@ impl Part {
     }
 }
 
+/// The projects that count for a chat.
+enum Rows {
+    /// The nearest one first.
+    Here(Vec<String>),
+    /// Another computer of the user has them, and gave their texts.
+    Brought(Vec<Part>),
+}
+
 /// The texts of the projects as one, the nearest project last.
-pub fn for_projects(parts: &[Part]) -> String {
+fn for_projects(parts: &[Part]) -> String {
     let parts: Vec<_> = parts.iter().filter(|part| part.name.is_some()).map(Part::with_heading).collect();
     parts.join("\n\n")
 }
@@ -110,16 +121,49 @@ impl Instructions {
         let global = texts.iter().find(|text| text.place == GLOBAL).cloned();
         let mut parts: Vec<_> = global.map(Part::for_all).into_iter().collect();
         if texts.iter().any(|text| text.place != GLOBAL) || !brought.is_empty() {
-            let around = self.around(&texts, &brought, chat, origin)?;
+            let around = self.parts_around(&texts, &brought, chat, origin)?;
             parts.extend(around.into_iter().rev());
         }
         parts.retain(|part| !part.text.text.trim().is_empty());
         Ok(parts)
     }
 
-    /// The parts of the projects that count for the chat, the nearest one first. What this computer knows itself comes
-    /// before what came from another one.
-    fn around(
+    /// What a session gets from its projects. `parts` are its texts.
+    pub fn around(&self, chat: Option<&Chat>, origin: Option<&Origin>, parts: &[Part]) -> Result<Around> {
+        Ok(Around { instructions: for_projects(parts), projects: self.projects_around(chat, origin)? })
+    }
+
+    /// The projects around a chat, the nearest one first. Those on another computer of the user are not among them.
+    pub fn projects_around(&self, chat: Option<&Chat>, origin: Option<&Origin>) -> Result<Vec<Place>> {
+        match self.rows_around(&self.view()?, &self.brought()?, chat, origin)? {
+            Rows::Here(rows) => self.places_of(rows),
+            Rows::Brought(_) => Ok(Vec::new()),
+        }
+    }
+
+    /// The same for who runs a command in this folder.
+    pub fn projects_around_caller(&self, caller: &Caller, folder: &Path) -> Result<Vec<Place>> {
+        match caller {
+            Caller::Agent(chat) => self.projects_around(Some(chat), None),
+            Caller::Inside(project) => self.places_of(self.view()?.projects_above(project)),
+            Caller::User | Caller::Unknown => {
+                let project = self.list.project_with(folder)?;
+                let view = self.view()?;
+                self.places_of(project.map(|project| view.projects_above(&project)).unwrap_or_default())
+            }
+        }
+    }
+
+    fn places_of(&self, rows: Vec<String>) -> Result<Vec<Place>> {
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut folders = self.list.own_folders()?;
+        Ok(rows.into_iter().map(|row| Place { folder: folders.remove(&row), row }).collect())
+    }
+
+    /// The parts of the projects that count for the chat, the nearest one first.
+    fn parts_around(
         &self,
         texts: &[Text],
         brought: &Brought,
@@ -127,22 +171,34 @@ impl Instructions {
         origin: Option<&Origin>,
     ) -> Result<Vec<Part>> {
         let view = self.view()?;
-        let here = |rows: Vec<String>| -> Vec<Part> {
-            let part = |id: String| {
-                let text = texts.iter().find(|text| text.place == id)?.clone();
-                let name = Some(view.name_of_project(&id).unwrap_or_default().to_owned());
-                Some(Part { text, name, is_brought: false })
-            };
-            rows.into_iter().filter_map(part).collect()
+        let rows = match self.rows_around(&view, brought, chat, origin)? {
+            Rows::Here(rows) => rows,
+            Rows::Brought(parts) => return Ok(parts),
         };
+        let part = |id: String| {
+            let text = texts.iter().find(|text| text.place == id)?.clone();
+            let name = Some(view.name_of_project(&id).unwrap_or_default().to_owned());
+            Some(Part { text, name, is_brought: false })
+        };
+        Ok(rows.into_iter().filter_map(part).collect())
+    }
+
+    /// What this computer knows itself comes before what came from another one.
+    fn rows_around(
+        &self,
+        view: &View,
+        brought: &Brought,
+        chat: Option<&Chat>,
+        origin: Option<&Origin>,
+    ) -> Result<Rows> {
         let around = chat.map(|chat| view.projects_around(chat)).unwrap_or_default();
         if !around.is_empty() {
-            return Ok(here(around));
+            return Ok(Rows::Here(around));
         }
-        let placed = chat.and_then(|chat| brought.of_chat(&view, chat));
+        let placed = chat.and_then(|chat| brought.of_chat(view, chat));
         let is_in_list = placed.is_some() || chat.is_some_and(|chat| view.is_listed(chat));
         if let Some(parts) = placed.filter(|parts| !parts.is_empty()) {
-            return Ok(parts);
+            return Ok(Rows::Brought(parts));
         }
 
         let stored = chat.map(|chat| self.work.read(|database| tables::origin(database, chat))).transpose()?;
@@ -150,11 +206,11 @@ impl Instructions {
         if let Some(project) = project.filter(|_| !is_in_list) {
             let above = view.projects_above(&project);
             if !above.is_empty() {
-                return Ok(here(above));
+                return Ok(Rows::Here(above));
             }
             let parts = brought.of_project(&project);
             if !parts.is_empty() {
-                return Ok(parts);
+                return Ok(Rows::Brought(parts));
             }
         }
         if let Some(folder) = folder
@@ -162,9 +218,9 @@ impl Instructions {
         {
             // A private project closes itself to each chat outside of it.
             let above = Some(view.projects_above(&project)).filter(|all| !view.has_private(all));
-            return Ok(here(above.unwrap_or_default()));
+            return Ok(Rows::Here(above.unwrap_or_default()));
         }
-        Ok(Vec::new())
+        Ok(Rows::Here(Vec::new()))
     }
 
     pub(super) fn view(&self) -> Result<View> {
@@ -218,9 +274,13 @@ impl Instructions {
                 parts.retain(|part| part.name.is_some());
                 known.remove(GLOBAL);
             }
-            if instructed == Instructed::WithExtensions
-                && let Some(text) = self.switches.as_ref().and_then(Switches::of_extensions)
-            {
+            let projects = self.projects_around(Some(&chat), None)?;
+            let of_extensions = self.switches.as_ref().and_then(|switches| match instructed {
+                Instructed::ForProjects => switches.of_projects(&projects),
+                Instructed::WithExtensions => switches.of_extensions(&projects),
+                Instructed::Whole => None,
+            });
+            if let Some(text) = of_extensions {
                 parts.insert(
                     0,
                     Part {
