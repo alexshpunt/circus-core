@@ -530,6 +530,9 @@ async fn a_helper_on_another_machine_takes_the_profiles_of_its_owner() {
 
     let fork = refusal_as(&away.home, &chat, &["agents", "start", "--on", "rohan", "--fork", "just help"]);
     assert_eq!(fork["kind"], "usage");
+    let unknown = refusal_as(&away.home, &chat, &["agents", "start", "--on", "moria", "just help"]);
+    assert_eq!(unknown["kind"], "machine_unknown");
+    assert_eq!(open_window(&away.home).await.get("/helpers/machines").await, json!(["rohan"]));
 }
 
 #[tokio::test]

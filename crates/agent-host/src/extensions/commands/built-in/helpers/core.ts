@@ -117,9 +117,10 @@ async function start(core: Core, args: Start, context: Context) {
       const hint = "write what it has to know into its task";
       throw refusal("usage", "--fork works only on this machine: your conversation is here", hint);
     }
-    Object.assign(wanted, { on: args.on, folder: args.cwd, usual: (await readSettings(core)).agent_options });
+    const on = await findMachine(core, args.on);
+    Object.assign(wanted, { on, folder: args.cwd, usual: (await readSettings(core)).agent_options });
     // The windows look for the helper there from now on.
-    if (owner) ownerChat = await core.host<Chat>("POST", "/helpers/afar", { owner, machine: args.on });
+    if (owner) ownerChat = await core.host<Chat>("POST", "/helpers/afar", { owner, machine: on });
     wanted.agent ??= args.profile === undefined ? ownerChat?.agent : undefined;
   }
   const profile = args.profile === undefined ? undefined : await findProfile(core, args.profile);
@@ -232,6 +233,17 @@ async function startChat(core: Core, wanted: Wanted): Promise<Helper> {
     if ((error as Refusal).kind === "invalid_params") (error as Refusal).hint = "see `circus agents start --help`";
     throw error;
   }
+}
+
+/** The name by which the windows and the addresses know the machine. It can also be named by its ID. */
+async function findMachine(core: Core, wanted: string): Promise<string> {
+  type Machine = { name: string; id: string; route_id: string };
+  const { machines } = await core.call<{ machines: Machine[] }>("machine.list", {});
+  const found = machines.find(({ name }) => name === wanted) ??
+    machines.find(({ id, route_id }) => [id, route_id].includes(wanted));
+  if (found) return found.name;
+  const hint = "see `circus machine ls`. A helper on this machine needs no --on";
+  throw refusal("machine_unknown", `There is no machine ${wanted}`, hint);
 }
 
 /** The host there starts the chat. It knows nothing of the agent here and of the settings of its user. */
