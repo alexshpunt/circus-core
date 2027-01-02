@@ -46,8 +46,6 @@ Give each helper a `--title`: a few words, with the number of its task if there 
 - If a person talks with your helper, leave it alone. Its stops come back to you after `circus agents give-back <t>`.
 - Helpers that you started end with you, but their chats stay in the list.
 
-In Codex run `circus` as a command of its own, not in a pipe or after `cd`: only then it may leave the sandbox.
-
 ## An agent without a chat
 
 `circus agents start` works on this machine and for the four agents above. For another agent program, for a template of

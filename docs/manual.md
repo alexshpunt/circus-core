@@ -39,6 +39,8 @@ circus send t5 "Which port do you use?"
 `circus <command> --help` shows all options of a command. The output is JSON when it goes to a pipe, and `--json` asks for
 it. An error is `{error: {kind, message, hint}}`, and the hint says what to do.
 
+In Codex run `circus` as a command of its own, not in a pipe or after `cd` or `&&`: only then it may leave the sandbox.
+
 ## Stay safe
 
 - End and remove only what you started, as soon as you have its result. `circus ls` shows the work of everyone.

@@ -23,7 +23,8 @@ pub struct Skill {
     pub title: Option<String>,
     pub description: Option<String>,
     pub instructions: String,
-    /// The Markdown files by their names without the ending. An extension without its own texts has none.
+    /// The Markdown files by their names without the ending, with `\n` as the end of a line. An extension without its own
+    /// texts has none.
     pub texts: BTreeMap<String, String>,
     /// Where its files are, if they are files of this machine.
     pub folder: Option<PathBuf>,
@@ -98,7 +99,7 @@ fn of_folder(name: String, folder: &Path) -> Skill {
 fn read_texts(folder: &Path) -> BTreeMap<String, String> {
     let files = fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
     let texts = files.filter(|path| path.extension().is_some_and(|ending| ending == "md")).filter_map(|path| {
-        let text = fs::read_to_string(&path).ok()?;
+        let text = fs::read_to_string(&path).ok()?.replace("\r\n", "\n");
         Some((path.file_stem()?.to_str()?.to_owned(), text))
     });
     texts.collect()

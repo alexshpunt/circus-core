@@ -629,6 +629,16 @@ fn connect_answers_a_caller_that_is_done_sending() {
     }
 }
 
+/// A checkout on Windows can give the built-in texts other line endings.
+#[test]
+fn the_overview_lists_the_skills() {
+    let s = Session::new();
+    let out = cmd(&s.name, &s.root).arg("--skill").output().unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("\n- `run`: ") && text.contains("\n- `routines`: "), "{text}");
+    assert!(!text.contains("<!--") && !text.contains('\r'), "{text}");
+}
+
 #[test]
 fn status_does_not_start_a_core() {
     let s = Session::new();
