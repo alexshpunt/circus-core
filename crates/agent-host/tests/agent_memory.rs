@@ -45,6 +45,7 @@ const MODELS: &str = "
         new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
       core.answer('try', ({ model }) => { if (model !== 'good') throw new Error('no such model'); });
       core.answer('models', () => ({ models: [] }));
+      core.answer('remove', () => {});
       core.answer('prepare', () => {});
       core.answer('meanings', ({ texts }, signal) => {
         log(texts.join());
@@ -52,7 +53,7 @@ const MODELS: &str = "
         return { vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) };
       });
       core.answer('judge', async ({ message, reply, records }, signal) => {
-        log(message);
+        log(`judge ${message}`);
         while (!mayAnswer(message)) await sleep(10, undefined, { signal });
         if (message.includes('slow')) return until(signal).finally(() => log(`stopped: ${message}`));
         if (message.includes('broken')) throw Object.assign(new Error('the service is down'), { kind: 'service_failed' });
@@ -894,8 +895,16 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     core.add("Tea", summary("Tea at the shop is free")).await;
     core.add("Pets", summary("Ada has a cat")).await;
     core.say("When does the shop open?").await;
-    assert_eq!(core.prompts(1).await, ["When does the shop open?"], "the user chose no model");
-    assert_eq!(core.recalls(), [] as [Value; 0]);
+    assert_eq!(core.prompts(1).await, ["When does the shop open?"]);
+    let got = core.learn("“When does the shop open?”").await;
+    assert!(got.contains("The shop opens at nine") && !got.contains("secret") && !got.contains("cat"), "{got}");
+    let unchecked = core.shows(1).await.remove(0);
+    assert_eq!(
+        (&unchecked["isUnchecked"], &unchecked["reason"]),
+        (&json!(true), &Value::Null),
+        "the user chose no model"
+    );
+    assert!(!core.asked().contains("judge"), "nothing goes to a service");
 
     assert!(core.choose(Some("bad")).await.contains(" 400 "), "a model that does not answer");
     assert_eq!(core.settings.get().memory_model, None);
@@ -906,7 +915,9 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     assert!(got.starts_with("\n\n<circus from=\"Memory\">") && got.ends_with("</circus>"), "{got}");
     assert!(got.contains("The shop opens at nine") && got.contains("Tea at the shop is free"), "{got}");
     assert!(!got.contains("secret") && !got.contains("cat"), "{got}");
-    let found = core.shows(1).await.remove(0)["records"].clone();
+    let shown = core.shows(2).await.remove(1);
+    assert_eq!(shown["isUnchecked"], Value::Null);
+    let found = shown["records"].clone();
     assert_eq!(names(&found).into_iter().collect::<HashSet<_>>(), ["Opening", "Tea"].map(str::to_owned).into());
 
     let mut count = core.find_by_meaning(2).await;
@@ -1153,22 +1164,60 @@ async fn the_user_turns_the_records_off_for_all_chats_and_on_for_one() {
 }
 
 #[tokio::test]
-async fn the_chat_shows_why_a_search_failed() {
+async fn an_agent_gets_the_nearest_records_when_a_model_fails() {
     let core = Core::start("memory-recall-fails").await;
     core.add("Opening", json!({ "summary": "The shop opens at nine" })).await;
     core.choose(Some("good")).await;
     core.say("The broken shop").await;
-    assert_eq!(core.shows(1).await, [json!({ "failed": "the service is down" })]);
-    assert_eq!(core.later().await, None);
+    let got = core.learn("“The broken shop”").await;
+    assert!(got.contains("The shop opens at nine"), "{got}");
+    let shown = core.shows(1).await.remove(0);
+    assert_eq!(names(&shown["records"]), ["Opening"]);
+    assert_eq!((&shown["isUnchecked"], &shown["reason"]), (&json!(true), &json!("the service is down")));
+    for step in ["meaning", "search", "decision"] {
+        assert!(shown["steps"][step].is_u64(), "the time of {step}: {shown}");
+    }
+    core.say("A broken car").await;
+    let shown = core.shows(2).await.remove(1);
+    assert_eq!((&shown["failed"], &shown["records"]), (&json!("the service is down"), &Value::Null), "nothing is near");
 
-    // The words alone would find the record.
     core.add("Pets", json!({ "summary": "Ada has a cat" })).await;
-    core.find_by_meaning(1).await;
+    core.find_by_meaning(2).await;
     sleep(MOMENT).await;
     let shown = core.recalls().len();
     core.say("The heavy shop").await;
-    let shown = core.shows(shown + 1).await.pop().unwrap();
-    assert_eq!(shown, json!({ "failed": "the search took longer than 20 s" }));
+    let heavy = core.shows(shown + 1).await.pop().unwrap();
+    assert_eq!((names(&heavy["records"]), &heavy["isUnchecked"]), (vec!["Opening".to_owned()], &Value::Null));
+    assert!(heavy["wordsOnly"].is_string(), "the local model is too slow: {heavy}");
+
+    core.say("The slow shop").await;
+    let slow = core.shows(shown + 2).await.pop().unwrap();
+    assert_eq!((names(&slow["records"]), &slow["isUnchecked"]), (vec!["Opening".to_owned()], &json!(true)));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn the_user_wants_no_records_or_removes_the_chosen_model() {
+    let core = Core::start("memory-recall-nobody").await;
+    core.add("Opening", json!({ "summary": "The shop opens at nine" })).await;
+    let chosen = async || {
+        let told: Value = serde_json::from_str(&ask(core.address, "GET", "/memory/models", "").await).unwrap();
+        assert_eq!(told["models"][0]["id"], "local");
+        told["chosen"].clone()
+    };
+    assert_eq!(chosen().await, "local", "before the first choice");
+    assert!(core.choose(None).await.contains(" 204 "));
+    assert_eq!(chosen().await, Value::Null);
+    core.say("When does the shop open?").await;
+    core.nothing_comes().await;
+    assert_eq!(core.recalls(), Vec::<Value>::new());
+
+    core.choose(Some("good")).await;
+    for (id, left) in [("another", "good"), ("good", "local")] {
+        let gone = json!({ "id": id }).to_string();
+        assert!(exchange(core.address, "POST", "/memory/model/remove", "", &gone).await.contains(" 204 "));
+        assert_eq!(chosen().await, left);
+    }
     core.stop().await;
 }
 

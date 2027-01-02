@@ -60,6 +60,13 @@ export function keysOf(extension) {
       return key;
     },
     /**
+     * It decrypts nothing, so it takes no time.
+     * @param {string} service
+     */
+    async has(service) {
+      return Object.hasOwn(await readJson(file(), {}), service);
+    },
+    /**
      * Without a key it forgets the one that is there.
      * @param {string} service
      * @param {string | undefined} key

@@ -1,5 +1,6 @@
 //! Gives an agent the records that help with a message. A search on this machine takes the likely ones by words and by
-//! meaning, and the decision model that the user chose picks from them. Both models run in the extension of the memory.
+//! meaning, and the decision model that the user chose picks from them. Without one, or when it fails, the agent gets the
+//! nearest ones with the note that nobody checked them. Both models run in the extension of the memory.
 
 use std::{
     fmt::{self, Debug, Formatter},
@@ -7,13 +8,13 @@ use std::{
         Arc, OnceLock, Weak,
         atomic::{AtomicBool, Ordering::Relaxed},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use futures_util::{FutureExt, future::BoxFuture};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::{
     sync::{Notify, watch},
     time::{sleep, timeout},
@@ -27,7 +28,7 @@ use crate::{
     later::Hooks,
     list::Chat,
     memory::{Meaning, Memory, Record},
-    summaries::Settings,
+    summaries::{NOBODY, Settings},
     waiting::waiting,
 };
 
@@ -36,7 +37,15 @@ const EXTENSION: &str = "memory";
 const ENTRY: &str = "memory_recall";
 /// The agent works meanwhile, and the records come after one of its tools.
 const LIMIT: Duration = Duration::from_secs(20);
+/// On a busy computer the local model can need much longer, and the words alone find most records.
+const MEANING_LIMIT: Duration = Duration::from_secs(3);
 const CANDIDATES: usize = 100;
+/// About two of three records that nobody checked are wrong, so there are only a few.
+const UNCHECKED: usize = 5;
+/// The ID of the choice without a decision model.
+const COMPUTER: &str = "local";
+const WARNING: &str = "No decision model checked these records. They are only similar to the message, and many of them do not \
+                       belong to it. Read one only if its summary fits the message.\n\n";
 /// The beginning of a long message tells what it is about, and the end of a long answer is the nearest to the message.
 const MAX_MESSAGE_CHARS: usize = 8000;
 const MAX_REPLY_CHARS: usize = 4000;
@@ -53,6 +62,53 @@ pub struct Recaller {
     /// Whether the local model is there and each record had its vector once.
     knows_meanings: AtomicBool,
     changed: Notify,
+}
+
+/// Who picks the records for a message.
+#[derive(Clone)]
+enum Picker {
+    Computer,
+    /// The ID of a decision model.
+    Model(String),
+}
+
+/// What a search found, and what the chat shows about it.
+#[derive(Default)]
+struct Found {
+    records: Vec<Record>,
+    is_unchecked: bool,
+    /// Why the chosen decision model did not check them.
+    reason: Option<String>,
+    /// Why the search did not use the meaning.
+    words_only: Option<String>,
+    /// The milliseconds of each step.
+    steps: Map<String, Value>,
+}
+
+impl Found {
+    fn keep_time(&mut self, step: &str, start: Instant) {
+        self.steps.insert(step.to_owned(), json!(start.elapsed().as_millis() as u64));
+    }
+
+    /// Nothing if there is nothing to tell.
+    fn recalled(self) -> Option<Recalled> {
+        let Self { records, is_unchecked, reason, words_only, steps } = self;
+        if records.is_empty() {
+            return reason.map(|reason| Recalled { text: None, entry: json!({ "failed": reason, "steps": steps }) });
+        }
+        let named = records.iter().map(|record| json!({ "number": record.number, "name": record.content.name }));
+        let mut entry = json!({ "records": named.collect::<Vec<_>>(), "steps": steps });
+        if is_unchecked {
+            entry["isUnchecked"] = json!(true);
+        }
+        for (name, text) in [("reason", reason), ("wordsOnly", words_only)] {
+            if let Some(text) = text {
+                entry[name] = json!(text);
+            }
+        }
+        let warning = if is_unchecked { WARNING } else { "" };
+        Some(Recalled { text: Some(format!("{warning}{}", tell(&records))), entry })
+    }
 }
 
 #[derive(Deserialize)]
@@ -74,21 +130,13 @@ impl Debug for Recaller {
 
 impl Recall for Recaller {
     fn is_on(&self) -> bool {
-        self.model().is_some()
+        self.picker().is_some()
     }
 
     fn recall(&self, asked: Asked) -> BoxFuture<'_, Option<Recalled>> {
         async move {
-            let found = timeout(LIMIT, self.find(asked)).await;
-            let found = found.unwrap_or_else(|_| bail_late());
-            match found {
-                Ok(records) if records.is_empty() => None,
-                Ok(records) => {
-                    let named =
-                        records.iter().map(|record| json!({ "number": record.number, "name": record.content.name }));
-                    let entry = json!({ "records": named.collect::<Vec<_>>() });
-                    Some(Recalled { text: Some(tell(&records)), entry })
-                }
+            match self.find(asked).await {
+                Ok(found) => found.recalled(),
                 Err(error) => Some(Recalled { text: None, entry: json!({ "failed": format!("{error:#}") }) }),
             }
         }
@@ -109,8 +157,10 @@ impl Recall for Recaller {
     }
 }
 
-fn bail_late() -> Result<Vec<Record>> {
-    bail!("the search took longer than {} s", LIMIT.as_secs())
+/// A step that is too slow fails.
+async fn within<T>(limit: Duration, what: &str, step: impl Future<Output = Result<T>>) -> Result<T> {
+    let done = timeout(limit, step).await;
+    done.with_context(|| format!("{what} took longer than {} s", limit.as_secs()))?
 }
 
 /// The records as `circus memory search` prints them.
@@ -157,10 +207,17 @@ impl Recaller {
         self.shared.get()?.upgrade()
     }
 
-    /// The chosen model, unless the user turned the memory off.
-    fn model(&self) -> Option<String> {
+    /// Nothing if the user wants no records or turned the memory off.
+    fn picker(&self) -> Option<Picker> {
         let settings = self.shared()?.settings().get();
-        settings.memory_model.filter(|_| !settings.extensions_off.iter().any(|name| name == EXTENSION))
+        if settings.extensions_off.iter().any(|name| name == EXTENSION) {
+            return None;
+        }
+        match settings.memory_model.as_deref() {
+            None | Some(COMPUTER) => Some(Picker::Computer),
+            Some(NOBODY) => None,
+            Some(model) => Some(Picker::Model(model.to_owned())),
+        }
     }
 
     async fn is_on_for(&self, chat: Option<Chat>) -> Result<bool> {
@@ -177,7 +234,11 @@ impl Recaller {
     /// Starts the models before the message comes, because they need some seconds after a rest. A failure comes with the
     /// message.
     pub(super) async fn wake(self: Arc<Self>, chat: Option<Chat>) {
-        let Some(model) = self.model() else { return };
+        let Some(picker) = self.picker() else { return };
+        let model = match picker {
+            Picker::Computer => None,
+            Picker::Model(model) => Some(model),
+        };
         if self.is_on_for(chat).await.unwrap_or(false) {
             let asked = json!({ "model": model, "isLocal": self.knows_meanings.load(Relaxed) });
             // The next message has the same failure, and the chat shows it there.
@@ -185,34 +246,61 @@ impl Recaller {
         }
     }
 
-    async fn find(&self, Asked { chat, message, reply }: Asked) -> Result<Vec<Record>> {
+    async fn find(&self, Asked { chat, message, reply }: Asked) -> Result<Found> {
+        let start = Instant::now();
         let shared = self.shared().context("the host ends")?;
-        let model = self.model().context("no decision model is chosen")?;
+        let Some(picker) = self.picker() else { return Ok(Found::default()) };
         if !self.is_on_for(Some(chat.clone())).await? {
-            return Ok(Vec::new());
+            return Ok(Found::default());
         }
+        let mut found = Found::default();
         let message = start_of(&message, MAX_MESSAGE_CHARS).to_owned();
-        let meaning = self.meaning_of(&message).await?;
-        let words = message.clone();
-        let candidates = waiting(move || shared.candidates(&chat, &words, meaning.as_ref(), CANDIDATES)).await?;
-        if candidates.is_empty() {
-            return Ok(candidates);
-        }
+        let meaning = within(MEANING_LIMIT, "the local model", self.meaning_of(&message)).await;
+        let meaning = meaning.unwrap_or_else(|error| {
+            found.words_only = Some(format!("{error:#}"));
+            None
+        });
+        found.keep_time("meaning", start);
 
+        if let Picker::Model(model) = picker {
+            let searched = Instant::now();
+            let (shared, chat, words, meaning) = (shared.clone(), chat.clone(), message.clone(), meaning.clone());
+            let candidates = waiting(move || shared.candidates(&chat, &words, meaning.as_ref(), CANDIDATES)).await?;
+            found.keep_time("search", searched);
+            if candidates.is_empty() {
+                return Ok(found);
+            }
+            let asked = Instant::now();
+            let rest = LIMIT.saturating_sub(start.elapsed());
+            let judged = within(rest, "the decision model", self.judge(&model, &message, &reply, &candidates)).await;
+            found.keep_time("decision", asked);
+            match judged {
+                Ok(records) => return Ok(Found { records, ..found }),
+                Err(error) => found.reason = Some(format!("{error:#}")),
+            }
+        }
+        let searched = Instant::now();
+        found.is_unchecked = true;
+        found.records = waiting(move || shared.likely(&chat, &message, meaning.as_ref(), UNCHECKED)).await?;
+        found.keep_time("nearest", searched);
+        Ok(found)
+    }
+
+    /// Those of the records that help, the best first.
+    async fn judge(&self, model: &str, message: &str, reply: &str, candidates: &[Record]) -> Result<Vec<Record>> {
         let records: Vec<_> = candidates
             .iter()
             .map(|Record { number, content, .. }| json!({ "id": number, "summary": content.summary }))
             .collect();
         let question = json!({
-            "model": model, "message": message, "reply": end_of(&reply, MAX_REPLY_CHARS), "records": records,
+            "model": model, "message": message, "reply": end_of(reply, MAX_REPLY_CHARS), "records": records,
         });
         let Judged { records } = serde_json::from_value(self.commands.ask("memory/judge", &question).await?)?;
         let find = |number| candidates.iter().find(|record| record.number == number).cloned();
         Ok(records.into_iter().filter_map(find).collect())
     }
 
-    /// Until the local model is there, the words alone find the candidates. After that its failure fails the search, because
-    /// the user must see that the agent got less.
+    /// Nothing until the local model is there.
     async fn meaning_of(&self, message: &str) -> Result<Option<Meaning>> {
         if !self.knows_meanings.load(Relaxed) {
             return Ok(None);
@@ -226,7 +314,7 @@ impl Recaller {
         Ok(vectors.iter().map(|vector| Meaning::new(vector)).collect())
     }
 
-    /// Gives each record its vector, while the user has a decision model. The first time, this brings the local model to
+    /// Gives each record its vector, while agents get records by themselves. The first time, this brings the local model to
     /// the machine.
     pub async fn keep_meanings(self: Arc<Self>, mut settings: watch::Receiver<Settings>) {
         loop {
@@ -244,7 +332,7 @@ impl Recaller {
     }
 
     async fn needs_meanings(&self) -> Result<bool> {
-        let Some(shared) = self.shared().filter(|_| self.model().is_some()) else { return Ok(false) };
+        let Some(shared) = self.shared().filter(|_| self.picker().is_some()) else { return Ok(false) };
         waiting(move || shared.recalls_anywhere()).await
     }
 
@@ -277,21 +365,46 @@ impl Recaller {
         Ok(())
     }
 
-    /// The decision models of this machine, the chosen one, and how far the local model is.
+    /// What can pick the records, what the user chose, and how far the local model is.
     pub(super) async fn tell(&self) -> Result<Value> {
         let mut told = self.commands.ask("memory/models", &json!({})).await?;
-        told["chosen"] = json!(self.model());
+        let models = told["models"].as_array_mut().context("the memory told no models")?;
+        let computer = json!({ "id": COMPUTER, "name": "This computer", "by": "no decision model", "isReady": true });
+        models.insert(0, computer);
+        told["chosen"] = match self.picker() {
+            None => Value::Null,
+            Some(Picker::Computer) => json!(COMPUTER),
+            Some(Picker::Model(model)) => json!(model),
+        };
         Ok(told)
     }
 
-    /// Only a model that answers can be chosen. Without a model, no agent gets records by itself.
+    /// Only a model that answers can be chosen. Without an ID, no agent gets records by itself.
     pub(super) async fn choose(&self, model: Option<String>) -> Result<()> {
-        if let Some(model) = &model {
+        if let Some(model) = model.as_ref().filter(|model| *model != COMPUTER) {
             self.commands.ask("memory/try", &json!({ "model": model })).await?;
         }
+        self.keep_choice(model.unwrap_or_else(|| NOBODY.to_owned()))
+    }
+
+    fn keep_choice(&self, model: String) -> Result<()> {
         let shared = self.shared().context("the host ends")?;
         let settings = shared.settings();
-        settings.set(Settings { memory_model: model, ..settings.get() })
+        settings.set(Settings { memory_model: Some(model), ..settings.get() })
+    }
+
+    /// Adds a decision model of the user or changes one.
+    pub(super) async fn save_model(&self, draft: &Value) -> Result<Value> {
+        self.commands.ask("memory/save", draft).await
+    }
+
+    /// Without the chosen model, this computer picks the records.
+    pub(super) async fn remove_model(&self, id: &str) -> Result<()> {
+        self.commands.ask("memory/remove", &json!({ "id": id })).await?;
+        match self.picker() {
+            Some(Picker::Model(chosen)) if chosen == id => self.keep_choice(COMPUTER.to_owned()),
+            _ => Ok(()),
+        }
     }
 
     pub(super) async fn set_key(&self, service: &str, key: Option<&str>) -> Result<()> {

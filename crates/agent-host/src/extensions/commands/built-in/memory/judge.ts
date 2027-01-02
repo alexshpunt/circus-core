@@ -39,11 +39,18 @@ const CRITERIA = {
     "Unrelated to every subject the request names or asks about, or only a loose association; the previous reply alone is not a reason to select it.",
 };
 
-/** Nothing for a model whose limit nobody measured: the same number means something else in each model. */
+/** Nothing for a model whose limit nobody measured here. Its limit comes from measure.ts, because the same number means
+ * something else in each model. */
 export const measured = (model: string) => MEASURED.find(([name]) => name.test(model))?.[1];
 
 /** The IDs of the records that help, the best first. */
 export async function judge(decide: Decide, { limit, orders }: Measured, asked: Asked, signal: AbortSignal) {
+  const scores = await score(decide, orders, asked, signal);
+  return scores.filter(({ score }) => score >= limit).sort((a, b) => b.score - a.score).map(({ id }) => id);
+}
+
+/** How much each record helps, from 0 to 1. A record that the model refused to judge has no score. */
+export async function score(decide: Decide, orders: number, asked: Asked, signal: AbortSignal) {
   const { message, reply, records } = asked;
   const state = { message, lastAssistantReply: reply };
   const failed = new AbortController();
@@ -58,7 +65,7 @@ export async function judge(decide: Decide, { limit, orders }: Measured, asked: 
   const scores = Map.groupBy(answers.flat(), ({ id }) => id);
   const mean = [...scores].map(([id, all]) => ({ id, score: all.reduce((sum, { score }) => sum + score, 0) / all.length }));
   const isRecord = new Set(records.map(({ id }) => id));
-  return mean.filter(({ id, score }) => isRecord.has(id) && score >= limit).sort((a, b) => b.score - a.score).map(({ id }) => id);
+  return mean.filter(({ id }) => isRecord.has(id));
 }
 
 async function ask(decide: Decide, state: object, records: Candidate[], signal: AbortSignal) {
