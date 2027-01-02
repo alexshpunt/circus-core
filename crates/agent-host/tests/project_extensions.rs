@@ -3,7 +3,12 @@
 
 mod common;
 
-use std::{fs, net::SocketAddr, path::{Path, PathBuf}, sync::Arc};
+use std::{
+    fs,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use agent_host::{
     clowns::{CLOWNS, Clowns},
@@ -60,7 +65,8 @@ impl Circus {
             [("shop", None, "shop"), ("web", Some("shop"), "web"), ("garden", None, "garden")]
         {
             fs::create_dir_all(file(place)).unwrap();
-            let fields = json!({ "name": project, "folder": file(place) });
+            // As the windows leave it after the first chat on this computer.
+            let fields = json!({ "name": project, "folder": file(place), "lastLaunch": { "machine": "laptop-wsl" } });
             change(
                 &list,
                 &json!({ "op": "add", "id": project, "kind": "project", "parent": parent, "fields": fields }),
@@ -72,6 +78,8 @@ impl Circus {
                 &json!({ "op": "add", "id": row, "kind": "chat", "parent": project, "identity": identity, "fields": { "name": "Chat" } }),
             );
         }
+        // On Windows, the keepers need a file there. None of them starts here.
+        write(&file("circus"), "");
         let reach = Reach { core: file("circus"), host: file("host.sock") };
         let commands = Commands::open_in(file(".circus/extensions"), &file("host"), settings.clone(), reach).unwrap();
         let scopes = Scopes {
@@ -91,7 +99,7 @@ impl Circus {
         write(&folder.join("package.json"), &package.to_string());
         let run = format!("{{ description: 'A test', run: async () => '{text}' }}");
         write(&folder.join("core.ts"), &format!("export default (core) => core.addCommand('{extension}', {run});"));
-        fs::canonicalize(folder).unwrap()
+        dunce::canonicalize(folder).unwrap()
     }
 
     fn switches(&self, project: &str) -> Switches {
