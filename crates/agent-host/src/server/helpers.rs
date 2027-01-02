@@ -108,7 +108,7 @@ impl Host {
 
     /// All agents have the same ones.
     pub(super) fn instructions(&self) -> Option<Arc<Instructions>> {
-        self.agents.iter().find_map(|slot| slot.spec.instructions.clone())
+        self.agents().iter().find_map(|slot| slot.spec.instructions.clone())
     }
 
     async fn start_helper(&self, wanted: Wanted) -> Result<Helper, Failure> {
