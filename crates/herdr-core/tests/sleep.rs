@@ -308,10 +308,11 @@ fn sleep_ends_program_descendants_as_well_as_the_terminal_program() {
     wait_until("descendant ended", || !pid_alive(child));
 }
 
-/// A shell line that leaves a process behind, as `nohup` does, and writes its ID to `pidfile`. Not `sleep`: macOS
-/// hides the environment of its own programs.
+/// A shell line that leaves a process behind and writes its ID to `pidfile`. Not `sleep`: macOS hides the environment
+/// of its own programs.
 fn leave_behind(pidfile: &std::path::Path) -> String {
-    format!("(python3 -c 'import time; time.sleep(100)' & echo $! > '{}')", pidfile.display())
+    let program = "nohup python3 -c 'import time; time.sleep(100)' > /dev/null 2>&1";
+    format!("({program} & echo $! > '{}')", pidfile.display())
 }
 
 /// The process that `leave_behind` started, ended with the test.
