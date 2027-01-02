@@ -1,6 +1,6 @@
 //! Which programs `circus` has for the agents, and which ones the agents hear about.
 // Circus has programs only for these systems.
-#![cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+#![cfg(any(all(any(target_os = "linux", windows), target_arch = "x86_64"), target_os = "macos"))]
 
 mod common;
 
@@ -67,9 +67,10 @@ async fn one_failed_install_leaves_its_reason_and_does_not_stop_the_others() {
 
     // It tries the browser again later, so it does not end.
     assert!(timeout(Duration::from_secs(5), programs.keep_installed(|| {})).await.is_err());
-    for name in ["codemode", "desktop", "github", "linear", "websearch"] {
+    for name in ["desktop", "github", "linear", "websearch"] {
         assert!(bin.join(name).is_file(), "{name}");
     }
+    assert_eq!(bin.join("codemode").is_file(), cfg!(target_os = "linux"));
     assert_eq!(fs::read_to_string(bin.join("browser.failed")).unwrap(), "no space");
 }
 

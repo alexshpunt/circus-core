@@ -192,7 +192,7 @@ fn update_to(
     let human = format!(
         "{shown}: {was} -> {now}; core running again (pid {}), terminals kept{}",
         status["pid"],
-        crate::platform::privacy_upgrade_notice(dest)
+        crate::platform::privacy_upgrade_notice(from, dest)
     );
     let json = json!({"path": shown, "was": was, "now": now, "restarted": restarted, "pid": status["pid"]});
     Ok(Out { json, human })

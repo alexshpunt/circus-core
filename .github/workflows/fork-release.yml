@@ -65,6 +65,9 @@ jobs:
           - { name: windows-x86_64, target: x86_64-pc-windows-msvc, runner: windows-2022 }
           # Oldest supported Ubuntu x64 runner: keep the glibc baseline at 2.35.
           - { name: linux-x86_64, target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
+          - { name: macos-aarch64, target: aarch64-apple-darwin, runner: macos-15 }
+          # Built on Apple silicon too. Rosetta runs the program for the check.
+          - { name: macos-x86_64, target: x86_64-apple-darwin, runner: macos-15 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75
     defaults:
@@ -120,8 +123,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/test-fork-install.ps1 -Source "$pwd/stage"
-      - name: Pack Linux
-        if: runner.os == 'Linux'
+      # Without an account of Apple the signature is ad hoc. It still carries the texts for the privacy requests of macOS.
+      - name: Sign macOS
+        if: runner.os == 'macOS'
+        run: bash scripts/mac-sign 'target/${{ matrix.target }}/release/herdr-core'
+      - name: Pack Linux and macOS
+        if: runner.os != 'Windows'
         run: |
           set -euo pipefail
           bin='target/${{ matrix.target }}/release/herdr-core'
@@ -133,6 +140,9 @@ jobs:
           cp "$bin" LICENSE stage/
           cp crates/herdr-core/THIRD-PARTY-NOTICES stage/
           python3 scripts/fork_pack.py stage '${{ matrix.name }}' dist
+      - name: Test the installer
+        if: runner.os != 'Windows'
+        run: python3 scripts/test_fork_install.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: circus-core-${{ matrix.name }}

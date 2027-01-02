@@ -401,6 +401,17 @@ mod tests {
             assert!(bundle(Path::new(path)).is_none(), "{path}");
         }
     }
+
+    #[test]
+    fn only_the_first_update_to_a_bundle_tells_about_privacy() {
+        let bundled = Path::new("/share/Herdr Core.app/Contents/MacOS/herdr-core");
+        let bare = Path::new("/bin/circus-core");
+        for (new, previous, tells) in [(bundled, bare, true), (bundled, bundled, false), (bare, bare, false)] {
+            let notice = super::super::privacy_upgrade_notice(new, previous);
+            assert_eq!(!notice.is_empty(), tells, "{previous:?} -> {new:?}");
+        }
+    }
+
     #[test]
     fn only_missing_processes_or_executables_are_safe_to_skip() {
         for code in [libc::ESRCH, libc::ENOENT] {

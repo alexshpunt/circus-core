@@ -1,4 +1,4 @@
-# Every master or develop push, every PR and every night: clippy on Windows, and all tests on Windows and Linux.
+# Every master or develop push, every PR and every night: clippy on Windows and macOS, and all tests on Windows, macOS and Linux.
 #
 # Rust caches use one pinned toolchain and only master and develop runs save, so PR
 # caches can't evict the ones everybody restores. libghostty-vt stays with
@@ -81,11 +81,14 @@ jobs:
         include:
           # FORK: windows-2022 (VS2022). The windows-2025 label moved to VS2026, whose
           # MSVC 14.52 STL rejects zig 0.16's clang (STL1000) when ghostty builds simdutf.
-          - { os: windows, runner: windows-2022, target: x86_64-pc-windows-msvc }
+          - { os: windows, runner: windows-2022, target: x86_64-pc-windows-msvc, threads: 8 }
+          # Three cores: fewer tests at once, so the terminals of each one keep their timing.
+          - { os: macos, runner: macos-15, target: aarch64-apple-darwin, threads: 4 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
       CC_x86_64_unknown_linux_musl: ${{ github.workspace }}/scripts/zig-cc-cross.sh
+      NEXTEST_TEST_THREADS: ${{ matrix.threads }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,8 +118,15 @@ jobs:
           fallback: none
       - run: cargo clippy --locked --target ${{ matrix.target }} --all-targets -- -D warnings
       # Windows' own ConPTY swallows answers to programs: circus ships Microsoft's.
-      - shell: pwsh
+      - if: matrix.os == 'windows'
+        shell: pwsh
         run: scripts/fetch-conpty.ps1 -Dest target/${{ matrix.target }}/debug
+      # The folder for temporary files on macOS has a long path behind a link. Sockets in it get too long, and a program
+      # tells another path than the test.
+      - if: matrix.os == 'macos'
+        run: |
+          echo TMPDIR=/private/tmp >> "$GITHUB_ENV"
+          python3 scripts/test_fork_install.py
       # cli_docs runs the built binary's help: generated reference freshness
       # and README/docs command/flag checks, with file:line failures.
       - name: Tests (including human docs)

@@ -9,6 +9,11 @@ import tempfile
 import unittest
 
 INSTALLER = pathlib.Path(__file__).parent.parent / 'distribution/fork-install.sh'
+TARGET = {
+    ('Linux', 'x86_64'): 'linux-x86_64',
+    ('Darwin', 'arm64'): 'macos-aarch64',
+    ('Darwin', 'x86_64'): 'macos-x86_64',
+}.get((platform.system(), platform.machine()))
 VERSION = '0.1.21-fork.18.2'
 # A core that tells its version and keeps the arguments of an update.
 CORE = '''#!/bin/sh
@@ -19,7 +24,7 @@ esac
 '''
 
 
-@unittest.skipUnless(platform.system() == 'Linux' and platform.machine() == 'x86_64', 'The installer is for Linux x86_64')
+@unittest.skipUnless(TARGET, 'The installer has no build for this computer')
 class ForkInstallTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -34,7 +39,7 @@ class ForkInstallTest(unittest.TestCase):
         program = self.root / 'herdr-core'
         program.write_text(CORE.format(version=VERSION))
         program.chmod(0o755)
-        self.archive = self.release / 'herdr-core-linux-x86_64.tar.gz'
+        self.archive = self.release / f'herdr-core-{TARGET}.tar.gz'
         with tarfile.open(self.archive, 'w:gz') as tar:
             tar.add(program, 'herdr-core')
         self.publish(hashlib.sha256(self.archive.read_bytes()).hexdigest())
@@ -42,7 +47,7 @@ class ForkInstallTest(unittest.TestCase):
     def publish(self, checksum):
         targets = {
             'windows-x86_64': {'url': 'https://example.com/core.zip', 'sha256': '00'},
-            'linux-x86_64': {'url': self.archive.as_uri(), 'sha256': checksum},
+            TARGET: {'url': self.archive.as_uri(), 'sha256': checksum},
         }
         manifest = {'version': VERSION, 'generation': 1, 'targets': targets}
         (self.release / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')

@@ -163,7 +163,8 @@ test("an update removes the old version only when nothing of it runs", needsShel
 
 // The stand-in for agent-browser is a script of the shell.
 test("a Chrome that an interrupted install left is replaced, and one of the user stays", needsShell, async () => {
-  const chrome = join(home, ".agent-browser/browsers/chrome-1/chrome");
+  const file = process.platform === "darwin" ? "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" : "chrome";
+  const chrome = join(home, ".agent-browser/browsers/chrome-1", file);
   const unpack = (text) => {
     mkdirSync(join(chrome, ".."), { recursive: true });
     writeFileSync(chrome, text);

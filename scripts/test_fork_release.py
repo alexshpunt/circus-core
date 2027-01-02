@@ -10,6 +10,8 @@ SCRIPT = pathlib.Path(__file__).with_name('fork_release.py')
 ASSETS = {
     'windows-x86_64': 'herdr-core-windows-x86_64.zip',
     'linux-x86_64': 'herdr-core-linux-x86_64.tar.gz',
+    'macos-aarch64': 'herdr-core-macos-aarch64.tar.gz',
+    'macos-x86_64': 'herdr-core-macos-x86_64.tar.gz',
 }
 
 

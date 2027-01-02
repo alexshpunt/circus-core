@@ -65,6 +65,15 @@ struct Releases {
 
 impl Releases {
     fn new(s: &Session, version: &str, targets: &[&str]) -> Releases {
+        Self::build(s, version, targets, cfg!(target_os = "macos"))
+    }
+
+    /// As the releases of Circus Core are: without the bundle that Herdr has for macOS.
+    fn without_bundle(s: &Session, version: &str, targets: &[&str]) -> Releases {
+        Self::build(s, version, targets, false)
+    }
+
+    fn build(s: &Session, version: &str, targets: &[&str], has_bundle: bool) -> Releases {
         let root = s.root.join("releases");
         std::fs::create_dir_all(&root).unwrap();
         let ready = root.join("server-port");
@@ -88,7 +97,7 @@ impl Releases {
         std::fs::create_dir_all(&dir).unwrap();
         for t in targets {
             let tar = dir.join(format!("herdr-core-{t}.tar.gz"));
-            if cfg!(target_os = "macos") && t.starts_with("macos-") {
+            if has_bundle && t.starts_with("macos-") {
                 let app = s.root.join("Herdr Core.app");
                 let standalone = s.root.join("herdr-core");
                 std::fs::copy(BIN, &standalone).unwrap();
@@ -329,7 +338,8 @@ fn machine_installs_keep_the_complete_bundle_and_both_aliases() {
     for cross_arch in [false, true] {
         use std::os::unix::fs::PermissionsExt;
         let mut remote = Session::new();
-        remote.bin = remote.root.join(".local/bin/circus-core");
+        // The installer of the bundle makes its links under the former name.
+        remote.bin = remote.root.join(".local/bin/herdr-core");
         let mut local = Session::new();
         let target = if cross_arch { "macos-x86_64" } else { &here() };
         let r = Releases::new(&local, THIS, &[target]);
@@ -533,8 +543,8 @@ fn a_bare_development_core_never_downloads_or_migrates_on_startup() {
     let mut s = Session::new();
     let bin = s.root.join(".local/bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::copy(BIN, bin.join("herdr-core")).unwrap();
-    s.bin = bin.join("herdr-core");
+    std::fs::copy(BIN, bin.join("circus-core")).unwrap();
+    s.bin = bin.join("circus-core");
     s.env.push(("HERDR_RELEASES_URL".into(), format!("file://{}/missing", s.root.display())));
     let pid = s.json(&["server", "status"])["pid"].clone();
     let t = run(&s, &["sh", "-c", "echo no-download"]);
@@ -551,8 +561,8 @@ fn an_explicit_bundle_upgrade_restarts_before_its_first_new_holder() {
     let r = Releases::new(&s, THIS, &[&here()]);
     let bin = s.root.join(".local/bin");
     std::fs::create_dir_all(&bin).unwrap();
-    std::fs::copy(BIN, bin.join("herdr-core")).unwrap();
-    s.bin = bin.join("herdr-core");
+    std::fs::copy(BIN, bin.join("circus-core")).unwrap();
+    s.bin = bin.join("circus-core");
     s.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
     let pid = s.json(&["server", "status"])["pid"].clone();
     s.json(&["update", "--from", s.root.join("Herdr Core.app").to_str().unwrap()]);
@@ -657,6 +667,25 @@ fn hc_update_downloads_checks_and_swaps() {
     let (_, e) = s.err(&["--json", "update"]);
     assert_eq!(e["error"]["kind"], "refused", "a damaged download changes nothing: {e}");
     drop(r);
+}
+
+/// So the releases of Circus Core are.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_bare_core_updates_to_a_release_without_a_bundle() {
+    let mut s = Session::new();
+    let r = Releases::without_bundle(&s, NEWER, &[&here()]);
+    let dir = s.root.join(".local/bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    s.bin = dir.join("circus-core");
+    std::fs::copy(BIN, &s.bin).unwrap();
+    s.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
+    let pid = s.json(&["server", "status"])["pid"].clone();
+
+    let up = s.json(&["update"]);
+    assert_eq!((up["restarted"].as_bool(), up["release"].as_str()), (Some(true), Some(NEWER)), "{up}");
+    assert_ne!(s.json(&["server", "status"])["pid"], pid);
+    assert!(s.bin.symlink_metadata().unwrap().is_file());
 }
 
 #[test]
@@ -846,7 +875,7 @@ fn a_machine_of_another_cpu_gets_the_released_build_for_it() {
     let mut s = Session::new();
     // The "other CPU" build is this binary, so it runs on the fake machine.
     let target = format!("{}-{other}", std::env::consts::OS);
-    let r = Releases::new(&s, THIS, &[&target]);
+    let r = Releases::without_bundle(&s, THIS, &[&target]);
     s.env.push(fake_ssh(&s, &[("odd", &odd)]));
     s.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
     let t = run(&s, &["sh", "-c", &format!("{BIN} machine add odd; echo added-$?; sleep 100")]);

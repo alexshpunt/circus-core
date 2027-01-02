@@ -57,9 +57,9 @@ On Windows, set `HC_NO_REGISTRY_ENV=1` in the Core's environment to make new pro
 
 ## Releases
 
-The fork builds Windows and Linux x86_64 on GitHub. Linux builds target glibc 2.35 or later. The workflow waits for successful core CI on the exact release commit before creating a GitHub Release. Windows binaries are unsigned, so Smart App Control of Windows 11 blocks them where it is on. Each archive has a SHA-256 checksum asset. GitHub and HTTPS are trusted for both the archive and checksum; the checksum is not an independent signature. The personal fork does not publish macOS builds.
+The fork builds Windows and Linux for x86_64 and macOS for Apple silicon and Intel on GitHub. CI tests macOS only on Apple silicon. Linux builds target glibc 2.35 or later. The workflow waits for successful core CI on the exact release commit before creating a GitHub Release. Windows binaries are unsigned, so Smart App Control of Windows 11 blocks them where it is on. Each archive has a SHA-256 checksum asset. GitHub and HTTPS are trusted for both the archive and checksum; the checksum is not an independent signature. The program for macOS has only an ad hoc signature, without an account of Apple. The installer and `circus update` download it with `curl`, which sets no quarantine, so Gatekeeper does not check it. A program from a browser gets this check and does not start. After an update, macOS can ask again for a permission, such as for the microphone, because such a signature changes with each build. The bundle of Herdr Core is not published.
 
-Install on Linux, including WSL:
+Install on macOS or Linux, including WSL:
 
 ```sh
 curl -fsSL https://github.com/alexshpunt/circus-core/releases/latest/download/fork-install.sh | sh
@@ -75,7 +75,7 @@ powershell -c "irm https://github.com/alexshpunt/circus-core/releases/latest/dow
 
 The installer pins the checksum and archive to the same release. It stages and checks the binary before updating; an unchanged binary is not replaced. An update uses the installed core's `update --from`, preserving running terminals. `HC_INSTALL_DIR` sets a custom install directory; with that override the installer does not modify the user PATH. `HC_FORK_RELEASE_BASE` selects a pinned release mirror for testing.
 
-`circus update` uses the fork's releases, not upstream. Each build has a version such as `0.1.21-fork.18.2`; its run and attempt number distinguish builds made from the same upstream version. The release takes this number from the built programs, and refuses when those of Windows and Linux have different numbers. Always repeat a release run with all jobs, never with only the failed ones: `gh run rerun <id>` without `--failed`. The latest manifest names the archive at one immutable release tag.
+`circus update` uses the fork's releases, not upstream. Each build has a version such as `0.1.21-fork.18.2`; its run and attempt number distinguish builds made from the same upstream version. The release takes this number from the built programs, and refuses when those of the systems have different numbers. Always repeat a release run with all jobs, never with only the failed ones: `gh run rerun <id>` without `--failed`. The latest manifest names the archive at one immutable release tag.
 
 Older cores read the same `manifest.json`. They accept only the first address of the repository and the `herdr-core` archives in it, so the manifest keeps both. A core also accepts the name `circus-core` for each. When no core older than January 2027 is in use, the manifest can name the `circus-core` archives, and the `herdr-core` archives can go. `HERDR_RELEASES_URL` remains available for test mirrors using the upstream manifest layout.
 

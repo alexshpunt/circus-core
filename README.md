@@ -22,7 +22,7 @@ Core draws nothing. Use it from your shell, an agent, or your own app.
 
 ## Install
 
-Linux:
+macOS and Linux:
 
 ```sh
 curl -fsSL https://github.com/alexshpunt/circus-core/releases/latest/download/fork-install.sh | sh
@@ -34,8 +34,8 @@ Windows (PowerShell):
 powershell -c "irm https://github.com/alexshpunt/circus-core/releases/latest/download/fork-install.ps1 | iex"
 ```
 
-Builds are available for Linux and Windows on x86_64. Linux builds need glibc 2.35 or later.
-On macOS and other processors, build it from source. On Windows, templates and quoted shell commands need `sh` on PATH, such as Git for Windows provides.
+Builds are available for macOS on Apple silicon and Intel, and for Linux and Windows on x86_64. Linux builds need glibc 2.35 or later.
+On other processors, build it from source. On Windows, templates and quoted shell commands need `sh` on PATH, such as Git for Windows provides.
 
 Run `circus update` to update. Running terminals keep running.
 When a command or app starts a stopped core, Linux and macOS load exports from

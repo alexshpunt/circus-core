@@ -1,15 +1,14 @@
 //! Unix sockets, modes of files, symbolic links, signals and the terminal of a program.
 
+#[cfg(target_os = "linux")]
+use std::os::fd::AsRawFd;
 use std::{
     env,
     ffi::OsStr,
     fs::{self, DirBuilder, File, OpenOptions},
     io,
     mem::{self, MaybeUninit},
-    os::{
-        fd::AsRawFd,
-        unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt, symlink},
-    },
+    os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt, symlink},
     path::{Path, PathBuf},
 };
 
@@ -52,31 +51,69 @@ const SOCKET_PATH: usize = {
 /// A path of a socket that the system takes.
 enum Way {
     Whole(PathBuf),
-    /// The path is too long. The short one goes through the open folder, and it is good while the folder is open.
+    /// The path is too long. The short one goes through another name of the folder.
     Through {
         path: PathBuf,
-        _folder: File,
+        _folder: ShortFolder,
     },
 }
 
 impl Way {
     fn to(socket: &Path) -> io::Result<Self> {
-        // Only Linux has names for open folders.
-        if !cfg!(target_os = "linux") || socket.as_os_str().len() < SOCKET_PATH {
+        if socket.as_os_str().len() < SOCKET_PATH {
             return Ok(Self::Whole(socket.to_owned()));
         }
         let (Some(folder), Some(name)) = (socket.parent(), socket.file_name()) else {
             return Ok(Self::Whole(socket.to_owned()));
         };
-        let folder = File::open(folder)?;
-        let path = Path::new("/proc/self/fd").join(folder.as_raw_fd().to_string()).join(name);
-        Ok(Self::Through { path, _folder: folder })
+        let folder = ShortFolder::of(folder)?;
+        Ok(Self::Through { path: folder.path().join(name), _folder: folder })
     }
 
     fn path(&self) -> &Path {
         match self {
             Self::Whole(path) | Self::Through { path, .. } => path,
         }
+    }
+}
+
+/// A short name of a folder, which is good while this value lives. Linux has names for open folders.
+#[cfg(target_os = "linux")]
+struct ShortFolder(File);
+
+#[cfg(target_os = "linux")]
+impl ShortFolder {
+    fn of(folder: &Path) -> io::Result<Self> {
+        File::open(folder).map(Self)
+    }
+
+    fn path(&self) -> PathBuf {
+        Path::new("/proc/self/fd").join(self.0.as_raw_fd().to_string())
+    }
+}
+
+/// A short name of a folder, which is good while this value lives: a link that goes away with it.
+#[cfg(not(target_os = "linux"))]
+struct ShortFolder(PathBuf);
+
+#[cfg(not(target_os = "linux"))]
+impl ShortFolder {
+    fn of(folder: &Path) -> io::Result<Self> {
+        // The folder for temporary files of a user on macOS has a long path itself.
+        let link = Path::new("/tmp").join(format!("circus-{}", uuid::Uuid::new_v4().simple()));
+        symlink(std::path::absolute(folder)?, &link)?;
+        Ok(Self(link))
+    }
+
+    fn path(&self) -> PathBuf {
+        self.0.clone()
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl Drop for ShortFolder {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
     }
 }
 
@@ -188,9 +225,31 @@ pub fn end_group(process: u32) {
 }
 
 /// Names the present start of the machine. Empty where the system does not tell it.
+#[cfg(not(target_os = "macos"))]
 pub fn machine_start() -> String {
     let id = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
     id.trim().to_owned()
+}
+
+/// Names the present start of the machine. Empty where the system does not tell it.
+#[cfg(target_os = "macos")]
+pub fn machine_start() -> String {
+    let mut id = [0_u8; 128];
+    let mut length = id.len();
+    // SAFETY: the system writes at most `length` bytes into `id` and puts their number into `length`.
+    let result = unsafe {
+        libc::sysctlbyname(
+            c"kern.bootsessionuuid".as_ptr(),
+            id.as_mut_ptr().cast(),
+            &raw mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if result != 0 {
+        return String::new();
+    }
+    String::from_utf8_lossy(&id[..length]).trim_end_matches('\0').to_owned()
 }
 
 /// Tells when the system or Circus Core ends this program.
@@ -233,5 +292,31 @@ pub fn share_one_heap() {
     // SAFETY: `mallopt` only sets a number, and no other thread runs yet.
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without a name, messages that waited before a restart would go on without the user.
+    #[test]
+    fn the_start_of_the_machine_has_a_name() {
+        assert!(!machine_start().is_empty());
+        assert_eq!(machine_start(), machine_start());
+    }
+
+    #[tokio::test]
+    async fn a_socket_with_a_long_path_works() {
+        let root = env::temp_dir().join(format!("circus-long-{}", uuid::Uuid::now_v7()));
+        let folder = root.join("a".repeat(SOCKET_PATH));
+        create_private_folder(&folder).unwrap();
+        let socket = folder.join("host.sock");
+
+        let listener = listen(&socket).unwrap();
+        connect(&socket).await.unwrap();
+        listener.accept().await.unwrap();
+
+        fs::remove_dir_all(root).unwrap();
     }
 }

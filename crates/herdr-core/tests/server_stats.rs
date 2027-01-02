@@ -45,6 +45,8 @@ impl Session {
             .env_remove("HC_RPC_STATS")
             .env_remove("HC_TERMINAL_ID")
             .env_remove("SSH_CONNECTION")
+            // On macOS launchd would start the core, and this process would end at once.
+            .env("HC_LAUNCHD_DIRECT", std::process::id().to_string())
             .env_remove("SSH_CLIENT")
             .env_remove("SSH_TTY")
             .stdin(Stdio::null());

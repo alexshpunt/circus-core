@@ -394,9 +394,9 @@ pub fn bundle_update_hint() -> Option<&'static str> {
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-pub fn privacy_upgrade_notice(previous_exe: &std::path::Path) -> &'static str {
+pub fn privacy_upgrade_notice(new_exe: &std::path::Path, previous_exe: &std::path::Path) -> &'static str {
     #[cfg(target_os = "macos")]
-    if !macos_bundle::source_is_bundle(previous_exe) {
+    if macos_bundle::source_is_bundle(new_exe) && !macos_bundle::source_is_bundle(previous_exe) {
         return "; recreate terminals started before the Herdr Core.app upgrade if macOS privacy access is broken (they were not stopped)";
     }
     ""
