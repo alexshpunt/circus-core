@@ -560,20 +560,42 @@ impl Core {
         }
     }
 
-    /// Types notes into `parent` whenever it can take them, until there are none.
     fn notes_on(&self) -> bool {
         crate::config::load(&self.paths.config).map(|c| c.notes.unwrap_or(true)).unwrap_or(true)
     }
 
+    /// Types notes into `parent` whenever it can take them, until there are none. Wakes it for them if it sleeps.
     async fn deliver_notes(self: Arc<Self>, parent: u32) {
         let enabled = self.notes_on();
         loop {
-            let ready =
-                |st: &State| st.reg.terminals.get(&parent).is_none_or(|t| t.state == "finished" || can_take_note(t));
+            let ready = |st: &State| {
+                let parent = st.reg.terminals.get(&parent);
+                parent.is_none_or(|t| matches!(t.state.as_str(), "finished" | "asleep") || can_take_note(t))
+            };
             while !self.wait_for(Duration::from_secs(60), ready).await {}
             let alive = self.lock().reg.terminals.get(&parent).is_some_and(|t| t.state != "finished");
             if !alive || !enabled {
                 break;
+            }
+            let sleeps = |st: &State| st.reg.terminals.get(&parent).is_some_and(|t| t.state == "asleep");
+            let must_wake = {
+                let mut st = self.lock();
+                if sleeps(&st) && !self.has_notes(&st, parent) {
+                    st.note_tasks.remove(&parent);
+                    return;
+                }
+                sleeps(&st)
+            };
+            if must_wake {
+                if self.wake_for_send(parent).await.is_err() {
+                    let mut st = self.lock();
+                    if sleeps(&st) {
+                        // The next note tries it again, and each wake starts this task.
+                        st.note_tasks.remove(&parent);
+                        return;
+                    }
+                }
+                continue;
             }
             match self.type_note(parent).await {
                 Ok(true) => continue,
@@ -581,12 +603,16 @@ impl Core {
                 Err(_) => continue, // it got busy while we waited for quiet: try again
             }
             let mut st = self.lock();
-            if self.unseen(&st, &crate::terminals::address(parent)).is_empty() && !st.afar_notes.contains_key(&parent) {
+            if !self.has_notes(&st, parent) {
                 st.note_tasks.remove(&parent);
                 return;
             }
         }
         self.lock().note_tasks.remove(&parent);
+    }
+
+    fn has_notes(&self, st: &State, parent: u32) -> bool {
+        !self.unseen(st, &crate::terminals::address(parent)).is_empty() || st.afar_notes.contains_key(&parent)
     }
 
     /// One batch of notes, built at typing time so stale news is dropped.
