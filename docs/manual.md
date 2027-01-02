@@ -128,7 +128,7 @@ Circus keeps the tasks of each project and the steps of your work. They outlive 
 ```sh
 circus tasks ls                                  # the open tasks of your project
 circus tasks new "Fix the login" --priority high --description "..." --take
-circus tasks show                                # your task: its texts, steps and log. After a compaction Circus sends it to you
+circus tasks show                                # your task: its texts, steps and log, and in `spent` its time, tokens and cost with those of its helpers and parts. After a compaction Circus sends it to you
 circus tasks edit CIR-2 CIR-3 --milestone Beta --parent CIR-1   # several tasks at once
 circus tasks milestone new Beta --description "..." --date 2027-02-28
 circus todo add "Find the cause" "Fix it" "Test"

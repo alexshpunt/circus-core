@@ -9,6 +9,7 @@ mod milestones;
 mod numbers;
 mod read;
 mod restore;
+mod spent;
 mod steps;
 mod tree;
 mod words;
@@ -33,6 +34,7 @@ pub use self::{
     milestones::{FullMilestone, MilestoneBrief, MilestoneEdit, Named},
     read::{All, Filter, Found, Full, Own},
     restore::{Earlier, Restored},
+    spent::{Spent, SpentOn, Statistics, Usage},
     steps::{StepState, StepsChange},
     words::extension,
 };
@@ -103,7 +105,7 @@ pub const TASKS: Topic = Topic {
             UNIQUE (agent, session)
         ) STRICT;
         CREATE TABLE task_prefixes (prefix TEXT PRIMARY KEY, project TEXT NOT NULL UNIQUE, next INTEGER NOT NULL) STRICT;
-    ", linear::TABLES, linear::ROUNDS_TABLE, milestones::TABLES],
+    ", linear::TABLES, linear::ROUNDS_TABLE, milestones::TABLES, spent::TABLES],
 };
 
 /// The project of a task that is in none.
@@ -175,6 +177,7 @@ pub struct Tasks {
     keepers: Option<Keepers>,
     clowns: Arc<Clowns>,
     linear: Linear,
+    turns: spent::Turns,
 }
 
 impl Debug for Tasks {
@@ -262,7 +265,7 @@ impl Tasks {
         clowns: Arc<Clowns>,
         linear: Linear,
     ) -> Self {
-        Self { work, list, store, keepers, clowns, linear }
+        Self { work, list, store, keepers, clowns, linear, turns: spent::Turns::default() }
     }
 
     /// The agent in this terminal, or someone who is no agent.

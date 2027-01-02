@@ -8,8 +8,11 @@ use rusqlite::{OptionalExtension, Row};
 use tokio::sync::broadcast::error::RecvError;
 
 use super::{
-    Full, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head, log, read::full, record_of, steps, text_of,
-    touch,
+    Full, Reader, Refused, Status, TASKS, Tasks, Why, chat_of_record, head, log,
+    read::full,
+    record_of,
+    spent::{end_period, move_period},
+    steps, text_of, touch,
 };
 use crate::{
     keeper::Life,
@@ -59,6 +62,7 @@ impl Tasks {
     pub async fn follow(self: Arc<Self>) {
         let mut lives = self.keepers.as_ref().map(|keepers| keepers.lives());
         let mut changes = self.list.follow();
+        self.clone().quietly(Self::forget_work).await;
         loop {
             // The list can change while no host runs, so this comes first.
             self.clone().quietly(Self::settle).await;
@@ -160,6 +164,7 @@ impl Tasks {
             let lose = "UPDATE task_chats SET lost = ?, lost_because = ? WHERE id = ?";
             change.execute(lose, [task, because, &record.id])?;
             let name = user.name_in(change, task, &record.known.chat)?;
+            end_period(change, task)?;
             log(change, task, CIRCUS, &format!("Free again. {why}: {name}"))?;
             touch(change, "tasks", task)?;
             touch(change, "task_chats", &record.id)
@@ -179,6 +184,7 @@ impl Tasks {
             // The agent can have made steps while it had no task.
             steps::hand_over(change, &record.id, task)?;
             let name = user.name_in(change, task, &record.known.chat)?;
+            self.begin_period(change, task, &record.known.chat)?;
             log(change, task, CIRCUS, &format!("Its chat came back: {name}"))?;
             touch(change, "tasks", task)?;
             touch(change, "task_chats", &record.id)
@@ -207,6 +213,7 @@ impl Tasks {
             }
             let rename = "UPDATE task_chats SET agent = ?, session = ? WHERE id = ?";
             change.execute(rename, [&chat.agent, &chat.session, &record.id])?;
+            move_period(change, &record.known.chat, chat)?;
             if let Some(task) = &record.task {
                 touch(change, "tasks", task)?;
             }
@@ -245,6 +252,7 @@ impl Tasks {
             change.execute("UPDATE task_chats SET lost_because = ? WHERE lost = ?", [TAKEN, &task.id])?;
             change.execute("UPDATE task_chats SET lost = NULL, lost_because = NULL WHERE id = ?", [&id])?;
             steps::hand_over(change, &id, &task.id)?;
+            self.begin_period(change, &task.id, chat)?;
             log(change, &task.id, &reader.author(change, &task.id)?, "Took the task")?;
             touch(change, "tasks", &task.id)?;
             touch(change, "task_chats", &id)
@@ -257,6 +265,7 @@ impl Tasks {
         self.work.change(&TASKS, |change| {
             let (id, _) = own_task(change, reader)?;
             change.execute("UPDATE tasks SET chat = NULL, status = ? WHERE id = ?", [&text_of(Status::Next), &id])?;
+            end_period(change, &id)?;
             log(change, &id, &reader.author(change, &id)?, "Left the task")?;
             touch(change, "tasks", &id)?;
             full(change, reader, &id)
