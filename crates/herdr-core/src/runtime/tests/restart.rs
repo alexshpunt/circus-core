@@ -144,8 +144,11 @@ async fn restart_joins_an_ordinary_sleep_before_the_program_has_exited() {
     let api = calls(&core);
     let params = || json!({"terminal": TERMINAL});
     let mut sleep = pin!(dispatch(&api, "terminal.sleep", params()));
-    pending(sleep.as_mut()).await;
-    frame(&frames, proto::SIGNAL).await;
+    // The look for background processes comes before the signal.
+    tokio::select! {
+        _ = sleep.as_mut() => panic!("sleep must wait for the holder"),
+        _ = frame(&frames, proto::SIGNAL) => {}
+    }
     let mut restart = pin!(dispatch(&api, "terminal.restart", params()));
     pending(restart.as_mut()).await;
     core.finish(&mut core.lock(), id, Exit { code: Some(0), signal: None });

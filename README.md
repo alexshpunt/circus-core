@@ -139,7 +139,7 @@ that parent's limit and cause its reverse send to time out.
 
 ## Agents run agents
 
-Give an agent `circus --skill`. It prints the agent docs in one read, including how to delegate, wait, report back, and clean up.
+Give an agent `circus --skill`. It prints a short overview, and `circus --skill <name>` tells all about one subject, such as how to delegate, wait, report back, and clean up.
 
 [Templates](docs/templates.md) give an agent a command and a role.
 After saving the reviewer example from that page:
@@ -198,7 +198,7 @@ Use `circus connect` to carry the protocol over stdin and stdout, including thro
 - [Security](docs/security.md): access, state, and updates.
 - [API](schema/README.md): build a client.
 
-`circus --skill` prints the manual, for people and for agents. It names every command.
+`circus --skill` prints the overview, for people and for agents. The skills in its list name every command.
 For the options of a command, use its help, such as `circus run --help`.
 
 ## Build from source

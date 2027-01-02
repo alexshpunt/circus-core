@@ -43,7 +43,7 @@ static RUNS: AtomicBool = AtomicBool::new(false);
 pub const FEATURE: &str = "agents";
 
 /// What the host remembers. The folder also tells that somebody uses it.
-fn folder(paths: &Paths) -> PathBuf {
+pub fn folder(paths: &Paths) -> PathBuf {
     paths.state.join("agents")
 }
 

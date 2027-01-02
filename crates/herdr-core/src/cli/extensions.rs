@@ -2,16 +2,17 @@
 //! only what it does not know comes here.
 
 use super::agents::ask_host;
-use super::{HELP, Out, caller, client, manual};
+use super::{HELP, Out, caller, client};
 use crate::paths::Paths;
 use crate::platform;
 use crate::rpc::RpcError;
+use agent_host::extensions::commands::Command;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process;
 
 /// In the home of the user.
 const FOLDER: &str = ".circus/extensions";
@@ -33,7 +34,6 @@ const BUILT_IN_WORDS: [&str; 15] = [
     "todo",
     "websearch",
 ];
-const REPOSITORY: &str = "https://github.com/alexshpunt/circus-core/blob/develop";
 
 pub(super) enum Answer {
     Done(Out),
@@ -110,7 +110,7 @@ fn start(program: Value, args: &[OsString]) -> Result<i32, RpcError> {
     let failed = |message: String| RpcError::new("unavailable", message, "");
     let Program { words, file, args: first, env } =
         serde_json::from_value(program).map_err(|error| failed(format!("cannot read what to start: {error}")))?;
-    let mut command = Command::new(&file);
+    let mut command = process::Command::new(&file);
     command.args(first).args(args.iter().skip(words));
     command.envs(env.into_iter().filter(|(name, _)| std::env::var_os(name).is_none()));
     platform::run_in_place(&mut command).map_err(|error| failed(format!("cannot start {}: {error}", file.display())))
@@ -118,53 +118,21 @@ fn start(program: Value, args: &[OsString]) -> Result<i32, RpcError> {
 
 /// What `circus --help` prints.
 pub(super) fn help() -> String {
-    let rows = listed().into_iter().map(|(usage, description)| format!("  circus {usage}  {description}\n"));
+    let commands = if has_added_some() { listed() } else { Vec::new() };
+    let added = commands.iter().filter(|command| !BUILT_IN_WORDS.contains(&command.words[0].as_str()));
+    let rows = added.map(|command| format!("  circus {}  {}\n", command.usage, command.description));
     let rows: String = rows.collect();
     if rows.is_empty() { HELP.to_owned() } else { format!("{HELP}\nCommands of extensions:\n{rows}") }
 }
 
-/// What `circus --skill extensions` prints: how to add a command, and the interface for it.
-pub(super) fn guide() -> String {
-    let steps = manual::extension_steps();
-    let steps = steps.splitn(3, "---").last().unwrap_or_default().trim_start();
-    // Outside the repository only full addresses lead to its files.
-    format!("{steps}\n{}", manual::extension_interface().replace("](../", &format!("]({REPOSITORY}/")))
-}
-
-/// What `circus --skill` prints.
-pub(super) fn skill() -> String {
-    let rows = listed().into_iter().map(|(usage, description)| {
-        let description = description.replace('|', "\\|").replace('\n', " ");
-        format!("| `circus {usage}` | {description} |\n")
-    });
-    let rows: String = rows.collect();
-    if rows.is_empty() {
-        return manual::manual().into_owned();
-    }
-    format!(
-        "{}\n## Commands of extensions\n\n\
-        Your user or the interface added these commands. They work like the ones above, and `circus <command> --help` shows the options.\n\n\
-        | Command | What it does |\n| --- | --- |\n{rows}",
-        manual::manual()
-    )
-}
-
-/// The usage and the description of each command that the manual does not name. The manual must open without a core
-/// too, so a problem only makes this list empty.
-fn listed() -> Vec<(String, String)> {
+/// The commands of the extensions that are on. Nothing starts a core for them, so without one the list is empty.
+pub(super) fn listed() -> Vec<Command> {
     let Ok(paths) = Paths::from_env() else { return Vec::new() };
-    if !has_added_some() || client::connect_existing(&paths).is_none() {
+    if client::connect_existing(&paths).is_none() {
         return Vec::new();
     }
-    let listed = ask_host(&paths, "GET", "/commands", None).unwrap_or_default();
-    let commands = listed["commands"].as_array().cloned().unwrap_or_default();
-    let manual = manual::manual();
-    let is_new = |command: &&Value| {
-        let words: Vec<_> = command["words"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-        !manual.split(&format!("`circus {}", words.join(" "))).skip(1).any(|after| after.starts_with(['`', ' ']))
-    };
-    let text = |command: &Value, field: &str| command[field].as_str().unwrap_or_default().to_owned();
-    commands.iter().filter(is_new).map(|command| (text(command, "usage"), text(command, "description"))).collect()
+    let mut listed = ask_host(&paths, "GET", "/commands", None).unwrap_or_default();
+    serde_json::from_value(listed["commands"].take()).unwrap_or_default()
 }
 
 /// Whether the user or the interface added an extension that can have commands.

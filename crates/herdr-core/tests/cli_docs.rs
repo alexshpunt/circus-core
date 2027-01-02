@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 type Reference = BTreeMap<String, String>;
@@ -119,6 +119,10 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
         if matches!(word, "--" | "#" | "|" | ";" | "&&") {
             break;
         }
+        // The words after it name a skill and not a command.
+        if word == "--skill" {
+            break;
+        }
         if word.starts_with("--") {
             let flag = word.split('=').next().unwrap();
             let known = if start.is_some() {
@@ -126,7 +130,7 @@ fn check_span(span: &str, reference: &Reference) -> Result<(), String> {
             } else {
                 reference.values().find_map(|help| flag_value(help, flag))
             }
-            .or_else(|| ["--skill", "--licenses"].contains(&flag).then_some(flag == "--skill"));
+            .or_else(|| (flag == "--licenses").then_some(false));
             let Some(takes_value) = known else {
                 return Err(format!("unknown flag {flag} for circus {path}"));
             };
@@ -162,8 +166,9 @@ fn check_markdown(path: &str, text: &str, reference: &Reference) -> Vec<String> 
     // A manual for extensions uses the commands of its examples.
     let example = |span: &str| {
         let mut added = text.split("addCommand(\"").skip(1).filter_map(|usage| usage.split(' ').next());
-        // The app adds this one, and no build of the core has it.
-        span.starts_with("circus work") || added.any(|word| span.starts_with(&format!("circus {word} ")))
+        // The app adds these, and no build of the core has them.
+        ["circus work", "circus settings"].iter().any(|added| span.starts_with(added))
+            || added.any(|word| span.starts_with(&format!("circus {word} ")))
     };
     for (line, source) in text.lines().enumerate() {
         for span in source.split('`').filter(|span| !example(span)) {
@@ -190,12 +195,10 @@ fn help_reference_and_examples_are_current() {
         rendered,
         "docs/circus-commands.md is stale; run just docs"
     );
-    let mut paths = vec![root.join("README.md"), root.join("skills/circus-extensions/SKILL.md")];
+    let mut paths = vec![root.join("README.md")];
     paths.extend(
-        std::fs::read_dir(root.join("docs"))
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|ext| ext == "md"))
+        markdown_in(&root.join("docs"))
+            .into_iter()
             // The reference of Herdr Core, which the fork keeps unchanged, and the generated one of the fork.
             .filter(|p| !p.to_str().unwrap().ends_with("commands.md")), // fork-rename: keep
     );
@@ -213,24 +216,95 @@ fn help_reference_and_examples_are_current() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
-/// The commands without commands of their own that a manual does not name.
-fn unnamed<'a>(manual: &str, reference: &'a Reference) -> Vec<&'a str> {
+fn markdown_in(folder: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
+    entries.filter(|path| path.extension().is_some_and(|ending| ending == "md")).collect()
+}
+
+/// All that `circus --skill` prints for the built-in extensions and for `circus` itself, by the words after `--skill`.
+fn skills() -> BTreeMap<String, String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+    let mut skills = BTreeMap::from([
+        (String::new(), read("docs/manual.md")),
+        ("extensions".to_owned(), read("skills/circus-extensions/SKILL.md")),
+        ("extensions interface".to_owned(), read("docs/extensions.md")),
+    ]);
+    let stem = |path: &Path| path.file_stem().unwrap().to_str().unwrap().to_owned();
+    for path in markdown_in(&root.join("docs/skills")) {
+        skills.insert(stem(&path), std::fs::read_to_string(path).unwrap());
+    }
+    for folder in std::fs::read_dir(root.join("crates/agent-host/src/extensions/commands/built-in")).unwrap() {
+        let folder = folder.unwrap().path();
+        for path in markdown_in(&folder.join("skill")) {
+            let words = format!("{} {}", stem(&folder), stem(&path));
+            let words = words.strip_suffix(" SKILL").unwrap_or(&words).to_owned();
+            skills.insert(words, std::fs::read_to_string(path).unwrap());
+        }
+    }
+    skills
+}
+
+/// The commands without commands of their own that no skill names.
+fn unnamed<'a>(text: &str, reference: &'a Reference) -> Vec<&'a str> {
     let is_group = |path: &str| reference.keys().any(|other| other.starts_with(&format!("{path} ")));
-    let names =
-        |path: &str| manual.split(&format!("`circus {path}")).skip(1).any(|after| after.starts_with(['`', ' ']));
+    let names = |path: &str| {
+        // In the text of a skill, or at the start of a line in a block of code.
+        let starts = ["`", "\n"].map(|before| format!("{before}circus {path}"));
+        starts.iter().any(|start| text.split(start).skip(1).any(|after| after.starts_with(['`', ' ', '\n'])))
+    };
     reference.keys().map(String::as_str).filter(|path| !path.is_empty() && !is_group(path) && !names(path)).collect()
 }
 
+/// What is wrong in a skill: a path that is right only on one machine, a place or another skill that does not exist.
+fn mistakes(text: &str, skills: &BTreeMap<String, String>) -> Vec<String> {
+    const PLACES: [&str; 9] =
+        ["agents", "circus", "config", "extensions", "folder", "home", "log", "settings", "state"];
+    let fixed = ["~/.", "/home/", "/root/", ":\\Users"].into_iter().filter(|path| text.contains(path));
+    let mut mistakes: Vec<_> = fixed.map(|path| format!("a fixed path with {path}")).collect();
+
+    // A `${name}` belongs to the code of an example.
+    let text = text.replace("${", "");
+    let in_braces = text.split('{').skip(1).filter_map(|after| Some(after.split_once('}')?.0));
+    let names = in_braces.filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase()));
+    mistakes.extend(names.filter(|name| !PLACES.contains(name)).map(|name| format!("an unknown place {{{name}}}")));
+
+    let others = text.split("`circus --skill ").skip(1).map(|after| after.split('`').next().unwrap());
+    // The manual for extensions has `notes` as its example.
+    let unknown = others.filter(|words| !words.starts_with(['<', 'n']) && !skills.contains_key(*words));
+    mistakes.extend(unknown.map(|words| format!("an unknown skill {words}")));
+    mistakes
+}
+
 #[test]
-fn the_manual_names_every_command_and_only_real_ones() {
+fn the_skills_name_every_command_and_only_what_exists() {
     let reference = reference();
-    let manual = include_str!("../../../docs/manual.md");
-    assert_eq!(unnamed(manual, &reference), Vec::<&str>::new(), "add these commands to docs/manual.md");
-    let errors = check_markdown("docs/manual.md", manual, &reference);
+    let skills = skills();
+    let all = skills.values().map(String::as_str).collect::<Vec<_>>().join("\n");
+    assert_eq!(unnamed(&all, &reference), Vec::<&str>::new(), "add these commands to the skill of their extension");
+    let errors: Vec<_> = skills
+        .iter()
+        .flat_map(|(words, text)| {
+            let found = mistakes(text, &skills).into_iter().map(move |mistake| format!("--skill {words}: {mistake}"));
+            check_markdown(&format!("--skill {words}"), text, &reference).into_iter().chain(found)
+        })
+        .collect();
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 
-    let without_close = manual.replace("`circus agents close", "`circus agents end");
+    let without_close = all.replace("`circus agents close", "`circus agents end");
     assert_eq!(unnamed(&without_close, &reference), ["agents close"]);
+    for bad in [
+        "See ~/.circus/a",
+        "In /home/ada/a",
+        "`{nowhere}/a`",
+        "Read `circus --skill wrong`",
+        "`circus --skill tasks wrong`",
+    ] {
+        assert_eq!(mistakes(bad, &skills).len(), 1, "{bad}");
+    }
+    let good =
+        "`{log}`, `${text}`, `circus --skill tasks`, `circus --skill extensions interface`, `circus --skill <name>`";
+    assert_eq!(mistakes(good, &skills), Vec::<String>::new());
 }
 
 #[test]

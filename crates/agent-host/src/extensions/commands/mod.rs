@@ -64,6 +64,11 @@ const REPLACED: [([&str; 2], &str); 4] = [
     (["tasks", "take"], "circus work --task NUMBER"),
 ];
 
+/// The extensions of the user that have commands, without the built-in ones.
+pub(super) fn find_in_home(home: &Path) -> (Vec<Source>, Vec<Problem>) {
+    find(&home.join(FOLDER), false)
+}
+
 /// A command as people and agents see it.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Command {

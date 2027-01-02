@@ -101,7 +101,7 @@ impl Core {
             .reg
             .terminals
             .values()
-            .filter(|t| t.rm && !t.is_live() && !st.unclaimed_runs.contains(&t.id()))
+            .filter(|t| t.rm && t.state == "finished" && !st.unclaimed_runs.contains(&t.id()))
             .map(|t| t.id())
             .collect();
         for id in removed {
