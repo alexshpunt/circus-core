@@ -169,7 +169,8 @@ impl Host {
         }
 
         let home = env::home_dir().unwrap_or_default();
-        let folder = home.join(from_home(&wanted.folder, &home));
+        // Without the slash at the end that an empty folder leaves.
+        let folder: PathBuf = home.join(from_home(&wanted.folder, &home)).components().collect();
         let mut params = json!({ "cwd": folder, "mcpServers": [] });
         let mut method = "session/new";
         if wanted.fork {
