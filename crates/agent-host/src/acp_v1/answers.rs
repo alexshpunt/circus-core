@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 
 use super::{
     converter::{Call, Converter, Opening, Purpose, Request},
-    login::failure_of,
     session::Session,
     setup::{self, Abilities},
     updates::{Translation, token_usage},
@@ -114,14 +113,14 @@ impl Converter {
                 {
                     self.sessions.remove(&id);
                 }
-                Err(failure_of(&error))
+                Err(Failure::with_details(&error))
             }
             (Purpose::InitialOption { session, .. }, Err(error)) => {
                 if self.sessions.remove(&session).is_some() {
                     let params = json!({ "sessionId": session });
                     self.call("session/close", &params, Value::Null, Purpose::Plain, seq);
                 }
-                Err(failure_of(&error))
+                Err(Failure::with_details(&error))
             }
             (Purpose::Option { session, change }, answer) => {
                 let mut options = Vec::new();
@@ -132,7 +131,7 @@ impl Converter {
                     }
                     options.clone_from(&open.options);
                 }
-                answer.map(|_| json!({ "configOptions": options })).map_err(|error| failure_of(&error))
+                answer.map(|_| json!({ "configOptions": options })).map_err(|error| Failure::with_details(&error))
             }
             (Purpose::Initialize, Ok(result)) => {
                 self.steers = setup::supports_steering(&result);
@@ -154,7 +153,7 @@ impl Converter {
             }
             (Purpose::Plain, Ok(_)) => Ok(json!({})),
             (Purpose::Initialize | Purpose::List | Purpose::Plain | Purpose::LogIn { .. }, Err(error)) => {
-                Err(failure_of(&error))
+                Err(Failure::with_details(&error))
             }
         };
         let outcome = outcome.map(|result| Outcome { result, cause: seq }).map_err(|failure| failure.caused_by(seq));
@@ -247,7 +246,7 @@ impl Converter {
             }
             Ok(_) => self.start_work(id, prompt, cause),
             Err(error) => {
-                let failure = failure_of(&error).caused_by(cause);
+                let failure = Failure::with_details(&error).caused_by(cause);
                 self.sink.answer(&prompt.request, Err(failure));
             }
         }
