@@ -257,16 +257,39 @@ impl Core {
 
     /// The agent ends by itself with an error, in the middle of its work.
     async fn crash(&self, agent: &Agent) {
+        self.begin(agent).await;
+        self.reply(agent, "decline").await;
+    }
+
+    /// The agent works until its question has an answer.
+    async fn begin(&self, agent: &Agent) {
         self.prompt(agent, "Go").await;
-        let question = || {
-            let of_chat = |message: &Value| {
-                message["method"] == "elicitation/create" && message["params"]["sessionId"] == agent.session.as_str()
-            };
-            records(&self.now().journal).into_iter().map(|record| record["message"].clone()).find(of_chat)
+        until("the question", || self.question(agent).is_some()).await;
+    }
+
+    fn question(&self, agent: &Agent) -> Option<Value> {
+        let of_chat = |message: &Value| {
+            message["method"] == "elicitation/create" && message["params"]["sessionId"] == agent.session.as_str()
         };
-        until("the question", || question().is_some()).await;
-        let refusal = json!({ "action": "decline" });
-        self.message(json!({ "jsonrpc": "2.0", "id": question().unwrap()["id"], "result": refusal })).await;
+        records(&self.now().journal).into_iter().map(|record| record["message"].clone()).find(of_chat)
+    }
+
+    async fn reply(&self, agent: &Agent, action: &str) {
+        let content = json!({ "action": action, "content": { "confirmed": true } });
+        let id = &self.question(agent).unwrap()["id"];
+        self.message(json!({ "jsonrpc": "2.0", "id": id, "result": content })).await;
+    }
+
+    /// What the window reads of the task: whether helpers used it, the input, the tokens from the cache, the output and
+    /// the cost.
+    async fn usage(&self, number: &str) -> Vec<(bool, u64, u64, u64, f64)> {
+        let spent = self.send("GET", &format!("/tasks/{number}"), "").await.unwrap()["spent"].take();
+        let count = |used: &Value, name: &str| used[name].as_u64().unwrap();
+        let line = |used: &Value| {
+            let cost = used["cost"].as_f64().unwrap();
+            (used["is_helper"] == true, count(used, "input"), count(used, "cached"), count(used, "output"), cost)
+        };
+        spent["usage"].as_array().unwrap().iter().map(line).collect()
     }
 
     async fn stop(&self) {
@@ -860,5 +883,65 @@ async fn a_milestone_from_an_older_host_becomes_one_by_itself() {
     work.execute("UPDATE tasks SET milestone = 'Beta'", []).unwrap();
     core.next_host().await;
     assert_eq!(core.milestones(&pay).await, ["Beta 0/2"]);
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn a_task_has_what_its_chat_and_the_helpers_used_while_they_worked_on_it() {
+    let mut core = Core::start("tasks-spent").await;
+    let pay = core.chat("Pay", "shop").await;
+    core.add(&pay, json!({ "title": "Card numbers" })).await;
+    core.say(&pay, "Before the task").await;
+    core.take(&pay, "SHO-1").await.unwrap();
+    core.say(&pay, "First part").await;
+    assert_eq!(core.usage("SHO-1").await, [(false, 7, 2, 3, 0.25)]);
+
+    core.ask(&pay, "/tasks/leave", json!({})).await.unwrap();
+    core.say(&pay, "Something else").await;
+    core.take(&pay, "SHO-1").await.unwrap();
+    let helper = core.open(Some(&pay)).await;
+    core.say(&helper, "Help").await;
+    assert_eq!(core.usage("SHO-1").await, [(false, 7, 2, 3, 0.25), (true, 7, 2, 3, 0.25)]);
+
+    // The last answer comes after the end of the task, in the same turn.
+    core.begin(&pay).await;
+    core.ask(&pay, "/tasks/end", json!({ "as": "done", "verification": "It works" })).await.unwrap();
+    core.reply(&pay, "accept").await;
+    core.until_state(&pay, "idle").await;
+    let all = [(false, 21, 6, 9, 0.75), (true, 7, 2, 3, 0.25)];
+    assert_eq!(core.usage("SHO-1").await, all);
+    core.say(&pay, "After the task").await;
+
+    core.next_host().await;
+    assert_eq!(core.usage("SHO-1").await, all);
+    let told = core.send("GET", "/tasks/statistics", "").await.unwrap();
+    let task = &told["tasks"][0];
+    assert_eq!((&task["number"], &task["usage"][0]["model"]), (&json!("SHO-1"), &json!("fake/small")));
+    let (clock, worked) = (task["clock_ms"].as_i64().unwrap(), task["worked_ms"].as_i64().unwrap());
+    assert!(0 < worked && worked <= clock, "{worked} of {clock}");
+    assert!(task["started"].as_str() < task["ended"].as_str(), "{task}");
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn an_epic_has_the_sum_of_its_parts_and_earlier_periods_come_once() {
+    let core = Core::start("tasks-spent-earlier").await;
+    let pay = core.chat("Pay", "shop").await;
+    core.add(&pay, json!({ "title": "Payments" })).await;
+    core.add(&pay, json!({ "title": "Card numbers", "parent": "SHO-1" })).await;
+    let usage = json!([{ "agent": "pi", "model": "large", "input": 10, "cached": 4, "output": 2, "cost": 1.5 }]);
+    let period = json!({
+        "agent": "pi", "session": "old", "started": "2026-12-30T10:00:00Z", "ended": "2026-12-30T10:05:00Z",
+        "worked_ms": 1000, "usage": usage,
+    });
+    let wanted = json!({ "wanted": { "tasks": [{ "number": "SHO-2", "periods": [period] }] } });
+    assert_eq!(core.ask(&pay, "/tasks/restore", wanted.clone()).await.unwrap()["periods"], 1);
+    assert_eq!(core.ask(&pay, "/tasks/restore", wanted).await.unwrap()["periods"], 0);
+
+    assert_eq!(core.usage("SHO-1").await, [(false, 10, 4, 2, 1.5)]);
+    let epic = core.send("GET", "/tasks/SHO-1", "").await.unwrap();
+    assert_eq!((&epic["spent"]["clock_ms"], &epic["spent"]["worked_ms"]), (&json!(300_000), &json!(1000)));
+    let told = core.send("GET", "/tasks/statistics", "").await.unwrap();
+    assert_eq!(numbers(&told["tasks"]), ["SHO-2"], "the sum of an epic must not count twice");
     core.stop().await;
 }

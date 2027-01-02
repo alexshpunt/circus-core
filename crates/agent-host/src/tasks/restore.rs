@@ -7,7 +7,13 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use uuid::{NoContext, Uuid};
 
-use super::{Reader, Refused, TASKS, Tasks, Why, change::renew_texts, head, touch};
+use super::{
+    Reader, Refused, TASKS, Tasks, Why,
+    change::renew_texts,
+    head,
+    spent::{self, EarlierPeriod},
+    touch,
+};
 use crate::work::Change;
 
 #[derive(Debug, Deserialize)]
@@ -33,6 +39,9 @@ struct EarlierTask {
     verification: String,
     #[serde(default)]
     log: Vec<EarlierLine>,
+    /// When chats worked on it, and what they used.
+    #[serde(default)]
+    periods: Vec<EarlierPeriod>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -47,6 +56,8 @@ struct EarlierLine {
 pub struct Restored {
     pub texts: usize,
     pub lines: usize,
+    /// How many tasks got their periods. One that has some already keeps them.
+    pub periods: usize,
     /// How many lines went away.
     pub copies: usize,
     /// The task and the name of each text that is another one here. It stays.
@@ -123,6 +134,7 @@ fn restore_task(
         // The earlier tool gave Linear these texts.
         touch_in_step(change, id)?;
     }
+    restored.periods += usize::from(spent::restore_periods(change, id, &task.periods)?);
     restored.texts += texts;
     restored.lines += lines;
     restored.copies += gone;

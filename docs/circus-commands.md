@@ -1521,7 +1521,7 @@ Options:
 ## circus tasks restore
 
 ```text
-Give tasks the texts and the log that they had in an earlier tool, from a JSON file. A text that a task has here already stays. Do it only when the user asks for it
+Give tasks the texts, the log and the periods of work that they had in an earlier tool, from a JSON file. A text that a task has here already stays, and so do its periods. Do it only when the user asks for it
 
 Usage: circus tasks restore [OPTIONS] <file>
 

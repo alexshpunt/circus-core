@@ -188,6 +188,7 @@ impl Tasks {
             let finish = "UPDATE tasks SET status = ?, chat = NULL, ended = ?, ended_by = ? WHERE id = ?";
             let author = reader.author(change, &id)?;
             change.execute(finish, [&text_of(status), &now(), &author, &id])?;
+            end_period(change, &id)?;
             log(change, &id, &author, &what)?;
             touch(change, "tasks", &id)?;
             full(change, reader, &id)

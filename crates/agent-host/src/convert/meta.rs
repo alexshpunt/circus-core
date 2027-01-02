@@ -28,6 +28,8 @@ pub const FOLDER: &str = "app.circus/folder";
 
 /// Whether the session takes audio now. It counts more than `session.prompt.audio`, which stands for all sessions.
 pub const AUDIO: &str = "app.circus/audio";
+/// In a `token_usage`: the price of this call, as in the `cost` of a `usage_update`.
+pub const COST: &str = "app.circus/cost";
 /// In a `usage_update`: a subscription pays the model that the session uses now.
 pub const SUBSCRIPTION: &str = "app.circus/subscription";
 

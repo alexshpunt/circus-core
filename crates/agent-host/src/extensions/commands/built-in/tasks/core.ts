@@ -64,7 +64,7 @@ type Milestone = {
 type MilestoneFields = { description?: string; date?: string; after?: string; first?: boolean; project?: string };
 type Own = { task: Full | null; is_helper: boolean; todo: Step[]; former: Brief | null };
 type Found = { tasks: Brief[]; count: number; kept_here: boolean; notes: string[] };
-type Restored = { texts: number; lines: number; copies: number; different: [string, string][]; missing: string[] };
+type Restored = { texts: number; lines: number; periods: number; copies: number; different: [string, string][]; missing: string[] };
 type Imported = { project: string; linear: string; added: number; known: number; milestones: number; parents: number; renumbered: [string, string][] };
 type CopyState = {
   project: string;
@@ -307,22 +307,23 @@ export default function tasks(core: Core) {
   });
   core.addCommand<{ file: string }>("tasks restore <file>", {
     description:
-      "Give tasks the texts and the log that they had in an earlier tool, from a JSON file. A text that a task has here already stays. Do it only when the user asks for it",
+      "Give tasks the texts, the log and the periods of work that they had in an earlier tool, from a JSON file. A text that a task has here already stays, and so do its periods. Do it only when the user asks for it",
     options: {},
     async run({ file }, context) {
       const { tasks, copies } = await readEarlier(resolve(context.folder, file));
-      const all: Restored = { texts: 0, lines: 0, copies: 0, different: [], missing: [] };
+      const all: Restored = { texts: 0, lines: 0, periods: 0, copies: 0, different: [], missing: [] };
       for (let from = 0; from < tasks.length; from += RESTORED_AT_ONCE) {
         const wanted = { tasks: tasks.slice(from, from + RESTORED_AT_ONCE), copies };
         const part = await ask<Restored>(context, "/tasks/restore", { wanted });
         all.texts += part.texts;
         all.lines += part.lines;
+        all.periods += part.periods;
         all.copies += part.copies;
         all.different.push(...part.different);
         all.missing.push(...part.missing);
       }
       const lines = [
-        `Added ${all.texts} texts and ${all.lines} lines of the log. Removed ${all.copies} lines that were copies.`,
+        `Added ${all.texts} texts and ${all.lines} lines of the log. Removed ${all.copies} lines that were copies. ${all.periods} tasks got their periods.`,
         ...all.different.map(([number, name]) => `${number} has another ${name} here, and it stays.`),
         ...all.missing.map((number) => `There is no task ${number} here.`),
       ];
