@@ -14,7 +14,7 @@ inputs:
   tenant:
     description: For azure. The ID of the tenant.
   client:
-    description: For azure. The client ID of the identity that may sign. The job needs `id-token: write`.
+    description: "For azure. The client ID of the identity that may sign. The job needs the permission `id-token: write`."
   vault:
     description: For azure. The name of the key vault.
   key:
