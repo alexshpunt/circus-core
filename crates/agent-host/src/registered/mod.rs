@@ -47,6 +47,11 @@ pub struct Registration {
 }
 
 impl Registration {
+    /// An update must not lose a key that the user set.
+    fn keep_variables(&mut self, former: Option<Self>) {
+        self.env.extend(former.unwrap_or_default().env);
+    }
+
     fn check(&self) -> Result<()> {
         if self.name.trim().is_empty() {
             bail!("the agent has no name");
@@ -229,6 +234,8 @@ impl Places {
             }
             None => None,
         };
+        let former = read_entries(&self.file)?.remove(id).and_then(|entry| serde_json::from_value(entry).ok());
+        registration.keep_variables(former);
         let version = registration.version.clone();
         let hello = self.save(id, registration).await?;
         install::forget_others(&self.folder.join(id), version.as_deref());
@@ -254,5 +261,22 @@ fn read_entries(file: &Path) -> Result<Entries> {
     match fs::read_to_string(file) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Entries::new()),
         text => serde_json::from_str(&text.with_context(context)?).with_context(context),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_update_keeps_the_variables_of_the_user() {
+        let with = |env: &[(&str, &str)]| Registration {
+            env: env.iter().map(|&(name, value)| (name.to_owned(), value.to_owned())).collect(),
+            ..Registration::default()
+        };
+        let mut new = with(&[("QUIET", "1")]);
+        new.keep_variables(None);
+        new.keep_variables(Some(with(&[("API_KEY", "k")])));
+        assert_eq!(new, with(&[("API_KEY", "k"), ("QUIET", "1")]));
     }
 }

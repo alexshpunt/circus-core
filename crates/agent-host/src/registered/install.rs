@@ -183,8 +183,6 @@ pub fn remove_folder(folder: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::process::Command;
-
     use serde_json::json;
 
     use super::*;
@@ -218,7 +216,13 @@ mod tests {
         fs::create_dir(folder.path().join("bin")).unwrap();
         fs::write(folder.path().join("bin/agent"), "#!/bin/sh\n").unwrap();
         let archive = folder.path().join("agent.tar.gz");
-        let packed = Command::new("tar").arg("-czf").arg(&archive).arg("-C").arg(folder.path()).arg("bin").status();
+        let packed = std::process::Command::new("tar")
+            .arg("-czf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(folder.path())
+            .arg("bin")
+            .status();
         assert!(packed.unwrap().success());
         let mut binary = Binary {
             archive: format!("file://{}", archive.display()),
