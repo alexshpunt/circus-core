@@ -64,6 +64,7 @@ impl Keepers {
                 None => {
                     self.terminals.apply(&message["params"]);
                     self.shells.apply(&message["params"]);
+                    self.pass_notice(&message["params"]);
                 }
             }
             for relation in self.relations(&message)? {

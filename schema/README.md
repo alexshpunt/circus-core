@@ -309,6 +309,7 @@ Each event's `data`, and how to apply it to a snapshot:
 | `status` | `{status, records, reported, status_ms}`: the root status (null when cleared), every record by key, whether it ever reported, and when the effective state last changed (epoch ms, or null) | replace all fields present, keeping the last known timestamp for older peers that omit it |
 | `turn` | `{turn, state}`: the turn counter after a turn ended, and the word it ended on | set `turn` |
 | `title` | `{title}` | set `title` |
+| `notification` | `{title, body}`: the program asks for the attention of its user with `OSC 9 ; body` or `OSC 777 ; notify ; title ; body`. Both are one line of plain text, and `title` can be null. At most 5 in 10 seconds from one terminal | nothing: no snapshot has it |
 | `labels` | `{labels}`: all labels now; plus `record` (the whole `Terminal`) when it newly matches your filter | replace `labels`; with `record`, add it; with a label filter, a terminal that no longer matches leaves your view (you still get this event) |
 | `follow` | `{parent, followed, with_user}` | set `parent`; if `followed`, set `following.with_user` and keep `following.stop`, else drop `following` |
 | `size` | `{cols, rows}` | set both |
