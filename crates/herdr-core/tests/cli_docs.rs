@@ -224,22 +224,22 @@ fn markdown_in(folder: &Path) -> Vec<PathBuf> {
 /// All that `circus --skill` prints for the built-in extensions and for `circus` itself, by the words after `--skill`.
 fn skills() -> BTreeMap<String, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
     let mut skills = BTreeMap::from([
-        (String::new(), read("docs/manual.md")),
-        ("extensions".to_owned(), read("skills/circus-extensions/SKILL.md")),
-        ("extensions interface".to_owned(), read("docs/extensions.md")),
+        (String::new(), read(&root.join("docs/manual.md"))),
+        ("extensions".to_owned(), read(&root.join("skills/circus-extensions/SKILL.md"))),
+        ("extensions interface".to_owned(), read(&root.join("docs/extensions.md"))),
     ]);
     let stem = |path: &Path| path.file_stem().unwrap().to_str().unwrap().to_owned();
     for path in markdown_in(&root.join("docs/skills")) {
-        skills.insert(stem(&path), std::fs::read_to_string(path).unwrap());
+        skills.insert(stem(&path), read(&path));
     }
     for folder in std::fs::read_dir(root.join("crates/agent-host/src/extensions/commands/built-in")).unwrap() {
         let folder = folder.unwrap().path();
         for path in markdown_in(&folder.join("skill")) {
             let words = format!("{} {}", stem(&folder), stem(&path));
             let words = words.strip_suffix(" SKILL").unwrap_or(&words).to_owned();
-            skills.insert(words, std::fs::read_to_string(path).unwrap());
+            skills.insert(words, read(&path));
         }
     }
     skills
