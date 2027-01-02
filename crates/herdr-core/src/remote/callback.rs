@@ -1,6 +1,6 @@
 //! Incoming calls over an established connection to a machine we dialed.
 
-use super::{Core, Line, MAX_AFAR_NOTE_BYTES, MAX_AFAR_NOTES_PER_PARENT, Machine, RpcError, cap_utf8};
+use super::{Core, Line, MAX_AFAR_NOTE_BYTES, MAX_AFAR_NOTES_PER_PARENT, Machine, RpcError, cap_utf8, chats};
 use crate::rpc_stats;
 use serde_json::Value;
 use std::sync::Arc;
@@ -12,7 +12,8 @@ pub(super) const CALLS_BACK: &[&str] = &["terminal.send", "terminal.get", "termi
 /// that started work there: adding a machine gives it no say over the rest.
 /// When `restricted` (reverse direction not allowed on a network member), only
 /// `terminal.send` to its parent terminal (without `--force`) and automatic
-/// child `notes` are allowed; everything else is refused.
+/// child `notes` are allowed; everything else is refused. The host of the
+/// chats itself decides about the questions of chats.
 pub(super) async fn from_machine(
     core: Arc<Core>,
     m: Machine,
@@ -61,6 +62,7 @@ pub(super) async fn from_machine(
     }
     let allowed = if restricted { method == "terminal.send" } else { CALLS_BACK.contains(&method) };
     let result = match parent.filter(|_| allowed) {
+        None if method == chats::ANSWER => chats::answer(&core, &m, restricted, params).await,
         None => Err(RpcError::new(
             "denied",
             if restricted {

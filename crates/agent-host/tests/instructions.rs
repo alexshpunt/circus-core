@@ -178,7 +178,12 @@ impl Circus {
                 tasks.clone(),
             ))
             .merge(server::tasks::router(tasks))
-            .merge(server::memory::router(host, list, clowns, memory, recaller, &self.folder.0));
+            .merge(server::memory::router(
+                server::history::Shared { host, list, clowns },
+                memory,
+                recaller,
+                &self.folder.0,
+            ));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, server::service(router)).await });

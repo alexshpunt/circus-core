@@ -14,6 +14,7 @@ use crate::{
     asides::{EXTENSION, TASK, prompt_of},
     clowns::UNKNOWN_SIZE,
     convert::LETTER,
+    home::Home,
     keeper::{Letter, Typed},
     list::Chat,
 };
@@ -119,13 +120,43 @@ impl Connection {
             let id = Uuid::now_v7().to_string();
             self.pass_typed(&session, Typed::Message(Letter { id, text: EXTENSION.letter(&text), from_core: true }));
         }
-        let Some(text) = self.task_of(&session) else {
+        if self.ask_home_for_task(&session) {
             return;
-        };
+        }
+        if let Some(text) = self.task_of(&session) {
+            self.give_task(&session, &text);
+        }
+    }
+
+    fn give_task(&self, session: &str, text: &str) {
         let id = Uuid::now_v7().to_string();
         let request = Value::from(format!("{LETTER}{id}")).to_string();
-        self.compactions.known().sent.insert(request, session.clone());
-        self.pass_typed(&session, Typed::Message(Letter { id, text: TASK.letter(&text), from_core: true }));
+        self.compactions.known().sent.insert(request, session.to_owned());
+        self.pass_typed(session, Typed::Message(Letter { id, text: TASK.letter(text), from_core: true }));
+    }
+
+    /// The task of a chat of another computer comes from there, and the agent works meanwhile. Otherwise it is no such chat.
+    fn ask_home_for_task(&self, session: &str) -> bool {
+        let chat = self.chat_of(session);
+        let Some(home) = self.agent.home.clone().filter(|home| self.is_elsewhere(home, &chat)) else { return false };
+        let Some(connection) = self.itself.upgrade() else { return true };
+        self.runtime.spawn(async move {
+            match home.task_again(&chat).await {
+                Ok(Some(text)) => connection.give_task(&chat.session, &text),
+                Ok(None) => {}
+                Err(error) => {
+                    connection.log.note(format!("{} does not get its task again: {error:#}", chat.session));
+                }
+            }
+        });
+        true
+    }
+
+    pub(super) fn is_elsewhere(&self, home: &Home, chat: &Chat) -> bool {
+        home.is_elsewhere(chat).unwrap_or_else(|error| {
+            self.log.note(format!("The home of {} is not known: {error:#}", chat.session));
+            false
+        })
     }
 
     pub(super) fn look_for_compaction(&self, session: &str) {
@@ -174,7 +205,10 @@ impl Connection {
         if is_after_compaction && let Some(text) = self.context_of(&session) {
             EXTENSION.add(message, &text);
         }
-        if is_after_compaction && let Some(text) = self.task_of(&session) {
+        if is_after_compaction
+            && !self.ask_home_for_task(&session)
+            && let Some(text) = self.task_of(&session)
+        {
             TASK.add(message, &text);
         }
     }

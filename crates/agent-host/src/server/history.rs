@@ -42,19 +42,19 @@ const NAME_CHARS: usize = 60;
 const TOLD_PIPE: &str = "%7C";
 
 pub struct Shared {
-    pub(super) host: Arc<Host>,
-    pub(super) list: Arc<List>,
-    pub(super) clowns: Arc<Clowns>,
+    pub host: Arc<Host>,
+    pub list: Arc<List>,
+    pub clowns: Arc<Clowns>,
 }
 
-pub fn router(host: Arc<Host>, list: Arc<List>, clowns: Arc<Clowns>) -> Router {
+pub fn router(shared: Shared) -> Router {
     Router::new()
         .route("/history/search", post(search))
         .route("/history/show", post(show))
         .route("/history/prompt", post(show_prompt))
         .route("/agents/{id}/prompts", get(list_prompts))
         .route("/agents/{id}/prompts/changes", get(tell_changes))
-        .with_state(Arc::new(Shared { host, list, clowns }))
+        .with_state(Arc::new(shared))
 }
 
 #[derive(Deserialize)]
@@ -309,7 +309,7 @@ impl Shared {
         }
         self.host.save_all();
         let reader = self.reader(wanted.terminal.as_deref())?;
-        let limit = wanted.limit.unwrap_or(LIMIT).min(MAX_LIMIT);
+        let limit = limit_of(wanted.limit);
         let all = self.host.store.conversations()?.into_iter().map(|(agent, session)| Chat { agent, session });
         let all: Vec<_> = all.collect();
         let notes = reader.notes_about(&all);
@@ -536,12 +536,17 @@ fn whole_text(step: &Step) -> String {
 }
 
 /// The ID of a step as an agent writes it into a command. The steps of Codex and Pi can have a pipe in their IDs.
+/// How many hits an answer has at most.
+pub(super) fn limit_of(wanted: Option<usize>) -> usize {
+    wanted.unwrap_or(LIMIT).min(MAX_LIMIT)
+}
+
 fn told_id(agent: &str, session: &str, step: &str) -> String {
     format!("{agent}/{session}/{step}").replace('|', TOLD_PIPE)
 }
 
 /// Reads what [`told_id`] wrote. An agent can also take the link out of an answer.
-fn read_id(told: &str) -> String {
+pub(super) fn read_id(told: &str) -> String {
     told.trim_start_matches("#step-").replace(TOLD_PIPE, "|")
 }
 

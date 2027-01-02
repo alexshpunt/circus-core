@@ -76,9 +76,13 @@ pub fn mark(argv: &[String], author: Author) -> &'static str {
     if is_chat && author == Author::Core { CORE_WRITES } else { "" }
 }
 
+pub fn is_used(core: &Core) -> bool {
+    folder(&core.paths).is_dir()
+}
+
 /// With the core, for one that had a host before: a message to a chat needs it.
 pub fn start_if_used(core: &Arc<Core>) {
-    if folder(&core.paths).is_dir() {
+    if is_used(core) {
         keep_running(core);
     }
 }
@@ -152,7 +156,7 @@ async fn run(core: &Core) -> io::Result<ExitStatus> {
     child.wait().await
 }
 
-fn log(paths: &Paths) -> PathBuf {
+pub fn log(paths: &Paths) -> PathBuf {
     paths.state.join("agents.log")
 }
 

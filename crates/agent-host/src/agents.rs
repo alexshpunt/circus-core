@@ -16,6 +16,7 @@ use crate::{
     connection::{Listeners, Recall},
     context,
     extensions::Extensions,
+    home::Home,
     instructions::{Instructed, Instructions},
     keeper::Keepers,
     later::Hooks,
@@ -122,6 +123,7 @@ pub struct AgentSpec {
     /// An agent gets its task again after a compaction.
     #[serde(skip)]
     pub tasks: Option<Arc<Tasks>>,
+    pub home: Option<Arc<Home>>,
     /// What the user or an extension told about an agent that is not of the product. The window shows its icon.
     #[serde(serialize_with = "about_registered")]
     pub registered: Option<Registered>,
@@ -162,6 +164,7 @@ impl AgentSpec {
             listeners: None,
             hooks: None,
             tasks: None,
+            home: None,
             registered: None,
             codemode: None,
         }
@@ -286,6 +289,10 @@ impl AgentSpec {
 
     pub fn with_tasks(self, tasks: Arc<Tasks>) -> Self {
         Self { tasks: Some(tasks), ..self }
+    }
+
+    pub fn with_home(self, home: Arc<Home>) -> Self {
+        Self { home: Some(home), ..self }
     }
 
     /// What the agent has to get if this session is one of a clown, see [`Clowns::outfit`].

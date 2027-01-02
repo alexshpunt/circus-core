@@ -235,6 +235,9 @@ methods! { Ctx<'_>;
     "agents.start" => agents_start, AgentsStartParams => AgentsStartResult,
         "Start the agent host here or on a machine (`on`), if it does not run, and answer when it listens. It talks with agents such as Codex, Claude Code, Pi and OpenCode in their own protocols and serves HTTP/2 without TLS on a Unix socket. `circus agents connect` leads there, also on another machine. From then on the core starts it with itself, and again after a crash. Its agents run in terminals and outlive it.",
         errors ["unsupported", "unavailable", "internal", "machine_unknown", "needs_update", "denied"];
+    "agents.ask" => agents_ask, AgentsAskParams => AgentsAskResult,
+        "Ask the computer whose list of chats has one of `chats`, over the connection that it opened to this machine. The first of them is the chat that asks, the others are the chats that started it, the closest one first. The host of that computer answers what an agent can ask it with a POST to `path`. Without such a computer there is no answer, and `computers` tells what was wrong with each one. Local only.",
+        errors ["denied", "unavailable", "invalid_params", "internal"];
     "file.read" => file_read, FileReadParams => FileReadResult,
         "Read a text file here or on a machine (`on`): lines from `offset`, at most `limit` and 8 MB, and how many it has.",
         errors ["invalid_params", "not_found", "not_text", "io", "machine_unknown", "unavailable", "needs_update", "denied"];
@@ -807,6 +810,13 @@ async fn machine_exec(core: Ctx<'_>, p: ExecParams) -> Result<ExecResult, RpcErr
 
 async fn agents_start(core: Ctx<'_>, _: AgentsStartParams) -> Result<AgentsStartResult, RpcError> {
     crate::agents::start(core.core).await
+}
+
+async fn agents_ask(core: Ctx<'_>, p: AgentsAskParams) -> Result<AgentsAskResult, RpcError> {
+    if from_afar(core) {
+        return Err(RpcError::new("denied", "only chats on this machine ask through its core", ""));
+    }
+    crate::remote::ask(core, p).await
 }
 
 async fn machine_exec_stream(core: Ctx<'_>, p: ExecStreamParams) -> Result<ExecStreamResult, RpcError> {

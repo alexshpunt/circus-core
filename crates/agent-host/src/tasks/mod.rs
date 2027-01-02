@@ -284,14 +284,8 @@ impl Tasks {
 
     fn reader(&self, caller: Caller) -> Result<Reader> {
         let helpers = self.keepers.as_ref().map(Keepers::helpers).transpose()?.unwrap_or_default();
-        let owner = caller.chat().and_then(|chat| {
-            let own = helpers
-                .iter()
-                .find(|helper| helper.session.agent == chat.agent && helper.session.session == chat.session);
-            own.and_then(|helper| helper.owner.as_ref())
-                .map(|owner| Chat { agent: owner.agent.clone(), session: owner.session.clone() })
-        });
         let view = self.list.view(helpers, self.store.closed_chats()?)?.with_homes(self.clowns.homes()?);
+        let owner = caller.chat().and_then(|chat| view.with_owners(chat).get(1).map(|owner| (*owner).clone()));
         let linear = self.work.read(linear::projects)?;
         Ok(Reader { caller, view, owner, linear })
     }

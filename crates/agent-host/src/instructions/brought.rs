@@ -11,7 +11,10 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{INSTRUCTIONS, Instructions, Part, Text, tables};
-use crate::list::{Chat, View};
+use crate::{
+    home::Belongs,
+    list::{Chat, Home, View},
+};
 
 /// The list has a chat as soon as it has a message. Until then, each share has the project in which it begins.
 const OPENING: Duration = Duration::from_secs(60 * 60);
@@ -139,6 +142,20 @@ impl Instructions {
     /// Whether another computer of the user has the chat in a project.
     pub fn is_placed_elsewhere(&self, view: &View, chat: &Chat) -> Result<bool> {
         Ok(self.brought()?.project_of(view, chat).is_some())
+    }
+
+    /// Where the chat belongs, and the chat with the agents that started it, the nearest one first.
+    pub fn belongs(&self, chat: &Chat) -> Result<(Vec<Chat>, Belongs)> {
+        let view = self.view()?;
+        let chats: Vec<_> = view.with_owners(chat).into_iter().cloned().collect();
+        let belongs = if view.home_of(chat) != Home::Unknown {
+            Belongs::Here
+        } else if self.brought()?.find(&view, chat).is_some() {
+            Belongs::Elsewhere
+        } else {
+            Belongs::Unknown
+        };
+        Ok((chats, belongs))
     }
 
     pub(super) fn brought(&self) -> Result<Brought> {

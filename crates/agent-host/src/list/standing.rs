@@ -6,6 +6,9 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::{Chat, List};
 
+/// Whether the identity is of this chat on some machine, by [`Chat::end_of_identity`]. It reads all rows.
+const IS_AFAR: &str = "substr(identity, -length(?1)) = ?1";
+
 /// A chat as it was the last time.
 #[derive(Clone, Debug)]
 pub struct Known {
@@ -35,10 +38,16 @@ impl List {
 }
 
 fn standing(database: &Connection, Known { chat, row }: &Known) -> Result<Standing> {
-    let find = "SELECT id, COALESCE(fields ->> 'parked' = 1, 0) FROM rows WHERE identity = ?";
-    let found = database
-        .query_row(find, [chat.identity()], |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)))
-        .optional()?;
+    let chat_afar = chat.end_of_identity();
+    let find = |is_it: &str, chat: &str| {
+        let find = format!("SELECT id, COALESCE(fields ->> 'parked' = 1, 0) FROM rows WHERE {is_it}");
+        let found = database.query_row(&find, [chat], |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)));
+        found.optional()
+    };
+    let found = match find("identity = ?", &chat.identity())? {
+        None => find(IS_AFAR, &chat_afar)?,
+        found => found,
+    };
     if let Some((row, is_archived)) = found {
         return Ok(if is_archived { Standing::Closed } else { Standing::Open { row } });
     }
@@ -47,14 +56,14 @@ fn standing(database: &Connection, Known { chat, row }: &Known) -> Result<Standi
         let identity: Option<Option<String>> = database.query_row(find, [row], |row| row.get(0)).optional()?;
         return Ok(match identity {
             Some(identity) => {
-                let chat = identity.as_deref().and_then(Chat::of_identity);
+                let chat = identity.as_deref().and_then(Chat::anywhere).map(|(_, chat)| chat);
                 // A row can be without a session for a moment.
                 chat.map_or(Standing::Open { row: row.clone() }, Standing::Moved)
             }
             None => Standing::Closed,
         });
     }
-    let find = "SELECT EXISTS (SELECT 1 FROM removed WHERE identity = ?)";
-    let is_removed: bool = database.query_row(find, [chat.identity()], |row| row.get(0))?;
+    let find = format!("SELECT EXISTS (SELECT 1 FROM removed WHERE identity = ?2 OR {IS_AFAR})");
+    let is_removed: bool = database.query_row(&find, [chat_afar, chat.identity()], |row| row.get(0))?;
     Ok(if is_removed { Standing::Closed } else { Standing::Unlisted })
 }

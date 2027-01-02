@@ -11,6 +11,7 @@ use std::{
 };
 
 use futures_util::future::{BoxFuture, join_all};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::task::AbortHandle;
 
@@ -45,7 +46,7 @@ pub struct Asked {
 }
 
 /// What a search brought: records, or the reason why it failed.
-#[derive(Debug)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Recalled {
     /// What the agent has to know. Nothing if the search failed.
     pub text: Option<String>,
@@ -279,10 +280,15 @@ impl Connection {
     }
 
     fn search(&self, message: &Value, is_given: bool) {
-        let Some(recall) = self.agent.recall.clone().filter(|recall| recall.is_on()) else { return };
+        let home = self.agent.home.clone();
+        let Some(recall) = self.agent.recall.clone() else { return };
         let (Some(words), Some(session)) = (words_of(message), message["params"]["sessionId"].as_str()) else { return };
         let Some(connection) = self.itself.upgrade() else { return };
         let (chat, request) = (self.chat(session.to_owned()), message["id"].clone());
+        let home = home.filter(|home| self.is_elsewhere(home, &chat));
+        if home.is_none() && !recall.is_on() {
+            return;
+        }
         let asked = words.clone();
         let mut turns = self.searches.all();
         let search = {
@@ -290,7 +296,14 @@ impl Connection {
             self.runtime.spawn(async move {
                 let session = chat.session.clone();
                 let reply = connection.last_reply(&session).await;
-                let found = recall.recall(Asked { chat, message: asked, reply }).await;
+                let asked = Asked { chat, message: asked, reply };
+                let found = match &home {
+                    Some(home) => home.recall(&asked).await,
+                    None => Ok(recall.recall(asked).await),
+                };
+                let found = found.unwrap_or_else(|error| {
+                    Some(Recalled { text: None, entry: json!({ "failed": format!("{error:#}") }) })
+                });
                 connection.found(&session, &request, found);
             })
         };

@@ -1111,6 +1111,44 @@ pub struct AgentsStartResult {
     pub program: String,
 }
 
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AgentsAskParams {
+    /// The chat that asks, then the chat that started it, and so on.
+    pub chats: Vec<AgentsChat>,
+    /// A path of the agent host for commands of agents, such as `/tasks/find`.
+    pub path: String,
+    pub body: serde_json::Value,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AgentsChat {
+    pub agent: String,
+    pub session: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AgentsAskResult {
+    /// Absent if no connected computer has one of the chats.
+    pub answer: Option<AgentsAnswer>,
+    /// The computers without one of the chats.
+    pub computers: Vec<AgentsComputer>,
+}
+
+/// What the host of that computer answered.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AgentsAnswer {
+    /// The status of HTTP.
+    pub status: u16,
+    pub text: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct AgentsComputer {
+    pub name: String,
+    /// Why it could not answer, after its name. Absent if it does not have the chats.
+    pub problem: Option<String>,
+}
+
 /// A file here or on a machine.
 #[derive(clap::Args, Serialize, Deserialize, JsonSchema)]
 pub struct FileAt {

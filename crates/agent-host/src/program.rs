@@ -11,6 +11,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail};
+use axum::middleware::from_fn_with_state;
 use jiff::ZonedDateTime;
 use tokio::{sync::oneshot, time::sleep};
 
@@ -24,6 +25,7 @@ use crate::{
         packages, write_bridge,
     },
     history::Store,
+    home::Home,
     instructions::{INSTRUCTIONS, Instructions},
     journal::Journal,
     keeper::{self, Door, Keepers},
@@ -37,7 +39,7 @@ use crate::{
     registered::Places,
     routines::{ROUTINES, Routines},
     schema::Schema,
-    server::{self, Host, listeners, recall::Recaller, runs::Runner},
+    server::{self, Host, at_home, history, listeners, recall::Recaller, runs::Runner},
     summaries::SettingsFile,
     tasks::{Linear, TASKS, Tasks},
     waiting::waiting,
@@ -149,6 +151,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let linear = Linear::new(programs.linear());
     let tasks =
         Arc::new(Tasks::new(work.clone(), list.clone(), store.clone(), Some(keepers.clone()), clowns.clone(), linear));
+    let home = Arc::new(Home::new(instructions.clone(), keepers.clone()));
     let of_agents = (
         extensions.clone(),
         clowns.clone(),
@@ -157,9 +160,10 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         tasks.clone(),
         recordings.clone(),
         instructions.clone(),
+        home.clone(),
     );
     let extend = move |agent: AgentSpec| {
-        let (extensions, clowns, routines, recaller, tasks, recordings, instructions) = &of_agents;
+        let (extensions, clowns, routines, recaller, tasks, recordings, instructions, home) = &of_agents;
         let agent = agent.extended_by(extensions.clone(), &bridge).instructed_in(&whole_folder);
         agent
             .recording_to(recordings.clone())
@@ -172,6 +176,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
             .with_hooks(hooks.clone())
             .with_listeners(listeners.clone())
             .with_tasks(tasks.clone())
+            .with_home(home.clone())
     };
     tokio::spawn(tasks.clone().follow());
     tokio::spawn(tasks.clone().follow_linear());
@@ -199,13 +204,22 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
 
     // Circus Core takes a connection as the sign that the host is ready, so this comes last.
     let listener = platform::listen(socket).with_context(|| format!("listen on {}", socket.display()))?;
+    let chats = || history::Shared { host: host.clone(), list: list.clone(), clowns: clowns.clone() };
+    let of_agents = server::tasks::router(tasks.clone()).merge(history::router(chats())).merge(server::memory::router(
+        chats(),
+        memory.clone(),
+        recaller.clone(),
+        folder,
+    ));
+    let asks_home = Arc::new(at_home::Shared { home, host: host.clone() });
     let router = server::router(host.clone())
+        .merge(server::afar::router(chats(), of_agents.clone()))
+        .merge(of_agents.layer(from_fn_with_state(asks_home, at_home::ask_home)))
         .merge(server::clowns::router(clowns.clone(), keepers.clone(), runner.clone()))
         .merge(server::clowns::makers(tasks.clone(), list.clone(), keepers.clone(), runner.clone()))
         .merge(server::routines::router(clowns.clone(), routines, runner.clone(), keepers))
         .merge(server::commands::router(commands))
         .merge(server::list::router(list.clone(), journal.clone(), store.clone()))
-        .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
         .merge(server::instructions::router(
             host.clone(),
             list.clone(),
@@ -214,9 +228,7 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
             memory.clone(),
             tasks.clone(),
         ))
-        .merge(server::memory::router(host.clone(), list, clowns, memory, recaller.clone(), folder))
         .merge(server::mcp::router(servers.clone()))
-        .merge(server::tasks::router(tasks))
         .merge(server::recordings::router(Recordings::new(recordings.clone()), store));
     tokio::select! {
         result = axum::serve(listener, server::service(router)) => result?,

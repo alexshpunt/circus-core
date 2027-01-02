@@ -1,5 +1,7 @@
 //! The HTTP side of the host: the journal as a live stream, and messages to agents.
 
+pub mod afar;
+pub mod at_home;
 mod branch;
 mod calls;
 mod closing;

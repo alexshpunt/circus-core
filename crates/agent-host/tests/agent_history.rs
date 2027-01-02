@@ -167,7 +167,11 @@ async fn serve(hosts: &Hosts, settings: &Arc<SettingsFile>, store: &Arc<Store>, 
     let clowns = Arc::new(Clowns::new(Arc::new(work), hosts.folder().join("host/clowns")));
     let host = Host::new(vec![hosts.agent()], Extensions::default(), journal, schema, store.clone(), settings.clone());
     let host = Arc::new(host);
-    let router = server::router(host.clone()).merge(server::history::router(host, list.clone(), clowns));
+    let router = server::router(host.clone()).merge(server::history::router(server::history::Shared {
+        host,
+        list: list.clone(),
+        clowns,
+    }));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, server::service(router)).await });
