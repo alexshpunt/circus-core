@@ -6,7 +6,10 @@ use super::{HELP, Out, caller, client};
 use crate::paths::Paths;
 use crate::platform;
 use crate::rpc::RpcError;
-use agent_host::extensions::commands::Command;
+use agent_host::{
+    extensions::{commands::Command, skills::trusts_some},
+    name::Name,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -131,16 +134,60 @@ pub(super) fn listed() -> Vec<Command> {
     if client::connect_existing(&paths).is_none() {
         return Vec::new();
     }
-    let mut listed = ask_host(&paths, "GET", "/commands", None).unwrap_or_default();
+    let mut path = "/commands".to_owned();
+    if let Ok(folder) = std::env::current_dir() {
+        path += &format!("?folder={}", encoded(&folder.to_string_lossy()));
+    }
+    if let Some(terminal) = client::terminal_id() {
+        path += &format!("&terminal={}", encoded(&terminal));
+    }
+    let mut listed = ask_host(&paths, "GET", &path, None).unwrap_or_default();
     serde_json::from_value(listed["commands"].take()).unwrap_or_default()
 }
 
-/// Whether the user or the interface added an extension that can have commands.
+/// A part of an address. A folder can have any character.
+fn encoded(text: &str) -> String {
+    let encode = |byte: u8| match byte {
+        b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => char::from(byte).to_string(),
+        _ => format!("%{byte:02X}"),
+    };
+    text.bytes().map(encode).collect()
+}
+
+/// What the project of the caller changes. Nothing starts a core for it, so without one only the extensions for all
+/// projects are there.
+#[derive(Default, Deserialize)]
+pub(super) struct Here {
+    pub extensions: Vec<OfProject>,
+    /// The names of all extensions that are off here.
+    pub off: Option<Vec<String>>,
+}
+
+/// An extension of the project that the user trusts.
+#[derive(Deserialize)]
+pub(super) struct OfProject {
+    pub name: Name,
+    pub id: String,
+    pub folder: PathBuf,
+}
+
+pub(super) fn here() -> Here {
+    let (Ok(paths), Ok(folder)) = (Paths::from_env(), std::env::current_dir()) else { return Here::default() };
+    if client::connect_existing(&paths).is_none() {
+        return Here::default();
+    }
+    let asking = json!({ "folder": folder, "terminal": client::terminal_id() });
+    let here = ask_host(&paths, "POST", "/extensions/here", Some(&asking)).ok();
+    here.and_then(|here| serde_json::from_value(here).ok()).unwrap_or_default()
+}
+
+/// Whether the user, the interface or a project added an extension that can have commands.
 fn has_added_some() -> bool {
     let of_user = std::env::home_dir().map(|home| home.join(FOLDER));
     let of_interface = Paths::from_env().ok().map(|paths| crate::agents::brought(&paths));
     let has_entries = |folder| std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some());
-    of_user.into_iter().chain(of_interface).any(has_entries)
+    let of_project = || Paths::from_env().is_ok_and(|paths| trusts_some(&crate::agents::folder(&paths)));
+    of_user.into_iter().chain(of_interface).any(has_entries) || of_project()
 }
 
 #[cfg(test)]

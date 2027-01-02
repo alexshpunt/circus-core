@@ -23,7 +23,7 @@ use tokio::sync::watch;
 use self::brought::Openings;
 pub use self::{
     brought::{Placed, Project, Share},
-    delivery::{Instructed, Opening, Origin, PROJECT, Part, for_projects},
+    delivery::{Instructed, Opening, Origin, PROJECT, Part},
     tables::INSTRUCTIONS,
 };
 use crate::{

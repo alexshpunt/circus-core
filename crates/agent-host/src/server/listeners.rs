@@ -7,10 +7,12 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
+use anyhow::Result;
 use futures_util::{FutureExt, future::BoxFuture};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
+use super::extensions::Scopes;
 use crate::{
     connection::Listeners,
     extensions::commands::Commands,
@@ -24,6 +26,7 @@ type Key = (String, String);
 pub struct Extensions {
     commands: Arc<Commands>,
     store: Arc<Store>,
+    scopes: Scopes,
     notes: Mutex<HashMap<Key, Vec<String>>>,
 }
 
@@ -40,8 +43,14 @@ impl Debug for Extensions {
 }
 
 impl Extensions {
-    pub fn new(commands: Arc<Commands>, store: Arc<Store>) -> Self {
-        Self { commands, store, notes: Mutex::default() }
+    pub fn new(commands: Arc<Commands>, store: Arc<Store>, scopes: Scopes) -> Self {
+        Self { commands, store, scopes, notes: Mutex::default() }
+    }
+
+    async fn tell_rest(&self, chat: &Chat, params: &Value) -> Result<Vec<Said>> {
+        let scope = self.scopes.clone().of_chat(chat.clone()).await?;
+        let said = self.commands.tell("rest", params, &scope).await?;
+        said.into_iter().map(|said| Ok(serde_json::from_value(said)?)).collect()
     }
 
     fn notes(&self) -> MutexGuard<'_, HashMap<Key, Vec<String>>> {
@@ -53,8 +62,7 @@ impl Listeners for Extensions {
     fn rest(&self, chat: Chat, by_user: bool) -> BoxFuture<'_, Vec<String>> {
         async move {
             let params = json!({ "agent": chat.agent, "session": chat.session, "byUser": by_user });
-            let answer = self.commands.ask("on/rest", &params).await;
-            let said = answer.and_then(|said| Ok(serde_json::from_value::<Vec<Said>>(said)?));
+            let said = self.tell_rest(&chat, &params).await;
             match said {
                 Ok(said) => said
                     .into_iter()

@@ -1,7 +1,7 @@
 //! The folder in which new work in a project begins, as the windows choose it.
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     env,
     path::{Path, PathBuf},
 };
@@ -31,14 +31,19 @@ const FOLDERS: &str = "SELECT id, fields ->> 'folder' FROM rows WHERE kind = 'pr
 impl List {
     /// The project whose folder has this one in it. Of several, the innermost folder counts.
     pub fn project_with(&self, folder: &Path) -> Result<Option<String>> {
+        let projects = self.own_folders()?.into_iter();
+        let around = projects.filter(|(_, of)| is_within(folder, of));
+        Ok(around.max_by_key(|(_, of)| of.components().count()).map(|(id, _)| id))
+    }
+
+    /// The projects that work on this computer in a folder of their own, by their rows.
+    pub fn own_folders(&self) -> Result<HashMap<String, PathBuf>> {
         let home = env::home_dir().unwrap_or_default();
         let projects: Vec<(String, String)> = self.file.with(|database| {
             let mut find = database.prepare_cached(FOLDERS)?;
             Ok(find.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
         })?;
-        let projects = projects.into_iter().map(|(id, of)| (id, from_home(of.as_ref(), &home)));
-        let around = projects.filter(|(_, of)| is_within(folder, of));
-        Ok(around.max_by_key(|(_, of)| of.components().count()).map(|(id, _)| id))
+        Ok(projects.into_iter().map(|(id, of)| (id, from_home(of.as_ref(), &home))).collect())
     }
 
     /// The one that the user chose for the project, or that of its last chat, or that of the nearest project around it.

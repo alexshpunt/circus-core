@@ -65,14 +65,32 @@ pub fn find(home: &Path, agents: &Path) -> Vec<Skill> {
     of_user.chain(of_interface).chain(of_pi).filter(|skill| names.insert(skill.name.clone())).collect()
 }
 
+/// An extension in the folder of a project, which the user trusts. `id` names the folder of its packages.
+pub fn of_project(name: &Name, id: &str, folder: &Path, agents: &Path) -> Skill {
+    match Extension::read(folder) {
+        Ok(extension) => of_extension_as(id, extension, folder, &Packages::new(agents.join(PACKAGES))),
+        // It has only commands.
+        Err(_) => of_folder(name.to_string(), folder),
+    }
+}
+
+/// Whether the user trusts an extension of any project.
+pub fn trusts_some(agents: &Path) -> bool {
+    let settings = SettingsFile::open(&agents.join("settings.json"));
+    settings.is_ok_and(|file| file.get().extensions_trusted.values().any(|is_trusted| *is_trusted))
+}
+
 /// The names of the extensions that the user turned off. Without good settings all are on, as in the host.
 pub fn turned_off(agents: &Path) -> Vec<String> {
     SettingsFile::open(&agents.join("settings.json")).map(|file| file.get().extensions_off).unwrap_or_default()
 }
 
 fn of_extension(extension: Extension, folder: &Path, packages: &Packages) -> Skill {
-    let found =
-        extension.packages.keys().filter_map(|name| Some((name.clone(), packages.folder_of(&extension.name, name)?)));
+    of_extension_as(&extension.name.to_string(), extension, folder, packages)
+}
+
+fn of_extension_as(id: &str, extension: Extension, folder: &Path, packages: &Packages) -> Skill {
+    let found = extension.packages.keys().filter_map(|name| Some((name.clone(), packages.folder_of(id, name)?)));
     Skill {
         title: extension.title,
         instructions: extension.instructions.join("\n"),

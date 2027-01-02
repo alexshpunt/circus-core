@@ -66,10 +66,13 @@ impl Session {
         if !state.bridge.is_there || state.bridge.told == current {
             return;
         }
-        for switch in &current {
-            if !state.bridge.told.contains(switch) {
-                self.tell_pi(command(SWITCH_COMMAND, &json!(switch)), None);
-            }
+        // The chat can leave the project with an extension, and the user can take the trust away.
+        let is_gone = |told: &Switch| told.on && !current.iter().any(|switch| switch.name == told.name);
+        let gone = state.bridge.told.iter().filter(|told| is_gone(told));
+        let gone: Vec<_> = gone.map(|told| Switch { on: false, instructions: String::new(), ..told.clone() }).collect();
+        let changed = current.iter().filter(|switch| !state.bridge.told.contains(switch));
+        for switch in gone.iter().chain(changed) {
+            self.tell_pi(command(SWITCH_COMMAND, &json!(switch)), None);
         }
         state.bridge.told = current;
     }

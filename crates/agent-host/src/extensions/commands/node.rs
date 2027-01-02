@@ -87,8 +87,9 @@ impl Node {
             message: format!("cannot start Node.js: {error:#}. Commands of extensions need Node.js 22.18 or later"),
         })?;
         let extensions: Vec<_> =
-            sources.iter().map(|source| json!({ "name": source.name, "main": source.main })).collect();
-        let first = json!({ "extensions": extensions, "core": reach.core, "host": reach.host });
+            sources.iter().map(|source| json!({ "name": source.name, "id": source.id, "main": source.main })).collect();
+        let is_whole = sources.iter().any(|source| source.is_built_in);
+        let first = json!({ "extensions": extensions, "core": reach.core, "host": reach.host, "isWhole": is_whole });
         // If Node.js is gone already, its end is the next thing to read.
         let _ = process.write_line(first.to_string());
 
@@ -159,6 +160,17 @@ impl Node {
     /// Asks an extension for something that no command of `circus` shows. Whoever drops this stops the work on it.
     pub async fn question(&self, question: &str, params: &Value) -> Result<Outcome, End> {
         self.ask_until_dropped(None, json!({ "question": question, "params": params })).await
+    }
+
+    /// Tells an event to all extensions but these.
+    pub async fn tell(&self, event: &str, params: &Value, off: &[String]) -> Result<Outcome, End> {
+        let question = format!("on/{event}");
+        self.ask_until_dropped(None, json!({ "question": question, "params": params, "off": off })).await
+    }
+
+    pub fn commands_without(&self, off: &[String]) -> Vec<Command> {
+        let on = self.commands.iter().filter(|command| !off.contains(&command.extension.to_string()));
+        on.cloned().collect()
     }
 
     async fn ask_until_dropped(&self, extension: Option<Name>, question: Value) -> Result<Outcome, End> {
