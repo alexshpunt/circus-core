@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{sync::mpsc, task::JoinHandle, time::timeout};
 
 use super::{core::Core, files::Start};
 use crate::terminal::{self, Report};
@@ -11,12 +11,12 @@ use crate::terminal::{self, Report};
 const CORE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Passes the reports on for as long as the keeper runs. The core gets the facts about a stop before the state that
-/// shows it, because the state makes it tell the owner of the agent.
-pub fn pass_on(start: &Start) -> mpsc::UnboundedSender<Report> {
+/// shows it, because the state makes it tell the owner of the agent. The task ends after the last report.
+pub fn pass_on(start: &Start) -> (mpsc::UnboundedSender<Report>, JoinHandle<()>) {
     let (sender, mut reports) = mpsc::unbounded_channel();
     let core = Core::new(start.core.clone());
     let own_terminal = start.terminal.clone();
-    tokio::spawn(async move {
+    let passes = tokio::spawn(async move {
         let mut has_failed = false;
         while let Some(report) = reports.recv().await {
             if let Some(own_terminal) = &own_terminal
@@ -32,7 +32,7 @@ pub fn pass_on(start: &Start) -> mpsc::UnboundedSender<Report> {
             }
         }
     });
-    sender
+    (sender, passes)
 }
 
 async fn tell(core: &Core, terminal: &str, report: &Report) -> anyhow::Result<()> {

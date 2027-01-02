@@ -213,11 +213,21 @@ function answer(request, text) {
 }
 
 const commands = createInterface({ input: process.stdin });
-commands.on("close", () => {
-  if (!existsSync("works-at-its-end")) return;
+let ends = false;
+const end = () => {
+  if (ends || !existsSync("works-at-its-end")) return;
+  ends = true;
   print({ type: "agent_start" });
   print({ type: "agent_settled", aborted: true });
-});
+};
+commands.on("close", end);
+// The core tells the keeper and Pi at once.
+for (const signal of ["SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => {
+    end();
+    process.stdout.write("", () => process.exit(1));
+  });
+}
 commands.on("line", (line) => {
   const { id, type, ...rest } = JSON.parse(line);
   const respond = (data) => print({ type: "response", id, command: type, success: true, data });

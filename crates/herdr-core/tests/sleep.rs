@@ -425,7 +425,7 @@ fn the_rest_begins_when_a_terminal_may_sleep_again() {
 
 /// A terminal with an idle agent that runs `at_end` when the core ends it. After a wake, it prints what it gets.
 fn agent_that_ends_with(s: &Session, at_end: &str) -> String {
-    let body = script(s, &format!("trap '{at_end}; exit 0' TERM; r state=idle; while :; do sleep 0.05; done"));
+    let body = script(s, &format!("trap '{at_end}; exit 0' HUP; r state=idle; while :; do sleep 0.05; done"));
     let t = run(s, &["--keep", "sh", "-c", &body]);
     let woken = script(s, "r state=idle; read line; echo \"got:$line\"; sleep 100");
     s.json(&["keep", &t, "--", "sh", "-c", &woken]);

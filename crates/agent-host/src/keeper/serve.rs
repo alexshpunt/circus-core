@@ -198,6 +198,8 @@ impl Keeper {
         self.call_host_for_mail().await;
         loop {
             tokio::select! {
+                // The core ends the agent too. What it says from then on is for `stop`.
+                biased;
                 () = &mut stopped => return Ok(End::Terminal),
                 connection = listener.accept() => {
                     let (lines, writer) = split(connection?.0);
@@ -289,6 +291,7 @@ impl Keeper {
             host.tell(&control_line(&Report::Exited { note })).await;
             platform::finish(&host.writer).await;
         }
+        self.watch.finish().await;
     }
 
     /// Shows the host everything since the last checkpoint. It replaces the host before it.
