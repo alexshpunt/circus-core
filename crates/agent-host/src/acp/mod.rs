@@ -82,7 +82,7 @@ impl AcpAgent {
         let (sink, members) = (Sink::new(sender), Arc::new(Members::default()));
         let started =
             agent_process::start_child(&agent.command, agent.lobby_folder().as_deref(), &agent.environment(), &log)?;
-        let lobby = Member::new(agent.protocol, None, started, log.clone(), sink.clone(), members.clone());
+        let lobby = Member::new(agent, None, started, log.clone(), sink.clone(), members.clone());
         Ok(Self {
             shared: Arc::new(Shared {
                 agent: agent.clone(),
@@ -111,7 +111,10 @@ impl AcpAgent {
 
     /// The interface learns from the answer to `initialize` how the user can log in.
     pub fn offer_logins(&self, message: &mut Value) {
-        self.shared.logins.offer(message);
+        // The login in a terminal of an agent of the user can want a terminal, and nobody sees here what it prints.
+        if self.shared.agent.registered.is_none() {
+            self.shared.logins.offer(message);
+        }
     }
 
     /// What fills the context of an open session. `None` if only its total is known.
@@ -446,7 +449,7 @@ impl Shared {
     }
 
     fn add(&self, name: Option<&str>, started: Started) -> Arc<Member> {
-        Member::new(self.agent.protocol, name, started, self.log.clone(), self.sink.clone(), self.members.clone())
+        Member::new(&self.agent, name, started, self.log.clone(), self.sink.clone(), self.members.clone())
     }
 
     fn hello(&self) -> MutexGuard<'_, Value> {

@@ -71,6 +71,9 @@ pub struct Registered {
     pub registration: Registration,
     /// The name of the extension that brings it. Without it, the agent is in the file of the user.
     pub extension: Option<String>,
+    /// The file with its last login, see [`KnownLogin`](crate::acp_v1::KnownLogin).
+    #[serde(skip)]
+    pub login: PathBuf,
 }
 
 /// An agent that the host cannot offer. It does not touch the others.
@@ -156,7 +159,8 @@ impl Places {
                         }
                     }
                     let extension = extension.map(|(name, _)| name.to_owned());
-                    found.agents.push(Registered { id, registration, extension });
+                    let login = self.login_of(&id);
+                    found.agents.push(Registered { id, registration, extension, login });
                 }
                 Err(error) => {
                     found.problems.push(Problem { file: file.to_owned(), id: Some(id), message: format!("{error:#}") })
@@ -211,7 +215,15 @@ impl Places {
     /// Removes what Circus installed for the agent. Call it after the last process of the agent ended.
     pub fn clean(&self, id: &str) -> Result<()> {
         self.check_name(id)?;
+        let login = self.login_of(id);
+        if login.exists() {
+            fs::remove_file(login)?;
+        }
         install::remove_folder(&self.folder.join(id))
+    }
+
+    fn login_of(&self, id: &str) -> PathBuf {
+        self.folder.with_file_name("agent-logins").join(id)
     }
 
     /// What the registry offers, with what is on this machine.

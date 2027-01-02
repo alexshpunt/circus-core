@@ -188,6 +188,8 @@ The user adds an agent in the settings of the interface, in the file `~/.circus/
 
 ACP has no field for instructions. So such an agent gets those of the extensions, of the user and of the projects with its first message, and a new text with the next one, as [the instructions](./src/instructions) of OpenCode come.
 
+An agent of v1 offers its logins in `authMethods`, and `auth/login` starts one. Some agents keep it only in the process that got it. So the host keeps the ID of the last login that worked in `agent-logins` ([login.rs](./src/acp_v1/login.rs)), and a process that refuses a session with `-32000` logs in with it once. A login that needs a terminal stays `terminal`, because the host does not show what it prints.
+
 What an agent cannot do is missing and breaks nothing else. An agent of v1 that can neither load nor resume a session works until its process ends, and then it tells the user to start a new chat. The [history](#history) keeps the messages in each case.
 
 On 2027-01-02, 42 of the 45 agents in the registry answered the handshake in an empty container with Linux. None of them had a login, so this says nothing about their answers to a message. `node scenarios/registry.mjs` tries it again.

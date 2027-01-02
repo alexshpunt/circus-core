@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 
 use super::facts::Facts;
 use crate::{
-    acp_v1::{Converter, Wire},
+    acp_v1::{Converter, KnownLogin, Wire},
     agent_process::AgentProcess,
     convert::sink::{Converted, Sink, Told},
     journal::AgentLog,
@@ -40,9 +40,9 @@ impl Dialect {
         Self::V2 { process, ongoing: Ongoing::default(), facts: Box::new(Facts::of(session)) }
     }
 
-    pub fn v1(process: Arc<AgentProcess>, log: AgentLog) -> Self {
+    pub fn v1(process: Arc<AgentProcess>, log: AgentLog, login: Option<KnownLogin>) -> Self {
         let (sender, converted) = mpsc::unbounded_channel();
-        let converter = Converter::new(Wire::new(process, log), Sink::new(sender));
+        let converter = Converter::new(Wire::new(process, log), Sink::new(sender), login);
         Self::V1 { converter: Box::new(converter), converted }
     }
 

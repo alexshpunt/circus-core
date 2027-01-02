@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Value, json};
 
 use crate::{
+    acp_v1::KnownLogin,
     clowns::{Clowns, Outfit},
     codemode::{Codemode, Places, Toolset},
     connection::{Listeners, Recall},
@@ -177,6 +178,10 @@ impl AgentSpec {
     /// Where the process without a session runs. Some agents refuse to start in the home of the user.
     pub fn lobby_folder(&self) -> Option<PathBuf> {
         self.registered.as_ref().map(|_| std::env::temp_dir())
+    }
+
+    pub fn known_login(&self) -> Option<KnownLogin> {
+        self.registered.as_ref().map(|agent| KnownLogin::in_file(&agent.login))
     }
 
     /// The environment of each process of this agent.

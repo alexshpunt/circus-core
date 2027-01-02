@@ -3,12 +3,13 @@
 use serde_json::{Value, json};
 
 use super::{
-    converter::{Call, Converter, Opening, Purpose},
+    converter::{Call, Converter, Opening, Purpose, Request},
+    login::failure_of,
     session::Session,
     setup::{self, Abilities},
     updates::{Translation, token_usage},
 };
-use crate::convert::sink::{Failure, METHOD_NOT_FOUND, Outcome};
+use crate::convert::sink::{AUTH_REQUIRED, Failure, METHOD_NOT_FOUND, Outcome};
 
 const EXITED: &str = "The agent exited";
 const CHILD: &str = "opencode/child-session";
@@ -80,7 +81,7 @@ impl Converter {
                 self.end_steering(&session, prompt, answer, seq);
                 return;
             }
-            (Purpose::Open { session, opening }, Ok(result)) => {
+            (Purpose::Open { session, opening, .. }, Ok(result)) => {
                 let id = session.or_else(|| result["sessionId"].as_str().map(str::to_owned)).unwrap_or_default();
                 self.sessions.entry(id.clone()).or_insert_with(|| Session::new(&id)).learn_options(&result);
                 self.continue_opening(id, request, opening, seq);
@@ -94,21 +95,33 @@ impl Converter {
                 }
                 Err(Failure::no_session(&session))
             }
-            (Purpose::Open { session, .. }, Err(error)) => {
+            (Purpose::Open { session, opening, again: Some(again) }, Err(error))
+                if error["code"] == AUTH_REQUIRED && self.known_login().is_some() =>
+            {
+                let params = json!({ "methodId": self.known_login() });
+                let purpose = Purpose::LogInAgain { session, opening, again, refused: error };
+                self.call("authenticate", &params, request, purpose, seq);
+                return;
+            }
+            (Purpose::LogInAgain { session, opening, again: Request { method, params }, .. }, Ok(_)) => {
+                self.call(&method, &params, request, Purpose::Open { session, opening, again: None }, seq);
+                return;
+            }
+            (Purpose::Open { session, .. } | Purpose::LogInAgain { session, .. }, Err(error)) => {
                 // A session that was open before stays open.
                 if let Some(id) = session
                     && self.sessions.get(&id).is_some_and(|session| session.opens)
                 {
                     self.sessions.remove(&id);
                 }
-                Err(Failure::from_error(&error))
+                Err(failure_of(&error))
             }
             (Purpose::InitialOption { session, .. }, Err(error)) => {
                 if self.sessions.remove(&session).is_some() {
                     let params = json!({ "sessionId": session });
                     self.call("session/close", &params, Value::Null, Purpose::Plain, seq);
                 }
-                Err(Failure::from_error(&error))
+                Err(failure_of(&error))
             }
             (Purpose::Option { session, change }, answer) => {
                 let mut options = Vec::new();
@@ -119,7 +132,7 @@ impl Converter {
                     }
                     options.clone_from(&open.options);
                 }
-                answer.map(|_| json!({ "configOptions": options })).map_err(|error| Failure::from_error(&error))
+                answer.map(|_| json!({ "configOptions": options })).map_err(|error| failure_of(&error))
             }
             (Purpose::Initialize, Ok(result)) => {
                 self.steers = setup::supports_steering(&result);
@@ -133,11 +146,23 @@ impl Converter {
                 }
                 Ok(result)
             }
+            (Purpose::LogIn { method }, Ok(_)) => {
+                if let Some(login) = &self.login {
+                    login.keep(&method);
+                }
+                Ok(json!({}))
+            }
             (Purpose::Plain, Ok(_)) => Ok(json!({})),
-            (Purpose::Initialize | Purpose::List | Purpose::Plain, Err(error)) => Err(Failure::from_error(&error)),
+            (Purpose::Initialize | Purpose::List | Purpose::Plain | Purpose::LogIn { .. }, Err(error)) => {
+                Err(failure_of(&error))
+            }
         };
         let outcome = outcome.map(|result| Outcome { result, cause: seq }).map_err(|failure| failure.caused_by(seq));
         self.sink.answer(&request, outcome);
+    }
+
+    fn known_login(&self) -> Option<String> {
+        self.login.as_ref()?.method()
     }
 
     /// Sets the next option that the interface wants from the start, or answers it.
@@ -222,7 +247,7 @@ impl Converter {
             }
             Ok(_) => self.start_work(id, prompt, cause),
             Err(error) => {
-                let failure = Failure::from_error(&error).caused_by(cause);
+                let failure = failure_of(&error).caused_by(cause);
                 self.sink.answer(&prompt.request, Err(failure));
             }
         }

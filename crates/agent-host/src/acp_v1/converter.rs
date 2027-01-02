@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
+    login::KnownLogin,
     session::{Prompt, Session},
     setup::{self, Abilities},
     wire::Wire,
@@ -27,6 +28,8 @@ pub struct Converter {
     pub(super) sessions: HashMap<String, Session>,
     pub(super) steers: bool,
     pub(super) abilities: Abilities,
+    /// Only for an agent of the user.
+    pub(super) login: Option<KnownLogin>,
 }
 
 pub(super) struct Call {
@@ -43,6 +46,18 @@ pub(super) enum Purpose {
     Open {
         session: Option<String>,
         opening: Opening,
+        /// For one more try after a login.
+        again: Option<Request>,
+    },
+    /// The login of this process before the next try to open the session. `refused` is the error of the first try.
+    LogInAgain {
+        session: Option<String>,
+        opening: Opening,
+        again: Request,
+        refused: Value,
+    },
+    LogIn {
+        method: String,
     },
     /// One of the options that the interface wants from the start.
     InitialOption {
@@ -64,6 +79,11 @@ pub(super) enum Purpose {
     },
     /// The result has nothing that v2 wants.
     Plain,
+}
+
+pub(super) struct Request {
+    pub method: String,
+    pub params: Value,
 }
 
 /// What the next host needs to know about an agent that rests.
@@ -89,7 +109,7 @@ impl Opening {
 }
 
 impl Converter {
-    pub fn new(wire: Wire, sink: Sink) -> Self {
+    pub fn new(wire: Wire, sink: Sink, login: Option<KnownLogin>) -> Self {
         Self {
             wire,
             sink,
@@ -97,6 +117,7 @@ impl Converter {
             sessions: HashMap::new(),
             steers: false,
             abilities: Abilities::default(),
+            login,
         }
     }
 
@@ -175,17 +196,17 @@ impl Converter {
     fn request(&mut self, method: &str, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let params = &message["params"];
         let request = message["id"].clone();
-        let (method, params, purpose) = match method {
+        let (method, params, mut purpose) = match method {
             "initialize" => (method, setup::initialize(params), Purpose::Initialize),
             "auth/login" => {
-                let params = json!({ "methodId": params["methodId"] });
-                ("authenticate", params, Purpose::Plain)
+                let id = params["methodId"].as_str().unwrap_or_default().to_owned();
+                ("authenticate", json!({ "methodId": id }), Purpose::LogIn { method: id })
             }
             "session/new" | "session/fork" => {
                 if !params["cursorId"].is_null() {
                     return Err(Failure::invalid("The agent forks only the whole session"));
                 }
-                let purpose = Purpose::Open { session: None, opening: Opening::new(params) };
+                let purpose = Purpose::Open { session: None, opening: Opening::new(params), again: None };
                 (method, setup::open_session(params), purpose)
             }
             "session/resume" => {
@@ -215,7 +236,7 @@ impl Converter {
                 session.awaits_replay = method == "session/load" && session.works;
                 let mut opening = Opening::new(params);
                 opening.replays = replays;
-                let purpose = Purpose::Open { session: Some(id.to_owned()), opening };
+                let purpose = Purpose::Open { session: Some(id.to_owned()), opening, again: None };
                 (method, setup::open_session(params), purpose)
             }
             "session/list" if !self.abilities.lists => {
@@ -254,6 +275,9 @@ impl Converter {
                 return Err(Failure::new(METHOD_NOT_FOUND, message));
             }
         };
+        if let Purpose::Open { again, .. } = &mut purpose {
+            *again = Some(Request { method: method.to_owned(), params: params.clone() });
+        }
         self.call(method, &params, request, purpose, cause);
         Ok(())
     }

@@ -14,7 +14,7 @@ use agent_host::{
     extensions::Extensions,
     journal::Journal,
     keeper::Keepers,
-    registered::Places,
+    registered::{Places, Registered, Registration},
     schema::Schema,
     server::Host,
     summaries::SettingsFile,
@@ -146,6 +146,31 @@ async fn an_agent_that_goes_on_without_its_former_messages_can_work() {
     let prompt = json!([{ "type": "text", "text": "Go" }]);
     run.request(2, "session/prompt", json!({ "sessionId": "old_1", "prompt": prompt })).await;
     run.wait_until_idle().await;
+}
+
+/// Each session has a process of its own, and this agent keeps its login only in a process.
+#[tokio::test]
+async fn a_login_counts_for_the_next_sessions_and_after_a_new_start() {
+    let login = Path::new(env!("CARGO_TARGET_TMPDIR")).join("old-agent-login/old");
+    let _ = fs::remove_file(&login);
+    let agent = || {
+        let (id, registration) = ("fake".to_owned(), Registration::default());
+        let registered = Registered { id, registration, extension: None, login: login.clone() };
+        let spec = AgentSpec::new("fake", "Fake", Protocol::AcpV1, &["node", OLD_AGENT, "needs-login"]);
+        AgentSpec { registered: Some(registered), ..spec }
+    };
+    let run = Run::start_agent("old-agent-login-run", agent()).await;
+    let params = json!({ "cwd": run.folder });
+    run.send(1, "session/new", params.clone());
+    let refused = run.answer_to(1).await;
+    let error = json!({ "code": -32000, "message": "Authentication required: Run old-agent login" });
+    assert_eq!(refused["error"], error);
+    run.request(2, "auth/login", json!({ "methodId": "browser" })).await;
+    assert_eq!(run.request(3, "session/new", params.clone()).await["sessionId"], "old_1");
+    run.agent.stop().await;
+
+    let run = Run::start_agent("old-agent-login-again", agent()).await;
+    assert_eq!(run.request(1, "session/new", params).await["sessionId"], "old_1");
 }
 
 #[tokio::test]

@@ -2,10 +2,11 @@
 
 mod answers;
 mod converter;
+mod login;
 mod session;
 mod setup;
 mod tools;
 mod updates;
 mod wire;
 
-pub use self::{converter::Converter, setup::initialize, wire::Wire};
+pub use self::{converter::Converter, login::KnownLogin, setup::initialize, wire::Wire};
