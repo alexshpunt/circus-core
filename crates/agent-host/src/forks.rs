@@ -143,7 +143,7 @@ impl Forks {
 
 fn note(name: Option<&str>, Chat { agent, session }: &Chat, made: Timestamp) -> String {
     let name = name.map(|name| format!("“{name}” ")).unwrap_or_default();
-    let made = made.to_zoned(TimeZone::system()).strftime("%F %H:%M");
+    let made = made.to_zoned_datetime(TimeZone::system()).strftime("%F %H:%M");
     format!(
         "Your user made the copy on {made} from the chat {name}({agent}/{session}). The conversation before the first \
          message with this note comes from there. What that chat did after this place is not here.\n\n\
