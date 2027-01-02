@@ -168,9 +168,8 @@ async fn change(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedChan
 
 async fn undo(State(shared): State<Arc<Shared>>, Json(wanted): Json<WantedUndo>) -> Told {
     told(move || {
-        shared.write(&wanted.of, |instructions, by, place| {
-            instructions.undo(by, place, wanted.version).map_err(failure)
-        })
+        shared
+            .write(&wanted.of, |instructions, by, place| instructions.undo(by, place, wanted.version).map_err(failure))
     })
     .await
 }

@@ -89,9 +89,8 @@ impl Instructions {
     /// nearest one last. Empty ones are not there. `origin` is for a session that is not stored yet.
     pub fn for_chat(&self, chat: Option<&Chat>, origin: Option<&Origin>) -> Result<Vec<Part>> {
         let texts = self.texts()?;
-        let filled = |place: &str| {
-            texts.iter().find(|text| text.place == place && !text.text.trim().is_empty()).cloned()
-        };
+        let filled =
+            |place: &str| texts.iter().find(|text| text.place == place && !text.text.trim().is_empty()).cloned();
         let mut parts: Vec<_> = filled(GLOBAL).map(|text| Part { text, name: None }).into_iter().collect();
         if texts.iter().all(|text| text.place == GLOBAL) {
             return Ok(parts);

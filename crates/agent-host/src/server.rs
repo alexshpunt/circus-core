@@ -69,6 +69,7 @@ use crate::{
     schema::Schema,
     summaries::{DEFAULT_PROMPT, Settings, SettingsFile},
     tasks::{Refused, Why},
+    waiting::waiting,
     work::Stale,
 };
 
@@ -430,7 +431,7 @@ async fn change_settings(
         serde_json::from_value(Value::Object(wanted)).map_err(|error| Failure::refused(error.to_string()))?;
     // A window sends all settings as it read them, and the user can have chosen another model since then.
     // The same with the instructions, which an agent can have changed.
-    let known = host.agents.iter().find_map(|agent| agent.instructions.clone());
+    let known = host.agents.iter().find_map(|agent| agent.spec.instructions.clone());
     let sent = settings.instructions.clone();
     let is_outdated = match known {
         Some(known) => waiting(move || known.is_outdated(&sent)).await?,
