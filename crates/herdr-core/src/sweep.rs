@@ -70,6 +70,12 @@ pub fn members(_: &[String]) -> Vec<i32> {
     Vec::new()
 }
 
+/// Windows tells no environment of a process, so nothing is found there.
+#[cfg(windows)]
+pub fn detached(_: i32, _: &str, _: &str, _: &str) -> Vec<i32> {
+    Vec::new()
+}
+
 /// Hang up, then terminate, then kill every process carrying one of
 /// `tokens`, looking again before each step (they may fork). Returns once none
 /// remain or KILL had its time.
@@ -116,6 +122,24 @@ pub fn members(tokens: &[String]) -> Vec<i32> {
     look(tokens, &HashSet::new()).into_iter().map(|(pid, _)| pid).collect()
 }
 
+/// Live processes that `program` of a terminal started and that left it, such as one behind `nohup`, with their
+/// descendants. They carry the terminal's `scope`. One from a child terminal of an agent has another scope, but the
+/// `address` of the agent at the core of this `socket`.
+#[cfg(unix)]
+pub fn detached(program: i32, scope: &str, address: &str, socket: &str) -> Vec<i32> {
+    let entry = |name: &str, value: &str| format!("{name}={value}").into_bytes();
+    let scope = entry(VAR, scope);
+    let terminal = [entry("HC_TERMINAL_ID", address), entry("HC_TERMINAL_SOCKET", socket)];
+    let live = others();
+    let (mut set, circus) = carriers(&live, |vars| {
+        vars.contains(&scope.as_slice()) || terminal.iter().all(|entry| vars.contains(&entry.as_slice()))
+    });
+    add_descendants(&mut set, &live, &circus);
+    let mut attached = HashSet::from([program]);
+    add_descendants(&mut attached, &live, &HashSet::new());
+    set.difference(&attached).copied().collect()
+}
+
 /// `members` with their starts. Those `found` before count while they live, whatever their environment is now,
 /// unless they became circus's own: a core that a terminal starts carries the terminal's token until its exec.
 #[cfg(unix)]
@@ -124,22 +148,42 @@ fn look(tokens: &[String], found: &HashSet<(i32, u64)>) -> HashSet<(i32, u64)> {
         return HashSet::new();
     }
     let entries: HashSet<Vec<u8>> = tokens.iter().map(|t| format!("{VAR}={t}").into_bytes()).collect();
-    let runtime = format!("{RUNTIME}=1").into_bytes();
-    let me = std::process::id() as i32;
-    let live: Vec<(i32, i32, u64)> = processes().into_iter().filter(|(pid, ..)| *pid != me).collect();
-    let known = live.iter().filter(|&&(pid, _, started)| found.contains(&(pid, started)));
-    let (mut set, mut circus) = (known.map(|&(pid, ..)| pid).collect::<HashSet<i32>>(), HashSet::new());
+    let live = others();
     let oldest = oldest(tokens);
-    for &(pid, ..) in live.iter().filter(|(.., started)| *started >= oldest) {
+    let young: Vec<Process> = live.iter().filter(|(.., started)| *started >= oldest).copied().collect();
+    let (mut set, circus) = carriers(&young, |vars| vars.iter().any(|e| entries.contains(*e)));
+    let known = live.iter().filter(|&&(pid, _, started)| found.contains(&(pid, started)));
+    set.extend(known.map(|&(pid, ..)| pid).filter(|pid| !circus.contains(pid)));
+    add_descendants(&mut set, &live, &circus);
+    live.iter().filter(|(pid, ..)| set.contains(pid)).map(|&(pid, _, started)| (pid, started)).collect()
+}
+
+/// Every live process but this one.
+#[cfg(unix)]
+fn others() -> Vec<Process> {
+    let me = std::process::id() as i32;
+    processes().into_iter().filter(|(pid, ..)| *pid != me).collect()
+}
+
+/// The processes whose environment `belongs`, and circus's own among `live`.
+#[cfg(unix)]
+fn carriers(live: &[Process], belongs: impl Fn(&[&[u8]]) -> bool) -> (HashSet<i32>, HashSet<i32>) {
+    let runtime = format!("{RUNTIME}=1").into_bytes();
+    let (mut set, mut circus) = (HashSet::new(), HashSet::new());
+    for &(pid, ..) in live {
         let Some(env) = environ(pid) else { continue };
-        let mut vars = env.split(|b| *b == 0);
-        if vars.clone().any(|e| e == runtime) {
+        let vars: Vec<&[u8]> = env.split(|b| *b == 0).collect();
+        if vars.contains(&runtime.as_slice()) {
             circus.insert(pid);
-            set.remove(&pid);
-        } else if vars.any(|e| entries.contains(e)) {
+        } else if belongs(&vars) {
             set.insert(pid);
         }
     }
+    (set, circus)
+}
+
+#[cfg(unix)]
+fn add_descendants(set: &mut HashSet<i32>, live: &[Process], circus: &HashSet<i32>) {
     loop {
         let before = set.len();
         let children: Vec<i32> = live
@@ -149,14 +193,14 @@ fn look(tokens: &[String], found: &HashSet<(i32, u64)>) -> HashSet<(i32, u64)> {
             .collect();
         set.extend(children);
         if set.len() == before {
-            return live
-                .iter()
-                .filter(|(pid, ..)| set.contains(pid))
-                .map(|&(pid, _, started)| (pid, started))
-                .collect();
+            return;
         }
     }
 }
+
+/// A process: its ID, the ID of its parent and its start, as `processes` tells them.
+#[cfg(unix)]
+type Process = (i32, i32, u64);
 
 /// Every live process as (pid, parent pid, start on `now()`'s clock or
 /// later, `u64::MAX` when unknown); zombies left out.

@@ -374,6 +374,9 @@ cannot observe them.
   `blocker_count`, and `blocker: {terminal, name, program}` (RPC `error.data` or CLI `error` with `--json`; absent on older cores).
   The blocker is the first local child by number, or first mirror by address. Its address is as seen by the caller.
   Name and program can be null; program is the foreground executable basename or the basename of `argv[0]`, without arguments.
+  On Linux and macOS a live process that the program left behind, such as one behind `nohup`, also gives `not_eligible`.
+  The message names it with its PID. It counts if it has the `HC_SCOPE` of the terminal, or its `HC_TERMINAL_ID` and
+  `HC_TERMINAL_SOCKET`. The automatic sleep looks again after 10 seconds.
 - `circus restart <t>` runs a kept terminal's recovery command in place, even
   while busy or held. It clears the hold and interrupts active input without
   ending child terminals. An asleep terminal wakes normally; on launch failure
