@@ -11,6 +11,7 @@ use super::{
     milestones::{NONE, no_milestone},
     now, numbers,
     read::{Brief, full},
+    spent::end_period,
     text_of, touch,
     tree::{find_milestone, is_above, is_same_name, milestones},
 };
@@ -188,6 +189,7 @@ impl Tasks {
             let finish = "UPDATE tasks SET status = ?, chat = NULL, ended = ?, ended_by = ? WHERE id = ?";
             let author = reader.author(change, &id)?;
             change.execute(finish, [&text_of(status), &now(), &author, &id])?;
+            end_period(change, &id)?;
             log(change, &id, &author, &what)?;
             touch(change, "tasks", &id)?;
             full(change, reader, &id)

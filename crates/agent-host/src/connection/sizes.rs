@@ -68,6 +68,10 @@ impl Sizes {
         }
     }
 
+    pub fn model(&self, session: &str) -> Option<String> {
+        self.known().sessions.get(session)?.model.clone()
+    }
+
     pub fn forget(&self, session: &str) {
         self.known().sessions.remove(session);
     }
