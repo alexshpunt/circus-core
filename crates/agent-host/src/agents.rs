@@ -123,6 +123,8 @@ pub struct AgentSpec {
     /// An agent gets its task again after a compaction.
     #[serde(skip)]
     pub tasks: Option<Arc<Tasks>>,
+    /// A chat that the list of another computer has gets its task and its records from there.
+    #[serde(skip)]
     pub home: Option<Arc<Home>>,
     /// What the user or an extension told about an agent that is not of the product. The window shows its icon.
     #[serde(serialize_with = "about_registered")]
