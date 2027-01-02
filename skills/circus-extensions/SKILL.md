@@ -7,6 +7,8 @@ description: "Use when the user wants a command of their own in circus, or wants
 
 The command is a TypeScript file, `<name>/core.ts` in the folder `.circus/extensions` of your home folder. It works in the next call, without a build and without a restart of the core.
 
+For a command of one project, use `.circus/extensions` in the folder of this project. It works only for chats and terminals of the project, and only after the user trusted it: Circus asks above the message field. Tell the user to answer there, and do not change the settings file for it. See the part "For one project" of `circus --skill extensions interface`.
+
 1. Run `circus --skill extensions interface`. It has the interface and an example for the installed version of circus.
 2. Look at the list in `circus --skill` and at the folders beside yours. If an extension for the same subject exists, add the command to it.
 3. Choose words that no command has. If `circus` itself has a command with these words, that one runs, and nothing tells you about it.

@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{fs, net::SocketAddr, path::PathBuf, sync::Arc};
+use std::{fs, net::SocketAddr, path::{Path, PathBuf}, sync::Arc};
 
 use agent_host::{
     clowns::{CLOWNS, Clowns},
@@ -120,8 +120,8 @@ impl Circus {
         }
     }
 
-    fn trust(&self, folder: &PathBuf, answer: Option<bool>) {
-        self.settings.trust_extension(folder.clone(), answer).unwrap();
+    fn trust(&self, folder: &Path, answer: Option<bool>) {
+        self.settings.trust_extension(folder.to_path_buf(), answer).unwrap();
     }
 
     fn choose(&self, project: &str, extension: &str, choice: Option<bool>) {
