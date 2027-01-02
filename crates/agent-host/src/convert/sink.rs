@@ -123,6 +123,19 @@ impl Failure {
         Self::new(code.unwrap_or(INTERNAL_ERROR), message)
     }
 
+    /// The same for the user. Many agents tell only in `data` what is wrong or how to log in.
+    pub fn with_details(error: &Value) -> Self {
+        let Self { code, message, .. } = Self::from_error(error);
+        let data = &error["data"];
+        let details = [data, &data["message"], &data["details"]].into_iter().find_map(Value::as_str);
+        let message = match details.map(str::trim).filter(|details| !message.contains(details)) {
+            Some(details) if details.starts_with(&message) => details.to_owned(),
+            Some(details) => format!("{message}: {details}"),
+            None => message,
+        };
+        Self::new(code, message)
+    }
+
     /// The whole answer to the request with this ID.
     pub fn to_answer(&self, request: &Value) -> Value {
         json!({ "jsonrpc": "2.0", "id": request, "error": { "code": self.code, "message": self.message } })
@@ -189,6 +202,29 @@ impl Sink {
                 self.send(json!({ "jsonrpc": "2.0", "id": request, "result": result }), cause)
             }
             Err(failure) => self.send(failure.to_answer(request), failure.cause),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_error_has_the_details_once() {
+        let told = |error: Value| Failure::with_details(&error).message;
+        let hint = "Run `pool login` in a terminal.";
+        let whole = "Authentication required. Run `agent login`.";
+        for (data, expected) in [
+            (json!(null), "Authentication required".to_owned()),
+            (json!({ "category": "auth" }), "Authentication required".to_owned()),
+            (json!({ "message": hint }), format!("Authentication required: {hint}")),
+            (json!({ "message": whole }), whole.to_owned()),
+            (json!("Authentication required"), "Authentication required".to_owned()),
+        ] {
+            assert_eq!(told(json!({ "code": -32000, "message": "Authentication required", "data": data })), expected);
         }
     }
 }

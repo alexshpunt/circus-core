@@ -11,7 +11,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Failure, Host, Slot};
+use super::{Failure, Host};
 use crate::{
     convert::{
         meta::{DURATION, TIME, add_meta},
@@ -62,7 +62,7 @@ pub struct Shown {
 pub async fn show(State(host): State<Arc<Host>>, Json(told): Json<Told>) -> Result<Json<Shown>, Failure> {
     let Told { folder, script, call } = told;
     let call = Arc::new(InnerCall { script, update: call.update(&folder) });
-    for connection in host.agents.iter().filter_map(Slot::connection_now) {
+    for connection in host.agents().iter().filter_map(|slot| slot.connection_now()) {
         if let Some(parent) = connection.show_inner(call.clone()).await {
             return Ok(Json(Shown { call: parent }));
         }
@@ -83,7 +83,7 @@ pub struct Notice {
 pub async fn give_notice(State(host): State<Arc<Host>>, Json(notice): Json<Notice>) -> Result<StatusCode, Failure> {
     let Notice { script, text } = notice;
     let text = format!("<circus from=\"Codemode\">{}</circus>", text.trim());
-    for connection in host.agents.iter().filter_map(Slot::connection_now) {
+    for connection in host.agents().iter().filter_map(|slot| slot.connection_now()) {
         if connection.give_notice(script.clone(), text.clone()).await {
             return Ok(StatusCode::ACCEPTED);
         }

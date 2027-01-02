@@ -33,6 +33,7 @@ pub mod profiles;
 mod program;
 pub mod programs;
 pub mod providers;
+pub mod registered;
 pub mod routines;
 mod safe_file;
 pub mod schema;

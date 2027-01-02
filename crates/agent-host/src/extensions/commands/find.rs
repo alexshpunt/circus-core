@@ -1,6 +1,7 @@
 //! Finds the extensions that add commands: one folder for each, with a script for Node.js.
 
 use std::{
+    collections::BTreeMap,
     fs::{self, Metadata},
     io,
     path::{Path, PathBuf},
@@ -10,6 +11,7 @@ use std::{
 use anyhow::{Context, Result};
 use ignore::WalkBuilder;
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::Problem;
 use crate::{extensions::skills, name::Name};
@@ -41,23 +43,51 @@ struct Part {
     /// Without it, the name of the folder.
     name: Option<Name>,
     core: Option<PathBuf>,
+    /// Agents for the lists of the user, by their names. [`crate::registered`] reads them.
+    #[serde(default)]
+    agents: BTreeMap<String, Value>,
 }
 
-/// The extensions in the folder in the order of their names, without those that have no part for the core.
-pub fn find(folder: &Path, is_built_in: bool) -> (Vec<Source>, Vec<Problem>) {
+/// The agents that one extension brings.
+pub struct Agents {
+    pub extension: String,
+    pub folder: PathBuf,
+    pub file: PathBuf,
+    pub agents: BTreeMap<String, Value>,
+}
+
+/// The agents of all extensions in the folder, in the order of their names. [`find`] tells about a broken one.
+pub fn agents_in(folder: &Path) -> Vec<Agents> {
+    let agents = folders_in(folder).into_iter().filter_map(|folder| {
+        let file = folder.join("package.json");
+        let Part { name, agents, .. } = read_part(&file).ok().filter(|part| !part.agents.is_empty())?;
+        let extension = name.map_or_else(|| name_of(&folder), |name| name.to_string());
+        Some(Agents { extension, folder, file, agents })
+    });
+    agents.collect()
+}
+
+fn folders_in(folder: &Path) -> Vec<PathBuf> {
     // Most users have no such folder.
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     let mut folders: Vec<_> = entries.map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
     folders.sort();
+    folders
+}
 
+fn name_of(folder: &Path) -> String {
+    folder.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// The extensions in the folder in the order of their names, without those that have no part for the core.
+pub fn find(folder: &Path, is_built_in: bool) -> (Vec<Source>, Vec<Problem>) {
     let mut sources = Vec::new();
     let mut problems = Vec::new();
-    for folder in folders {
+    for folder in folders_in(folder) {
         match read(&folder, is_built_in) {
             Ok(source) => sources.extend(source),
             Err(error) => {
-                let extension = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                problems.push(Problem { extension, message: format!("{error:#}") });
+                problems.push(Problem { extension: name_of(&folder), message: format!("{error:#}") });
             }
         }
     }
@@ -72,7 +102,7 @@ fn read(folder: &Path, is_built_in: bool) -> Result<Option<Source>> {
     }
     let name = match part.name {
         Some(name) => name,
-        None => folder.file_name().unwrap_or_default().to_string_lossy().into_owned().try_into()?,
+        None => name_of(folder).try_into()?,
     };
     Ok(Some(Source { name, folder: folder.to_owned(), main, is_built_in, files: files(folder) }))
 }

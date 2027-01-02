@@ -3,12 +3,12 @@
 use serde_json::{Value, json};
 
 use super::{
-    converter::{Call, Converter, Opening, Purpose, set_option},
+    converter::{Call, Converter, Opening, Purpose, Request},
     session::Session,
-    setup,
+    setup::{self, Abilities},
     updates::{Translation, token_usage},
 };
-use crate::convert::sink::{Failure, METHOD_NOT_FOUND, Outcome};
+use crate::convert::sink::{AUTH_REQUIRED, Failure, METHOD_NOT_FOUND, Outcome};
 
 const EXITED: &str = "The agent exited";
 const CHILD: &str = "opencode/child-session";
@@ -80,50 +80,63 @@ impl Converter {
                 self.end_steering(&session, prompt, answer, seq);
                 return;
             }
-            (Purpose::Open { session, opening }, Ok(result)) => {
+            (Purpose::Open { session, opening, .. }, Ok(result)) => {
                 let id = session.or_else(|| result["sessionId"].as_str().map(str::to_owned)).unwrap_or_default();
-                self.sessions.entry(id.clone()).or_insert_with(|| Session::new(&id)).options =
-                    setup::config_options(&result["configOptions"]);
+                self.sessions.entry(id.clone()).or_insert_with(|| Session::new(&id)).learn_options(&result);
                 self.continue_opening(id, request, opening, seq);
                 return;
             }
-            (Purpose::InitialOption { session, opening }, Ok(result)) => {
+            (Purpose::InitialOption { session, change, opening }, Ok(result)) => {
                 if let Some(open) = self.sessions.get_mut(&session) {
-                    open.options = setup::config_options(&result["configOptions"]);
+                    open.changed(&change, &result);
                     self.continue_opening(session, request, opening, seq);
                     return;
                 }
                 Err(Failure::no_session(&session))
             }
-            (Purpose::Open { session, .. }, Err(error)) => {
+            (Purpose::Open { session, opening, again: Some(again) }, Err(error))
+                if error["code"] == AUTH_REQUIRED && self.known_login().is_some() =>
+            {
+                let params = json!({ "methodId": self.known_login() });
+                let purpose = Purpose::LogInAgain { session, opening, again, refused: error };
+                self.call("authenticate", &params, request, purpose, seq);
+                return;
+            }
+            (Purpose::LogInAgain { session, opening, again: Request { method, params }, .. }, Ok(_)) => {
+                self.call(&method, &params, request, Purpose::Open { session, opening, again: None }, seq);
+                return;
+            }
+            (Purpose::Open { session, .. }, Err(error))
+            | (Purpose::LogInAgain { session, refused: error, .. }, Err(_)) => {
                 // A session that was open before stays open.
                 if let Some(id) = session
                     && self.sessions.get(&id).is_some_and(|session| session.opens)
                 {
                     self.sessions.remove(&id);
                 }
-                Err(Failure::from_error(&error))
+                Err(Failure::with_details(&error))
             }
             (Purpose::InitialOption { session, .. }, Err(error)) => {
                 if self.sessions.remove(&session).is_some() {
                     let params = json!({ "sessionId": session });
                     self.call("session/close", &params, Value::Null, Purpose::Plain, seq);
                 }
-                Err(Failure::from_error(&error))
+                Err(Failure::with_details(&error))
             }
-            (Purpose::Option { session }, answer) => {
+            (Purpose::Option { session, change }, answer) => {
+                let mut options = Vec::new();
                 if let Some(open) = self.sessions.get_mut(&session) {
                     open.option_changes -= 1;
                     if let Ok(result) = &answer {
-                        open.options = setup::config_options(&result["configOptions"]);
+                        open.changed(&change, result);
                     }
+                    options.clone_from(&open.options);
                 }
-                answer
-                    .map(|result| json!({ "configOptions": setup::config_options(&result["configOptions"]) }))
-                    .map_err(|error| Failure::from_error(&error))
+                answer.map(|_| json!({ "configOptions": options })).map_err(|error| Failure::with_details(&error))
             }
             (Purpose::Initialize, Ok(result)) => {
                 self.steers = setup::supports_steering(&result);
+                self.abilities = Abilities::of(&result);
                 Ok(setup::initialized(&result))
             }
             (Purpose::List, Ok(mut result)) => {
@@ -133,19 +146,31 @@ impl Converter {
                 }
                 Ok(result)
             }
+            (Purpose::LogIn { method }, Ok(_)) => {
+                if let Some(login) = &self.login {
+                    login.keep(&method);
+                }
+                Ok(json!({}))
+            }
             (Purpose::Plain, Ok(_)) => Ok(json!({})),
-            (Purpose::Initialize | Purpose::List | Purpose::Plain, Err(error)) => Err(Failure::from_error(&error)),
+            (Purpose::Initialize | Purpose::List | Purpose::Plain | Purpose::LogIn { .. }, Err(error)) => {
+                Err(Failure::with_details(&error))
+            }
         };
         let outcome = outcome.map(|result| Outcome { result, cause: seq }).map_err(|failure| failure.caused_by(seq));
         self.sink.answer(&request, outcome);
     }
 
+    fn known_login(&self) -> Option<String> {
+        self.login.as_ref()?.method()
+    }
+
     /// Sets the next option that the interface wants from the start, or answers it.
     fn continue_opening(&mut self, id: String, request: Value, mut opening: Opening, cause: Option<usize>) {
         if let Some(option) = opening.options.pop_front() {
-            let params = set_option(&id, &option);
-            let purpose = Purpose::InitialOption { session: id, opening };
-            self.call("session/set_config_option", &params, request, purpose, cause);
+            let (method, params) = self.session(&id).change_request(&id, &option);
+            let purpose = Purpose::InitialOption { session: id, change: option, opening };
+            self.call(method, &params, request, purpose, cause);
             return;
         }
 
@@ -222,7 +247,7 @@ impl Converter {
             }
             Ok(_) => self.start_work(id, prompt, cause),
             Err(error) => {
-                let failure = Failure::from_error(&error).caused_by(cause);
+                let failure = Failure::with_details(&error).caused_by(cause);
                 self.sink.answer(&prompt.request, Err(failure));
             }
         }
@@ -241,7 +266,8 @@ impl Converter {
             return;
         }
 
-        let mut updates = match session.translator.translate(&params["update"]) {
+        let completed = session.with_all_options(&params["update"]);
+        let mut updates = match session.translator.translate(completed.as_ref().unwrap_or(&params["update"])) {
             Translation::Updates(updates) => updates,
             Translation::Skipped(reason) => {
                 self.wire.skipped(message, reason);

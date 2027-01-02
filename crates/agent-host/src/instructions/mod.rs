@@ -26,6 +26,7 @@ pub use self::{
 use crate::{
     asides,
     clowns::Clowns,
+    extensions::Switches,
     history::Store,
     keeper::Keepers,
     list::{Chat, List},
@@ -48,6 +49,8 @@ pub struct Instructions {
     clowns: Arc<Clowns>,
     told: Told<Origin>,
     changed: watch::Sender<()>,
+    /// For the agents that hear of the extensions only in messages.
+    switches: Option<Switches>,
 }
 
 /// The text of a place as it is now.
@@ -109,11 +112,25 @@ impl Instructions {
         clowns: Arc<Clowns>,
     ) -> Self {
         let told = Told::new(work.clone(), &INSTRUCTIONS, tables::TOLD, asides::INSTRUCTIONS);
-        let instructions = Self { work, settings, list, store, keepers, clowns, told, changed: watch::Sender::new(()) };
+        let instructions = Self {
+            work,
+            settings,
+            list,
+            store,
+            keepers,
+            clowns,
+            told,
+            changed: watch::Sender::new(()),
+            switches: None,
+        };
         if let Err(error) = instructions.remember_former_chats() {
             eprintln!("The chats from before can get the instructions once more: {error:#}");
         }
         instructions
+    }
+
+    pub fn with_extensions(self, switches: Switches) -> Self {
+        Self { switches: Some(switches), ..self }
     }
 
     /// Hears each change of a text of a project. The settings tell those of the text for all projects.

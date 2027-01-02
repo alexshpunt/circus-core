@@ -70,7 +70,7 @@ export default function helpers(core: Core) {
         value: "NAME",
         description: "One of `circus agents profiles`: it sets the agent, the model and the effort. Your own options win",
       },
-      agent: { value: "AGENT", description: "claude, codex, opencode or pi (default: the same as yours)" },
+      agent: { value: "AGENT", description: "claude, codex, opencode, pi or an agent that the user added (default: the same as yours)" },
       fork: { description: "Let the helper start with your whole conversation" },
       cwd: { value: "CWD", description: "Its folder (default: this one)" },
       model: { value: "MODEL", description: "The model, or a part of its name that only one model has" },

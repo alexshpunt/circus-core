@@ -14,7 +14,7 @@ use agent_host::{
     clowns::{CLOWNS, Clowns},
     connection::Connection,
     extensions::{
-        Extensions,
+        Extensions, Switches,
         commands::{Commands, Reach},
     },
     history::Store,
@@ -23,6 +23,7 @@ use agent_host::{
     later::Hooks,
     list::List,
     memory::{MEMORY, Memory},
+    registered::{Registered, Registration},
     routines::ROUTINES,
     schema::Schema,
     server::{self, Host, recall::Recaller},
@@ -290,6 +291,42 @@ async fn an_agent_begins_with_the_instructions_of_all_projects_around_it_and_hea
     circus.tell("garden", "");
     assert!(codex.say().await.contains("“garden”"));
     assert!(!codex.say().await.contains("“garden”"));
+    run.agent.stop().await;
+}
+
+/// ACP has no field for instructions.
+#[tokio::test]
+async fn an_agent_of_the_user_gets_all_instructions_once_with_its_first_message() {
+    let circus = Circus::new("registered-told");
+    circus.tell(GLOBAL, "For everybody");
+    circus.tell("shop", "Shop rules");
+    let board = json!({ "name": "board", "instructions": ["Show a board."] });
+    let extensions = Extensions::from(vec![serde_json::from_value(board).unwrap()]);
+    let switches = Switches::new(extensions, circus.settings.clone());
+    let shop = circus.folder.0.join("shop");
+    let instructions = Instructions::new(
+        circus.work.clone(),
+        circus.settings.clone(),
+        circus.list.clone(),
+        circus.store.clone(),
+        None,
+        circus.clowns.clone(),
+    );
+    let told_all = Arc::new(instructions.with_extensions(switches));
+    let circus = Circus { instructions: told_all, ..circus };
+    let registered = Registered {
+        id: "fake".to_owned(),
+        registration: Registration { command: fake_codex().command, ..Registration::default() },
+        extension: None,
+        login: PathBuf::default(),
+    };
+    let agent = AgentSpec { registered: Some(registered), ..fake_codex() };
+    let run = circus.run("registered-told-run", agent).await;
+    let mut codex = Codex::open(&run, 1, &shop, Some("shop")).await;
+    assert_eq!(codex.began(), [""; 0]);
+    let words = ["Show a board.", "For everybody", "Shop rules"];
+    assert_eq!(told(&codex.say().await, &words), words);
+    assert_eq!(told(&codex.say().await, &words), [""; 0]);
     run.agent.stop().await;
 }
 

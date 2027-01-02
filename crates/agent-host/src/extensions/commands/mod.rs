@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::{sync::Mutex, task::spawn_blocking};
 
+pub use self::find::agents_in;
 use self::{
     find::{MAIN, Source, find},
     node::{End, Node},
@@ -33,7 +34,7 @@ const RUNNER: [(&str, &str); 6] = [
     ("line-process.mjs", include_str!("line-process.mjs")),
 ];
 /// In the home of the user, with a folder for each extension.
-const FOLDER: &str = ".circus/extensions";
+pub const FOLDER: &str = ".circus/extensions";
 /// They come with `circus`. An extension of the user with the same name stands in place of one.
 const BUILT_IN: [(&str, &str); 9] = [
     ("clowns", include_str!("built-in/clowns/core.ts")),

@@ -67,7 +67,7 @@ export default function history(core: Core) {
       own: { description: "Only your own chat" },
       project: { value: "NAME", description: "Only a project with this in its name" },
       chat: { value: "CHAT", description: "Only chats with this in their name, or one chat as AGENT/CHAT" },
-      agent: { value: "AGENT", description: "Only chats of claude, codex, opencode or pi" },
+      agent: { value: "AGENT", description: "Only chats of this agent, such as claude, codex, opencode or pi" },
       since: { value: "TIME", description: "From this time: 30m, 12h, 3d, 2w, 2026-12-24 or 2026-12-24T18:30" },
       until: { value: "TIME", description: "Before this time, in the same forms" },
       messages: { description: "Only messages, without commands and other steps" },

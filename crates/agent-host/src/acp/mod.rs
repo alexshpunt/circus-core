@@ -46,7 +46,6 @@ use crate::{
     instructions::{self, Origin, Part},
     journal::AgentLog,
     list::Chat,
-    process::agent_environment,
     summaries::SettingsFile,
     waiting::waiting,
 };
@@ -81,8 +80,9 @@ impl AcpAgent {
         settings: Arc<SettingsFile>,
     ) -> Result<Self> {
         let (sink, members) = (Sink::new(sender), Arc::new(Members::default()));
-        let started = agent_process::start_child(&agent.command, None, &agent_environment(), &log)?;
-        let lobby = Member::new(agent.protocol, None, started, log.clone(), sink.clone(), members.clone());
+        let started =
+            agent_process::start_child(&agent.command, agent.lobby_folder().as_deref(), &agent.environment(), &log)?;
+        let lobby = Member::new(agent, None, started, log.clone(), sink.clone(), members.clone());
         Ok(Self {
             shared: Arc::new(Shared {
                 agent: agent.clone(),
@@ -111,7 +111,10 @@ impl AcpAgent {
 
     /// The interface learns from the answer to `initialize` how the user can log in.
     pub fn offer_logins(&self, message: &mut Value) {
-        self.shared.logins.offer(message);
+        // The login in a terminal of an agent of the user can want a terminal, and nobody sees here what it prints.
+        if self.shared.agent.registered.is_none() {
+            self.shared.logins.offer(message);
+        }
     }
 
     /// What fills the context of an open session. `None` if only its total is known.
@@ -264,7 +267,7 @@ impl Shared {
         {
             message["params"]["additionalDirectories"] = json!([home]);
         }
-        let takes_instructions = member.takes_instructions();
+        let takes_instructions = member.takes_instructions() && !self.agent.hears_all_in_messages();
         if session.is_none()
             && let Some(clowns) = &self.agent.clowns
         {
@@ -333,7 +336,7 @@ impl Shared {
     }
 
     async fn log_in(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
-        let Some(outcome) = self.logins.run(&self.agent.command, message).await else {
+        let Some(outcome) = self.logins.run(&self.agent, message).await else {
             return self.ask_lobby(message, cause).await;
         };
         self.sink.answer(&message["id"], Ok(Outcome { cause, ..outcome? }));
@@ -355,8 +358,8 @@ impl Shared {
     async fn ask_lobby(&self, message: &Value, cause: Option<usize>) -> Result<(), Failure> {
         let mut lobby = self.lobby.lock().await;
         if !lobby.is_alive() {
-            let command = &self.agent.command;
-            let started = agent_process::start_child(command, None, &agent_environment(), &self.log)?;
+            let (command, folder) = (&self.agent.command, self.agent.lobby_folder());
+            let started = agent_process::start_child(command, folder.as_deref(), &self.agent.environment(), &self.log)?;
             *lobby = self.add(None, started);
         }
         if message["method"] != "initialize" {
@@ -387,6 +390,9 @@ impl Shared {
         let toolset = self.choose_toolset(folder).await;
         let failure = toolset.as_ref().err().map(|error| format!("{error:#}"));
         let mut toolset = toolset.unwrap_or_default();
+        if let Some(agent) = &self.agent.registered {
+            toolset.environment.extend(agent.registration.env.clone());
+        }
         if let Err(error) = self.instruct_by_file(&mut toolset) {
             self.log.note(format!("{} gets no instructions of the extensions: {error:#}", self.agent.name));
         }
@@ -443,7 +449,7 @@ impl Shared {
     }
 
     fn add(&self, name: Option<&str>, started: Started) -> Arc<Member> {
-        Member::new(self.agent.protocol, name, started, self.log.clone(), self.sink.clone(), self.members.clone())
+        Member::new(&self.agent, name, started, self.log.clone(), self.sink.clone(), self.members.clone())
     }
 
     fn hello(&self) -> MutexGuard<'_, Value> {
