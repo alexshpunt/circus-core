@@ -203,6 +203,10 @@ async fn an_agent_of_the_file_works_next_to_the_others() {
 
     home.describe(&json!({}));
     assert_eq!(home.agents().await, ["fake"]);
+    // A window still shows the chats of the removed agent.
+    let page = json!({ "session": "old_1" }).to_string();
+    let page = exchange(home.address, "POST", "/agents/old/history", "", &page).await;
+    assert!(page.starts_with("HTTP/1.1 200") && page.contains(r#""updates""#), "{page}");
 }
 
 #[tokio::test]
