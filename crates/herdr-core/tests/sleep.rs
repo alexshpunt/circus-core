@@ -389,8 +389,9 @@ fn the_rest_of_a_parent_begins_when_its_last_child_ends() {
     let parent = run(&s, &["--keep", "sleep", "100"]);
     s.json(&["keep", &parent, "--", "sleep", "100"]);
     s.connect().call(1, "terminal.sleep_options", json!({"terminal": parent, "sleep_after": 4}));
-    // It runs for longer than the rest, so at its end the parent was idle for long enough.
-    let child = run(&s, &["--parent", &parent, "sleep", "6"]);
+    // It runs for longer than the rest, so at its end the parent was idle for long enough. A note about it would wake the
+    // parent, and the tools of an agent tell it about a command themselves.
+    let child = run(&s, &["--no-notify", "--parent", &parent, "sleep", "6"]);
     wait_until("child finished", || get(&s, &child)["state"] == "finished");
 
     let rest = rest_after(&s, &parent, get(&s, &child)["finished_ms"].as_i64().unwrap());
