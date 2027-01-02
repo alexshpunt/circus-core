@@ -251,7 +251,7 @@ pub fn main() -> i32 {
             println!("{}", update::version_line(std::env::args_os().next().as_deref()));
             return 0;
         }
-        [Some("--skill"), ref words @ ..] => {
+        [Some("--skill"), words @ ..] => {
             let words: Vec<_> = words.iter().flatten().copied().collect();
             return match skills::show(&words) {
                 Ok(text) => {
