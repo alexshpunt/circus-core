@@ -125,7 +125,6 @@ jobs:
       - if: matrix.os == 'macos'
         run: |
           echo TMPDIR=/private/tmp >> "$GITHUB_ENV"
-          echo HC_TEST_TMPDIR=/private/var/tmp >> "$GITHUB_ENV"
           python3 scripts/test_fork_install.py
       # cli_docs runs the built binary's help: generated reference freshness
       # and README/docs command/flag checks, with file:line failures.

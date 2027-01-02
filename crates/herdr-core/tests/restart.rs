@@ -12,6 +12,8 @@ fn restart_replaces_a_busy_held_program_in_place_without_ending_its_child() {
     let last_cwd = s.root.join("last");
     std::fs::create_dir(&cwd).unwrap();
     std::fs::create_dir(&last_cwd).unwrap();
+    // macOS has /var/tmp behind a link, and the system tells the real path.
+    let last_cwd = last_cwd.canonicalize().unwrap();
     let body = script(
         &s,
         &format!(
