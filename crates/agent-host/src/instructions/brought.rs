@@ -1,13 +1,23 @@
 //! The instructions of projects for the chats on another machine. The list and the texts are on the computer of the user.
 //! So the host there gives the part that a machine needs, an interface brings it, and the host of the machine keeps it.
 
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::PoisonError,
+    time::{Duration, Instant},
+};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{INSTRUCTIONS, Instructions, Part, Text, tables};
 use crate::list::{Chat, View};
+
+/// The list has a chat as soon as it has a message. Until then, each share has the project in which it begins.
+const OPENING: Duration = Duration::from_secs(60 * 60);
+
+/// The machines and the projects in which a chat began there, each with the time.
+pub(super) type Openings = HashMap<(String, String), Instant>;
 
 /// What one computer of the user has for the chats on one machine. Nothing else of its projects gets there.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,14 +98,20 @@ impl Brought {
 }
 
 impl Instructions {
-    /// What the chats on this machine need from here. `opening` are the rows of projects in which a chat begins there: the
-    /// list has it only later.
+    /// What the chats on this machine need from here. `opening` are the rows of projects in which a chat begins there. Two
+    /// interfaces can ask for the same machine, and only one of them knows of this chat.
     pub fn share(&self, machine: &str, opening: &[String]) -> Result<Share> {
+        let opening: Vec<_> = {
+            let mut all = self.openings.lock().unwrap_or_else(PoisonError::into_inner);
+            all.retain(|_, began| began.elapsed() < OPENING);
+            all.extend(opening.iter().map(|id| ((machine.to_owned(), id.clone()), Instant::now())));
+            all.keys().filter(|(of, _)| of == machine).map(|(_, id)| id.clone()).collect()
+        };
         let view = self.view()?;
         let chats: Vec<_> =
             view.chats_on(machine).into_iter().map(|(chat, project)| Placed { chat, project }).collect();
         let mut projects = BTreeMap::new();
-        for id in chats.iter().filter_map(|placed| placed.project.as_ref()).chain(opening) {
+        for id in chats.iter().filter_map(|placed| placed.project.as_ref()).chain(&opening) {
             let above = view.projects_above(id);
             for (index, id) in above.iter().enumerate() {
                 if projects.contains_key(id) {

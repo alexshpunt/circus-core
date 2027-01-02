@@ -397,6 +397,8 @@ async fn a_chat_on_another_machine_has_the_instructions_of_its_project_and_hears
     let folder = far.folder.0.clone();
     let run = far.run("run", fake_codex()).await;
     bring(&["web"]);
+    // Another window does not know of the chat that begins.
+    bring(&[]);
     let mut chat = Codex::open(&run, 1, &folder, Some("web")).await;
     assert_eq!(chat.began(), ["Shop rules", "Web rules"]);
 
