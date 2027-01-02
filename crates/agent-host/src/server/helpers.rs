@@ -102,13 +102,13 @@ impl Host {
     }
 
     /// All agents have the same keepers.
-    pub(super) fn keepers(&self) -> Option<&Keepers> {
-        self.agents.iter().find_map(|slot| slot.spec.keepers.as_ref())
+    pub(super) fn keepers(&self) -> Option<Keepers> {
+        self.agents().iter().find_map(|slot| slot.spec.keepers.clone())
     }
 
     /// All agents have the same ones.
     pub(super) fn instructions(&self) -> Option<Arc<Instructions>> {
-        self.agents.iter().find_map(|slot| slot.spec.instructions.clone())
+        self.agents().iter().find_map(|slot| slot.spec.instructions.clone())
     }
 
     async fn start_helper(&self, wanted: Wanted) -> Result<Helper, Failure> {
@@ -116,7 +116,7 @@ impl Host {
         let agent = wanted.agent.as_ref().or(owner.as_ref().map(|owner| &owner.agent));
         let agent = agent.ok_or_else(|| Failure::refused("Name the agent: you are not in a chat of Circus"))?;
         let slot = self.slot(agent)?;
-        let Some(keepers) = &slot.spec.keepers else {
+        let Some(keepers) = slot.spec.keepers.clone() else {
             return Err(Failure::refused(format!("{} has no terminals for helpers", slot.spec.name)));
         };
 

@@ -5,9 +5,10 @@ description: "Give work to another agent, such as Claude Code, Codex, OpenCode o
 
 # Start helpers
 
-For claude, codex, opencode and pi use `circus agents start`. Each helper is a chat that your user sees too. Your user can
-describe kinds of helpers: read `circus agents profiles` first. If a description fits the task, start with that profile, also
-when you would choose another model. If none fits, name the options yourself.
+For claude, codex, opencode and pi use `circus agents start`, also for the agents that your user added in
+`{circus}/agents.json` or with an extension. Each helper is a chat that your user sees too. Your user can describe kinds of
+helpers: read `circus agents profiles` first. If a description fits the task, start with that profile, also when you would
+choose another model. If none fits, name the options yourself.
 
 ```sh
 circus agents profiles
@@ -44,8 +45,6 @@ Give each helper a `--title`: a few words, with the number of its task if there 
   `circus agents release <t>` ends that, and the agent works on.
 - If a person talks with your helper, leave it alone. Its stops come back to you after `circus agents give-back <t>`.
 - Helpers that you started end with you, but their chats stay in the list.
-
-In Codex run `circus` as a command of its own, not in a pipe or after `cd`: only then it may leave the sandbox.
 
 ## An agent without a chat
 

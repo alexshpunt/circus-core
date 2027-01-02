@@ -19,6 +19,8 @@ The agents must be installed and logged in. Each session has a process of its ow
 | Pi | `pi --mode rpc` |
 | OpenCode | `opencode acp` |
 
+The user can add every other agent that speaks [ACP](https://agentclientprotocol.com), see [Agents of the user](#agents-of-the-user).
+
 On a Windows without Git, Pi finds no Bash. Then [the bridge](./src/extensions/bridge.js) gives the agent the tool `powershell` of Pi in place of `bash`. It changes no settings, and it changes nothing if Bash is there or if you chose the tools yourself.
 
 The core starts the host through your login shell, so the host finds the same programs as you. On Windows it takes the environment of your user account from the registry, as for a new terminal. Everything that it remembers is in the folder `agents` in the state of the core, such as `~/.local/state/herdr-core/default/agents`, or the same folder below `%LOCALAPPDATA%` on Windows:
@@ -36,6 +38,7 @@ The core starts the host through your login shell, so the host finds the same pr
 | `extensions.json` | The [extensions](#extensions) that the interface brings with it |
 | `brought/` | The files of their commands. `circus` asks the host for a command that it does not know only if this folder or the one of the user has an extension |
 | `packages/` | The [packages of the extensions](#extensions) |
+| `agents/` | The [agents from the registry](#agents-of-the-user) with their programs, and a copy of its list |
 | `programs/` | The [programs for the agents](#programs-for-the-agents) |
 | `lock` | One host at a time has the folder. The host of a new core waits here for the end of the former one |
 
@@ -157,6 +160,40 @@ Codex and Claude Code speak no ACP, so a program stands between them and the hos
 - **The versions are fixed.** [adapters](./src/programs/adapters) has the lists of npm with a hash for each package, and no package runs a script. For a new version, change `package.json`, run `npm install --package-lock-only` next to it, and change the name of the folder in `install.mjs`.
 - **The names** on npm begin with `@agentclientprotocol/`. The packages without it are from other people.
 - **An agent that was installed while the host runs** needs no restart. After `PATH`, the host looks in the folders of the official installers, such as `~/.local/bin` ([platform](./src/platform/mod.rs)).
+
+### Agents of the user
+
+The user adds an agent in the settings of the interface, in the file `~/.circus/agents.json`, or with [an extension](../../docs/extensions.md#bring-an-agent). Each way describes the agent in the same form:
+
+```json
+{
+  "team": {
+    "name": "Team agent",
+    "command": ["node", "/home/ada/team-agent/main.mjs", "--acp"],
+    "env": { "TEAM_KEY": "…" }
+  }
+}
+```
+
+- **The key is the ID** of the agent, as in `circus agents start --agent team`. It has only small letters, digits and `-`, and it cannot be the one of an agent of Circus. An agent in the file comes before one of an extension with the same ID.
+- **`command`** is the program with its arguments. It speaks ACP over its input and output. `env` is optional, and so is `icon`, the path of an SVG file. Circus draws only its shape.
+- **The agent tells its version of ACP** ([hello.rs](./src/registered/hello.rs)). The host says hello in v2. Almost every agent of v1 answers with its own version. Some repeat the 2 and go on in v1, so only an answer with `capabilities` counts as v2.
+- **A change works at once.** The host reads the files again for each list of the agents, and for an ID that it does not know. An agent whose description changed starts again with its next message.
+- **A fault touches only its own agent.** `GET /registered` tells the file, the ID and the reason. While the file is no valid JSON, the agents stay as they were.
+- **The file can have keys**, so only the user can read it. `GET /agents` does not tell the variables.
+- **An agent that an interface adds must answer first.** `PUT /registered/{id}` starts it once and refuses it with its own error.
+
+[registry.rs](./src/registered/registry.rs) reads [the registry of ACP](https://agentclientprotocol.com/registry), at most once an hour, and keeps a copy for the time without a network. [known.json](./src/registered/known.json) adds what the registry does not have: more agents, the command of each agent for a program that the user installed, and the entries to hide, because Circus has these agents itself.
+
+[install.rs](./src/registered/install.rs) installs an agent of the registry for Circus alone, with npm, as an archive or with `uvx`. It checks the SHA-256 if the registry has one. A program of the user in `PATH` comes first, and Circus never updates that one. `POST /registry/{id}` with a newer version installs it next to the former one, so a running chat goes on with the files that it has. The variables that the user set stay.
+
+ACP has no field for instructions. So such an agent gets those of the extensions, of the user and of the projects with its first message, and a new text with the next one, as [the instructions](./src/instructions) of OpenCode come.
+
+An agent of v1 offers its logins in `authMethods`, and `auth/login` starts one. Some agents keep it only in the process that got it. So the host keeps the ID of the last login that worked in `agent-logins` ([login.rs](./src/acp_v1/login.rs)), and a process that refuses a session with `-32000` logs in with it once. A login that needs a terminal stays `terminal`, because the host does not show what it prints.
+
+What an agent cannot do is missing and breaks nothing else. An agent of v1 that can neither load nor resume a session works until its process ends, and then it tells the user to start a new chat. The [history](#history) keeps the messages in each case.
+
+On 2027-01-02, 42 of the 45 agents in the registry answered the handshake in an empty container with Linux. None of them had a login, so this says nothing about their answers to a message. `node scenarios/registry.mjs` tries it again.
 
 ### Codemode
 
@@ -472,7 +509,7 @@ A message stays in `<session>.mail` until the agent takes it, also when the agen
 
 The core types its notes about helpers into the terminal, and also what other agents and scripts send. Before such a message it types `ESC [ = 1 ~`, and only for a keeper. The host remembers the words in the history as a message of the core, so it does not count as an answer of the user, also after a restart. A message of the agent that owns the chat has no mark, because the owner answers its helper in the place of the user. With `notes = false` in the configuration of the core, no message of an agent has a mark.
 
-The core puts a chat to sleep after 10 minutes of rest. It stays awake while the agent works or asks something, while a child of its terminal runs, such as a helper or a command of Pi, while Claude Code or Codex runs work in the background, and while a process that the agent left behind with `nohup` or `setsid` is alive. The next message wakes it. A [terminal of the user](#terminals-of-the-user) goes on without the agent and never sleeps.
+The core puts a chat to sleep after 10 minutes of rest. It stays awake while the agent works or asks something, while a child of its terminal runs, such as a helper or a command of Pi, while Claude Code or Codex runs work in the background, and while a process that the agent left behind with `nohup` or `setsid` is alive. The next message wakes it, and so does the note about a helper that needs it. A [terminal of the user](#terminals-of-the-user) goes on without the agent and never sleeps.
 
 ### Limits of kept agents
 
@@ -555,6 +592,10 @@ The host also uses [one heap for all threads](./src/program.rs). With the heaps 
 | `GET /agents/{id}/context?session=…` | [What fills the context](./protocol/README.md#what-fills-the-context) of an open session: the parts with their sizes and their text, and what was only in the last request. `null` if the agent tells only the total or does not run. The journal does not have the answer |
 | `GET /agents/{id}/prompts?session=…` | `{versions: [{since, changed: [{kind, name}], missing}]}`: when [the system prompt](#system-prompts) of a chat changed, and which parts. The first version has no changes |
 | `GET /agents/{id}/prompts/changes?session=…&since=…` | `[{kind, name, before, after}]`: the texts that changed in the version from this time. `before` or `after` is `null` for a part that is new or gone |
+| `GET /registered` | The [agents of the user](#agents-of-the-user): `{agents: [{id, name, command, env, icon, version, extension}], problems: [{file, id, message}]}`. `version` is only there for an agent that Circus installed, and `extension` names the extension that brings it |
+| `PUT /registered/{id}`, `DELETE /registered/{id}` | Saves `{name, command, env}` after the agent answered, and tells what it said: its protocol, name and version. Or stops the agent and removes it with its installed program |
+| `GET /registry` | The agents that the user can add: `[{id, name, vendor, description, website, icon, version, program, way}]`. `program` is the one in `PATH`. `way` is how Circus installs it: `{kind}` with `npm`, `archive` or `uv`, and `null` if the user must do it |
+| `POST /registry/{id}` | Adds this agent, and installs it or its new version if there is no program of the user. The answer comes after the agent answered |
 | `GET /mcp` | The [MCP servers for the scripts](#mcp-servers-for-the-scripts): `{servers: [{id, name, note, on, address, is_web, secrets, state, reason, url, login, account, tools: [{name, description, changes, on}]}]}`. `state` is `off`, `connecting`, `login`, `waiting`, `failed` or `ready`. While it is `waiting`, `url` is the page for the browser. After each change the journal has the note `_circus/work_changed` with the topic `mcp` |
 | `POST /mcp` | `{name, address, note, secrets}` adds a server. `address` can be a command, and `secrets` has `NAME=value` on each line: variables for a command, headers for an address. A name of a function that scripts have already, such as `bash`, is refused. The answer is `{id}` |
 | `POST /mcp/{id}` | Changes `on`, `note`, `secrets` or one tool with `tool: {name, on}` |

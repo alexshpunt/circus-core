@@ -275,6 +275,13 @@ pub fn write_bridge(folder: &Path) -> Result<PathBuf> {
     path::absolute(&path).with_context(context)
 }
 
+/// Nothing if no switch that is on has a text.
+fn joined(switches: Vec<Switch>) -> Option<String> {
+    let texts = switches.into_iter().filter(|switch| switch.on && !switch.instructions.is_empty());
+    let texts: Vec<_> = texts.map(|switch| switch.instructions).collect();
+    (!texts.is_empty()).then(|| texts.join("\n\n"))
+}
+
 impl Switches {
     pub fn new(extensions: Extensions, settings: Arc<SettingsFile>) -> Self {
         Self { extensions, settings, projects: None, own: None }
@@ -297,7 +304,7 @@ impl Switches {
     }
 
     pub fn current(&self) -> Vec<Switch> {
-        let Settings { extensions_off: off, instructions, .. } = self.settings.get();
+        let Settings { instructions, .. } = self.settings.get();
         // An extension name cannot contain an underscore. Send the off switch too: Pi can outlive its host.
         let common = Switch { name: "user_instructions".to_owned(), on: !instructions.trim().is_empty(), instructions };
         let projects = self.projects.as_ref().map(|projects| projects()).map(|instructions| Switch {
@@ -305,12 +312,17 @@ impl Switches {
             on: !instructions.is_empty(),
             instructions,
         });
+        std::iter::once(common).chain(projects).chain(self.extension_switches()).chain(self.own.clone()).collect()
+    }
+
+    fn extension_switches(&self) -> Vec<Switch> {
+        let off = self.settings.get().extensions_off;
         let known = self.extensions.known.borrow();
-        let extensions = known.iter().map(|extension| {
+        let switches = known.iter().map(|extension| {
             let name = extension.name.to_string();
             Switch { on: !off.contains(&name), name, instructions: self.instructions_of(extension) }
         });
-        std::iter::once(common).chain(projects).chain(extensions).chain(self.own.clone()).collect()
+        switches.collect()
     }
 
     pub fn wants_limits(&self) -> bool {
@@ -333,12 +345,12 @@ impl Switches {
 
     /// The instructions of the user, the active extensions and this session. Nothing if they have none.
     pub fn instructions(&self) -> Option<String> {
-        let switches = self.current().into_iter();
-        let texts: Vec<_> = switches
-            .filter(|switch| switch.on && !switch.instructions.is_empty())
-            .map(|switch| switch.instructions)
-            .collect();
-        (!texts.is_empty()).then(|| texts.join("\n\n"))
+        joined(self.current())
+    }
+
+    /// The ones of the active extensions alone.
+    pub fn of_extensions(&self) -> Option<String> {
+        joined(self.extension_switches())
     }
 
     /// Whether an extension reads this entry. One that is off can be turned on again, so it counts too.

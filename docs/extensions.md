@@ -1,6 +1,6 @@
 # Extensions
 
-An extension adds commands to `circus`. It is a TypeScript file, so it needs no build. All agents and people on the machine can run its commands, and `circus --help` lists them. An agent that writes one reads `circus --skill extensions`, [the steps and the usual mistakes](../skills/circus-extensions/SKILL.md), and then this page, `circus --skill extensions interface`.
+An extension adds commands to `circus`, and it can [bring an agent](#bring-an-agent). It is a TypeScript file, so it needs no build. All agents and people on the machine can run its commands, and `circus --help` lists them. An agent that writes one reads `circus --skill extensions`, [the steps and the usual mistakes](../skills/circus-extensions/SKILL.md), and then this page, `circus --skill extensions interface`.
 
 It needs [Node.js](https://nodejs.org) 22.18 or later.
 
@@ -135,6 +135,32 @@ const votes = await core.host("GET", `/entries?${new URLSearchParams({ ...chat, 
 - They stay with the history of the chat, also after it is closed. A closed chat takes no new ones.
 - The half of the extension in the window reads them with `circus.chat.entries("vote")`.
 - `POST /agents/<agent>/history` with `{ session: chat.session }` gives the last part of the conversation, with the IDs of the messages.
+
+## Bring an agent
+
+An extension can bring an agent that speaks [ACP](https://agentclientprotocol.com), version 1 or 2. Put it into the `package.json` of the extension, such as `{extensions}/team-agent/package.json`. An extension with only an agent needs no `core.ts`:
+
+```json
+{
+  "circus": {
+    "agents": {
+      "team": {
+        "name": "Team agent",
+        "command": ["node", "{folder}/agent.mjs", "--acp"],
+        "env": { "TEAM_MODE": "fast" }
+      }
+    }
+  }
+}
+```
+
+`team` is the ID of the agent: small letters, digits and `-`. `{folder}` is the folder of the extension. The command must read ACP from its input and write only ACP to its output. `env` is optional, and so is `icon`, the path of an SVG file, such as `{folder}/icon.svg`. Circus draws only its shape.
+
+The agent is in the list at once, next to the ones of Circus, for the chats of the user and for `circus agents start --agent team`. Turn the extension off or delete its folder to remove the agent.
+
+An ID that Circus or the file `{circus}/agents.json` of the user has already is refused, and the other agents stay. `core.host("GET", "/registered")` and the settings of the interface tell each fault with its reason.
+
+For an agent without an extension, write the same entry into `{circus}/agents.json`, a file in the folder `.circus` of your home folder: `{ "team": { "name": "Team agent", "command": ["/opt/team/agent", "--acp"] } }`.
 
 ## Rules
 

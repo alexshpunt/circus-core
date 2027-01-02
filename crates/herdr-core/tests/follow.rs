@@ -68,6 +68,45 @@ fn an_owner_gets_the_answer_when_it_is_needed_and_the_rest_with_it() {
 }
 
 #[test]
+fn a_report_wakes_an_owner_that_sleeps_and_a_quiet_stop_does_not() {
+    let s = session(60_000);
+    let kept = |name: &str, body: &str, recovery: &str| {
+        let address = s.json(&["run", "--bg", "--keep", "--name", name, "sh", "-c", &script(&s, body)])["address"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        s.json(&["keep", &address, "--", "sh", "-c", &script(&s, recovery)]);
+        wait_state(&s, &address, "idle");
+        address
+    };
+    let owner = kept("boss", OWNER, OWNER);
+    let builder = kept(
+        "builder",
+        "r state=idle; sleep 100",
+        "r state=working; w a; r state=idle; w b; r state=working; w c; r state=idle; sleep 100",
+    );
+    follow(&s, &builder, Some(&owner));
+    for t in [&builder, &owner] {
+        assert_eq!(s.json(&["sleep", t])["state"], "asleep");
+    }
+
+    s.json(&["wake", &builder]);
+    wait_state(&s, &builder, "working");
+    stopped(&s, &builder, "The build runs.", "own_work");
+    touch(&s, "a");
+    wait_state(&s, &builder, "idle");
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(get(&s, &owner)["state"], "asleep", "it needs nothing");
+
+    touch(&s, "b");
+    wait_state(&s, &builder, "working");
+    stopped(&s, &builder, "The build is ready.", "nothing");
+    touch(&s, "c");
+    wait_until("the owner wakes and gets the answer", || text(&s, &owner).contains("got:The build is ready."));
+    assert_eq!(get(&s, &owner)["state"], "live");
+}
+
+#[test]
 fn a_child_that_waits_for_its_own_helper_does_not_call() {
     let s = session(60_000);
     let owner = run(&s, "boss", OWNER);

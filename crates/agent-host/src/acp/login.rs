@@ -13,13 +13,12 @@ use anyhow::Context;
 use serde_json::{Value, json};
 
 use crate::{
+    agents::AgentSpec,
     convert::{
         meta::add_meta,
         sink::{AUTH_REQUIRED, Failure, Outcome},
     },
-    platform,
-    process::agent_environment,
-    providers,
+    platform, providers,
 };
 
 /// The capability of the login: the journal gets no key of the user.
@@ -68,21 +67,21 @@ impl Logins {
         }
     }
 
-    /// Runs the login of the request, if it is one with a command. `agent` is the command of the agent.
-    pub async fn run(&self, agent: &[String], request: &Value) -> Option<Result<Outcome, Failure>> {
+    /// Runs the login of the request, if it is one with a command.
+    pub async fn run(&self, agent: &AgentSpec, request: &Value) -> Option<Result<Outcome, Failure>> {
         let method = request["params"]["methodId"].as_str()?;
         let login = self.commands().get(method).cloned()?;
         Some(self.log_in(agent, &login, &request["id"]).await)
     }
 
-    async fn log_in(&self, agent: &[String], login: &LoginCommand, request: &Value) -> Result<Outcome, Failure> {
-        let (program, arguments) = agent.split_first().context("an agent has a command")?;
+    async fn log_in(&self, agent: &AgentSpec, login: &LoginCommand, request: &Value) -> Result<Outcome, Failure> {
+        let (program, arguments) = agent.command.split_first().context("an agent has a command")?;
         let mut command = platform::command(program);
         command
             .args(arguments)
             .args(&login.arguments)
             .env_clear()
-            .envs(agent_environment())
+            .envs(agent.environment())
             .envs(login.environment.iter().cloned())
             .stdin(Stdio::piped())
             // It prints the address of the login, which is a secret.

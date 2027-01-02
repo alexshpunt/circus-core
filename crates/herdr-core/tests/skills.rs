@@ -1,5 +1,5 @@
 //! What `circus --skill` prints for the overview, for each extension and for each subject.
-#![cfg(unix)] // The texts and the places are the same on Windows, and its sessions have another harness.
+#![cfg(unix)] // The sessions of Windows have another harness. tests/windows.rs has what differs there.
 
 mod common;
 
@@ -75,7 +75,8 @@ fn an_extension_tells_about_itself_with_its_own_texts() {
     let folder = extend(&s, "notes");
     let text = "---\nname: notes\ndescription: \"Keep a \\\"note\\\"\"\n---\n\n# Notes\n\nSteps of notes. {folder} {other}\n\n\
                 ## Files\n\n- `{folder}/words.json`: the words\n\n## Mistakes\n\nNone.\n";
-    write(folder.join("skill/SKILL.md"), text);
+    // An editor on Windows can save it with these line endings.
+    write(folder.join("skill/SKILL.md"), &text.replace('\n', "\r\n"));
     write(folder.join("skill/formats.md"), "# The formats of a note\n\nIn {circus}.\n");
     let place = folder.to_str().unwrap();
 

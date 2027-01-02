@@ -17,6 +17,8 @@ The command is a TypeScript file, `<name>/core.ts` in the folder `.circus/extens
 
 To remove a command, delete the folder of its extension.
 
+An extension can also bring an agent that speaks ACP. It needs only a `package.json`: see the part "Bring an agent" of `circus --skill extensions`.
+
 ## Where the code runs
 
 All extensions run in one Node.js process in the background, not in the terminal of the caller:

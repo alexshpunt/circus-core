@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::{GLOBAL, INSTRUCTIONS, Instructions, Text, tables};
 use crate::{
+    extensions::Switches,
     list::{Chat, View},
     told::{self, News, mark},
 };
@@ -17,6 +18,9 @@ use crate::{
 pub const PROJECT: &str = "app.circus/project";
 /// The chats from before the instructions of projects. Their agents have the text for all projects of that time.
 const FORMER: Chat = Chat { agent: String::new(), session: String::new() };
+
+/// The place of the instructions of the extensions. No row of the list has such an ID.
+const EXTENSIONS: &str = "extensions";
 
 /// How a session begins.
 pub type Opening = told::Opening<Origin>;
@@ -44,6 +48,8 @@ pub enum Instructed {
     /// It has the one for all projects from a file.
     ForProjects,
     Whole,
+    /// It gets also those of the extensions so.
+    WithExtensions,
 }
 
 /// The marks of the texts that a conversation has, by their places.
@@ -66,6 +72,7 @@ impl Origin {
 impl Part {
     fn heading(&self) -> String {
         match &self.name {
+            None if self.text.place == EXTENSIONS => "# How you work in Circus, the program of your user".to_owned(),
             None => "# Instructions of your user for all projects".to_owned(),
             Some(name) => format!("# Instructions of your user for the project “{name}”"),
         }
@@ -171,6 +178,11 @@ impl Instructions {
             if instructed == Instructed::ForProjects {
                 parts.retain(|part| part.name.is_some());
                 known.remove(GLOBAL);
+            }
+            if instructed == Instructed::WithExtensions
+                && let Some(text) = self.switches.as_ref().and_then(Switches::of_extensions)
+            {
+                parts.insert(0, Part { text: Text { place: EXTENSIONS.to_owned(), version: 0, text }, name: None });
             }
             news(&known, &parts)
         })

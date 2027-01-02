@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::{dialect::Dialect, members::Members};
 use crate::{
     agent_process::{AgentProcess, Started},
-    agents::Protocol,
+    agents::{AgentSpec, Protocol},
     codemode::Toolset,
     convert::sink::{Converted, Failure, Sink},
     journal::{AgentLog, Direction, Entry},
@@ -98,7 +98,7 @@ struct Question {
 
 impl Member {
     pub fn new(
-        protocol: Protocol,
+        agent: &AgentSpec,
         name: Option<&str>,
         started: Started,
         log: AgentLog,
@@ -107,8 +107,8 @@ impl Member {
     ) -> Arc<Self> {
         let Started { process, output, past, toolset } = started;
         let process = Arc::new(process);
-        let mut dialect = match protocol {
-            Protocol::AcpV1 => Dialect::v1(process.clone(), log.clone()),
+        let mut dialect = match agent.protocol {
+            Protocol::AcpV1 => Dialect::v1(process.clone(), log.clone(), agent.known_login()),
             Protocol::AcpV2 | Protocol::PiRpc => Dialect::v2(process.clone(), name),
         };
         if let Some(past) = &past {

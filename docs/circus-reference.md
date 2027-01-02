@@ -8,7 +8,7 @@ Details that the manual (`circus --skill`) leaves out. They describe this fork,
 An agent can start other agents and follow them. Each helper is a chat of its own on the agent host.
 
 - `circus agents start "<task>"` starts one in this folder. It is the same agent as yours unless you name another one with
-  `--agent claude`, `codex`, `opencode` or `pi`. `--model` and `--effort` take a part of a name that only one value
+  `--agent claude`, `codex`, `opencode`, `pi` or the ID of an agent that the user added. `--model` and `--effort` take a part of a name that only one value
   has. `--set <option>=<value>` sets any other option of that agent. A wrong value is refused with the list of the
   right ones, and no helper stays behind.
 - `--title "<title>"` names the chat of the helper before it gets its task. Without it, the chat is called like the start
@@ -372,7 +372,8 @@ cannot observe them.
   event; `recovery.state` is `failed` after 10 in a row. A program sets its own:
   `circus keep "$HC_TERMINAL_ID" -- claude --resume <id>`.
 - Idle, done, or unreported kept terminals with recovery, no live child and no hold sleep after 900 seconds of inactivity.
-  `circus sleep <t>` freezes the screen and refuses input; `circus wake <t>` or `circus send` wakes it. Reattach after `woke`.
+  `circus sleep <t>` freezes the screen and refuses input; `circus wake <t>`, `circus send` or a note about its child wakes it.
+  Reattach after `woke`.
   `wake_attempt_id` identifies the current or last failed attempt (`waking`, `woke`, `wake_failed`) and clears on success.
   Sleep and failed attempt IDs survive restarts. A live or waking child gives `not_eligible` with `reason: "live_child"`,
   `blocker_count`, and `blocker: {terminal, name, program}` (RPC `error.data` or CLI `error` with `--json`; absent on older cores).

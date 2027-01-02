@@ -1,0 +1,361 @@
+{
+  "hidden": [
+    "claude-acp",
+    "codex-acp",
+    "opencode-v2",
+    "pi-acp",
+    "kimi"
+  ],
+  "commands": {
+    "amp-acp": [
+      "amp-acp"
+    ],
+    "auggie": [
+      "auggie",
+      "--acp"
+    ],
+    "autohand": [
+      "autohand",
+      "--acp"
+    ],
+    "bob": [
+      "bob",
+      "acp"
+    ],
+    "cline": [
+      "cline",
+      "--acp"
+    ],
+    "codebuddy-code": [
+      "codebuddy",
+      "--acp"
+    ],
+    "cortex-code": [
+      "cortex",
+      "acp",
+      "serve"
+    ],
+    "corust-agent": [
+      "corust-agent-acp"
+    ],
+    "crow-cli": [
+      "crow-cli",
+      "acp"
+    ],
+    "cursor": [
+      "cursor-agent",
+      "acp"
+    ],
+    "deepagents": [
+      "deepagents-acp"
+    ],
+    "devin": [
+      "devin",
+      "acp"
+    ],
+    "dimcode": [
+      "dim",
+      "acp"
+    ],
+    "dirac": [
+      "dirac",
+      "--acp"
+    ],
+    "factory-droid": [
+      "droid",
+      "exec",
+      "--output-format",
+      "acp"
+    ],
+    "gemini": [
+      "gemini",
+      "--acp"
+    ],
+    "github-copilot-cli": [
+      "copilot",
+      "--acp",
+      "--stdio"
+    ],
+    "gitlab-duo": [
+      "duo",
+      "acp"
+    ],
+    "glm-acp-agent": [
+      "glm-acp-agent"
+    ],
+    "goose": [
+      "goose",
+      "acp"
+    ],
+    "grok-build": [
+      "grok",
+      "agent",
+      "stdio"
+    ],
+    "harn": [
+      "harn",
+      "serve",
+      "acp",
+      "--session-environment",
+      "inherited"
+    ],
+    "junie": [
+      "junie",
+      "--acp=true"
+    ],
+    "kilo": [
+      "kilo",
+      "acp"
+    ],
+    "kimchi": [
+      "kimchi",
+      "--mode",
+      "acp"
+    ],
+    "kimi-code": [
+      "kimi",
+      "acp"
+    ],
+    "kiro": [
+      "kiro-cli-chat",
+      "acp"
+    ],
+    "mistral-vibe": [
+      "vibe-acp"
+    ],
+    "muse-code": [
+      "muse",
+      "acp"
+    ],
+    "nova": [
+      "nova",
+      "acp"
+    ],
+    "poolside": [
+      "pool",
+      "acp"
+    ],
+    "qoder": [
+      "qodercli",
+      "--acp"
+    ],
+    "qwen-code": [
+      "qwen",
+      "--acp"
+    ],
+    "sigit": [
+      "sigit",
+      "--acp"
+    ],
+    "stakpak": [
+      "stakpak",
+      "acp"
+    ],
+    "vtcode": [
+      "vtcode",
+      "acp"
+    ]
+  },
+  "others": [
+    {
+      "id": "ante",
+      "name": "Ante",
+      "vendor": "Antigma Labs",
+      "description": "Coding agent for the terminal",
+      "website": "https://antigma.ai",
+      "command": [
+        "ante",
+        "acp"
+      ]
+    },
+    {
+      "id": "blackbox",
+      "name": "BLACKBOX AI",
+      "vendor": "Blackbox",
+      "description": "Coding agent with models of many providers",
+      "website": "https://docs.blackbox.ai",
+      "command": [
+        "blackbox",
+        "--experimental-acp"
+      ]
+    },
+    {
+      "id": "command-code",
+      "name": "Command Code",
+      "vendor": "Command Code",
+      "description": "Coding agent that learns the style of its user",
+      "website": "https://commandcode.ai",
+      "command": [
+        "command-code",
+        "acp"
+      ]
+    },
+    {
+      "id": "crush",
+      "name": "Crush",
+      "vendor": "Charm",
+      "description": "Coding agent for the terminal",
+      "website": "https://github.com/charmbracelet/crush",
+      "command": [
+        "crush",
+        "acp"
+      ]
+    },
+    {
+      "id": "deepseek-harness",
+      "name": "DeepSeek Harness",
+      "vendor": "DeepSeek",
+      "description": "Coding agent for the models of DeepSeek",
+      "website": "https://github.com/openclaw/acpx/blob/main/agents/DeepSeekHarness.md",
+      "command": [
+        "dsh",
+        "--profile",
+        "acp"
+      ]
+    },
+    {
+      "id": "empryo",
+      "name": "Empryo",
+      "vendor": "Empryo",
+      "description": "Coding agent for the terminal",
+      "website": "https://github.com/openclaw/acpx/blob/main/agents/Empryo.md",
+      "command": [
+        "empryo",
+        "acp"
+      ]
+    },
+    {
+      "id": "fx",
+      "name": "fx",
+      "vendor": "fx",
+      "description": "Coding agent for the terminal",
+      "website": "https://github.com/openclaw/acpx/blob/main/agents/Fx.md",
+      "command": [
+        "fx",
+        "acp"
+      ]
+    },
+    {
+      "id": "gptme",
+      "name": "gptme",
+      "vendor": "gptme",
+      "description": "Personal agent for the terminal",
+      "website": "https://gptme.org",
+      "command": [
+        "gptme-acp"
+      ]
+    },
+    {
+      "id": "hermes",
+      "name": "Hermes Agent",
+      "vendor": "Nous Research",
+      "description": "Personal agent with a memory and skills",
+      "website": "https://github.com/NousResearch/hermes-agent",
+      "command": [
+        "hermes",
+        "acp"
+      ]
+    },
+    {
+      "id": "iflow",
+      "name": "iFlow CLI",
+      "vendor": "iFlow",
+      "description": "Coding agent for the terminal",
+      "website": "https://github.com/iflow-ai/iflow-cli",
+      "command": [
+        "iflow",
+        "--experimental-acp"
+      ]
+    },
+    {
+      "id": "mux",
+      "name": "Mux",
+      "vendor": "Coder",
+      "description": "Coding agent that works on many tasks at once",
+      "website": "https://github.com/coder/mux",
+      "command": [
+        "mux",
+        "acp"
+      ]
+    },
+    {
+      "id": "octomind",
+      "name": "Octomind",
+      "vendor": "Muvon",
+      "description": "Agent with roles for development",
+      "website": "https://github.com/muvon/octomind",
+      "command": [
+        "octomind",
+        "acp",
+        "developer:general"
+      ]
+    },
+    {
+      "id": "omp",
+      "name": "Oh My Pi",
+      "vendor": "Oh My Pi",
+      "description": "Coding agent made from Pi",
+      "website": "https://github.com/openclaw/acpx/blob/main/agents/Omp.md",
+      "command": [
+        "omp",
+        "acp"
+      ]
+    },
+    {
+      "id": "openclaw",
+      "name": "OpenClaw",
+      "vendor": "OpenClaw",
+      "description": "Personal agent that runs as a service",
+      "website": "https://docs.openclaw.ai/cli/acp",
+      "command": [
+        "openclaw",
+        "acp"
+      ]
+    },
+    {
+      "id": "openhands",
+      "name": "OpenHands",
+      "vendor": "OpenHands",
+      "description": "Open coding agent",
+      "website": "https://docs.openhands.dev",
+      "command": [
+        "openhands",
+        "acp"
+      ]
+    },
+    {
+      "id": "rovo",
+      "name": "Rovo CLI",
+      "vendor": "Atlassian",
+      "description": "Coding agent that knows Jira and Confluence",
+      "website": "https://support.atlassian.com/rovo/docs/use-rovo-dev-cli/",
+      "command": [
+        "rovo",
+        "acp"
+      ]
+    },
+    {
+      "id": "trae",
+      "name": "TRAE CLI",
+      "vendor": "ByteDance",
+      "description": "Coding agent for the terminal",
+      "website": "https://docs.trae.cn/cli_agent-client-protocol",
+      "command": [
+        "traecli",
+        "acp",
+        "serve"
+      ]
+    },
+    {
+      "id": "zeroclaw",
+      "name": "ZeroClaw",
+      "vendor": "ZeroClaw",
+      "description": "Personal agent in one small program",
+      "website": "https://github.com/openclaw/acpx/blob/main/agents/ZeroClaw.md",
+      "command": [
+        "zeroclaw",
+        "acp"
+      ]
+    }
+  ]
+}

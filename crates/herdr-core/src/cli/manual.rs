@@ -1,8 +1,6 @@
 //! The texts that `circus --skill` prints. A newer text can come without a new program: a file in the folder of this
 //! version replaces the built-in text. Another version has another folder, so a text never outlives its program.
 
-use std::borrow::Cow;
-
 use agent_host::extensions::skills::FIRST;
 
 /// In the home of the user. It has a folder for each version, and in it the files have their paths in the repository.
@@ -44,16 +42,18 @@ pub(super) const SKILLS: [Text; 15] = [
     text!("places", FIRST, "docs/skills/places.md"),
 ];
 
-pub(super) fn manual() -> Cow<'static, str> {
+pub(super) fn manual() -> String {
     MANUAL.read()
 }
 
 impl Text {
-    pub(super) fn read(&self) -> Cow<'static, str> {
+    pub(super) fn read(&self) -> String {
         let newer = std::env::home_dir().and_then(|home| {
             let folder = home.join(FOLDER).join(env!("CARGO_PKG_VERSION"));
             std::fs::read_to_string(folder.join(self.path)).ok()
         });
-        newer.filter(|text| !text.trim().is_empty()).map_or(Cow::Borrowed(self.built_in), Cow::Owned)
+        let text = newer.filter(|text| !text.trim().is_empty());
+        // A checkout on Windows gives the built-in texts its own line endings.
+        text.unwrap_or_else(|| self.built_in.to_owned()).replace("\r\n", "\n")
     }
 }

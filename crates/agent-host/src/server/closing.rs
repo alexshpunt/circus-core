@@ -16,7 +16,7 @@ use super::{Failure, Host, SessionName};
 use crate::{
     connection::Connection,
     history::{About, ClosedChat, Conversation, Owner},
-    keeper::{Keepers, Knock, Member},
+    keeper::{Knock, Member},
     list::{Chat, List},
     waiting::waiting,
 };
@@ -97,7 +97,7 @@ impl Host {
     /// Goes on with what the last host left, and once takes the chats that were closed before the history knew of it: all
     /// that are not in the list and have no terminal.
     pub fn empty_old_pictures(&self, list: Arc<List>) -> JoinHandle<()> {
-        let (store, sessions) = (self.store.clone(), self.keepers().map(Keepers::sessions));
+        let (store, sessions) = (self.store.clone(), self.keepers().map(|keepers| keepers.sessions()));
         thread::spawn(move || {
             let work = || {
                 let open = list.chats()?;
