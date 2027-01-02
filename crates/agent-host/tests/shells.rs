@@ -165,7 +165,6 @@ async fn a_window_hears_what_a_program_tells_the_user_and_where_it_works() {
     assert_eq!(news.len(), 2);
     assert_eq!((&news[0]["chat"], &news[0]["title"]), (&json!("news"), &Value::Null));
     assert_eq!(news[0]["body"], "Build is done");
-    assert!(news[1]["time"].as_str().unwrap().parse::<Timestamp>().unwrap() <= Timestamp::now());
 
     until("the note about the folder", || window.notes() > told).await;
     let listed: Vec<Value> = serde_json::from_str(&ask(window.address, "GET", "/shells", "").await).unwrap();

@@ -712,7 +712,7 @@ The user can start [terminals of their own](./src/keeper/shells.rs) in a chat. T
 - **A program opens the browser of Windows on WSL.** npm and others look there only at `BROWSER`, and without it a login stops with an error. So the shell gets [a script](./src/keeper/open-in-windows.sh) in this variable, unless your login environment has one of your own. A change in `.bashrc` also wins. The terminals of the agents do not get it, because an agent must not open windows on the desktop by accident.
 - **An ended shell leaves the list**, except one that failed: a signal ended it, or it ended with an error in its first seconds. A later error code says nothing, because a shell passes on the code of its last command.
 
-- **A program can notify the user.** It prints `OSC 9 ; text` or `OSC 777 ; notify ; title ; text`, and the core tells it as the event `notification`. The journal gets the note `_circus/shell_notified` with `{id, chat, title, body, time}`. `title` can be `null`. A window leaves out a note with an old `time`, because it also reads the entries from before its start. The terminals of the agents tell nothing, because the agent is the one who waits for them.
+- **A program can notify the user.** It prints `OSC 9 ; text` or `OSC 777 ; notify ; title ; text`, and the core tells it as the event `notification`. The journal gets the note `_circus/shell_notified` with `{id, chat, title, body}`. `title` can be `null`. A window leaves out the notes from before its start, which it also reads in the journal. The terminals of the agents tell nothing, because the agent is the one who waits for them.
 
 ## Scenarios
 

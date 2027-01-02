@@ -48,8 +48,6 @@ pub struct ShellNotice {
     chat: String,
     title: Option<String>,
     body: String,
-    /// A window reads old entries of the journal too, and they are no news.
-    time: Timestamp,
 }
 
 impl About for Shell {
@@ -121,7 +119,7 @@ impl Keepers {
         let title = data["title"].as_str().map(str::to_owned);
         let body = data["body"].as_str().unwrap_or_default().to_owned();
         // Nobody listens in a host without windows.
-        let _ = self.shell_notices.send(ShellNotice { id, chat, title, body, time: Timestamp::now() });
+        let _ = self.shell_notices.send(ShellNotice { id, chat, title, body });
     }
 
     /// Starts the shell of the user in the folder. A second request with the same ID starts nothing.
