@@ -483,6 +483,79 @@ Options:
   --help        Print help
 ```
 
+## circus instructions clear
+
+```text
+Remove the instructions of your project. Their versions stay, so it can be undone
+
+Usage: circus instructions clear [OPTIONS]
+
+Options:
+  --version <N>  Required: the version that you read
+  --global       Those for all projects, in place of those of your project
+  --json         JSON output even in a terminal
+  --help         Print help
+```
+
+## circus instructions edit
+
+```text
+Change the instructions of your project. All agents get the change at once, and your user sees it in the chat and can undo it. Give --old and --new for a part, or the whole text with --text or --file
+
+Usage: circus instructions edit [OPTIONS]
+
+Options:
+  --version <N>  Required: the version that you read, and 0 if there are none yet
+  --old <TEXT>   A part that is there once
+  --new <TEXT>   What stands in its place. An empty one removes the part
+  --text <TEXT>  The whole new text in Markdown
+  --file <FILE>  Take the whole new text from this file
+  --global       Those for all projects, in place of those of your project
+  --json         JSON output even in a terminal
+  --help         Print help
+```
+
+## circus instructions history
+
+```text
+List who changed the instructions of your project, and when
+
+Usage: circus instructions history [OPTIONS]
+
+Options:
+  --global  Those for all projects, in place of those of your project
+  --json    JSON output even in a terminal
+  --help    Print help
+```
+
+## circus instructions show
+
+```text
+Print the instructions of your user that count for your chat, with the versions that a change needs: those for all projects, and then those of the projects around your chat
+
+Usage: circus instructions show [OPTIONS]
+
+Options:
+  --global       Only those for all projects
+  --version <N>  An older version of those of your project, or with --global of those for all
+  --json         JSON output even in a terminal
+  --help         Print help
+```
+
+## circus instructions undo
+
+```text
+Take back the last change of the instructions of your project
+
+Usage: circus instructions undo [OPTIONS]
+
+Options:
+  --version <N>  Required: the version that this change made
+  --global       Those for all projects, in place of those of your project
+  --json         JSON output even in a terminal
+  --help         Print help
+```
+
 ## circus interrupt
 
 ```text

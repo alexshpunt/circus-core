@@ -348,10 +348,10 @@ async fn pi_has_the_present_instructions_in_each_turn() {
     // The last switch of the projects that Pi has.
     let now = || -> Option<Value> {
         let messages = run.records().into_iter().map(|mut record| record["native"]["message"].take());
-        let switches = messages.filter_map(|message| {
+        let mut switches = messages.rev().filter_map(|message| {
             serde_json::from_str::<Value>(message.as_str()?.strip_prefix("/circus-switch ")?).ok()
         });
-        switches.filter(|switch| switch["name"] == "project_instructions").next_back()
+        switches.find(|switch| switch["name"] == "project_instructions")
     };
     let has = |words: &str| now().is_some_and(|switch| switch["instructions"].to_string().contains(words));
     until("the first ones", || has("Shop rules")).await;
