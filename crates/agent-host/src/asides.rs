@@ -44,8 +44,8 @@ pub const MEANTIME: Aside = Aside {
 /// For the agent of a fork, see [`crate::forks`].
 pub const FORK: Aside = Aside {
     from: "Fork",
-    about: "This chat is a fork: a copy of another chat, and you are not the agent that works there. This is no new \
-         request, so do not answer it.",
+    about: "This chat is a fork: a copy of another chat, and you are not the agent that works there. Circus adds this \
+         note to the message of your user above. Answer that message as usual, and do not answer the note.",
 };
 /// The instructions of the user that the conversation does not have, see [`crate::instructions`].
 pub const INSTRUCTIONS: Aside = Aside {
