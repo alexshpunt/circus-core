@@ -551,7 +551,7 @@ fn to_event(line: &Line) -> Event {
     Event::default().id(line.seq.to_string()).data(&line.json)
 }
 
-struct Failure {
+pub struct Failure {
     status: StatusCode,
     message: String,
 }
