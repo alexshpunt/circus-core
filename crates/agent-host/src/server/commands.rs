@@ -1,21 +1,50 @@
 //! The commands that extensions add to `circus`.
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
-use axum::{Json, Router, extract::State, routing::get};
+use axum::{
+    Json, Router,
+    extract::{Query, State},
+    routing::get,
+};
+use serde::Deserialize;
 
-use super::Failure;
+use super::{Failure, extensions::Scopes};
 use crate::extensions::commands::{Commands, Listed, Outcome, Request};
 
-pub fn router(commands: Arc<Commands>) -> Router {
-    Router::new().route("/commands", get(list).post(run)).with_state(commands)
+#[derive(Clone)]
+struct Shared {
+    commands: Arc<Commands>,
+    scopes: Scopes,
 }
 
-async fn list(State(commands): State<Arc<Commands>>) -> Result<Json<Listed>, Failure> {
-    Ok(Json(commands.list().await.map_err(|end| Failure::refused(end.message))?))
+/// Who wants to know the commands. Without a folder, only those for all projects are there.
+#[derive(Deserialize)]
+struct Asking {
+    folder: Option<PathBuf>,
+    terminal: Option<String>,
+}
+
+pub fn router(commands: Arc<Commands>, scopes: Scopes) -> Router {
+    Router::new().route("/commands", get(list).post(run)).with_state(Shared { commands, scopes })
+}
+
+async fn list(
+    State(Shared { commands, scopes }): State<Shared>,
+    Query(Asking { folder, terminal }): Query<Asking>,
+) -> Result<Json<Listed>, Failure> {
+    let scope = match folder {
+        Some(folder) => scopes.of_caller(terminal, folder).await?,
+        None => scopes.of_all_projects(),
+    };
+    Ok(Json(commands.list(&scope).await.map_err(|end| Failure::refused(end.message))?))
 }
 
 /// A command that failed is an answer too. Only `circus` can tell its caller.
-async fn run(State(commands): State<Arc<Commands>>, Json(request): Json<Request>) -> Json<Outcome> {
-    Json(commands.run(request).await)
+async fn run(
+    State(Shared { commands, scopes }): State<Shared>,
+    Json(request): Json<Request>,
+) -> Result<Json<Outcome>, Failure> {
+    let scope = scopes.of_caller(request.context.terminal.clone(), request.context.folder.clone()).await?;
+    Ok(Json(commands.run(request, &scope).await))
 }

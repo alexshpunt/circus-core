@@ -7,7 +7,10 @@ use std::path::Path;
 use agent_host::extensions::commands::Command;
 use agent_host::extensions::skills::{self, FIRST, Skill};
 
-use super::{extensions, manual};
+use super::{
+    extensions::{self, OfProject},
+    manual,
+};
 use crate::paths::Paths;
 use crate::rpc::RpcError;
 
@@ -50,7 +53,15 @@ impl Known {
                 None => skills.push(skill),
             }
         }
-        Ok(Self { skills, off: skills::turned_off(&agents), places: places(&paths, &home, &agents) })
+        let here = extensions::here();
+        for OfProject { name, id, folder } in here.extensions {
+            // A text of Circus itself always wins.
+            if !skills.iter().any(|skill| skill.name == name.to_string()) {
+                skills.push(skills::of_project(&name, &id, &folder, &agents));
+            }
+        }
+        let off = here.off.unwrap_or_else(|| skills::turned_off(&agents));
+        Ok(Self { skills, off, places: places(&paths, &home, &agents) })
     }
 
     fn overview(&self) -> String {

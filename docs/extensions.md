@@ -38,6 +38,15 @@ A saved change works in the next call. A command that runs already finishes with
 
 The name of the folder is the name of the extension. It has only small letters, digits and `-`. A `package.json` can name another script or another name: `{ "circus": { "name": "notes", "core": "./src/core.ts" } }`. Node.js does not run TypeScript inside `node_modules`, so a package there must contain JavaScript.
 
+## For one project
+
+Put the folder of the extension into `.circus/extensions` of the folder of a project in Circus, and not into the one of your home folder. Then its commands, its instructions and its skill are there only for the chats and terminals of this project and of the projects inside it. In another project `circus` does not know them.
+
+- Anyone who can write to the repository can write this code. So it does nothing until the user trusts it: Circus asks in a chat of the project. The user takes the trust back in **Settings → Projects → Extensions**. Without an answer, `circus` says that the command does not exist.
+- It cannot have the name of an extension for all projects. Another project can have one with the same name, and each works only in its own project.
+- It cannot bring an agent or pick the records of the memory, because these count for the whole machine.
+- A Git worktree of the project uses the extensions of the folder of the project, not its own copy.
+
 ## The interface
 
 `core.addCommand(usage, command)` adds a command.
