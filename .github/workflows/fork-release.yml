@@ -37,6 +37,7 @@ jobs:
           python3 scripts/fork-rename.py --check
           python3 scripts/test_fork_sync.py
           python3 scripts/test_fork_release.py
+          python3 scripts/test_fork_pack.py
           python3 scripts/test_fork_install.py
       - name: Require successful core CI for this exact commit
         env:
@@ -107,14 +108,14 @@ jobs:
           if ($LASTEXITCODE) { throw 'core does not run' }
           $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($bin)).ToLower()
           foreach ($dll in 'vcruntime140', 'msvcp140', 'api-ms-win-crt-') { if ($text.Contains($dll)) { throw "core imports $dll" } }
-          New-Item -ItemType Directory -Force stage/THIRD-PARTY-NOTICES, dist | Out-Null
+          New-Item -ItemType Directory -Force stage/THIRD-PARTY-NOTICES | Out-Null
           Copy-Item $bin stage/
           Copy-Item LICENSE stage/
           Copy-Item crates/herdr-core/THIRD-PARTY-NOTICES stage/THIRD-PARTY-NOTICES/herdr-core.txt
           scripts/fetch-conpty.ps1 -Dest stage
           Copy-Item distribution/windows/* stage/THIRD-PARTY-NOTICES/
-          tar -a -cf 'dist/herdr-core-${{ matrix.name }}.zip' -C stage herdr-core.exe conpty LICENSE THIRD-PARTY-NOTICES
-          if ($LASTEXITCODE) { throw 'zip failed' }
+          python scripts/fork_pack.py stage '${{ matrix.name }}' dist
+          if ($LASTEXITCODE) { throw 'packing failed' }
       - name: Test Windows installer with an isolated core
         if: runner.os == 'Windows'
         shell: pwsh
@@ -128,19 +129,15 @@ jobs:
           actual=$("$bin" --version)
           printf '%s\n' "$actual"
           [[ -n "$expected" && "${actual#* }" == "$expected" ]]
-          mkdir -p dist
-          sh scripts/package "$bin" 'dist/herdr-core-${{ matrix.name }}.tar.gz'
-      - name: Checksum
-        run: |
-          set -euo pipefail
-          for f in dist/herdr-core-*; do
-            if command -v sha256sum >/dev/null; then sha256sum "$f" > "$f.sha256"
-            else shasum -a 256 "$f" > "$f.sha256"; fi
-          done
+          mkdir -p stage
+          cp "$bin" LICENSE stage/
+          cp crates/herdr-core/THIRD-PARTY-NOTICES stage/
+          python3 scripts/fork_pack.py stage '${{ matrix.name }}' dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: herdr-core-${{ matrix.name }}
+          name: circus-core-${{ matrix.name }}
           path: |
+            dist/circus-core-${{ matrix.name }}.*
             dist/herdr-core-${{ matrix.name }}.*
             dist/build-${{ matrix.name }}.txt
           if-no-files-found: error
@@ -177,10 +174,10 @@ jobs:
           release=$(cat dist/build-windows-x86_64.txt)
           tag="fork-${count}-${release}"
           python3 scripts/fork_release.py manifest . "$count" "$release"
-          gh release create "$tag" dist/manifest.json dist/herdr-core-* distribution/fork-install.ps1 distribution/fork-install.sh \
+          gh release create "$tag" dist/manifest.json dist/circus-core-* dist/herdr-core-* distribution/fork-install.ps1 distribution/fork-install.sh \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "herdr-core fork build ${count}.${release}" \
-            --notes "Build from ${GITHUB_SHA}. Windows is unsigned." --draft
+            --title "Circus Core build ${count}.${release}" \
+            --notes "Build from ${GITHUB_SHA}. Windows is unsigned. Download a circus-core file. The herdr-core files are the same build for the update of older versions." --draft
           head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
           if [ "$head" != "$GITHUB_SHA" ]; then
             gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag

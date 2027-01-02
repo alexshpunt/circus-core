@@ -82,7 +82,9 @@ try {
   }
     New-Item -ItemType Directory -Force "$tmp\circus" | Out-Null
     & $tar -xf "$tmp\circus.zip" -C "$tmp\circus"
+    # An update by a core from before the command circus takes only a program with the former file name.
     $new = "$tmp\circus\herdr-core.exe"
+    if (Test-Path "$tmp\circus\circus-core.exe") { Rename-Item "$tmp\circus\circus-core.exe" 'herdr-core.exe' }
     if ($LASTEXITCODE -or -not (Test-Path "$tmp\circus\conpty\conpty.dll")) { Fail "the download holds no complete circus" }
     $version = (& $new --version) -replace "^\w+ ", ""
     if ($LASTEXITCODE) { Fail "the downloaded circus does not run on this machine" }
