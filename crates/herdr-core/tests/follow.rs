@@ -69,7 +69,8 @@ fn an_owner_gets_the_answer_when_it_is_needed_and_the_rest_with_it() {
 
 #[test]
 fn a_report_wakes_an_owner_that_sleeps_and_a_quiet_stop_does_not() {
-    let s = session(60_000);
+    // The builder waited for its own work before, so its report comes only after a tenth of this time.
+    let s = session(6_000);
     let kept = |name: &str, body: &str, recovery: &str| {
         let address = s.json(&["run", "--bg", "--keep", "--name", name, "sh", "-c", &script(&s, body)])["address"]
             .as_str()
