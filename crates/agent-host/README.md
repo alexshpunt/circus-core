@@ -708,6 +708,7 @@ The user can start [terminals of their own](./src/keeper/shells.rs) in a chat. T
 
 - **No agent hears of them.** They are in no `state_update`, because that is what the agent and its chat know.
 - **The window names the chat.** A new chat has no session yet, and its agent can still change. So the host keeps the name as it is and does not end a terminal when a session ends.
+- **A program opens the browser of Windows on WSL.** npm and others look there only at `BROWSER`, and without it a login stops with an error. So the shell gets [a script](./src/keeper/open-in-windows.sh) in this variable, unless your login environment has one of your own. A change in `.bashrc` also wins. The terminals of the agents do not get it, because an agent must not open windows on the desktop by accident.
 - **An ended shell leaves the list**, except one that failed: a signal ended it, or it ended with an error in its first seconds. A later error code says nothing, because a shell passes on the code of its last command.
 
 ## Scenarios
