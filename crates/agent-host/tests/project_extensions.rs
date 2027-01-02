@@ -78,6 +78,8 @@ impl Circus {
                 &json!({ "op": "add", "id": row, "kind": "chat", "parent": project, "identity": identity, "fields": { "name": "Chat" } }),
             );
         }
+        // On Windows, the keepers need a file there. None of them starts here.
+        write(&file("circus"), "");
         let reach = Reach { core: file("circus"), host: file("host.sock") };
         let commands = Commands::open_in(file(".circus/extensions"), &file("host"), settings.clone(), reach).unwrap();
         let scopes = Scopes {
@@ -97,7 +99,7 @@ impl Circus {
         write(&folder.join("package.json"), &package.to_string());
         let run = format!("{{ description: 'A test', run: async () => '{text}' }}");
         write(&folder.join("core.ts"), &format!("export default (core) => core.addCommand('{extension}', {run});"));
-        fs::canonicalize(folder).unwrap()
+        dunce::canonicalize(folder).unwrap()
     }
 
     fn switches(&self, project: &str) -> Switches {
