@@ -457,7 +457,8 @@ async fn an_agent_starts_a_helper_with_a_chat_on_another_machine() {
     let number = own(&["tasks", "new", "Fix the cart"])["number"].as_str().unwrap().to_owned();
     own(&["take", &number]);
 
-    let mut journal = open_window(&away.home).await.journal().await;
+    let mut window = open_window(&away.home).await;
+    let mut journal = window.journal().await;
     let started = own(&["agents", "start", "--on", "rohan", "--title", "Tests", "just help"]);
     let helper = started["terminal"].as_str().unwrap().to_owned();
     assert!(helper.starts_with("rohan/t") && started["followed"] == true, "{started}");
