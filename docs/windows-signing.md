@@ -14,7 +14,13 @@ Until the variable `WINDOWS_CERTIFICATES` of a repository has a certificate, its
 
 Circus uses both actions from this repository, with a fixed commit. After a change of them, set the new commit in its `release.yml`.
 
-The private key is in a hardware module of Azure Key Vault and cannot leave it. There is no stored secret: GitHub proves to Azure which repository and which environment a job has, and the job gets a token that ends after an hour.
+The private key is in the cloud of [Certum](https://shop.certum.eu/open-source-code-signing-on-simplysign.html), in its service SimplySign, and cannot leave it. Jsign logs in there with the email address of the account and a one-time password, and sends the hash of each file. It makes the one-time password from the same secret as the app on the phone, the seed. So no person and no phone is necessary.
+
+**The seed is as powerful as the key.** Who has it and the email address can sign as this publisher from any computer. Both are secrets of the GitHub environment `signing`, and only the job that signs gets them.
+
+Certum does not document this way to sign, and a change of its service can stop it. Then releases stop too, see [below](#when-something-goes-wrong). Other projects use it in GitHub Actions, such as [Ghostex](https://github.com/maddada/ghostex/blob/main/docs/code-signing.md) and [ssign](https://github.com/Le-Syl21/ssign).
+
+The certificate permits 5,000 signatures in a month. A release of Circus uses 7 and one of Circus Core 2, and each nightly run uses as many. The certificate is only for open source that is not sold: [Certum revokes it](https://support.certum.eu/en/code-signing-required-documents/) when the software is distributed commercially. Before Circus costs money, change to its Standard certificate, which signs in the same way.
 
 | Run | Signature | Published |
 |---|---|---|
@@ -26,38 +32,38 @@ To try a change, start `fork release` on your branch. The test certificate is ma
 
 ## Set it up
 
-The owner of the certificate does the steps 1 and 3 himself: they need his identity and his payment.
+The owner of the certificate does the steps 1 to 4 himself: they need his identity and his payment.
 
-1. Order an IV code signing certificate for an individual from [SSL.com](https://www.ssl.com/products/software-integrity/code-signing/iv/), with the delivery into an own cloud HSM. The name of the person becomes the publisher that everybody sees.
-2. In Azure, make a key vault of the tier Premium, with access through roles and with protection from deletion. In it, make a certificate with an issuer that is not integrated, the type `RSA-HSM`, 3072 bits or more, and a private key that cannot be exported. Take its signing request ([guide](https://www.ssl.com/how-to/generate-a-certificate-signing-request-in-azure-key-vault/)). Use RSA: Smart App Control is said to refuse other keys.
-3. Give SSL.com the signing request and the proof that the key is in the hardware module, and pass the check of the identity.
-4. Merge the certificate that comes back into the one in the vault.
-5. Register an application in Microsoft Entra ID without a password. Give it two federated credentials, for these subjects, with the audience `api://AzureADTokenExchange`:
-   - `repo:alexshpunt/circus-core:environment:signing`
-   - `repo:alexshpunt/circus-app:environment:signing`
-6. Give the application the roles Key Vault Crypto User and Key Vault Certificate User, only for this vault. Send the audit log of the vault to a storage.
-7. In both repositories, make the environment `signing`. Allow only the branches `master` and `develop` in Circus Core, and `main` and `develop` in Circus. The nightly runs on `develop`.
-8. In both repositories, set these variables. None of them is a secret:
+1. Make the connection between the person and the project public. Certum issues the certificate only if the page of the project shows it, such as a GitHub profile with the real name.
+2. Order [Open Source Code Signing in the Cloud](https://shop.certum.eu/open-source-code-signing-on-simplysign.html). Pass the check of the identity, and send a utility bill with the name and the address of the project ([documents](https://support.certum.eu/en/code-signing-required-documents/)). Everybody sees the publisher `Open Source Developer` with the name of the person.
+3. Activate the certificate ([guide](https://support.certum.eu/en/how-to-activate-code-signing-simplysign/)). Choose an RSA key: Smart App Control is said to refuse other keys.
+4. Activate SimplySign ([guide](https://support.certum.eu/en/how-to-activate-simplysign-app/)). **Save the QR code before you scan it**, because the app does not show it again. Read its text with any QR reader: it is a link `otpauth://…?secret=…`, and the part after `secret=`, up to the next `&`, is the seed. Keep it in a password manager and delete the picture. If the QR code is gone, ask Certum for a new activation.
+5. In both repositories, make the environment `signing`. Allow only the branches `master` and `develop` in Circus Core, and `main` and `develop` in Circus. The nightly runs on `develop`.
+6. In both environments, set the two secrets. The command asks for the value, so that it is not in the history of the shell:
 
-   | Variable | Value |
-   |---|---|
-   | `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` | of the application |
-   | `SIGNING_VAULT`, `SIGNING_KEY` | the names of the vault and of the certificate in it |
-   | `WINDOWS_CERTIFICATES` | the certificate and its chain as PEM, the own one first. Set it last, because it turns signing on |
+   ```sh
+   gh secret set CERTUM_LOGIN --env signing -R alexshpunt/circus-core   # the email address of the account
+   gh secret set CERTUM_SEED --env signing -R alexshpunt/circus-core
+   ```
 
-Begin with Circus Core and publish a release of it. Circus carries the last Circus Core, and with a certificate it refuses one without a signature.
+7. In both repositories, set the variable `WINDOWS_CERTIFICATES` to the certificate and its chain as PEM, the own one first. Set it last, because it turns signing on.
+
+Start the nightly of both repositories by hand: it signs with the real certificate and publishes nothing. Then publish a release, Circus Core first. Circus carries the last Circus Core, and with a certificate it refuses one without a signature.
+
+If the account has several cloud cards, the run stops and names their numbers. Then set the variable `CERTUM_CARD` to the right one.
 
 ## Renew
 
-A certificate lives for at most 458 days. The timestamps keep the files of the old one valid. Repeat the steps 2 to 4 before it ends, then set `WINDOWS_CERTIFICATES` in both repositories. Keep the name of the publisher exactly the same: the check compares it, and Windows collects trust for it.
+A certificate lives for a year, and Certum checks the person and the project again for the next one. The timestamps keep the files of the old one valid. Begin a month before it ends, then set `WINDOWS_CERTIFICATES` in both repositories, and `CERTUM_CARD` if there is a new card. Keep the name of the publisher exactly the same: the check compares it, and Windows collects trust for it.
 
 When the certificate ended, the nightly fails and releases stop.
 
 ## When something goes wrong
 
-- **Somebody else signed**: remove the federated credentials at once, so that nobody can sign. Read in the audit log of the vault when the key was used and compare it with the release runs. Then ask SSL.com to revoke the certificate from the time of the first foreign signature. Older files with a timestamp stay valid.
-- **The key or the vault is gone**: a deleted vault can come back for 90 days. After that, make a new key and ask for the certificate again.
-- **Azure, SSL.com or the servers for timestamps do not answer**: nothing is published. Start the release again later.
+- **The seed leaked, or somebody else signed**: [revoke the certificate](https://support.certum.eu/en/how-to-revoke-a-certum-code-signing-certificate/) in the account at Certum, from the time of the first foreign signature, and ask for a new activation of SimplySign, which gives a new seed. Older files with a timestamp stay valid. GitHub shows no signature that was made outside of it, so ask Certum for the list.
+- **Certum refuses the login**: it takes each one-time password only once, so the action tries again after 40 seconds. If this fails too, check both secrets. Somebody can have activated SimplySign again, which can change the seed.
+- **Certum or the servers for timestamps do not answer**: nothing is published. Start the release again later.
+- **Certum changed its service**: look for a newer Jsign, and set its version and checksum in [sign.py](../.github/actions/sign-windows/sign.py).
 - **A release must go out without a signature**: delete `WINDOWS_CERTIFICATES` in the repository. Smart App Control blocks such a release.
 
 Everybody who can push to `develop` can change the workflow and so can sign. The same people can publish a release.

@@ -52,7 +52,7 @@ jobs:
           if [[ -z "$CHECK" && "$GITHUB_REF" == refs/heads/master ]]; then publish=true; fi
           if [[ "$publish" == true || "$CHECK" == master ]]; then
             # Until the variable has the certificate, a release has no signature, as before.
-            if [[ -n "$CERTIFICATES" ]]; then identity=azure; elif [[ "$publish" == true ]]; then identity=none; fi
+            if [[ -n "$CERTIFICATES" ]]; then identity=certum; elif [[ "$publish" == true ]]; then identity=none; fi
           fi
           printf '%s\n' "commit=$commit" "publish=$publish" "identity=$identity" >>"$GITHUB_OUTPUT"
           echo "Commit $commit. Publish: $publish. Signature: $identity" >>"$GITHUB_STEP_SUMMARY"
@@ -205,10 +205,9 @@ jobs:
     needs: [plan, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: ${{ needs.plan.outputs.identity == 'azure' && 'signing' || '' }}
+    environment: ${{ needs.plan.outputs.identity == 'certum' && 'signing' || '' }}
     permissions:
       contents: read
-      id-token: write
     outputs:
       certificate: ${{ steps.sign.outputs.certificate }}
     steps:
@@ -229,10 +228,9 @@ jobs:
             work/fork-install.ps1
           identity: ${{ needs.plan.outputs.identity }}
           certificates: ${{ vars.WINDOWS_CERTIFICATES }}
-          tenant: ${{ vars.AZURE_TENANT_ID }}
-          client: ${{ vars.AZURE_CLIENT_ID }}
-          vault: ${{ vars.SIGNING_VAULT }}
-          key: ${{ vars.SIGNING_KEY }}
+          login: ${{ secrets.CERTUM_LOGIN }}
+          seed: ${{ secrets.CERTUM_SEED }}
+          card: ${{ vars.CERTUM_CARD }}
       - name: Pack Windows
         run: |
           python3 scripts/fork_pack.py work/stage windows-x86_64 dist
@@ -297,7 +295,7 @@ jobs:
           IDENTITY: ${{ needs.plan.outputs.identity }}
         run: |
           set -euo pipefail
-          if [[ "$IDENTITY" == azure ]]; then windows='The files for Windows are signed.'; else windows='Windows is unsigned.'; fi
+          if [[ "$IDENTITY" == certum ]]; then windows='The files for Windows are signed.'; else windows='Windows is unsigned.'; fi
           head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
           if [ "$head" != "$GITHUB_SHA" ]; then
             echo "Master advanced; this build will not become latest."

@@ -1,5 +1,5 @@
 # Signs the Windows files of Circus Core and Circus. Circus uses it from here, with the commit in place of a version.
-# docs/windows-signing.md tells how the certificate, Azure and GitHub belong together.
+# docs/windows-signing.md tells how the certificate, Certum and GitHub belong together.
 name: Sign Windows files
 description: Signs each program, library and PowerShell script that has no signature yet, with a timestamp. Runs on Linux.
 inputs:
@@ -7,18 +7,16 @@ inputs:
     description: Folders and files, one on each line. In a folder, all files below it count.
     required: true
   identity:
-    description: azure for the real certificate, or test for a new one that nobody trusts. Publish nothing with test.
+    description: certum for the real certificate, or test for a new one that nobody trusts. Publish nothing with test.
     required: true
   certificates:
-    description: For azure. The certificate and its chain as PEM, the own one first.
-  tenant:
-    description: For azure. The ID of the tenant.
-  client:
-    description: "For azure. The client ID of the identity that may sign. The job needs the permission `id-token: write`."
-  vault:
-    description: For azure. The name of the key vault.
-  key:
-    description: For azure. The name of the certificate in the vault.
+    description: For certum. The certificate and its chain as PEM, the own one first.
+  login:
+    description: For certum. The email address of the account in SimplySign.
+  seed:
+    description: For certum. The secret of its one-time passwords, in Base32.
+  card:
+    description: For certum. The number of the cloud card, only if the account has several.
 outputs:
   certificate:
     description: The certificate that signed, as PEM. Give it to verify-windows.
@@ -33,7 +31,6 @@ runs:
         SIGN_FILES: ${{ inputs.files }}
         SIGN_IDENTITY: ${{ inputs.identity }}
         SIGN_CERTIFICATES: ${{ inputs.certificates }}
-        SIGN_TENANT: ${{ inputs.tenant }}
-        SIGN_CLIENT: ${{ inputs.client }}
-        SIGN_VAULT: ${{ inputs.vault }}
-        SIGN_KEY: ${{ inputs.key }}
+        SIGN_LOGIN: ${{ inputs.login }}
+        SIGN_SEED: ${{ inputs.seed }}
+        SIGN_CARD: ${{ inputs.card }}

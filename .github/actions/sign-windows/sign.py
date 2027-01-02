@@ -2,27 +2,31 @@
 """Sign the Windows files of a release. action.yml describes the variables SIGN_*.
 
 Jsign signs, because it runs on Linux, where Circus is packed, and also signs PowerShell scripts. The key never leaves
-Azure: Jsign sends it only the hash of each file. GitHub proves to Azure which job runs, so there is no stored secret.
+the cloud of Certum: Jsign sends only the hash of each file. It logs in with a one-time password that it makes itself.
 """
 
 import hashlib
-import json
 import os
 import pathlib
 import re
 import secrets
+import ssl
 import struct
 import subprocess
 import sys
 import tempfile
-import urllib.parse
+import time
 import urllib.request
 
 JSIGN = 'https://github.com/ebourg/jsign/releases/download/7.7/jsign-7.7.jar'
 JSIGN_SHA256 = '61045bff112a523422fc0a8aa90b45c3606666608ad07b180809adc25dea4db1'
 # The second one is for a night when the first does not answer.
-TIMESTAMPS = 'http://ts.ssl.com,http://timestamp.digicert.com'
-LOGIN = 'https://login.microsoftonline.com'
+TIMESTAMPS = 'http://timestamp.digicert.com,http://time.certum.pl'
+# Certum takes a one-time password only once, and a new one comes every 30 seconds. The release of the other repository
+# can log in at the same time. More tries could lock the account when the login is wrong.
+LOGIN_FAILED = 'Certum authentication failed'
+LOGINS = 2
+LOGIN_WAIT = 40
 PROGRAMS = {'.exe', '.dll'}
 SCRIPTS = {'.ps1', '.psm1', '.psd1'}
 CERTIFICATE = re.compile('-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----', re.DOTALL)
@@ -51,13 +55,9 @@ def find_unsigned(places):
     return [file for file in files if file.is_file() and file.suffix.lower() in PROGRAMS | SCRIPTS and not is_signed(file)]
 
 
-def request(url, data=None, headers=None):
-    with urllib.request.urlopen(urllib.request.Request(url, data, headers or {}), timeout=60) as response:
-        return response.read()
-
-
 def download_jsign(folder):
-    data = request(JSIGN)
+    with urllib.request.urlopen(JSIGN, timeout=60) as response:
+        data = response.read()
     if hashlib.sha256(data).hexdigest() != JSIGN_SHA256:
         raise ValueError('The download of Jsign has another checksum')
     jar = folder / 'jsign.jar'
@@ -65,38 +65,25 @@ def download_jsign(folder):
     return jar
 
 
-def azure_token(tenant, client):
-    """A token for the vault that lives for an hour, in return for the proof of GitHub."""
-    address = os.environ.get('ACTIONS_ID_TOKEN_REQUEST_URL')
-    if not address:
-        raise ValueError('The job needs the permission id-token: write')
-    proof = json.loads(request(f'{address}&audience=api://AzureADTokenExchange',
-                               headers={'Authorization': f"Bearer {os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"}))['value']
-    answer = request(f"{os.environ.get('SIGN_LOGIN', LOGIN)}/{tenant}/oauth2/v2.0/token", urllib.parse.urlencode({
-        'client_id': client,
-        'scope': 'https://vault.azure.net/.default',
-        'grant_type': 'client_credentials',
-        'client_assertion_type': 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
-        'client_assertion': proof,
-    }).encode())
-    token = json.loads(answer)['access_token']
-    print(f'::add-mask::{token}')
-    return token
-
-
-def azure_identity(folder):
+def certum_identity(folder):
     """The options of Jsign, its password and the certificate."""
-    given = {name: os.environ.get(f'SIGN_{name}', '').strip() for name in ('CERTIFICATES', 'TENANT', 'CLIENT', 'VAULT', 'KEY')}
+    given = {name: os.environ.get(f'SIGN_{name}', '').strip() for name in ('CERTIFICATES', 'LOGIN', 'SEED')}
     missing = [name.lower() for name, value in given.items() if not value]
     if missing:
         raise ValueError(f"The real certificate needs: {', '.join(missing)}")
     certificates = CERTIFICATE.findall(given['CERTIFICATES'])
     if not certificates:
         raise ValueError('certificates has no certificate in PEM')
+    if not re.fullmatch('[A-Za-z2-7]+=*', given['SEED']):
+        raise ValueError('seed is not in Base32. It is only the part `secret` of the link otpauth://')
     chain = folder / 'chain.pem'
     chain.write_text('\n'.join(certificates) + '\n', encoding='ascii')
-    options = ['--storetype', 'AZUREKEYVAULT', '--keystore', given['VAULT'], '--alias', given['KEY'], '--certfile', str(chain)]
-    return options, azure_token(given['TENANT'], given['CLIENT']), certificates[0]
+    fingerprint = hashlib.sha1(ssl.PEM_cert_to_DER_cert(certificates[0])).hexdigest()
+    options = ['--storetype', 'CERTUMCLOUD', '--alias', fingerprint, '--certfile', str(chain)]
+    card = os.environ.get('SIGN_CARD', '').strip()
+    if card:
+        options += ['--keystore', card]
+    return options, f"{given['LOGIN']}|{given['SEED']}", certificates[0]
 
 
 def test_identity(folder):
@@ -110,14 +97,24 @@ def test_identity(folder):
     return ['--storetype', 'PKCS12', '--keystore', str(store)], password, certificate.read_text(encoding='ascii')
 
 
-IDENTITIES = {'azure': azure_identity, 'test': test_identity}
+IDENTITIES = {'certum': certum_identity, 'test': test_identity}
 
 
 def sign(files, options, password, jar):
     # Without a timestamp, a signature ends with the certificate. Jsign fails when no server gives one.
-    subprocess.run(['java', '-jar', str(jar), *options, '--storepass', 'env:SIGN_PASSWORD', '--alg', 'SHA-256',
-                    '--tsmode', 'RFC3161', '--tsaurl', os.environ.get('SIGN_TIMESTAMPS', TIMESTAMPS), '--tsretries', '3', '--tsretrywait', '10',
-                    *map(str, files)], check=True, env={**os.environ, 'SIGN_PASSWORD': password})
+    command = ['java', '-jar', str(jar), *options, '--storepass', 'env:SIGN_PASSWORD', '--alg', 'SHA-256',
+               '--tsmode', 'RFC3161', '--tsaurl', os.environ.get('SIGN_TIMESTAMPS', TIMESTAMPS), '--tsretries', '3', '--tsretrywait', '10']
+    for attempt in range(1, LOGINS + 1):
+        run = subprocess.run([*command, *map(str, files)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                             env={**os.environ, 'SIGN_PASSWORD': password})
+        print(run.stdout, end='', flush=True)
+        if run.returncode == 0:
+            return
+        if LOGIN_FAILED not in run.stdout or attempt == LOGINS:
+            raise ValueError('Jsign failed')
+        print('Certum refused the login. The next try has a new one-time password.', flush=True)
+        time.sleep(float(os.environ.get('SIGN_LOGIN_WAIT', LOGIN_WAIT)))
+        files = [file for file in files if not is_signed(file)]
 
 
 def main():

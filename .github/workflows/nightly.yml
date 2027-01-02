@@ -36,7 +36,7 @@ jobs:
       actions: read
       checks: read
       contents: write # Only its job `publish` uses it, and that does not run here.
-      id-token: write
     uses: ./.github/workflows/fork-release.yml
     with:
       ref: master
+    secrets: inherit # Its job `windows` takes the login of Certum from the environment `signing`.
