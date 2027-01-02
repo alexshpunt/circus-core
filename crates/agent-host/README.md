@@ -162,7 +162,7 @@ Agents can use six programs without an install by the user, as commands of `circ
 - **Each chat has a browser and windows of its own.** An agent without a chat has them for its terminal. The browser ends after 30 minutes without a command. `AGENT_BROWSER_SESSION`, `AGENT_BROWSER_IDLE_TIMEOUT_MS` and `DESKTOP_AXI_SESSION` change this. On the desktop, people see the title of the chat and the number of its terminal, such as `Fix the login · t33n3`.
 - **The text for the agents** is an extension with the name `programs`. It names only programs that are there, and not `circus codemode`: an agent has it as a tool or works with its own tools.
 - **An update** keeps the old version of a program as long as a process runs from it. A later start of the host removes it.
-- The host installs only on Linux and Windows, x86_64. `programs` in `extensions_off` turns off the commands and the text and, from the next start, the install. `HC_NO_PROGRAMS=1` in the environment of the core turns off only the install.
+- The host installs only on Linux and Windows, x86_64, and on macOS. `codemode` is there only on Linux. `programs` in `extensions_off` turns off the commands and the text and, from the next start, the install. `HC_NO_PROGRAMS=1` in the environment of the core turns off only the install.
 
 ### Adapters
 

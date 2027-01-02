@@ -299,6 +299,13 @@ pub fn share_one_heap() {
 mod tests {
     use super::*;
 
+    /// Without a name, messages that waited before a restart would go on without the user.
+    #[test]
+    fn the_start_of_the_machine_has_a_name() {
+        assert!(!machine_start().is_empty());
+        assert_eq!(machine_start(), machine_start());
+    }
+
     #[tokio::test]
     async fn a_socket_with_a_long_path_works() {
         let root = env::temp_dir().join(format!("circus-long-{}", uuid::Uuid::now_v7()));

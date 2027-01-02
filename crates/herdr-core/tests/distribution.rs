@@ -669,6 +669,25 @@ fn hc_update_downloads_checks_and_swaps() {
     drop(r);
 }
 
+/// So the releases of Circus Core are.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_bare_core_updates_to_a_release_without_a_bundle() {
+    let mut s = Session::new();
+    let r = Releases::without_bundle(&s, NEWER, &[&here()]);
+    let dir = s.root.join(".local/bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    s.bin = dir.join("circus-core");
+    std::fs::copy(BIN, &s.bin).unwrap();
+    s.env.push(("HERDR_RELEASES_URL".into(), r.url.clone()));
+    let pid = s.json(&["server", "status"])["pid"].clone();
+
+    let up = s.json(&["update"]);
+    assert_eq!((up["restarted"].as_bool(), up["release"].as_str()), (Some(true), Some(NEWER)), "{up}");
+    assert_ne!(s.json(&["server", "status"])["pid"], pid);
+    assert!(s.bin.symlink_metadata().unwrap().is_file());
+}
+
 #[test]
 fn hc_update_repeats_a_download_that_hangs() {
     let mut s = Session::new();
