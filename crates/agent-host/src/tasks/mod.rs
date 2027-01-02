@@ -8,6 +8,7 @@ mod linear;
 mod milestones;
 mod numbers;
 mod read;
+mod remove;
 mod restore;
 mod spent;
 mod steps;

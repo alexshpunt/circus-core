@@ -15,6 +15,7 @@ use crate::{
     connection::{Listeners, Recall},
     context,
     extensions::Extensions,
+    instructions::{Instructed, Instructions},
     keeper::Keepers,
     later::Hooks,
     pi::Recordings,
@@ -101,6 +102,9 @@ pub struct AgentSpec {
     /// The permanent agents of the user. They have to know that they are some.
     #[serde(skip)]
     pub clowns: Option<Arc<Clowns>>,
+    /// What the user tells all agents and those of a project.
+    #[serde(skip)]
+    pub instructions: Option<Arc<Instructions>>,
     /// Bring the results of the routines to the clowns.
     #[serde(skip)]
     pub routines: Option<Arc<Routines>>,
@@ -141,6 +145,7 @@ impl AgentSpec {
             ask_once: Vec::new(),
             programs: None,
             clowns: None,
+            instructions: None,
             routines: None,
             recall: None,
             listeners: None,
@@ -204,6 +209,17 @@ impl AgentSpec {
 
     pub fn with_clowns(self, clowns: Arc<Clowns>) -> Self {
         Self { clowns: Some(clowns), ..self }
+    }
+
+    pub fn with_instructions(self, instructions: Arc<Instructions>) -> Self {
+        Self { instructions: Some(instructions), ..self }
+    }
+
+    /// Which instructions come with the messages. Nothing for Pi, which takes the present ones in each turn.
+    pub fn instructed(&self) -> Option<(&Arc<Instructions>, Instructed)> {
+        let instructions = self.instructions.as_ref().filter(|_| self.protocol != Protocol::PiRpc)?;
+        let has_file = self.instructions_file.is_some();
+        Some((instructions, if has_file { Instructed::ForProjects } else { Instructed::Whole }))
     }
 
     pub fn with_routines(self, routines: Arc<Routines>) -> Self {

@@ -122,6 +122,7 @@ const requests = {
     folder = cwd;
     return { sessionId: session, ...setup };
   },
+  "session/fork": (params) => requests["session/new"](params),
   "session/resume": ({ cwd, replayFrom }) => {
     folder ??= cwd;
     if (asks) works = false;
@@ -146,8 +147,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     appendFileSync(join(params.cwd, "openings"), `${JSON.stringify({ method, params, calls })}\n`);
   }
   if (requests[method]) {
-    // Another process has another session. All of them can delete one that is on the disk.
-    const isKnown = !params?.sessionId || params.sessionId === session || method === "session/delete";
+    // Another process has another session. All of them can copy or delete one that is on the disk.
+    const isKnown = !params?.sessionId || params.sessionId === session || ["session/delete", "session/fork"].includes(method);
     if (!isKnown) send({ id, error: { code: -32002, message: "No such session" } });
     // Without a wait here: the next line can be what the answer needs.
     else Promise.resolve(requests[method](params)).then((result) => send({ id, result }));

@@ -1,5 +1,4 @@
-//! What the conversation of a clown knows of its instructions. Some agents keep the ones that a conversation began with,
-//! and some take none. So the clown gets new ones with the next message.
+//! What the conversation of a clown knows of its instructions, see [`crate::told`].
 
 use std::{
     collections::HashMap,
@@ -7,9 +6,8 @@ use std::{
 };
 
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::params;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use super::{
     CLOWNS, Clowns,
@@ -17,45 +15,19 @@ use super::{
     working_in,
 };
 use crate::{
-    asides::{self, prompt_of},
     list::Former,
+    told::{self, News, mark, told_table},
 };
 
-/// `began` is the mark of the instructions that the agent itself has for the conversation, and `told` the mark of the
-/// last ones that came with a message.
-pub(super) const TABLE: &str = "CREATE TABLE clown_instructions (
-    agent TEXT NOT NULL,
-    session TEXT NOT NULL,
-    began TEXT,
-    told TEXT,
-    PRIMARY KEY (agent, session)
-) STRICT;";
+pub(super) const NAME: &str = "clown_instructions";
+pub(super) const TABLE: &str = told_table!("clown_instructions");
 
-/// The messages that the agent did not answer yet, by the agent and the ID of the request.
+/// The sessions whose message with the conversation so far has no answer yet, by the agent and the ID of the request.
 #[derive(Default)]
-pub(super) struct Told {
-    sent: Mutex<HashMap<(String, String), Sent>>,
-    /// The sessions whose message with the conversation so far has no answer yet. A message can have instructions too.
-    histories: Mutex<HashMap<(String, String), String>>,
-}
+pub(super) struct Histories(Mutex<HashMap<(String, String), String>>);
 
-enum Sent {
-    /// It opens a new session.
-    Opening(Opening),
-    /// It has new instructions for this session.
-    News { session: String, mark: String },
-}
-
-/// How a session begins.
-#[derive(Default)]
-pub struct Opening {
-    /// The session that a fork copies.
-    source: Option<String>,
-    /// The mark of the instructions that the agent takes.
-    began: Option<String>,
-    /// The former sessions of the chat whose conversation the session needs.
-    follows: Vec<Former>,
-}
+/// How a session begins. Its own part are the former sessions of the chat whose conversation the session needs.
+pub type Opening = told::Opening<Vec<Former>>;
 
 impl Opening {
     /// `params` are the ones of the request that opens the session.
@@ -63,49 +35,44 @@ impl Opening {
         Self {
             source: params["sessionId"].as_str().map(str::to_owned),
             began: instructions.map(mark),
-            follows: follows_in(params),
+            own: follows_in(params),
         }
     }
 }
 
-impl Told {
-    fn sent(&self) -> MutexGuard<'_, HashMap<(String, String), Sent>> {
-        self.sent.lock().expect("no code panics while it holds the messages")
+impl Histories {
+    fn sent(&self) -> MutexGuard<'_, HashMap<(String, String), String>> {
+        self.0.lock().expect("no code panics while it holds the messages")
     }
 
-    fn histories(&self) -> MutexGuard<'_, HashMap<(String, String), String>> {
-        self.histories.lock().expect("no code panics while it holds the messages")
+    pub(super) fn has(&self, agent: &str, session: &str) -> bool {
+        self.sent().iter().any(|((by, _), of)| by == agent && of == session)
     }
 
-    pub(super) fn has_history(&self, agent: &str, session: &str) -> bool {
-        self.histories().iter().any(|((by, _), of)| by == agent && of == session)
-    }
-
-    pub(super) fn send_history(&self, request: (String, String), session: String) {
-        self.histories().insert(request, session);
+    pub(super) fn send(&self, request: (String, String), session: String) {
+        self.sent().insert(request, session);
     }
 }
 
 impl Clowns {
     /// The answer to this request has the name of the new session.
     pub fn opens(&self, agent: &str, request: &Value, opening: Opening) {
-        self.told.sent().insert((agent.to_owned(), request.to_string()), Sent::Opening(opening));
+        self.told.opens(agent, request, opening);
     }
 
     /// The agent has this session with these instructions now.
-    pub fn opened(&self, agent: &str, session: &str, Opening { source, began, follows }: &Opening) -> Result<()> {
+    pub fn opened(&self, agent: &str, session: &str, opening: &Opening) -> Result<()> {
+        self.told.opened(agent, session, opening)?;
+        self.owes(agent, session, opening)
+    }
+
+    fn owes(&self, agent: &str, session: &str, Opening { source, own: follows, .. }: &Opening) -> Result<()> {
         let source = source.as_deref().filter(|source| *source != session);
-        if source.is_none() && began.is_none() && follows.is_empty() {
+        if source.is_none() && follows.is_empty() {
             return Ok(());
         }
         self.work.change(&CLOWNS, |change| {
             if let Some(source) = source {
-                change.execute(
-                    "INSERT INTO clown_instructions (agent, session, began, told)
-                     SELECT agent, ?2, began, told FROM clown_instructions WHERE agent = ?1 AND session = ?3
-                     ON CONFLICT DO NOTHING",
-                    params![agent, session, source],
-                )?;
                 change.execute(
                     "INSERT INTO clown_follows (agent, session, follows)
                      SELECT agent, ?2, follows FROM clown_follows WHERE agent = ?1 AND session = ?3
@@ -113,17 +80,7 @@ impl Clowns {
                     params![agent, session, source],
                 )?;
             }
-            if !follows.is_empty() {
-                owe(change, agent, session, follows)?;
-            }
-            if began.is_some() {
-                change.execute(
-                    "INSERT INTO clown_instructions (agent, session, began) VALUES (?, ?, ?)
-                     ON CONFLICT DO UPDATE SET began = excluded.began",
-                    params![agent, session, began],
-                )?;
-            }
-            Ok(())
+            if follows.is_empty() { Ok(()) } else { owe(change, agent, session, follows) }
         })
     }
 
@@ -132,25 +89,14 @@ impl Clowns {
         let Some(session) = message["params"]["sessionId"].as_str().map(str::to_owned) else {
             return Ok(());
         };
-        if prompt_of(message).is_none() {
-            return Ok(());
-        }
-        let found = self.work.read(|database| {
-            let Some(clown) = working_in(database, agent, &session)? else {
-                return Ok(None);
-            };
-            Ok(Some((clown.instructions(), known(database, agent, &session)?)))
-        });
-        let Some((instructions, known)) = found? else {
-            return Ok(());
-        };
-        let mark = mark(&instructions);
-        if known.as_ref() != Some(&mark) {
-            asides::CLOWN.add(message, &instructions);
-            let request = (agent.to_owned(), message["id"].to_string());
-            self.told.sent().insert(request, Sent::News { session, mark });
-        }
-        Ok(())
+        self.told.add_news(agent, &session, message, |known| {
+            let clown = self.work.read(|database| working_in(database, agent, &session))?;
+            let news = clown.map(|clown| {
+                let text = clown.instructions();
+                News { mark: mark(&text), text }
+            });
+            Ok(news.filter(|news| known != Some(&*news.mark)))
+        })
     }
 
     /// Hears each message of an agent. After an error, the next message of the user has the instructions again.
@@ -158,65 +104,31 @@ impl Clowns {
         if message.get("method").is_some() {
             return Ok(());
         }
-        let request = (agent.to_owned(), message["id"].to_string());
-        let history = self.told.histories().remove(&request);
+        let history = self.histories.sent().remove(&(agent.to_owned(), message["id"].to_string()));
         if let Some(session) = history.filter(|_| message.get("error").is_none()) {
             self.forget_follows(agent, &session)?;
         }
-        let sent = self.told.sent().remove(&request);
-        let Some(sent) = sent.filter(|_| message.get("error").is_none()) else {
-            return Ok(());
-        };
-        match sent {
-            Sent::Opening(opening) => match message["result"]["sessionId"].as_str() {
-                Some(session) => self.opened(agent, session, &opening),
-                None => Ok(()),
-            },
-            Sent::News { session, mark } => self.work.change(&CLOWNS, |change| {
-                change.execute(
-                    "INSERT INTO clown_instructions (agent, session, told) VALUES (?, ?, ?)
-                     ON CONFLICT DO UPDATE SET told = excluded.told",
-                    params![agent, session, mark],
-                )?;
-                Ok(())
-            }),
+        match self.told.hear(agent, message)? {
+            Some((session, opening)) => self.owes(agent, &session, &opening),
+            None => Ok(()),
         }
     }
 
     /// A compaction can take the messages with the instructions out of the conversation.
     pub fn compacted(&self, agent: &str, session: &str) -> Result<()> {
-        self.work.change(&CLOWNS, |change| {
-            change.execute(
-                "UPDATE clown_instructions SET told = NULL WHERE agent = ? AND session = ?",
-                [agent, session],
-            )?;
-            Ok(())
-        })
+        self.told.compacted(agent, session)
     }
 
     /// The process of the session is gone, and it answers nothing any more.
     pub fn ended(&self, agent: &str, session: &str) {
-        self.told.histories().retain(|(by, _), of| by != agent || of != session);
+        self.histories.sent().retain(|(by, _), of| by != agent || of != session);
     }
 
     /// Nobody writes into this session any more.
     pub fn forget_session(&self, agent: &str, session: &str) -> Result<()> {
-        self.work.change(&CLOWNS, |change| {
-            change.execute("DELETE FROM clown_instructions WHERE agent = ? AND session = ?", [agent, session])?;
-            change.execute("DELETE FROM clown_follows WHERE agent = ? AND session = ?", [agent, session])?;
-            Ok(())
-        })
+        self.told.forget_session(agent, session)?;
+        self.forget_follows(agent, session)
     }
-}
-
-/// The mark of the instructions that the conversation has now.
-fn known(database: &Connection, agent: &str, session: &str) -> Result<Option<String>> {
-    let find = "SELECT coalesce(told, began) FROM clown_instructions WHERE agent = ? AND session = ?";
-    Ok(database.query_row(find, [agent, session], |row| row.get(0)).optional()?.flatten())
-}
-
-fn mark(instructions: &str) -> String {
-    format!("{:x}", Sha256::digest(instructions))
 }
 
 #[cfg(test)]
@@ -321,7 +233,8 @@ mod tests {
         assert!(circus.hears().is_some());
         circus.change(json!({ "session": "s2" }));
         circus.clowns.opened("fake", "s2", &Opening::new(&json!({ "sessionId": "s1" }), None)).unwrap();
-        let known = |session| circus.clowns.work.read(|database| known(database, "fake", session)).unwrap();
+        let clowns = &circus.clowns;
+        let known = |session| clowns.work.read(|database| clowns.told.known(database, "fake", session)).unwrap();
         assert_eq!(known("s2"), Some(mark(&circus.clown.instructions())));
         circus.clowns.forget_session("fake", "s1").unwrap();
         assert_eq!(known("s1"), None);

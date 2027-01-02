@@ -312,6 +312,25 @@ impl View {
         Some((id, self.places[id].name.as_deref().unwrap_or_default()))
     }
 
+    /// The rows of all projects around the chat, the nearest one first.
+    pub fn projects_around(&self, chat: &Chat) -> Vec<String> {
+        self.only_projects(self.way_to(chat))
+    }
+
+    /// The same for a project, which is the first one itself.
+    pub fn projects_above(&self, id: &str) -> Vec<String> {
+        self.only_projects(self.way_up(id))
+    }
+
+    fn only_projects(&self, way: Option<Vec<&str>>) -> Vec<String> {
+        let way = way.unwrap_or_default().into_iter();
+        way.filter(|id| self.places[*id].is_project).map(str::to_owned).collect()
+    }
+
+    pub fn has_private(&self, rows: &[String]) -> bool {
+        rows.iter().any(|id| self.places.get(id).is_some_and(|place| place.is_private == Some(true)))
+    }
+
     /// The project and those around it, the nearest one first. They end at a private one: what is in it does not get into
     /// the projects around it. The last one shares its tasks with all of them.
     pub fn shared_projects(&self, id: &str) -> Vec<&str> {

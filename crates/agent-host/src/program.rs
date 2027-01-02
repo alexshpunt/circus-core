@@ -24,6 +24,7 @@ use crate::{
         packages, write_bridge,
     },
     history::Store,
+    instructions::{INSTRUCTIONS, Instructions},
     journal::Journal,
     keeper::{self, Door, Keepers},
     later::{self, Hooks},
@@ -44,7 +45,7 @@ use crate::{
 
 const USAGE: &str = "usage: host <socket> <folder> <Circus Core> | keep <folder> <session> | later <socket> <agent>";
 /// What the file of the work has in it.
-const TOPICS: &[Topic] = &[CLOWNS, MEMORY, ROUTINES, TASKS];
+const TOPICS: &[Topic] = &[CLOWNS, INSTRUCTIONS, MEMORY, ROUTINES, TASKS];
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
 /// In the home of the user, with a folder for each clown.
 const CLOWN_HOMES: &str = ".circus/clowns";
@@ -126,6 +127,15 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let memory = Memory::new(work.clone());
     let changes = settings.follow();
     let recaller = Arc::new(Recaller::new(commands.clone(), memory.clone(), hooks.clone()));
+    let list = Arc::new(List::new(folder.join("list.sqlite")));
+    let instructions = Arc::new(Instructions::new(
+        work.clone(),
+        settings.clone(),
+        list.clone(),
+        store.clone(),
+        Some(keepers.clone()),
+        clowns.clone(),
+    ));
     let extend = |agent: AgentSpec| {
         let agent = agent.extended_by(extensions.clone(), &bridge).instructed_in(&whole_folder);
         agent
@@ -133,12 +143,12 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
             .with_codemode(&places)
             .adapted_by(programs.clone())
             .with_clowns(clowns.clone())
+            .with_instructions(instructions.clone())
             .with_routines(routines.clone())
             .with_recall(recaller.clone())
             .with_hooks(hooks.clone())
             .with_listeners(listeners.clone())
     };
-    let list = Arc::new(List::new(folder.join("list.sqlite")));
     let linear = Linear::new(programs.linear());
     let tasks =
         Arc::new(Tasks::new(work.clone(), list.clone(), store.clone(), Some(keepers.clone()), clowns.clone(), linear));
@@ -176,6 +186,14 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
         .merge(server::commands::router(commands))
         .merge(server::list::router(list.clone(), journal.clone(), store.clone()))
         .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
+        .merge(server::instructions::router(
+            host.clone(),
+            list.clone(),
+            clowns.clone(),
+            instructions,
+            memory.clone(),
+            tasks.clone(),
+        ))
         .merge(server::memory::router(host.clone(), list, clowns, memory, recaller.clone(), folder))
         .merge(server::mcp::router(servers.clone()))
         .merge(server::tasks::router(tasks))

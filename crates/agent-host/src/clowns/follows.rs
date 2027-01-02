@@ -43,7 +43,7 @@ impl Clowns {
         let Some(session) = message["params"]["sessionId"].as_str().map(str::to_owned) else {
             return Ok(());
         };
-        if prompt_of(message).is_none() || self.told.has_history(agent, &session) {
+        if prompt_of(message).is_none() || self.histories.has(agent, &session) {
             return Ok(());
         }
         let Some(follows) = self.follows(agent, &session)? else {
@@ -58,7 +58,7 @@ impl Clowns {
         match store.carried(&follows, known, room)? {
             Some(text) => {
                 aside.add(message, &text);
-                self.told.send_history((agent.to_owned(), message["id"].to_string()), session);
+                self.histories.send((agent.to_owned(), message["id"].to_string()), session);
                 Ok(())
             }
             None => self.forget_follows(agent, &session),

@@ -111,7 +111,7 @@ fn give(change: &mut Change, record: &str, place: &Place) -> Result<()> {
     Ok(())
 }
 
-fn forget(change: &Change, record: &str, number: i64) -> Result<()> {
+pub(super) fn forget(change: &Change, record: &str, number: i64) -> Result<()> {
     change.execute("DELETE FROM memory_records WHERE id = ?", [record])?;
     change.execute("DELETE FROM memory_versions WHERE record = ?", [record])?;
     change.execute("DELETE FROM memory_links WHERE source = ?1 OR target = ?1", [record])?;

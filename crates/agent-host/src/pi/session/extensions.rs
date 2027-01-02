@@ -52,16 +52,17 @@ impl Bridge {
 impl Session {
     /// Tells Pi each switch that it does not know yet.
     pub fn tell_switches(&self) {
-        self.tell_switches_with(&mut self.state());
+        // First, because they can wait for the disk, and the output of Pi needs the state meanwhile.
+        let current = self.switches.current();
+        self.tell_switches_with(&mut self.state(), current);
     }
 
-    pub(super) fn tell_switches_with(&self, state: &mut State) {
+    pub(super) fn tell_switches_with(&self, state: &mut State, current: Vec<Switch>) {
         let wants_limits = self.switches.wants_limits();
         if state.bridge.tells_limits && state.bridge.asks_for_limits != Some(wants_limits) {
             state.bridge.asks_for_limits = Some(wants_limits);
             self.tell_pi(command(LIMITS_COMMAND, &json!({ "on": wants_limits })), None);
         }
-        let current = self.switches.current();
         if !state.bridge.is_there || state.bridge.told == current {
             return;
         }
