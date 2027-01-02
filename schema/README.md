@@ -268,6 +268,13 @@ child process, starts it again after a crash, and from then on together with
 itself. Its agents run in terminals, so they outlive the host and the core. On
 Windows the method answers `unsupported`.
 
+`agents.ask` is for the host of a machine. The list with a chat of that machine, and so its tasks, memory and
+history, can be on a computer that dialed the machine. The core asks each connected computer with
+`agents.answer` over its line, first without a `path` to find the one that has the chat. `agents.answer` is no
+method of a socket: a core takes it only from a machine that it dialed, adds the name of this machine and
+passes it to its own host. A core from before this refuses it with `denied`. If the line ends during the
+answer, `answer` has the status 503, because the change can be made there.
+
 The host has a protocol of its own: HTTP/2 without TLS, described in
 `crates/agent-host/README.md`. `circus agents connect` passes it over stdin and
 stdout. With `--on` the command runs `circus agents connect` on the machine as an exec

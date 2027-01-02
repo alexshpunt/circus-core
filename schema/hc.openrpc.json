@@ -1,6 +1,85 @@
 {
   "components": {
     "schemas": {
+      "AgentsAnswer": {
+        "description": "What the host of that computer answered.",
+        "properties": {
+          "status": {
+            "description": "The status of HTTP.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "text"
+        ],
+        "type": "object"
+      },
+      "AgentsAskResult": {
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentsAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent if no connected computer has one of the chats."
+          },
+          "computers": {
+            "description": "The computers without one of the chats.",
+            "items": {
+              "$ref": "#/components/schemas/AgentsComputer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "computers"
+        ],
+        "type": "object"
+      },
+      "AgentsChat": {
+        "properties": {
+          "agent": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "session"
+        ],
+        "type": "object"
+      },
+      "AgentsComputer": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why it could not answer, after its name. Absent if it does not have the chats.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "AgentsStartResult": {
         "properties": {
           "program": {
@@ -7146,6 +7225,75 @@
         "name": "result",
         "schema": {
           "$ref": "#/components/schemas/AgentsStartResult"
+        }
+      }
+    },
+    {
+      "description": "Ask the computer whose list of chats has one of `chats`, over the connection that it opened to this machine. The first of them is the chat that asks, the others are the chats that started it, the closest one first. The host of that computer answers what an agent can ask it with a POST to `path`. Without such a computer there is no answer, and `computers` tells what was wrong with each one. Local only.",
+      "errors": [
+        {
+          "code": -32000,
+          "data": {
+            "kind": "denied"
+          },
+          "message": "denied"
+        },
+        {
+          "code": -32000,
+          "data": {
+            "kind": "unavailable"
+          },
+          "message": "unavailable"
+        },
+        {
+          "code": -32602,
+          "data": {
+            "kind": "invalid_params"
+          },
+          "message": "invalid_params"
+        },
+        {
+          "code": -32603,
+          "data": {
+            "kind": "internal"
+          },
+          "message": "internal"
+        }
+      ],
+      "name": "agents.ask",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "body",
+          "required": true,
+          "schema": true
+        },
+        {
+          "description": "The chat that asks, then the chat that started it, and so on.",
+          "name": "chats",
+          "required": true,
+          "schema": {
+            "description": "The chat that asks, then the chat that started it, and so on.",
+            "items": {
+              "$ref": "#/components/schemas/AgentsChat"
+            },
+            "type": "array"
+          }
+        },
+        {
+          "description": "A path of the agent host for commands of agents, such as `/tasks/find`.",
+          "name": "path",
+          "required": true,
+          "schema": {
+            "description": "A path of the agent host for commands of agents, such as `/tasks/find`.",
+            "type": "string"
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "$ref": "#/components/schemas/AgentsAskResult"
         }
       }
     },

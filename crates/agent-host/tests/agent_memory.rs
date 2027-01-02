@@ -118,9 +118,10 @@ impl Core {
         let host = Arc::new(host);
         let clowns = Arc::new(Clowns::new(work.clone(), folder.join("clowns")));
         tokio::spawn(recaller.clone().keep_meanings(settings.follow()));
+        let chats = || server::history::Shared { host: host.clone(), list: list.clone(), clowns: clowns.clone() };
         let router = server::router(host.clone())
-            .merge(server::history::router(host.clone(), list.clone(), clowns.clone()))
-            .merge(server::memory::router(host, list.clone(), clowns.clone(), memory, recaller, &folder));
+            .merge(server::history::router(chats()))
+            .merge(server::memory::router(chats(), memory, recaller, &folder));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, server::service(router)).await });

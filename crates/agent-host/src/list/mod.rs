@@ -13,6 +13,7 @@ mod standing;
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
+    sync::Mutex,
 };
 
 use anyhow::Result;
@@ -36,6 +37,8 @@ use crate::safe_file::SafeFile;
 pub struct List {
     file: SafeFile<Rows>,
     changed: watch::Sender<()>,
+    /// The owners of helpers on other machines. Each question of such a helper tells them again.
+    owners_afar: Mutex<HashMap<Chat, Chat>>,
 }
 
 /// Something that the user did, or that a window did by itself. All its changes come together.
@@ -112,7 +115,7 @@ fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> rusqlite::Result<T> 
 
 impl List {
     pub fn new(path: PathBuf) -> Self {
-        Self { file: SafeFile::new(path, Rows), changed: watch::Sender::new(()) }
+        Self { file: SafeFile::new(path, Rows), changed: watch::Sender::new(()), owners_afar: Mutex::default() }
     }
 
     pub fn about(&self) -> Result<About> {

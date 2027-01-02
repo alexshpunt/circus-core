@@ -194,6 +194,11 @@ impl Keepers {
         self.files(session).start().map(|start| start.program.toolset).unwrap_or_default()
     }
 
+    /// Asks the computers whose lists of chats can have a chat of this machine.
+    pub async fn ask_computers(&self, question: &Value) -> Result<Value> {
+        self.core.ask("agents.ask", question).await
+    }
+
     /// The agent in this terminal.
     pub fn session_in(&self, terminal: &str) -> Option<Knock> {
         let (session, start) = session_in(&self.folder, terminal)?;

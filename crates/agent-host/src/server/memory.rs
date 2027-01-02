@@ -20,10 +20,10 @@ use super::{
     recall::Recaller,
 };
 use crate::{
-    clowns::Clowns,
+    connection::{Asked, Recall, Recalled},
     history::Conversation,
-    later,
-    list::{Caller, Chat, Home, LEFT_OUT, List},
+    home, later,
+    list::{Caller, Chat, Home, LEFT_OUT},
     memory::{
         Catalog, Correction, Counts, Draft, Import, Links, Meaning, Memory, Place, Record, Refused, Rights, Rules,
         Step, Target,
@@ -34,7 +34,7 @@ use crate::{
 };
 
 /// The type of the entry in a chat that its agent changed the memory. It has no text of the record.
-const ENTRY: &str = "memory";
+pub(super) const ENTRY: &str = "memory";
 const HITS: usize = 10;
 const MAX_HITS: usize = 100;
 const STEPS: u32 = 100;
@@ -49,15 +49,8 @@ pub(super) struct Shared {
     recaller: Arc<Recaller>,
 }
 
-pub fn router(
-    host: Arc<Host>,
-    list: Arc<List>,
-    clowns: Arc<Clowns>,
-    memory: Memory,
-    recaller: Arc<Recaller>,
-    folder: &Path,
-) -> Router {
-    let shared = Arc::new(Shared { chats: history::Shared { host, list, clowns }, memory, recaller });
+pub fn router(chats: history::Shared, memory: Memory, recaller: Arc<Recaller>, folder: &Path) -> Router {
+    let shared = Arc::new(Shared { chats, memory, recaller });
     // Nobody reads these records as long as this fails.
     if let Err(error) = shared.leave_former_parts(folder) {
         eprintln!("The records of the former personal memory stay where they are: {error:#}");
@@ -76,6 +69,7 @@ pub fn router(
         .route("/memory/catalog", post(change_catalog))
         .route("/memory/import", post(import))
         .route("/memory/export", post(export))
+        .route(home::RECALL, post(recall))
         .route("/memory/models", get(tell_models))
         .route("/memory/model", post(choose_model))
         .route("/memory/model/save", post(save_model))
@@ -99,6 +93,26 @@ struct Later {
 /// The hook of an agent asks this after each tool, so it must not wait for anything.
 async fn tell_later_records(State(shared): State<Arc<Shared>>, Json(asked): Json<Later>) -> Json<Value> {
     Json(json!({ "text": shared.host().later_records(&asked.agent, &asked.session) }))
+}
+
+#[derive(Deserialize)]
+struct Message {
+    terminal: Option<String>,
+    message: String,
+    reply: String,
+}
+
+/// The records for a message to an agent on another machine. Its host gives them to the agent.
+async fn recall(
+    State(shared): State<Arc<Shared>>,
+    Json(Message { terminal, message, reply }): Json<Message>,
+) -> Result<Json<Option<Recalled>>, Failure> {
+    let chats = shared.clone();
+    let reader = waiting(move || chats.chats.reader(terminal.as_deref())).await?;
+    let Caller::Agent(chat) = reader.caller else {
+        return Err(Failure::refused("You are not in a chat of Circus"));
+    };
+    Ok(Json(shared.recaller.recall(Asked { chat, message, reply }).await))
 }
 
 /// Who asks.
@@ -644,7 +658,8 @@ impl Shared {
         let chat = reader.caller.chat();
         let record = change(self, &reader, chat)?;
         self.recaller.look();
-        if let Some(chat) = chat {
+        // The host of a chat on another machine keeps its entries.
+        if let Some(chat) = chat.filter(|chat| !reader.view.is_afar(chat)) {
             self.note(chat, &record);
         }
         let mut told = self.tell(&reader, &record)?;

@@ -183,7 +183,7 @@ impl Core {
     }
 
     /// Calls a method that has no command.
-    async fn ask(&self, method: &str, params: &Value) -> Result<Value> {
+    pub(super) async fn ask(&self, method: &str, params: &Value) -> Result<Value> {
         let request = json!({ "id": 1, "method": method, "params": params });
         let mut child = self.connect().spawn().with_context(|| format!("run {}", self.0))?;
         let mut stdin = child.stdin.take().expect("the input is a pipe");

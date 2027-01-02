@@ -62,6 +62,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+ "tower",
  "tower-http",
  "uuid",
  "windows-support",

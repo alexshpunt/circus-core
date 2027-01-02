@@ -1,5 +1,7 @@
 //! The HTTP side of the host: the journal as a live stream, and messages to agents.
 
+pub mod afar;
+pub mod at_home;
 mod branch;
 mod calls;
 mod closing;
@@ -559,7 +561,7 @@ fn to_event(line: &Line) -> Event {
     Event::default().id(line.seq.to_string()).data(&line.json)
 }
 
-struct Failure {
+pub struct Failure {
     status: StatusCode,
     message: String,
 }

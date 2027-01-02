@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use super::{Failure, MAX_MESSAGE_BYTES, SessionName};
 use crate::{
+    home::TASK_AGAIN,
     list::Chat,
     tasks::{
         All, CopyChange, CopyState, Earlier, Edit, Edited, EditedAll, End, Filter, Found, Full, FullMilestone,
@@ -45,6 +46,7 @@ pub fn router(tasks: Arc<Tasks>) -> Router {
         .route("/tasks/end", post(end))
         .route("/tasks/import", post(import))
         .route("/tasks/restore", post(restore))
+        .route(TASK_AGAIN, post(again))
         .route("/tasks/copy", get(copies).post(change_copy))
         .layer(DefaultBodyLimit::max(MAX_MESSAGE_BYTES))
         .with_state(tasks)
@@ -229,6 +231,10 @@ async fn import(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Import>
 
 async fn restore(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Wanted<Earlier>>>) -> Answer<Restored> {
     answer(tasks, asked.terminal, move |tasks, reader| tasks.restore(reader, &asked.wanted.wanted)).await
+}
+
+async fn again(State(tasks): State<Arc<Tasks>>, Json(asked): Json<Asked<Nothing>>) -> Answer<Option<String>> {
+    answer(tasks, asked.terminal, |tasks, reader| tasks.again(reader)).await
 }
 
 async fn copies(State(tasks): State<Arc<Tasks>>) -> Answer<Value> {

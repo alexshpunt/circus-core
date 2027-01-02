@@ -1,7 +1,7 @@
 //! Who can read the projects of the user. A private project closes itself and all that is in it to every agent outside
 //! of it. The memory, the search and all copies ask only here.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::PoisonError};
 
 use anyhow::Result;
 use jiff::Timestamp;
@@ -40,7 +40,11 @@ pub fn private_clown(id: &str) -> String {
     format!("{PRIVATE_CLOWN}{id}")
 }
 
-/// A chat of this computer.
+/// No terminal has such a name.
+const AFAR: &str = "afar:";
+
+/// A chat of this computer, or one in its list that works on another machine. The ID of a session is never there twice, so
+/// the machine has no part in it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Chat {
     pub agent: String,
@@ -106,6 +110,8 @@ pub enum Access {
 pub struct View {
     places: HashMap<String, Place>,
     chats: HashMap<String, String>,
+    /// The same for the chats on other machines.
+    chats_afar: HashMap<Chat, String>,
     /// The owner of each helper.
     owners: HashMap<Chat, Chat>,
     /// The projects of clowns.
@@ -155,6 +161,11 @@ impl Chat {
         json!(["", self.agent, self.session]).to_string()
     }
 
+    /// What the identity has behind the name of the machine.
+    pub(super) fn end_of_identity(&self) -> String {
+        format!(",{}", &json!([self.agent, self.session]).to_string()[1..])
+    }
+
     /// Nothing for a chat of another computer.
     pub(super) fn of_identity(text: &str) -> Option<Self> {
         Self::on_machine("", text)
@@ -162,14 +173,29 @@ impl Chat {
 
     /// Nothing for a chat that is not on this machine.
     fn on_machine(machine: &str, identity: &str) -> Option<Self> {
-        let (computer, agent, session): (String, String, String) = serde_json::from_str(identity).ok()?;
-        (computer == machine).then_some(Self { agent, session })
+        let (computer, chat) = Self::anywhere(identity)?;
+        (computer == machine).then_some(chat)
+    }
+
+    /// The machine of the chat and the chat.
+    pub(super) fn anywhere(identity: &str) -> Option<(String, Self)> {
+        let (machine, agent, session) = serde_json::from_str(identity).ok()?;
+        Some((machine, Self { agent, session }))
+    }
+
+    /// Stands for the terminal of a chat on another machine, see [`Caller::in_terminal`].
+    pub fn afar(&self) -> String {
+        format!("{AFAR}{}", json!([self.agent, self.session]))
     }
 }
 
 impl Caller {
     /// The agent that calls from this terminal.
     pub fn in_terminal(keepers: &Keepers, terminal: Option<&str>) -> Self {
+        if let Some(chat) = terminal.and_then(|terminal| terminal.strip_prefix(AFAR)) {
+            return serde_json::from_str(chat)
+                .map_or(Self::Unknown, |(agent, session)| Self::Agent(Chat { agent, session }));
+        }
         let chat = terminal.and_then(|terminal| keepers.session_in(terminal));
         chat.map_or(Self::Unknown, |chat| Self::Agent(chat.into()))
     }
@@ -183,6 +209,11 @@ impl Caller {
 }
 
 impl List {
+    /// Keeps the owners of helpers on another machine, as its host told them with a question.
+    pub fn know_owners(&self, helpers: impl IntoIterator<Item = (Chat, Chat)>) {
+        self.owners_afar.lock().unwrap_or_else(PoisonError::into_inner).extend(helpers);
+    }
+
     /// A window can be away, and then a helper has no row in the list. So `helpers` of the keepers and `closed` of the
     /// history tell the owners.
     pub fn view(&self, helpers: Vec<Helper>, closed: Vec<ClosedChat>) -> Result<View> {
@@ -191,12 +222,14 @@ impl List {
             Some((Chat { agent: chat.agent, session: chat.session }, Chat { agent, session }))
         });
         let helpers = helpers.into_iter().filter_map(|helper| Some((helper.session.into(), helper.owner?.into())));
+        let afar = self.owners_afar.lock().unwrap_or_else(PoisonError::into_inner).clone();
         // A helper that works again counts as it is now.
-        let owners = closed.chain(helpers).collect();
+        let owners = afar.into_iter().chain(closed).chain(helpers).collect();
         self.file.with(|database| {
             let mut view = View {
                 places: HashMap::new(),
                 chats: HashMap::new(),
+                chats_afar: HashMap::new(),
                 owners,
                 homes: HashMap::new(),
                 present: HashMap::new(),
@@ -261,6 +294,9 @@ impl View {
         let sessions: Option<String> = row.get(9)?;
         if let Some(identity) = row.get::<_, Option<String>>(2)? {
             self.chats.insert(identity.clone(), id.clone());
+            if let Some((_, chat)) = Chat::anywhere(&identity).filter(|(machine, _)| !machine.is_empty()) {
+                self.chats_afar.insert(chat, id.clone());
+            }
             // A window of a later version can write another list.
             let sessions = sessions.and_then(|sessions| serde_json::from_str::<Vec<InRow>>(&sessions).ok());
             let chats =
@@ -281,12 +317,16 @@ impl View {
 
     /// The session counts as the chat with this identity now.
     fn take_former(&mut self, chat: &Chat, of: &str) {
-        let Some(present) = Chat::of_identity(of).filter(|present| present != chat) else { return };
+        let Some((machine, present)) = Chat::anywhere(of).filter(|(_, present)| present != chat) else { return };
         if self.is_listed(chat) {
             return;
         }
         let row = self.chats[of].clone();
-        self.chats.insert(chat.identity(), row);
+        if machine.is_empty() {
+            self.chats.insert(chat.identity(), row);
+        } else {
+            self.chats_afar.insert(chat.clone(), row);
+        }
         self.present.insert(chat.clone(), present);
     }
 
@@ -425,12 +465,12 @@ impl View {
 
     /// The name of the chat, if it is in the list.
     pub fn name_of(&self, chat: &Chat) -> Option<&str> {
-        self.places[self.chats.get(&chat.identity())?].name.as_deref()
+        self.places[self.row_of(chat)?].name.as_deref()
     }
 
     /// What the user chose for this chat alone, see [Place::recall].
     pub fn recalls(&self, chat: &Chat) -> Option<bool> {
-        self.places[self.chats.get(&chat.identity())?].recall
+        self.places[self.row_of(chat)?].recall
     }
 
     /// Whether the user turned the records on for a chat, also when the settings have them off.
@@ -440,11 +480,32 @@ impl View {
 
     /// Whether the list has or had a row for the chat.
     pub fn was_listed(&self, chat: &Chat) -> bool {
-        self.chats.contains_key(&chat.identity())
+        self.row_of(chat).is_some()
     }
 
     pub fn is_listed(&self, chat: &Chat) -> bool {
-        self.chats.get(&chat.identity()).is_some_and(|id| self.places[id].is_there)
+        self.row_of(chat).is_some_and(|id| self.places[id].is_there)
+    }
+
+    /// Whether the chat is in the list and works on this other machine.
+    pub fn is_listed_on(&self, machine: &str, chat: &Chat) -> bool {
+        let identity = json!([machine, chat.agent, chat.session]).to_string();
+        self.chats.get(&identity).is_some_and(|id| self.places[id].is_there)
+    }
+
+    /// Whether the chat or its nearest owner with a row works on another machine.
+    pub fn is_afar(&self, chat: &Chat) -> bool {
+        let nearest = self.with_owners(chat).into_iter().find(|chat| self.was_listed(chat));
+        nearest.is_some_and(|chat| !self.chats.contains_key(&chat.identity()))
+    }
+
+    /// Whether the chat has a row, or is a helper of a chat on this computer.
+    pub fn is_known(&self, chat: &Chat) -> bool {
+        self.was_listed(chat) || (self.owners.contains_key(chat) && !self.is_afar(chat))
+    }
+
+    fn row_of(&self, chat: &Chat) -> Option<&String> {
+        self.chats.get(&chat.identity()).or_else(|| self.chats_afar.get(chat))
     }
 
     /// Whether the answer to this caller must say [LEFT_OUT].
@@ -470,7 +531,7 @@ impl View {
     fn way_to(&self, chat: &Chat) -> Option<Vec<&str>> {
         self.with_owners(chat).into_iter().find_map(|chat| {
             let home = self.homes.get(chat);
-            let row = self.chats.get(&chat.identity()).filter(|_| home.is_none_or(|home| home != CLOWNS));
+            let row = self.row_of(chat).filter(|_| home.is_none_or(|home| home != CLOWNS));
             row.or(home).map(|row| self.way_up(row))
         })?
     }

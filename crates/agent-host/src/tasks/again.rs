@@ -2,7 +2,7 @@
 
 use anyhow::Result;
 
-use super::{Own, StepState, Tasks};
+use super::{Own, Reader, StepState, Tasks};
 use crate::list::{Caller, Chat};
 
 /// Long enough for almost every text of a task, and short beside a compacted context.
@@ -12,8 +12,11 @@ const STEP_LIMIT: usize = 30;
 impl Tasks {
     /// The task and the open steps of this chat. Nothing if it has neither.
     pub fn after_compaction(&self, chat: Chat) -> Result<Option<String>> {
-        let reader = self.reader(Caller::Agent(chat))?;
-        Ok(describe(&self.own(&reader)?))
+        self.again(&self.reader(Caller::Agent(chat))?)
+    }
+
+    pub fn again(&self, reader: &Reader) -> Result<Option<String>> {
+        Ok(describe(&self.own(reader)?))
     }
 }
 
