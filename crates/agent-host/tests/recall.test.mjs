@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 
 const COMMANDS = new URL("../src/extensions/commands/", import.meta.url);
 const { judge, measured } = await import(new URL("built-in/memory/judge.ts", COMMANDS));
+const { measure, CASES, RECORDS } = await import(new URL("built-in/memory/measure.ts", COMMANDS));
+const { addRecall } = await import(new URL("built-in/memory/recall.ts", COMMANDS));
 const { createLocalFiles, TAR } = await import(new URL("built-in/memory/local-files.ts", COMMANDS));
 const { decisions } = await import(new URL("decisions.mjs", COMMANDS));
 const { createLineProcess } = await import(new URL("line-process.mjs", COMMANDS));
@@ -84,12 +86,27 @@ test("a request that fails ends the others", async () => {
   assert.ok(signals.length > 1 && signals.every(({ aborted }) => aborted));
 });
 
-test("only a model with a measured limit has one", () => {
+test("the known services have a model with a measured limit, and another version has none", async () => {
+  for (const id of ["typesafe", "openrouter", "openai", "google", "pi:typesafe/jev-latest"]) {
+    assert.ok(measured(await decisions.modelOf(id)), id);
+  }
   assert.ok(measured("jev-latest") && measured("jev-1.14.0") && measured("typesafe/jev-1.14"));
-  assert.ok(measured(decisions.modelOf("typesafe")) && measured(decisions.modelOf("openrouter")));
-  assert.ok(measured(decisions.modelOf("pi:typesafe/jev-latest")));
   assert.equal(measured("jev-1.16"), undefined);
   assert.equal(measured("somebody/new-model"), undefined);
+});
+
+test("a model that nobody measured gets a limit that fits its numbers", async () => {
+  const right = new Map(CASES.map(({ message, helps }) => [message, helps.map((id) => RECORDS[id])]));
+  for (const [low, high] of [[0.1, 0.3], [0.5, 0.9], [0, 1]]) {
+    const good = async ({ state, questions }) =>
+      Object.fromEntries(
+        Object.keys(questions).map((name) => [name, right.get(state.message).includes(state.candidates[name]) ? high : low]),
+      );
+    const { limit } = await measure(good, never);
+    assert.ok(limit > low && limit < high, `${limit} is between ${low} and ${high}`);
+  }
+  const same = async ({ questions }) => Object.fromEntries(Object.keys(questions).map((name) => [name, 0.9]));
+  await assert.rejects(measure(same, never), /wrong records/, "a model that says yes to everything");
 });
 
 /** Resolves when a part of the model is on the disk. */
@@ -228,10 +245,10 @@ for (const [name, files] of Object.entries(FILES_OF_PI)) test(`the decision mode
   assert.deepEqual(await pi.ask(task), { tea: 0.8 }, "it goes on after a stop");
 });
 
-test("a key that does not work does not replace the one that is there", async (t) => {
+/** A home of its own, so that the test does not touch the keys of the user. */
+function makeHome(t) {
   const folder = makeFolder(t);
   mkdirSync(join(folder, ".circus"));
-  writeFileSync(join(folder, ".circus/decisions-keys.json"), '{ "typesafe": { "plain": "good" } }');
   const { HOME, USERPROFILE } = process.env;
   Object.assign(process.env, { HOME: folder, USERPROFILE: folder });
   t.after(() => {
@@ -240,6 +257,12 @@ test("a key that does not work does not replace the one that is there", async (t
       else process.env[name] = value;
     }
   });
+  return folder;
+}
+
+test("a key that does not work does not replace the one that is there", async (t) => {
+  const folder = makeHome(t);
+  writeFileSync(join(folder, ".circus/decisions-keys.json"), '{ "typesafe": { "plain": "good" } }');
   t.mock.method(globalThis, "fetch", async (_, { headers, body }) => {
     if (headers.authorization !== "Bearer good") return new Response("", { status: 401 });
     const names = Object.keys(JSON.parse(body).questions);
@@ -248,6 +271,126 @@ test("a key that does not work does not replace the one that is there", async (t
 
   await assert.rejects(decisions.setKey("typesafe", "wrong"), ({ kind }) => kind === "service_failed");
   assert.deepEqual(await decisions.decide("typesafe", { state: {}, questions: { tea: QUESTION } }), { tea: 0.7 });
+});
+
+/**
+ * A server with a decision model at this path. It refuses what the protocol does not have, and the question `secret`.
+ * @param {{ protocol: string, path: string, key?: string }} options
+ */
+async function serveDecisions(t, { protocol, path, key }) {
+  const asked = [];
+  const answerTo = (body) => {
+    const criteria = (question) => question.criteria;
+    const readers = {
+      systemone: () => Object.entries(body.questions).every(([, q]) => q.type === "noul" && criteria(q).true && criteria(q).false) && body.state,
+      google: () => Object.entries(body.questions).every(([, q]) => q.type === "noul" && criteria(q).true_description && criteria(q).false_description) && JSON.parse(body.input),
+      openai: () => body.questions.every((q) => q.type === "predicate" && !criteria(q) && q.instructions.includes("True means: ")) && JSON.parse(body.input),
+    };
+    if (!readers[protocol]()) return;
+    if (protocol !== "openai") return { answers: Object.fromEntries(Object.keys(body.questions).map((name) => [name, { type: "noul", noul: 0.7 }])) };
+    const answers = body.questions.map(({ name }) => (name === "secret" ? { name, type: "refusal" } : { name, type: "predicate", probability: 0.7 }));
+    return { answers };
+  };
+  const server = createServer(async (request, response) => {
+    let text = "";
+    for await (const chunk of request) text += chunk;
+    asked.push(request.url);
+    const say = (status, body) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+    if (request.url !== path) return say(404, { error: { message: "no such page" } });
+    const given = protocol === "google" ? request.headers["x-goog-api-key"] : request.headers.authorization?.replace("Bearer ", "");
+    if (given !== key) return say(418, { error: { message: `this key is wrong: ${given}` } });
+    const body = JSON.parse(text);
+    const answer = body.model === "judge-1" && answerTo(body);
+    return answer ? say(200, answer) : say(422, { detail: "the request is wrong" });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  return { address: `http://127.0.0.1:${server.address().port}`, asked };
+}
+
+const PATHS = { systemone: "/v1/systemone", openai: "/v1/decisions", google: "/v1beta/decisions" };
+const TASK = { state: { text: "Tea" }, questions: { tea: QUESTION } };
+
+for (const [protocol, path] of Object.entries(PATHS)) test(`the user adds a model with the protocol ${protocol} and a key`, async (t) => {
+  const folder = makeHome(t);
+  const { address } = await serveDecisions(t, { protocol, path, key: "s3cret" });
+  const draft = { name: "Judge", about: "Ours", address: address + path, protocol, model: "judge-1" };
+
+  const failed = await decisions.saveOwn({ ...draft, key: "another" }).catch((error) => error);
+  assert.equal(failed.kind, "service_failed");
+  assert.ok(!failed.message.includes("another"), "the service told the key, and the message does not");
+  const listOwn = async () => (await decisions.list()).filter(({ own }) => own);
+  assert.deepEqual(await listOwn(), []);
+
+  const id = await decisions.saveOwn({ ...draft, key: "s3cret" });
+  assert.deepEqual(await decisions.decide(id, TASK), { tea: 0.7 });
+  const [listed] = await listOwn();
+  assert.deepEqual([listed.id, listed.name, listed.isReady, listed.own.hasKey, listed.own.about], [id, "Judge", true, true, "Ours"]);
+  assert.ok(!JSON.stringify(await decisions.list()).includes("s3cret"));
+  assert.ok(!readFileSync(join(folder, ".circus/decision-models.json"), "utf8").includes("s3cret"));
+
+  assert.equal(await decisions.saveOwn({ ...draft, id, name: "Judge of Ada" }), id, "a change keeps the key");
+  assert.deepEqual(await decisions.decide(id, TASK), { tea: 0.7 });
+  assert.equal((await listOwn())[0].name, "Judge of Ada");
+
+  await decisions.removeOwn(id);
+  assert.deepEqual(await listOwn(), []);
+  await assert.rejects(decisions.decide(id, TASK), ({ kind }) => kind === "not_found");
+  assert.ok(!readFileSync(join(folder, ".circus/decisions-keys.json"), "utf8").includes(id));
+});
+
+test("a question that OpenAI refuses has no answer, and the others have one", async (t) => {
+  makeHome(t);
+  const { address } = await serveDecisions(t, { protocol: "openai", path: "/v1/decisions" });
+  const id = await decisions.saveOwn({ name: "Judge", address, protocol: "openai", model: "judge-1" });
+  assert.deepEqual(await decisions.decide(id, { ...TASK, questions: { tea: QUESTION, secret: QUESTION } }), { tea: 0.7 });
+});
+
+test("a server without a key works, with each form of its address", async (t) => {
+  makeHome(t);
+  const { address } = await serveDecisions(t, { protocol: "systemone", path: "/v1/systemone" });
+  for (const form of ["", "/", "/v1", "/v1/", "/v1/systemone"]) {
+    const id = await decisions.saveOwn({ name: "Local", address: address + form, protocol: "systemone", model: "judge-1" });
+    assert.deepEqual(await decisions.decide(id, TASK), { tea: 0.7 }, form);
+  }
+  const draft = { name: "Local", address, protocol: "systemone", model: "judge-1" };
+  await assert.rejects(decisions.saveOwn({ ...draft, address: `${address}/other/systemone` }), ({ kind }) => kind === "not_found");
+  for (const wrong of [{ name: " " }, { model: "" }, { address: "localhost:80" }, { address: "file:///tmp" }, { protocol: "chat" }, { address: "https://example.com/?key=1" }]) {
+    await assert.rejects(decisions.saveOwn({ ...draft, ...wrong }), ({ kind }) => kind === "bad_model", JSON.stringify(wrong));
+  }
+});
+
+test("the memory measures a new model when the user chooses it, and only then", async (t) => {
+  makeHome(t);
+  const right = new Map(CASES.map(({ message, helps }) => [message, helps.map((id) => RECORDS[id])]));
+  const messages = [];
+  const answers = new Map();
+  const model = { id: "own:1", model: "judge-1" };
+  addRecall({
+    answer: (question, run) => answers.set(question, (params) => run(params, never)),
+    createLineProcess,
+    decisions: {
+      modelOf: async () => model.model,
+      saveOwn: async () => model.id,
+      async decide(_, { state, questions }) {
+        messages.push(state.message);
+        const helps = (name) => (right.get(state.message) ?? ["Tea is free"]).includes(state.candidates[name]);
+        return Object.fromEntries(Object.keys(questions).map((name) => [name, helps(name) ? 0.3 : 0.1]));
+      },
+    },
+  });
+  const judgeTea = () => answers.get("judge")({ model: "own:1", message: "Tea?", reply: "", records: [{ id: 7, summary: "Tea is free" }] });
+
+  await assert.rejects(judgeTea(), "nobody chose it");
+  await answers.get("try")({ model: "own:1" });
+  assert.ok(messages.length && messages.every((message) => right.has(message)), "no text of the user goes out");
+  assert.deepEqual(await judgeTea(), { records: [7] });
+
+  const count = messages.length;
+  await answers.get("try")({ model: "own:1" });
+  assert.ok(messages.length - count < count, "its limit is known");
+  await answers.get("save")({});
+  await assert.rejects(judgeTea(), "the user changed it");
 });
 
 test("a process rests after a time without a question and starts again with the next one", async (t) => {

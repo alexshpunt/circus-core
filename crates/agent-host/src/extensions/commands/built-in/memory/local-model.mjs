@@ -8,8 +8,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { answerLines } from "../../line-process.mjs";
 
 const [engine, model] = process.argv.slice(2);
-// More threads do not help a short text, and the user works meanwhile.
-const THREADS = 4;
+// Measured with 50 messages on a computer with 16 busy cores: a message takes 0.23 s with two threads and with four, and
+// 9 of 10 messages take at most 0.7 s with two and 1.1 s with four.
+const THREADS = 2;
 const TOKENS = 2048;
 /** A long text takes a second, and its beginning tells what it is about. */
 const MOST_LETTERS = 1200;

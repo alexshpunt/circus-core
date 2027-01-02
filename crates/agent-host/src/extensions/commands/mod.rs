@@ -25,10 +25,11 @@ use super::brought;
 use crate::{name::Name, summaries::SettingsFile};
 
 /// The script that runs the extensions, and what it shares with the built-in ones.
-const RUNNER: [(&str, &str); 6] = [
+const RUNNER: [(&str, &str); 7] = [
     ("extensions.mjs", include_str!("runner.mjs")),
     ("json-files.mjs", include_str!("json-files.mjs")),
     ("keys.mjs", include_str!("keys.mjs")),
+    ("decision-protocols.mjs", include_str!("decision-protocols.mjs")),
     ("decisions.mjs", include_str!("decisions.mjs")),
     ("decisions-of-pi.mjs", include_str!("decisions-of-pi.mjs")),
     ("line-process.mjs", include_str!("line-process.mjs")),
@@ -48,10 +49,11 @@ const BUILT_IN: [(&str, &str); 9] = [
     ("websearch", include_str!("built-in/websearch/core.ts")),
 ];
 /// More files of a built-in extension.
-const BESIDE: [(&str, &str, &str); 4] = [
+const BESIDE: [(&str, &str, &str); 5] = [
     ("memory", "judge.ts", include_str!("built-in/memory/judge.ts")),
     ("memory", "local-files.ts", include_str!("built-in/memory/local-files.ts")),
     ("memory", "local-model.mjs", include_str!("built-in/memory/local-model.mjs")),
+    ("memory", "measure.ts", include_str!("built-in/memory/measure.ts")),
     ("memory", "recall.ts", include_str!("built-in/memory/recall.ts")),
 ];
 const NEEDS_NO_COMMAND: [&str; 2] = ["--help", "-h"];

@@ -10,7 +10,7 @@ use std::{env, process::Stdio, time::Duration};
 use anyhow::{Context, Result, ensure};
 use tokio::{io::AsyncWriteExt, time::timeout};
 
-pub use settings::{Choice, Settings, SettingsFile, Summaries};
+pub use settings::{Choice, NOBODY, Settings, SettingsFile, Summaries};
 
 use crate::{history::Work, platform, process::agent_environment};
 

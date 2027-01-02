@@ -75,7 +75,7 @@ export const memoryScenarios = {
       await host.json("POST", "/memory/add", { terminal, ...draft });
     }
     const { models } = await host.hc("memory", "model");
-    const model = process.env.MEMORY_MODEL ?? models.find(({ isReady }) => isReady)?.id;
+    const model = process.env.MEMORY_MODEL ?? models.find(({ id, isReady }) => isReady && id !== "local")?.id;
     if (!model) throw new Error("There is no decision model with a key or a login");
     await host.hc("memory", "model", model);
     await localModel(host);

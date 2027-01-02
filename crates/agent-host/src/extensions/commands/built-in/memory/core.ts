@@ -245,9 +245,9 @@ export default function memory(core: Core) {
 
   core.addCommand<{ id?: string }>("memory model [id]", {
     description:
-      "Show the decision models that can pick the records for each message of your user, or choose one: with it, an " +
-      "agent gets the records that match such a message without a search. The message, the answer before it and up to " +
-      "100 summaries go to the service of this model, so choose one only when your user asks for it. `none` turns it off",
+      "Show what can pick the records for each message of your user, or choose it. An agent gets these records without a " +
+      "search. With a decision model, the message, the answer before it and up to 100 summaries go to its service, so " +
+      "choose one only when your user asks for it. `local` picks without a model and checks nothing, and `none` turns it off",
     options: {},
     async run({ id }) {
       if (id !== undefined) await core.host("POST", "/memory/model", { model: id === "none" ? null : id });
@@ -266,8 +266,8 @@ function describeModels({ chosen, models, local }: Models): string {
     failed: `The memory searches only by words, because the local model did not load: ${local.reason}`,
   };
   return join([
-    ready.length ? ["Decision models:", ...ready.map(line)].join("\n") : "There is no decision model with a key or a login.",
-    !chosen && "None is chosen, so an agent finds records only with `circus memory search`.",
+    ["What can pick the records:", ...ready.map(line)].join("\n"),
+    !chosen && "Nothing is chosen, so an agent finds records only with `circus memory search`.",
     chosen && meaning[local.state],
   ]);
 }

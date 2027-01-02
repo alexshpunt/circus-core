@@ -78,6 +78,8 @@ pub fn router(
         .route("/memory/export", post(export))
         .route("/memory/models", get(tell_models))
         .route("/memory/model", post(choose_model))
+        .route("/memory/model/save", post(save_model))
+        .route("/memory/model/remove", post(remove_model))
         .route("/memory/key", post(set_key))
         .route("/memory/wake", post(wake))
         .route(later::ROUTE, post(tell_later_records))
@@ -382,6 +384,24 @@ async fn choose_model(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A decision model that the user added, with all fields of its form. The answer has its ID. The extension knows the fields.
+async fn save_model(State(shared): State<Arc<Shared>>, Json(draft): Json<Value>) -> Result<Json<Value>, Failure> {
+    shared.recaller.save_model(&draft).await.map(Json).map_err(refused)
+}
+
+#[derive(Deserialize)]
+struct GoneModel {
+    id: String,
+}
+
+async fn remove_model(
+    State(shared): State<Arc<Shared>>,
+    Json(GoneModel { id }): Json<GoneModel>,
+) -> Result<StatusCode, Failure> {
+    shared.recaller.remove_model(&id).await.map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Deserialize)]
 struct NewKey {
     service: String,
@@ -468,10 +488,26 @@ impl Shared {
         meaning: Option<&Meaning>,
         limit: usize,
     ) -> Result<Vec<Record>> {
+        let reader = self.reader_of(chat)?;
+        self.memory.candidates(message, meaning, self.rights(&reader).reads, limit)
+    }
+
+    /// Those of the candidates that an agent can get without a check.
+    pub(super) fn likely(
+        &self,
+        chat: &Chat,
+        message: &str,
+        meaning: Option<&Meaning>,
+        limit: usize,
+    ) -> Result<Vec<Record>> {
+        let reader = self.reader_of(chat)?;
+        self.memory.likely(message, meaning, self.rights(&reader).reads, limit)
+    }
+
+    fn reader_of(&self, chat: &Chat) -> Result<Reader> {
         let mut reader = self.chats.reader(None)?;
         reader.caller = Caller::Agent(chat.clone());
-        let rights = self.rights(&reader);
-        self.memory.candidates(message, meaning, &rights.reads, limit)
+        Ok(reader)
     }
 
     fn reader(&self, by: &By) -> Result<Reader> {

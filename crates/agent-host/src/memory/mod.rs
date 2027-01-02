@@ -12,7 +12,7 @@ mod tables;
 mod words;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     error::Error,
     fmt::{self, Display, Formatter},
     sync::Arc,
@@ -40,6 +40,8 @@ const MAX_SUMMARY_CHARS: usize = 1000;
 /// How many records of each search count for the candidates, and how much the first places weigh. Measured with 70 records
 /// that belong to 30 messages.
 const DEPTH: usize = 200;
+/// How deep a record can stand in each list and still go to an agent without a check.
+const NEAR: usize = 20;
 const RANK_BASE: f64 = 20.0;
 
 #[derive(Clone)]
@@ -243,6 +245,31 @@ impl Memory {
             scored.sort_by(|a, b| b.0.total_cmp(&a.0));
             Ok(scored.into_iter().take(limit).map(|(_, record)| record).collect())
         })
+    }
+
+    /// The records that nobody has to check: the nearest ones by words, which are also near by meaning if the meaning is
+    /// known. In a measurement with 30 messages this left 66 wrong records of 118 and found 27 of 32 right ones.
+    pub fn likely(
+        &self,
+        message: &str,
+        meaning: Option<&Meaning>,
+        reads: impl Fn(&Place) -> bool,
+        limit: usize,
+    ) -> Result<Vec<Record>> {
+        let (by_words, by_meaning) = self.work.read(|database| {
+            let by_words = words::search(database, message, &reads, NEAR)?;
+            let by_meaning = meaning.map(|meaning| meaning::search(database, meaning, &reads, NEAR)).transpose()?;
+            Ok((by_words, by_meaning))
+        })?;
+        let numbers = |records: &[Record]| records.iter().map(|record| record.number).collect::<HashSet<_>>();
+        let (near, alike) = (numbers(&by_words), by_meaning.as_deref().map(numbers));
+        let is_likely = |number: &i64| {
+            near.contains(number) && alike.as_ref().is_none_or(|alike: &HashSet<i64>| alike.contains(number))
+        };
+        let mut found = self.candidates(message, meaning, reads, 2 * NEAR)?;
+        found.retain(|record| is_likely(&record.number));
+        found.truncate(limit);
+        Ok(found)
     }
 
     pub fn has_records(&self) -> Result<bool> {

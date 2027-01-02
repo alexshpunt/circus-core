@@ -45,6 +45,7 @@ const MODELS: &str = "
         new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
       core.answer('try', ({ model }) => { if (model !== 'good') throw new Error('no such model'); });
       core.answer('models', () => ({ models: [] }));
+      core.answer('remove', () => {});
       core.answer('prepare', () => {});
       core.answer('meanings', ({ texts }, signal) => {
         log(texts.join());
@@ -52,10 +53,11 @@ const MODELS: &str = "
         return { vectors: texts.map((text) => (/cat|animal/.test(text) ? [1, 0] : [0, 1])) };
       });
       core.answer('judge', async ({ message, reply, records }, signal) => {
-        log(message);
+        log(`judge ${message}`);
         while (!mayAnswer(message)) await sleep(10, undefined, { signal });
         if (message.includes('slow')) return until(signal).finally(() => log(`stopped: ${message}`));
         if (message.includes('broken')) throw Object.assign(new Error('the service is down'), { kind: 'service_failed' });
+        log(`answered ${message}`);
         const wanted = message.includes('animal') ? /cat/ : message.includes('reply') ? new RegExp(reply) : /shop/;
         return { records: records.filter(({ summary }) => wanted.test(summary)).map(({ id }) => id) };
       });
@@ -318,9 +320,15 @@ impl Core {
                 }
             }
         };
-        timeout(PATIENCE, learn).await.unwrap_or_else(|_| {
+        // A model that hangs takes the whole limit of a search.
+        timeout(PATIENCE * 2, learn).await.unwrap_or_else(|_| {
             panic!("no records come for {words}: {:?}, the models got {}", self.recalls(), self.asked())
         })
+    }
+
+    /// Waits until the decision model answered about this. A busy machine can need long before that.
+    async fn answered(&self, words: &str) {
+        self.searched(&format!("answered {words}")).await;
     }
 
     /// Waits until this reached the models.
@@ -894,8 +902,16 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     core.add("Tea", summary("Tea at the shop is free")).await;
     core.add("Pets", summary("Ada has a cat")).await;
     core.say("When does the shop open?").await;
-    assert_eq!(core.prompts(1).await, ["When does the shop open?"], "the user chose no model");
-    assert_eq!(core.recalls(), [] as [Value; 0]);
+    assert_eq!(core.prompts(1).await, ["When does the shop open?"]);
+    let got = core.learn("“When does the shop open?”").await;
+    assert!(got.contains("The shop opens at nine") && !got.contains("secret") && !got.contains("cat"), "{got}");
+    let unchecked = core.shows(1).await.remove(0);
+    assert_eq!(
+        (&unchecked["isUnchecked"], &unchecked["reason"]),
+        (&json!(true), &Value::Null),
+        "the user chose no model"
+    );
+    assert!(!core.asked().contains("judge"), "nothing goes to a service");
 
     assert!(core.choose(Some("bad")).await.contains(" 400 "), "a model that does not answer");
     assert_eq!(core.settings.get().memory_model, None);
@@ -906,7 +922,9 @@ async fn an_agent_gets_the_matching_records_that_it_can_read_and_the_window_does
     assert!(got.starts_with("\n\n<circus from=\"Memory\">") && got.ends_with("</circus>"), "{got}");
     assert!(got.contains("The shop opens at nine") && got.contains("Tea at the shop is free"), "{got}");
     assert!(!got.contains("secret") && !got.contains("cat"), "{got}");
-    let found = core.shows(1).await.remove(0)["records"].clone();
+    let shown = core.shows(2).await.remove(1);
+    assert_eq!(shown["isUnchecked"], Value::Null);
+    let found = shown["records"].clone();
     assert_eq!(names(&found).into_iter().collect::<HashSet<_>>(), ["Opening", "Tea"].map(str::to_owned).into());
 
     let mut count = core.find_by_meaning(2).await;
@@ -954,7 +972,7 @@ async fn a_message_that_waits_takes_its_records_along_and_the_window_does_not_se
     core.work().await;
     core.prompts(1).await;
     core.queue("just when the shop opens").await;
-    core.searched("just when").await;
+    core.answered("just when").await;
     assert_eq!(core.later().await, None, "the agent does not have the message yet");
     let got = core.prompts(2).await.remove(1);
     assert!(got.starts_with("just when the shop opens\n") && got.contains("The shop opens at nine"), "{got}");
@@ -980,7 +998,7 @@ async fn a_message_that_waits_takes_its_records_along_and_the_window_does_not_se
     core.queue("just the shop").await;
     let request = json!({ "requestId": "just the shop" });
     core.send("_app.circus/outbox/hold", Some("hold"), request.clone()).await;
-    core.searched("just the shop").await;
+    core.answered("just the shop").await;
     let prompt = json!([{ "type": "text", "text": "Which animals live in the shop?" }]);
     core.send("_app.circus/outbox/release", Some("release"), with(&request, json!({ "prompt": prompt }))).await;
     assert_eq!(core.prompts(4).await[3], "Which animals live in the shop?", "the records of the former words are gone");
@@ -1012,7 +1030,7 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
 
     // The agent works on after a compaction.
     core.say("The compact shop").await;
-    core.searched("The compact shop").await;
+    core.answered("The compact shop").await;
     assert_eq!(core.later_of("another").await, None, "a subagent, a fork or another chat asks");
     let tools = futures_util::future::join_all((0..8).map(|_| core.later())).await;
     let told: Vec<_> = tools.into_iter().flatten().collect();
@@ -1022,13 +1040,14 @@ async fn later_records_come_once_and_only_in_the_turn_of_their_message() {
     // The work has a second message meanwhile, and each one has its own records.
     core.say("The first shop").await;
     core.say("The second shop").await;
-    core.searched("The second shop").await;
+    core.answered("The first shop").await;
+    core.answered("The second shop").await;
     let mut told = [core.later().await.unwrap(), core.later().await.unwrap()].map(|told| told.contains("“The first"));
     told.sort();
     assert_eq!((told, core.later().await), ([false, true], None));
 
     core.say("The stopped shop").await;
-    core.searched("The stopped shop").await;
+    core.answered("The stopped shop").await;
     core.send("session/cancel", None, json!({})).await;
     core.recall_here(Some("off"));
     core.say("Again nothing").await;
@@ -1059,7 +1078,7 @@ async fn an_agent_without_the_hook_gets_only_records_that_are_ready_in_time() {
     core.work().await;
     core.prompts(2).await;
     core.queue("The waiting shop").await;
-    core.searched("The waiting shop").await;
+    core.answered("The waiting shop").await;
     let given = core.prompts(3).await;
     assert!(given[2].contains("The shop opens at nine"), "{given:?}");
     assert_eq!(core.shows(1).await[0]["isLate"], Value::Null);
@@ -1153,22 +1172,63 @@ async fn the_user_turns_the_records_off_for_all_chats_and_on_for_one() {
 }
 
 #[tokio::test]
-async fn the_chat_shows_why_a_search_failed() {
+async fn an_agent_gets_the_nearest_records_when_a_model_fails() {
     let core = Core::start("memory-recall-fails").await;
     core.add("Opening", json!({ "summary": "The shop opens at nine" })).await;
     core.choose(Some("good")).await;
     core.say("The broken shop").await;
-    assert_eq!(core.shows(1).await, [json!({ "failed": "the service is down" })]);
-    assert_eq!(core.later().await, None);
+    let got = core.learn("“The broken shop”").await;
+    assert!(got.contains("The shop opens at nine"), "{got}");
+    let shown = core.shows(1).await.remove(0);
+    assert_eq!(names(&shown["records"]), ["Opening"]);
+    assert_eq!((&shown["isUnchecked"], &shown["reason"]), (&json!(true), &json!("the service is down")));
+    for step in ["meaning", "search", "decision"] {
+        assert!(shown["steps"][step].is_u64(), "the time of {step}: {shown}");
+    }
+    core.say("A broken car").await;
+    let shown = core.shows(2).await.remove(1);
+    assert_eq!((&shown["failed"], &shown["records"]), (&json!("the service is down"), &Value::Null), "nothing is near");
 
-    // The words alone would find the record.
     core.add("Pets", json!({ "summary": "Ada has a cat" })).await;
-    core.find_by_meaning(1).await;
+    core.find_by_meaning(2).await;
     sleep(MOMENT).await;
     let shown = core.recalls().len();
     core.say("The heavy shop").await;
-    let shown = core.shows(shown + 1).await.pop().unwrap();
-    assert_eq!(shown, json!({ "failed": "the search took longer than 20 s" }));
+    core.learn("“The heavy shop”").await;
+    let heavy = core.shows(shown + 1).await.pop().unwrap();
+    assert_eq!((names(&heavy["records"]), &heavy["isUnchecked"]), (vec!["Opening".to_owned()], &Value::Null));
+    assert!(heavy["wordsOnly"].is_string(), "the local model is too slow: {heavy}");
+
+    core.say("The slow shop").await;
+    let got = core.learn("“The slow shop”").await;
+    assert!(got.contains("No decision model checked these records"), "{got}");
+    let slow = core.shows(shown + 2).await.pop().unwrap();
+    assert_eq!((names(&slow["records"]), &slow["isUnchecked"]), (vec!["Opening".to_owned()], &json!(true)));
+    core.stop().await;
+}
+
+#[tokio::test]
+async fn the_user_wants_no_records_or_removes_the_chosen_model() {
+    let core = Core::start("memory-recall-nobody").await;
+    core.add("Opening", json!({ "summary": "The shop opens at nine" })).await;
+    let chosen = async || {
+        let told: Value = serde_json::from_str(&ask(core.address, "GET", "/memory/models", "").await).unwrap();
+        assert_eq!(told["models"][0]["id"], "local");
+        told["chosen"].clone()
+    };
+    assert_eq!(chosen().await, "local", "before the first choice");
+    assert!(core.choose(None).await.contains(" 204 "));
+    assert_eq!(chosen().await, Value::Null);
+    core.say("When does the shop open?").await;
+    core.nothing_comes().await;
+    assert_eq!(core.recalls(), Vec::<Value>::new());
+
+    core.choose(Some("good")).await;
+    for (id, left) in [("another", "good"), ("good", "local")] {
+        let gone = json!({ "id": id }).to_string();
+        assert!(exchange(core.address, "POST", "/memory/model/remove", "", &gone).await.contains(" 204 "));
+        assert_eq!(chosen().await, left);
+    }
     core.stop().await;
 }
 

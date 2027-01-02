@@ -22,6 +22,9 @@ const PART_SIZE: NonZeroUsize = NonZeroUsize::new(10).unwrap();
 /// A line needs little thought.
 const FIRST_EFFORT: &str = "low";
 
+/// In place of a decision model: an agent gets no records by itself.
+pub const NOBODY: &str = "nobody";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -41,8 +44,8 @@ pub struct Settings {
     /// Whether an agent gets records of the memory with each message of the user, while there is a model for it. A chat
     /// can have its own choice in the list.
     pub memory_recall: bool,
-    /// Judges which records of the memory an agent gets with a message, see `decisions.mjs`. Without one it gets none,
-    /// because the messages and the records go to the service of the model.
+    /// What picks the records of the memory for a message: a decision model by its ID, see `decisions.mjs`, or [NOBODY].
+    /// Without a choice, this computer picks them itself and nothing goes to a service.
     pub memory_model: Option<String>,
     /// The options of a new session by the ID of the agent and of the option. One that is not here keeps the value of the
     /// agent. The model and the effort are not here, because the user chooses them for each chat.
