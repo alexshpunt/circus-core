@@ -1377,13 +1377,14 @@ Options:
 ## circus tasks cancel
 
 ```text
-End your task without a result
+End tasks without a result, also those that nobody took. Without a number: the task that you work on
 
-Usage: circus tasks cancel [OPTIONS] <reason>
+Usage: circus tasks cancel [OPTIONS] [numbers...]
 
 Options:
-  --json  JSON output even in a terminal
-  --help  Print help
+  --reason <TEXT>  Why nobody has to do it. It goes into the log, and each cancel needs it
+  --json           JSON output even in a terminal
+  --help           Print help
 ```
 
 ## circus tasks copy
@@ -1411,7 +1412,7 @@ Usage: circus tasks edit [OPTIONS] <numbers...>
 
 Options:
   --title <TEXT>         A new title
-  --status <STATUS>      next or backlog. This also opens a finished task again
+  --status <STATUS>      next, backlog or done, which needs a Verification. This also opens a finished task again. To cancel, use `circus tasks cancel`
   --priority <PRIORITY>  urgent, high, medium or low
   --reason <TEXT>        Why it has this priority
   --milestone <NAME>     The larger goal that it belongs to, by its name in `circus tasks milestone ls`, or none. Without one, the milestone of its parent counts
