@@ -195,6 +195,11 @@ impl Keepers {
         Some(Knock::new(&session, &start))
     }
 
+    /// The agent that this one works for.
+    pub fn owner_of(&self, session: &str) -> Option<Knock> {
+        self.session_in(&self.files(session).owner().filter(|terminal| !terminal.is_empty())?)
+    }
+
     /// The chat of the agent in this terminal, with the title that it had last.
     pub fn chat_in(&self, terminal: &str) -> Option<Chat> {
         let (session, start) = session_in(&self.folder, terminal)?;

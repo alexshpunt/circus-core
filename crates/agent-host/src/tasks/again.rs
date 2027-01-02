@@ -132,6 +132,7 @@ mod tests {
             created: String::new(),
             ended: None,
             ended_by: None,
+            spent: None,
         }
     }
 

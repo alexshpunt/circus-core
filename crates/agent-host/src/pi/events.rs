@@ -12,7 +12,7 @@ use super::{
     limits, tools,
 };
 use crate::convert::{
-    meta::{COMPACTION_REASON, CUSTOM_TYPE, DURATION, FROM_EXTENSION, PARENT_CALL, TOKENS_BEFORE, add_meta},
+    meta::{COMPACTION_REASON, COST, CUSTOM_TYPE, DURATION, FROM_EXTENSION, PARENT_CALL, TOKENS_BEFORE, add_meta},
     notice,
     sink::INTERNAL_ERROR,
     text_block,
@@ -470,12 +470,15 @@ impl Translator {
         if message["usage"]["totalTokens"].as_u64().unwrap_or_default() == 0 {
             return Translation::Skipped("The model call used no tokens");
         }
-        json!({
+        let mut update = json!({
             "sessionUpdate": "token_usage",
             "model": format!("{}/{}", text(&message["provider"]), text(&message["model"])),
             "usage": token_counts(&message["usage"]),
-        })
-        .into()
+        });
+        if let Some(cost) = message["usage"]["cost"]["total"].as_f64() {
+            update["_meta"] = json!({ COST: { "amount": cost, "currency": "USD" } });
+        }
+        update.into()
     }
 
     fn complete_call(&mut self, call: &Value) -> Value {
