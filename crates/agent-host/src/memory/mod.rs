@@ -263,8 +263,9 @@ impl Memory {
         })?;
         let numbers = |records: &[Record]| records.iter().map(|record| record.number).collect::<HashSet<_>>();
         let (near, alike) = (numbers(&by_words), by_meaning.as_deref().map(numbers));
-        let is_likely =
-            |number| near.contains(number) && alike.as_ref().is_none_or(|alike: &HashSet<i64>| alike.contains(number));
+        let is_likely = |number: &i64| {
+            near.contains(number) && alike.as_ref().is_none_or(|alike: &HashSet<i64>| alike.contains(number))
+        };
         let mut found = self.candidates(message, meaning, reads, 2 * NEAR)?;
         found.retain(|record| is_likely(&record.number));
         found.truncate(limit);
