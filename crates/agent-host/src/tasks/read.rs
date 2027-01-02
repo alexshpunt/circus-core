@@ -11,6 +11,7 @@ use super::{
     linear::{self, Copied},
     milestones::{MilestoneBrief, NONE},
     record_of,
+    spent::{Spent, spent_with_parts},
     steps::{self, Step, StepState},
     tree::{Place, Tree, is_same_name},
     word,
@@ -117,6 +118,9 @@ pub struct Full {
     pub created: String,
     pub ended: Option<String>,
     pub ended_by: Option<String>,
+    /// The time, the tokens and the cost, with those of its parts. Nothing if nobody took it yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spent: Option<Spent>,
 }
 
 /// What the chat of the reader works on.
@@ -415,6 +419,7 @@ pub fn full(database: &Connection, reader: &Reader, id: &str) -> Result<Full> {
         _ => false,
     };
     let todo = steps::list(database, id)?;
+    let spent = spent_with_parts(database, reader, id)?;
     let find = format!("SELECT {}, texts, created, ended, ended_by FROM tasks WHERE id = ?", TEXTS.join(", "));
     Ok(database.query_row(&find, [id], |row| {
         Ok(Full {
@@ -435,6 +440,7 @@ pub fn full(database: &Connection, reader: &Reader, id: &str) -> Result<Full> {
             created: row.get(6)?,
             ended: row.get(7)?,
             ended_by: row.get(8)?,
+            spent,
         })
     })?)
 }

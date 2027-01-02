@@ -438,6 +438,7 @@ impl Connection {
                         agent.offer_logins(&mut message);
                     }
                     if !is_past {
+                        self.count_for_task(&message);
                         // Before the outbox gives the next message.
                         self.hear_turn(&message);
                         self.hear_rest(&message);
@@ -460,6 +461,11 @@ impl Connection {
                     self.recorder.session_ended(&session);
                     self.compactions.forget(&session);
                     self.sizes.forget(&session);
+                    if let Some(tasks) = &self.agent.tasks
+                        && let Err(error) = tasks.session_ended(&self.agent.id, &session)
+                    {
+                        self.log.note(format!("The time of a task is not kept: {error:#}"));
+                    }
                     self.rests.forget(&session);
                     if let Some(clowns) = &self.agent.clowns {
                         clowns.ended(&self.agent.id, &session);
@@ -550,6 +556,14 @@ impl Connection {
             && let Err(error) = clowns.keep_context_size(&self.agent.id, &model, size)
         {
             self.log.note(format!("The size of the context of {model} is not kept: {error:#}"));
+        }
+    }
+
+    fn count_for_task(&self, message: &Value) {
+        if let Some(tasks) = &self.agent.tasks
+            && let Err(error) = tasks.hear(&self.agent.id, |session| self.sizes.model(session), message)
+        {
+            self.log.note(format!("The usage of a task is not kept: {error:#}"));
         }
     }
 

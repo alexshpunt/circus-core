@@ -17,7 +17,7 @@ use crate::{
     list::Chat,
     tasks::{
         All, CopyChange, CopyState, Earlier, Edit, Edited, EditedAll, End, Filter, Found, Full, FullMilestone,
-        Imported, MilestoneBrief, MilestoneEdit, Named, Own, Reader, Restored, StepsChange, Tasks,
+        Imported, MilestoneBrief, MilestoneEdit, Named, Own, Reader, Restored, Statistics, StepsChange, Tasks,
     },
     waiting::waiting,
 };
@@ -26,6 +26,7 @@ pub fn router(tasks: Arc<Tasks>) -> Router {
     Router::new()
         .route("/tasks", get(list))
         .route("/tasks/{number}", get(show))
+        .route("/tasks/statistics", get(statistics))
         .route("/todo", get(of_chat).post(change_steps))
         .route("/tasks/own", post(show_own))
         .route("/tasks/read", post(read))
@@ -131,6 +132,10 @@ async fn answer<T: Serialize + Send + 'static>(
 
 async fn list(State(tasks): State<Arc<Tasks>>) -> Answer<All> {
     Ok(Json(waiting(move || tasks.list()).await?))
+}
+
+async fn statistics(State(tasks): State<Arc<Tasks>>) -> Answer<Statistics> {
+    Ok(Json(waiting(move || tasks.statistics()).await?))
 }
 
 async fn show(State(tasks): State<Arc<Tasks>>, Path(number): Path<String>) -> Answer<Full> {
