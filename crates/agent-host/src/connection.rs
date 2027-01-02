@@ -233,6 +233,9 @@ impl Connection {
 
         self.recorder.sent(&message);
         self.sizes.sent(&message);
+        if let Some(forks) = &self.agent.forks {
+            forks.asked(&self.agent.id, &message);
+        }
         if message["method"] == "session/resume"
             && let Some(session) = message["params"]["sessionId"].as_str()
         {
@@ -441,6 +444,12 @@ impl Connection {
                     }
                     if let Peer::Acp(agent) = &self.peer {
                         agent.offer_logins(&mut message);
+                    }
+                    if !is_past
+                        && let Some(forks) = &self.agent.forks
+                        && let Err(error) = forks.hear(&self.agent.id, &message)
+                    {
+                        self.log.note(format!("A fork can miss that it is one, or hear it twice: {error:#}"));
                     }
                     if !is_past {
                         self.count_for_task(&message);

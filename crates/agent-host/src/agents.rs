@@ -16,6 +16,7 @@ use crate::{
     connection::{Listeners, Recall},
     context,
     extensions::Extensions,
+    forks::Forks,
     home::Home,
     instructions::{Instructed, Instructions},
     keeper::Keepers,
@@ -108,6 +109,9 @@ pub struct AgentSpec {
     /// What the user tells all agents and those of a project.
     #[serde(skip)]
     pub instructions: Option<Arc<Instructions>>,
+    /// Tell the agent of a fork that it is one.
+    #[serde(skip)]
+    pub forks: Option<Arc<Forks>>,
     /// Bring the results of the routines to the clowns.
     #[serde(skip)]
     pub routines: Option<Arc<Routines>>,
@@ -161,6 +165,7 @@ impl AgentSpec {
             programs: None,
             clowns: None,
             instructions: None,
+            forks: None,
             routines: None,
             recall: None,
             listeners: None,
@@ -271,6 +276,10 @@ impl AgentSpec {
     /// ACP has no field for instructions, so an agent of the user gets even those of the extensions with a message.
     pub fn hears_all_in_messages(&self) -> bool {
         self.registered.is_some()
+    }
+
+    pub fn with_forks(self, forks: Arc<Forks>) -> Self {
+        Self { forks: Some(forks), ..self }
     }
 
     pub fn with_routines(self, routines: Arc<Routines>) -> Self {

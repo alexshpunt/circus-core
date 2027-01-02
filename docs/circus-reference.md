@@ -378,6 +378,9 @@ cannot observe them.
 - Idle, done, or unreported kept terminals with recovery, no live child and no hold sleep after 900 seconds of inactivity.
   `circus sleep <t>` freezes the screen and refuses input; `circus wake <t>`, `circus send` or a note about its child wakes it.
   Reattach after `woke`.
+  The time counts from the last activity, or from the end of the last child, of a hold or of `sleep_after` 0, or from the
+  start of the core, whichever is later. If the agent reports `working` while the sleep ends it, the core wakes it and
+  tells it to go on.
   `wake_attempt_id` identifies the current or last failed attempt (`waking`, `woke`, `wake_failed`) and clears on success.
   Sleep and failed attempt IDs survive restarts. A live or waking child gives `not_eligible` with `reason: "live_child"`,
   `blocker_count`, and `blocker: {terminal, name, program}` (RPC `error.data` or CLI `error` with `--json`; absent on older cores).

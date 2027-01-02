@@ -13,6 +13,7 @@ pub mod context;
 pub mod convert;
 mod entries;
 pub mod extensions;
+pub mod forks;
 pub mod history;
 pub mod home;
 pub mod installs;
