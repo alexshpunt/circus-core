@@ -43,7 +43,9 @@ use crate::{
         sink::{Failure, Outcome, Sink, Told},
     },
     extensions::Switches,
+    instructions::{self, Origin, Part},
     journal::AgentLog,
+    list::Chat,
     process::agent_environment,
     summaries::SettingsFile,
     waiting::waiting,
@@ -266,11 +268,42 @@ impl Shared {
             let opening = Opening::new(params, clown.as_deref().filter(|_| is_new));
             clowns.opens(&self.agent.id, &message["id"], opening);
         }
-        if takes_instructions && let Some(text) = self.switches.telling(clowns::NAME, clown).instructions() {
+        let parts = self.instructions_for(session, params).await;
+        if session.is_none()
+            && let Some(instructions) = &self.agent.instructions
+        {
+            // See above. Without the capability, all of them come with the first message.
+            let is_new = message["method"] == "session/new";
+            let began = is_new.then_some(if takes_instructions { &*parts } else { &[] });
+            if let Err(error) = instructions.opens(&self.agent.id, &message["id"], params, began) {
+                self.log.note(format!("The instructions of a new chat can come twice: {error:#}"));
+            }
+        }
+        let for_projects = instructions::for_projects(&parts);
+        let switches = self.switches.telling(clowns::NAME, clown).within(move || for_projects.clone());
+        if takes_instructions && let Some(text) = switches.instructions() {
             let content = json!([{ "type": "text", "text": text }]);
             message["params"]["systemPrompt"] = json!({ "mode": "append", "content": content });
         }
         message
+    }
+
+    /// Without them the agent still works.
+    async fn instructions_for(&self, session: Option<&str>, params: &Value) -> Vec<Part> {
+        let Some(instructions) = self.agent.instructions.clone() else { return Vec::new() };
+        let agent = self.agent.id.clone();
+        let chat = session.map(|session| Chat { agent: agent.clone(), session: session.to_owned() });
+        let params = params.clone();
+        let found = waiting(move || {
+            if let Some(chat) = &chat {
+                instructions.opened(&agent, &chat.session, &params)?;
+            }
+            instructions.for_chat(chat.as_ref(), Some(&Origin::new(&params)).filter(|_| chat.is_none()))
+        });
+        found.await.unwrap_or_else(|error| {
+            self.log.note(format!("{} gets no instructions of its project: {error:#}", self.agent.name));
+            Vec::new()
+        })
     }
 
     /// Ends the process of the session, also one that a former host left.
@@ -414,6 +447,7 @@ fn without_ours(message: &Value) -> Value {
     if let Some(meta) = message["params"]["_meta"].as_object_mut() {
         meta.remove(CLOWN);
         meta.remove(FOLLOWS);
+        meta.remove(instructions::PROJECT);
     }
     message
 }

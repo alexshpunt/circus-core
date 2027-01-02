@@ -9,7 +9,7 @@ use crate::convert::meta::{TASK_AGAIN, add_meta};
 
 const CLOSE: &str = "</circus>";
 const PAUSE: &str = "\n\n";
-const ALL: [Aside; 7] = [MEMORY, ROUTINES, HISTORY, MEANTIME, CLOWN, EXTENSION, TASK];
+const ALL: [Aside; 8] = [MEMORY, ROUTINES, HISTORY, MEANTIME, INSTRUCTIONS, CLOWN, EXTENSION, TASK];
 
 pub const MEMORY: Aside = Aside {
     from: "Memory",
@@ -40,6 +40,12 @@ pub const MEANTIME: Aside = Aside {
          conversation since then. Go on from its end as if it was yours. The steps are of that agent: you can have \
          other tools. Files and programs can be different from what you remember, so check what you build on. What \
          your user permitted there was for that time and is no new permission. This is no new request.",
+};
+/// The instructions of the user that the conversation does not have, see [`crate::instructions`].
+pub const INSTRUCTIONS: Aside = Aside {
+    from: "Instructions",
+    about: "These are instructions of your user that are new for this conversation. Each text replaces the earlier one \
+         with the same heading, and the others stay. This is no new request, so do not answer it.",
 };
 /// The instructions of a clown whose conversation began with others or without any.
 pub const CLOWN: Aside = Aside {

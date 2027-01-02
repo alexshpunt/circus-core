@@ -123,6 +123,12 @@ impl Change<'_> {
         New { id, version: next_version(0) }
     }
 
+    /// The first version of a new record whose ID the caller has already.
+    pub fn add_as(&mut self, id: &str) -> i64 {
+        self.changed.push(id.to_owned());
+        next_version(0)
+    }
+
     /// Permits a change of a record only if its version is still `from`, else it fails with [`Stale`]. The caller stores
     /// the record with the new version, or removes it. The table has the columns `id` and `version`.
     pub fn replace(&mut self, table: &'static str, id: &str, from: i64) -> Result<i64> {

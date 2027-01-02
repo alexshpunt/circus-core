@@ -1,0 +1,221 @@
+//! Which texts the agent of a chat gets, and when. The agent gets them when its session opens, if it takes instructions
+//! then. After that, a new text comes once with the next message. Pi takes the present ones in each turn.
+
+use std::{collections::BTreeMap, path::Path};
+
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{GLOBAL, INSTRUCTIONS, Instructions, Text, tables};
+use crate::{
+    list::Chat,
+    told::{self, News, mark},
+};
+
+/// An interface names with it the row of the project in which it opens a session. The list has the chat only later.
+pub const PROJECT: &str = "app.circus/project";
+/// The chats from before the instructions of projects. Their agents have the text for all projects of that time.
+const FORMER: Chat = Chat { agent: String::new(), session: String::new() };
+
+/// How a session begins.
+pub type Opening = told::Opening<Origin>;
+
+/// Where a chat began. It counts as long as the list does not have the chat in a project.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// The row of the project.
+    pub project: Option<String>,
+    pub folder: Option<String>,
+}
+
+/// The text of one place for an agent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Part {
+    #[serde(flatten)]
+    pub text: Text,
+    /// The name of the project. Nothing for the text for all projects.
+    pub name: Option<String>,
+}
+
+/// Which of the texts an agent gets with its messages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Instructed {
+    /// It has the one for all projects from a file.
+    ForProjects,
+    Whole,
+}
+
+/// The marks of the texts that a conversation has, by their places.
+type Known = BTreeMap<String, Mark>;
+
+#[derive(Serialize, Deserialize)]
+struct Mark {
+    mark: String,
+    heading: String,
+}
+
+impl Origin {
+    /// `params` are the ones of the request that opens the session.
+    pub fn new(params: &Value) -> Self {
+        let text = |value: &Value| value.as_str().map(str::to_owned);
+        Self { project: text(&params["_meta"][PROJECT]), folder: text(&params["cwd"]) }
+    }
+}
+
+impl Part {
+    fn heading(&self) -> String {
+        match &self.name {
+            None => "# Instructions of your user for all projects".to_owned(),
+            Some(name) => format!("# Instructions of your user for the project “{name}”"),
+        }
+    }
+
+    /// The text for the system prompt. The one for all projects has no heading there.
+    fn with_heading(&self) -> String {
+        let order = if self.name.is_some() { "They come before those for all projects.\n\n" } else { "" };
+        format!("{}\n\n{order}{}", self.heading(), self.text.text.trim())
+    }
+}
+
+/// The texts of the projects as one, the nearest project last.
+pub fn for_projects(parts: &[Part]) -> String {
+    let parts: Vec<_> = parts.iter().filter(|part| part.name.is_some()).map(Part::with_heading).collect();
+    parts.join("\n\n")
+}
+
+impl Instructions {
+    /// The present texts for the agent of a chat: the one for all projects, and then those of the projects around it, the
+    /// nearest one last. Empty ones are not there. `origin` is for a session that is not stored yet.
+    pub fn for_chat(&self, chat: Option<&Chat>, origin: Option<&Origin>) -> Result<Vec<Part>> {
+        let texts = self.texts()?;
+        let filled = |place: &str| {
+            texts.iter().find(|text| text.place == place && !text.text.trim().is_empty()).cloned()
+        };
+        let mut parts: Vec<_> = filled(GLOBAL).map(|text| Part { text, name: None }).into_iter().collect();
+        if texts.iter().all(|text| text.place == GLOBAL) {
+            return Ok(parts);
+        }
+
+        let helpers = self.keepers.as_ref().map(|keepers| keepers.helpers()).transpose()?.unwrap_or_default();
+        let view = self.list.view(helpers, self.store.closed_chats()?)?.with_homes(self.clowns.homes()?);
+        let mut around: Vec<_> = chat.map(|chat| view.projects_around(chat)).unwrap_or_default();
+        if around.is_empty() {
+            let stored = chat.map(|chat| self.work.read(|database| tables::origin(database, chat))).transpose()?;
+            let Origin { project, folder } = origin.cloned().or(stored).unwrap_or_default();
+            let is_in_list = chat.is_some_and(|chat| view.is_listed(chat));
+            around = project.filter(|_| !is_in_list).map(|id| view.projects_above(&id)).unwrap_or_default();
+            if around.is_empty()
+                && let Some(folder) = folder
+                && let Some(project) = self.list.project_with(Path::new(&folder))?
+            {
+                // A private project closes itself to each chat outside of it.
+                around = Some(view.projects_above(&project)).filter(|all| !view.has_private(all)).unwrap_or_default();
+            }
+        }
+        for project in around.into_iter().rev() {
+            if let Some(text) = filled(&project) {
+                parts.push(Part { text, name: Some(view.name_of_project(&project).unwrap_or_default().to_owned()) });
+            }
+        }
+        Ok(parts)
+    }
+
+    /// The answer to this request has the name of the new session. `began` are the texts that the agent takes with it.
+    pub fn opens(&self, agent: &str, request: &Value, params: &Value, began: Option<&[Part]>) -> Result<()> {
+        self.told.opens(agent, request, opening(params, began)?);
+        Ok(())
+    }
+
+    /// The agent opened this session, or goes on with it.
+    pub fn opened(&self, agent: &str, session: &str, params: &Value) -> Result<()> {
+        self.keep_origin(agent, session, &Origin::new(params))
+    }
+
+    fn keep_origin(&self, agent: &str, session: &str, origin: &Origin) -> Result<()> {
+        let chat = Chat { agent: agent.to_owned(), session: session.to_owned() };
+        if self.work.read(|database| tables::origin(database, &chat))? == *origin {
+            return Ok(());
+        }
+        self.work.change(&INSTRUCTIONS, |change| tables::keep_origin(change, &chat, origin))
+    }
+
+    /// Adds to a message the texts that its conversation does not have.
+    pub fn add_news(&self, agent: &str, message: &mut Value, instructed: Instructed) -> Result<()> {
+        let Some(session) = message["params"]["sessionId"].as_str().map(str::to_owned) else {
+            return Ok(());
+        };
+        let chat = Chat { agent: agent.to_owned(), session };
+        self.told.add_news(agent, &chat.session, message, |known| {
+            let mut known: Known = match known {
+                Some(known) => serde_json::from_str(known)?,
+                None => self.former_marks()?,
+            };
+            let mut parts = self.for_chat(Some(&chat), None)?;
+            if instructed == Instructed::ForProjects {
+                parts.retain(|part| part.name.is_some());
+                known.remove(GLOBAL);
+            }
+            news(&known, &parts)
+        })
+    }
+
+    /// Hears each message of an agent. After an error, the next message of the user has the texts again.
+    pub fn hear(&self, agent: &str, message: &Value) -> Result<()> {
+        match self.told.hear(agent, message)? {
+            Some((session, Opening { own, .. })) => self.keep_origin(agent, &session, &own),
+            None => Ok(()),
+        }
+    }
+
+    /// A compaction can take the messages with the texts out of the conversation.
+    pub fn compacted(&self, agent: &str, session: &str) -> Result<()> {
+        self.told.compacted(agent, session)
+    }
+
+    pub(super) fn remember_former_chats(&self) -> Result<()> {
+        let Chat { agent, session } = FORMER;
+        if self.work.read(|database| self.told.known(database, &agent, &session))?.is_some() {
+            return Ok(());
+        }
+        let parts = self.for_chat(None, None)?;
+        let global: Vec<_> = parts.into_iter().filter(|part| part.name.is_none()).collect();
+        self.told.opened(&agent, &session, &opening(&Value::Null, Some(&global))?)
+    }
+
+    fn former_marks(&self) -> Result<Known> {
+        let known = self.work.read(|database| self.told.known(database, &FORMER.agent, &FORMER.session))?;
+        Ok(known.map(|known| serde_json::from_str(&known)).transpose()?.unwrap_or_default())
+    }
+}
+
+fn opening(params: &Value, began: Option<&[Part]>) -> Result<Opening> {
+    Ok(Opening {
+        source: params["sessionId"].as_str().map(str::to_owned),
+        began: began.map(|parts| serde_json::to_string(&marks(parts))).transpose()?,
+        own: Origin::new(params),
+    })
+}
+
+fn marks(parts: &[Part]) -> Known {
+    let mark_of = |part: &Part| Mark { mark: mark(&part.text.text), heading: part.heading() };
+    parts.iter().map(|part| (part.text.place.clone(), mark_of(part))).collect()
+}
+
+fn news(known: &Known, parts: &[Part]) -> Result<Option<News>> {
+    let now = marks(parts);
+    let mut text = Vec::new();
+    for (_, gone) in known.iter().filter(|(place, _)| !now.contains_key(*place)) {
+        text.push(format!("{}\n\nThey do not count any more.", gone.heading));
+    }
+    for part in parts {
+        let is_known = known.get(&part.text.place).is_some_and(|known| known.mark == now[&part.text.place].mark);
+        if !is_known {
+            text.push(part.with_heading());
+        }
+    }
+    if text.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(News { text: text.join("\n\n"), mark: serde_json::to_string(&now)? }))
+}

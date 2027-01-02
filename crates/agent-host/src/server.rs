@@ -12,6 +12,7 @@ mod files;
 mod helpers;
 pub mod history;
 mod installs;
+pub mod instructions;
 pub mod list;
 pub mod listeners;
 pub mod mcp;
@@ -428,7 +429,15 @@ async fn change_settings(
     let settings: Settings =
         serde_json::from_value(Value::Object(wanted)).map_err(|error| Failure::refused(error.to_string()))?;
     // A window sends all settings as it read them, and the user can have chosen another model since then.
-    host.settings.set(Settings { memory_model: now.memory_model, ..settings })?;
+    // The same with the instructions, which an agent can have changed.
+    let known = host.agents.iter().find_map(|agent| agent.instructions.clone());
+    let sent = settings.instructions.clone();
+    let is_outdated = match known {
+        Some(known) => waiting(move || known.is_outdated(&sent)).await?,
+        None => false,
+    };
+    let instructions = if is_outdated { now.instructions } else { settings.instructions };
+    host.settings.set(Settings { memory_model: now.memory_model, instructions, ..settings })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -509,6 +518,7 @@ impl From<anyhow::Error> for Failure {
             Some(Why::Missing) => StatusCode::NOT_FOUND,
             Some(Why::Stale) => StatusCode::CONFLICT,
             None if error.is::<Stale>() || error.is::<Kept>() => StatusCode::CONFLICT,
+            None if error.is::<crate::instructions::Refused>() => StatusCode::BAD_REQUEST,
             None if error.is::<crate::memory::Refused>() || error.is::<crate::mcp::Refused>() => {
                 StatusCode::BAD_REQUEST
             }
