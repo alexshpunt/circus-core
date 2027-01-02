@@ -1,4 +1,4 @@
-//! Finds the extensions of Circus among the packages of Pi.
+//! Finds the extensions in the folder of the user and among the packages of Pi.
 
 use std::path::{Path, PathBuf};
 
@@ -20,10 +20,20 @@ enum Package {
     Filtered { source: String },
 }
 
-/// In the order of the settings of Pi. Two packages can have the same name.
-pub fn find(pi: &Path, home: &Path) -> Vec<Extension> {
+/// Those of the folder `own` in the order of their names, then those of Pi in the order of its settings. Two can have
+/// the same name.
+pub fn find(own: &Path, pi: &Path, home: &Path) -> Vec<Extension> {
+    let folders = folders_in(own).into_iter().chain(folders(pi, home));
     // Most packages of Pi have no part for Circus. A broken one must not stop the agents, and the window shows its problem.
-    folders(pi, home).iter().filter_map(|folder| Extension::read(folder).ok()).collect()
+    folders.filter_map(|folder| Extension::read(&folder).ok()).collect()
+}
+
+/// Most users have no such folder.
+fn folders_in(own: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(own).into_iter().flatten().flatten();
+    let mut folders: Vec<_> = entries.map(|entry| entry.path()).collect();
+    folders.sort();
+    folders
 }
 
 /// The folders of all packages of Pi, in the order of its settings.
@@ -99,10 +109,33 @@ mod tests {
             r#"{"packages":["plain","broken","gone","wrong-name","wrong-list",{"source":"notes","skills":[]}]}"#;
         fs::write(pi.join("settings.json"), packages).unwrap();
 
-        let found = find(&pi, Path::new("/home"));
+        let nowhere = pi.join("gone");
+        let found = find(&nowhere, &pi, Path::new("/home"));
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].name.to_string().as_str(), &found[0].entries), ("notes", &vec!["note".to_owned()]));
-        assert!(find(&pi.join("gone"), Path::new("/home")).is_empty());
+        assert!(find(&nowhere, &nowhere, Path::new("/home")).is_empty());
         fs::remove_dir_all(pi).unwrap();
+    }
+
+    #[test]
+    fn the_folder_of_the_user_comes_before_the_packages_of_pi() {
+        let home = env::temp_dir().join(format!("circus-installed-{}", uuid::Uuid::now_v7()));
+        let (own, pi) = (home.join("own"), home.join("pi"));
+        let package = |folder: PathBuf, text: &str| {
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("package.json"), text).unwrap();
+        };
+        package(own.join("clock"), r#"{"circus":{"name":"clock","instructions":["From npm"]}}"#);
+        package(own.join("board"), r#"{"circus":{"name":"board"}}"#);
+        package(pi.join("clock"), r#"{"circus":{"name":"clock","instructions":["From Pi"]}}"#);
+        // An extension that has only commands needs no package.json.
+        fs::create_dir_all(own.join("commands")).unwrap();
+        fs::write(pi.join("settings.json"), r#"{"packages":["clock"]}"#).unwrap();
+
+        let found = find(&own, &pi, &home);
+        let found: Vec<_> = found.iter().map(|found| (found.name.to_string(), found.instructions.join(""))).collect();
+        let expected = [("board", ""), ("clock", "From npm"), ("clock", "From Pi")];
+        assert_eq!(found, expected.map(|(name, text)| (name.to_owned(), text.to_owned())));
+        fs::remove_dir_all(home).unwrap();
     }
 }

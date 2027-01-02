@@ -121,7 +121,7 @@ pub struct Extensions {
 struct Sources {
     /// The ones that the interface brings with it. An agent can start while no window is open, so they are in a file.
     brought: PathBuf,
-    /// Pi keeps its settings there.
+    /// The user has a folder with extensions there, and Pi keeps its settings there.
     home: PathBuf,
     packages: Packages,
     /// The host itself tells the agents about these.
@@ -171,8 +171,8 @@ impl From<Vec<Extension>> for Extensions {
 }
 
 impl Extensions {
-    /// The ones that the interface left in the file `brought`, the ones among the packages of Pi, and the programs of
-    /// the host.
+    /// The ones that the interface left in the file `brought`, those in the folder of the user and among the packages of
+    /// Pi, and the programs of the host.
     pub fn open(brought: PathBuf, programs: Arc<Programs>) -> Self {
         let Some(home) = env::home_dir() else { return Self::default() };
         Self::from_places(home, brought, Some(programs))
@@ -236,7 +236,7 @@ impl Sources {
     /// The first extension with a name wins, as in the window.
     fn read(&self) -> Vec<Extension> {
         let brought = read_brought(&self.brought);
-        let installed = installed::find(&self.home.join(".pi/agent"), &self.home);
+        let installed = installed::find(&self.home.join(commands::FOLDER), &self.home.join(".pi/agent"), &self.home);
         let mut names = HashSet::new();
         let programs = self.programs.as_ref().and_then(|programs| programs.extension());
         // Only the host of the user has programs. Another one has no commands either.

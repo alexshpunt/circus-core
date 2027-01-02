@@ -220,6 +220,17 @@ async fn extensions_of_the_interface_reach_the_agents_and_stay_without_a_window(
     assert_eq!(instructions(machine.extensions.clone()), expected);
     assert_eq!(bring(json!([])).await, "204");
     assert_eq!(instructions(machine.extensions.clone()), Some("Move\nthe cards".to_owned()));
+
+    // One that the user wrote or installed from npm stands in place of a package of Pi.
+    let own = machine.home.0.join(".circus/extensions/board");
+    fs::create_dir_all(&own).unwrap();
+    let package = json!({ "circus": { "name": NAME, "instructions": ["Sort the cards"] } });
+    fs::write(own.join("package.json"), package.to_string()).unwrap();
+    ask(machine.address, "GET", "/agents", "").await;
+    assert_eq!(instructions(machine.extensions.clone()), Some("Sort the cards".to_owned()));
+    fs::remove_dir_all(own).unwrap();
+    ask(machine.address, "GET", "/agents", "").await;
+    assert_eq!(instructions(machine.extensions.clone()), Some("Move\nthe cards".to_owned()));
     machine.stop().await;
 }
 
