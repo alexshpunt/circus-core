@@ -314,6 +314,16 @@ async fn one_that_hangs_while_it_loads_is_out() {
     assert_eq!(home.broken("bad").await, ["bad"]);
 }
 
+/// As on a busy computer.
+#[tokio::test]
+async fn one_that_loads_slowly_works() {
+    let home = Home::new("slow");
+    let wait = "await new Promise((done) => setTimeout(done, 12_000));";
+    let command = "core.addCommand('slow', { description: 'A test', run: () => 'slow' })";
+    home.write("slow", &format!("{wait} export default (core) => {command};"));
+    assert_eq!(home.text("slow").await, "slow");
+}
+
 #[tokio::test]
 async fn the_switch_takes_the_commands_away() {
     let home = Home::new("switch");
