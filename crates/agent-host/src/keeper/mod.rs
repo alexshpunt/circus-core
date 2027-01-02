@@ -38,7 +38,7 @@ pub use family::Member;
 pub use lives::Life;
 pub use mail::Letter;
 pub use serve::serve;
-pub use shells::ListedShell;
+pub use shells::{ListedShell, ShellNotice};
 pub use terminals::{Command, CommandTerminal, Terminals, background_of};
 
 /// The newest program that has the `keep` command. The path stays when a build goes away. Circus Core is this program

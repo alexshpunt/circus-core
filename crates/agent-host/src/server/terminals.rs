@@ -9,10 +9,9 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use serde::Serialize;
-
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::{join, sync::broadcast::error::RecvError};
 use uuid::Uuid;
 
 use super::{Failure, Host, files::from_home};
@@ -23,6 +22,8 @@ use crate::{
 
 /// The note in the journal that the list of the terminals of the user is another one.
 const SHELLS_CHANGED: &str = "_circus/shells_changed";
+/// The note that a program in such a terminal has something to tell.
+const SHELL_NOTIFIED: &str = "_circus/shell_notified";
 
 #[derive(Deserialize)]
 pub struct Wanted {
@@ -33,20 +34,32 @@ pub struct Wanted {
 }
 
 impl Host {
-    /// Tells the windows about each new and ended terminal of the user, until the host ends.
+    /// Tells the windows about each new and ended terminal of the user and about each notification from one, until the
+    /// host ends.
     pub async fn follow_shells(&self) {
         let Some(keepers) = self.keepers() else {
             return;
         };
-        let changed = || {
-            let message = json!({ "jsonrpc": "2.0", "method": SHELLS_CHANGED, "params": {} });
-            // No agent has a part in it.
-            let entry = Entry { message: Some(message), ..Entry::new("", Direction::Host) };
-            if let Err(error) = self.journal.append(&entry) {
-                println!("The windows do not know about the terminals of the user: {error:#}");
+        let mut notices = keepers.shell_notices();
+        let pass_notices = async {
+            loop {
+                match notices.recv().await {
+                    Ok(notice) => self.note(SHELL_NOTIFIED, json!(notice)),
+                    Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => break,
+                }
             }
         };
-        keepers.follow_shells(changed).await;
+        join!(keepers.follow_shells(|| self.note(SHELLS_CHANGED, json!({}))), pass_notices);
+    }
+
+    fn note(&self, method: &str, params: Value) {
+        let message = json!({ "jsonrpc": "2.0", "method": method, "params": params });
+        // No agent has a part in it.
+        let entry = Entry { message: Some(message), ..Entry::new("", Direction::Host) };
+        if let Err(error) = self.journal.append(&entry) {
+            println!("The windows do not know about the terminals of the user: {error:#}");
+        }
     }
 }
 

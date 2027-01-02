@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tokio::{
     io::{AsyncWriteExt, BufReader},
-    sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch},
+    sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, watch},
     time::{Instant, sleep, timeout},
 };
 
@@ -25,7 +25,7 @@ use super::{
     keep_command,
     lives::{Holder, Lives},
     record_line,
-    shells::Shell,
+    shells::{Shell, ShellNotice},
     split,
     terminals::{Command, CommandTerminal, Terminals},
 };
@@ -51,6 +51,9 @@ const NO_ROOM_LIMIT: Duration = Duration::from_secs(5);
 /// More than the buffer of a socket holds: Linux wakes a waiting writer only when most of the buffer is empty.
 const FREE_KILOBYTES: usize = 256;
 
+/// Notifications that wait for the journal. The core lets few through, so this is enough.
+const NOTICES: usize = 64;
+
 /// Starts and finds the keepers of the sessions.
 #[derive(Clone, Debug)]
 pub struct Keepers {
@@ -64,6 +67,7 @@ pub struct Keepers {
     pub(super) terminals: Terminals<Command>,
     /// The terminals that the user started.
     pub(super) shells: Terminals<Shell>,
+    pub(super) shell_notices: broadcast::Sender<ShellNotice>,
     pub(super) shell_starts: Arc<tokio::sync::Mutex<()>>,
     /// In kilobytes.
     room: Arc<Semaphore>,
@@ -137,6 +141,7 @@ impl Keepers {
             knows_relations: Arc::default(),
             terminals: Terminals::default(),
             shells: Terminals::default(),
+            shell_notices: broadcast::Sender::new(NOTICES),
             shell_starts: Arc::default(),
             room: Arc::new(Semaphore::new(ROOM_KILOBYTES)),
             lives: Lives::default(),
