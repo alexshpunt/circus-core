@@ -50,6 +50,7 @@ pub struct Relay {
     query: u64,
     queries: Vec<(graphics::Key, std::sync::Arc<graphics::Query>)>,
     unanswered: Vec<u64>,
+    pub(crate) notices: crate::notices::Notices,
 }
 
 enum Seq {

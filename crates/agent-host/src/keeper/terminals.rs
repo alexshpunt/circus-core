@@ -31,6 +31,8 @@ pub struct Terminal<A> {
     pub(super) about: A,
     /// The command line of the program that runs in it now.
     program: Option<String>,
+    /// The folder of this program, or the last one that the core could read.
+    pub(super) folder: Option<String>,
     pub(super) end: Option<End>,
 }
 
@@ -121,7 +123,10 @@ fn change<A: About>(before: Option<Terminal<A>>, kind: &Value, data: &Value) -> 
     let mut terminal = before?;
     match kind.as_str()? {
         "labels" => terminal.about = read(&data["labels"])?,
-        "foreground" => terminal.program = command_line(data),
+        "foreground" => {
+            terminal.program = command_line(data);
+            terminal.folder = folder(data).or(terminal.folder);
+        }
         "finished" => {
             terminal.program = None;
             terminal.end = Some(End::read(data));
@@ -145,6 +150,7 @@ impl<A: About> Terminal<A> {
             address: terminal["address"].as_str()?.to_owned(),
             about: read(&terminal["labels"])?,
             program: command_line(&terminal["foreground"]),
+            folder: folder(&terminal["foreground"]).or_else(|| folder(terminal)),
             end: (terminal["state"] == "finished").then(|| End::read(terminal)),
         })
     }
@@ -176,6 +182,7 @@ impl CommandTerminal {
                 "name": self.about.name,
                 "machine": machine,
                 "program": self.program,
+                "folder": self.folder,
                 "toolCallId": self.about.tool_call_id,
                 "startedAt": self.about.started,
                 "endedAt": self.end.as_ref().and_then(|end| end.time),
@@ -198,6 +205,11 @@ impl End {
         let time = terminal["finished_ms"].as_i64().and_then(|time| Timestamp::from_millisecond(time).ok());
         Self { exit_code: terminal["exit_code"].clone(), time, was_killed: terminal["reason"] == "killed" }
     }
+}
+
+/// Of a program, or of a terminal without one.
+fn folder(of: &Value) -> Option<String> {
+    ["last_cwd", "cwd"].into_iter().find_map(|name| of[name].as_str()).map(str::to_owned)
 }
 
 fn command_line(foreground: &Value) -> Option<String> {

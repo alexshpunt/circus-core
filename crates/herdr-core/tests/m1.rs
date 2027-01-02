@@ -5,7 +5,7 @@ mod common;
 use common::holder::*;
 use common::*;
 use herdr_core::holder_proto as proto;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::time::Duration;
 
 fn wait_finished(s: &Session, t: &str) -> Value {
@@ -779,4 +779,23 @@ fn title_changes_are_saved_shortly_after_not_right_away() {
     }
     wait_until("title saved", || saved() == "spin 9");
     assert!(std::fs::read(registry).unwrap() == snapshot);
+}
+
+#[test]
+fn a_program_can_notify_its_user() {
+    let s = Session::new();
+    let t = run(
+        &s,
+        &[
+            "sh",
+            "-c",
+            "read go; printf '\\033]9;4;1;50\\007\\033]777;notify;Tests;2 '; printf 'failed\\033\\\\'; sleep 100",
+        ],
+    );
+    let mut events = s.connect();
+    events.call(1, "events.subscribe", json!({"terminal": t}));
+    s.json(&["send", &t, "go"]);
+    let event = next_event(&mut events, |m| m["params"]["type"] == "notification");
+    assert_eq!(event["params"]["terminal"], *t);
+    assert_eq!(event["params"]["data"], json!({"title": "Tests", "body": "2 failed"}));
 }

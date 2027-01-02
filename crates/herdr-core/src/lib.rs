@@ -21,6 +21,7 @@ pub mod locale;
 pub mod machines;
 pub mod network;
 pub mod notes;
+mod notices;
 pub mod paths;
 pub mod picker;
 pub mod place;

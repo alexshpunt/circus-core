@@ -97,6 +97,12 @@ impl<'a> Window<'a> {
         let is_note = |record: &&Value| record["message"]["method"] == "_circus/shells_changed";
         records(&self.journal).iter().filter(is_note).count()
     }
+
+    /// The core tells something about the terminal.
+    fn tell(&self, shell: &Value, kind: &str, data: Value) {
+        let address = self.hosts.terminals().join(shell["id"].as_str().unwrap());
+        self.hosts.tell(&json!({ "method": "event", "params": { "terminal": address, "type": kind, "data": data } }));
+    }
 }
 
 // The fake Core tells every host about the terminals of all tests, so each test has a chat of its own.
@@ -128,6 +134,42 @@ async fn the_user_starts_and_stops_terminals_in_a_chat() {
     assert_eq!(window.start("shop").await["number"], 1);
     let unknown = json!({ "id": "none" });
     assert_eq!(window.stop(&unknown).await, "HTTP/1.1 404 Not Found");
+}
+
+#[tokio::test]
+async fn a_window_hears_what_a_program_tells_the_user_and_where_it_works() {
+    let (hosts, folder) = (Hosts::new("shells-news", Protocol::PiRpc, "fake-pi.mjs"), Folder::new("shells-news"));
+    let window = Window::open(&hosts, &folder).await;
+    let shell = window.start("news").await;
+    assert_eq!(shell["folder"], json!(folder.0));
+
+    let told = window.notes();
+    window.tell(&shell, "foreground", json!({ "name": "bash", "argv": ["bash"], "cwd": "/shop/src" }));
+    // Nothing is known about the next program. The folder stays.
+    window.tell(&shell, "foreground", Value::Null);
+    window.tell(&shell, "notification", json!({ "title": null, "body": "Build is done" }));
+    window.tell(&shell, "notification", json!({ "title": "Tests", "body": "2 failed" }));
+    window.hosts.tell(&json!({ "method": "event", "params": {
+        "terminal": "of-nobody", "type": "notification", "data": { "title": null, "body": "Other" },
+    } }));
+
+    let news = || -> Vec<Value> {
+        let records = records(&window.journal);
+        let news = records.iter().map(|record| &record["message"]);
+        news.filter(|message| message["method"] == "_circus/shell_notified")
+            .map(|news| news["params"].clone())
+            .collect()
+    };
+    until("the news", || news().iter().any(|news| news["title"] == "Tests")).await;
+    let news: Vec<_> = news().into_iter().filter(|news| news["id"] == shell["id"]).collect();
+    assert_eq!(news.len(), 2);
+    assert_eq!((&news[0]["chat"], &news[0]["title"]), (&json!("news"), &Value::Null));
+    assert_eq!(news[0]["body"], "Build is done");
+
+    until("the note about the folder", || window.notes() > told).await;
+    let listed: Vec<Value> = serde_json::from_str(&ask(window.address, "GET", "/shells", "").await).unwrap();
+    let now = listed.iter().find(|listed| listed["id"] == shell["id"]).unwrap();
+    assert_eq!(now["folder"], "/shop/src");
 }
 
 #[tokio::test]
