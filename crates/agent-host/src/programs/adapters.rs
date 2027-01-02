@@ -72,6 +72,13 @@ impl Program {
     }
 }
 
+/// Whether an agent with this command can run here. An adapter that is missing comes with the first chat.
+pub fn can_run(command: &str) -> bool {
+    let adapter = ALL.into_iter().find(|adapter| adapter.name() == command);
+    let agent = adapter.and_then(Program::agent).map(|(agent, _)| agent);
+    [Some(command), agent].into_iter().flatten().any(|name| platform::find_program(name).is_some())
+}
+
 /// The adapter of the user for this agent. It has an agent inside, so a chat works also without the program of the agent.
 pub fn of_user(agent: &str) -> Option<PathBuf> {
     platform::find_program(Program::adapter_of(agent)?.name())
@@ -109,5 +116,16 @@ impl Programs {
             return Ok(());
         }
         self.install_one(adapter).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_can_run_only_where_its_program_is() {
+        assert!(can_run("cargo"));
+        assert!(!can_run("no-such-agent"));
     }
 }

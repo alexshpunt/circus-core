@@ -548,7 +548,23 @@ async fn a_helper_on_another_machine_ends_with_its_owner_also_after_a_lost_conne
     wait_until("rohan unreachable", || state() == "unreachable");
     let failed = refusal_as(&away.rohan, &helper, &["tasks", "show"]);
     assert_eq!(failed["kind"], "unavailable", "the store of the machine is wrong for it: {failed}");
+
+    // The news of the next owner comes back together with the end of the first one.
+    let (other, next) = start_chat(&away.home, "just Go");
+    let to = json!({ "terminal": chat, "to": other, "chat": { "agent": "pi", "session": next } });
+    let handed_over = away.home.connect().call(1, "terminal.hand_over", to);
+    assert!(handed_over["error"].is_null(), "{handed_over}");
     away.home.json(&["kill", &chat]);
+    std::fs::remove_file(away.home.root.join("down")).unwrap();
+    wait_until("rohan is back", || state() == "connected");
+    as_parent(&away.home, &other, &["send", &format!("rohan/{helper}"), "just more"]);
+    let listed = open_window(&away.rohan).await.get("/helpers").await;
+    assert_eq!(listed[0]["owner"]["session"], *next, "{listed}");
+
+    std::fs::write(away.home.root.join("down"), "").unwrap();
+    away.rohan.json(&["server", "restart"]);
+    wait_until("rohan unreachable again", || state() == "unreachable");
+    away.home.json(&["kill", &other]);
     assert_eq!(away.rohan.json(&["ls"])["terminals"].as_array().unwrap().len(), 1);
 
     std::fs::remove_file(away.home.root.join("down")).unwrap();

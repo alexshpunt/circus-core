@@ -572,7 +572,8 @@ async fn read_frames(
                 };
                 // Abort only affects begins already read on this connection. Its
                 // local handler never waits for a piece or for the network.
-                if request["method"] == "terminal.put_abort" {
+                // The end of an agent can follow directly after its hand-over, and must find its helpers with the next one.
+                if matches!(request["method"].as_str(), Some("terminal.put_abort" | "$/handed_over")) {
                     call.await;
                     continue;
                 }

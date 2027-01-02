@@ -71,7 +71,7 @@ async fn answer(State(shared): State<Arc<Shared>>, Json(asked): Json<Asked>) -> 
 
 impl Shared {
     /// The chat that asks, if it or one of its owners is in the list with this machine. The owner can also be an agent
-    /// here. The core knows which ones have a helper on the machine, so the machine cannot name any other.
+    /// here. The core knows which ones started or claimed something on the machine, so the machine cannot name any other.
     fn caller(&self, machine: &str, chats: &[Chat], owners: &[String]) -> anyhow::Result<Option<Chat>> {
         let view = self.chats.reader(None)?.view;
         let keepers = self.chats.host.keepers();

@@ -22,7 +22,7 @@ use crate::{
     later::Hooks,
     pi::Recordings,
     process::{Environment, agent_environment},
-    programs::Programs,
+    programs::{Programs, adapters},
     registered::{self, Registered, Registration},
     routines::Routines,
     tasks::Tasks,
@@ -317,6 +317,11 @@ impl AgentSpec {
             return Ok(());
         };
         keepers.hand_over(session, next).await
+    }
+
+    /// Whether this machine has the program. One that the user added answered before it came into the list.
+    pub fn is_installed(&self) -> bool {
+        self.registered.is_some() || self.command.first().is_some_and(|command| adapters::can_run(command))
     }
 
     /// The same agent with a command that is on this machine. It can wait for an install.

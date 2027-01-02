@@ -17,7 +17,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Failure, Host, files::from_home, titles::set_title};
+use super::{Failure, Host, Slot, files::from_home, titles::set_title};
 use crate::{
     connection::Connection,
     instructions::Instructions,
@@ -147,18 +147,28 @@ impl Host {
         self.agents().iter().find_map(|slot| slot.spec.instructions.clone())
     }
 
+    /// An agent on another computer sees only the agents there, so the failure names those of this machine.
+    fn slot_for_afar(&self, agent: &str) -> Result<Arc<Slot>, Failure> {
+        let found = self.slot(agent);
+        if found.as_ref().is_ok_and(|slot| slot.spec.is_installed()) {
+            return found;
+        }
+        let agents = self.agents();
+        let here: Vec<_> =
+            agents.iter().filter(|slot| slot.spec.is_installed()).map(|slot| slot.spec.id.as_str()).collect();
+        let here = if here.is_empty() { "no agents".to_owned() } else { here.join(", ") };
+        let Failure { status, message } = Failure::unknown_agent(agent);
+        Err(Failure { status, message: format!("{message} there. It has {here}") })
+    }
+
     async fn start_helper(&self, wanted: Wanted) -> Result<Helper, Failure> {
         let owner = wanted.owner.as_ref().and_then(|terminal| self.keepers()?.session_in(terminal));
         let agent = wanted.agent.as_ref().or(owner.as_ref().map(|owner| &owner.agent));
         let agent = agent.ok_or_else(|| Failure::refused("Name the agent: you are not in a chat of Circus"))?;
-        let slot = self.slot(agent).map_err(|failure| match wanted.usual {
-            // The agent that asks sees only those on its own computer.
-            Some(_) => {
-                let here: Vec<_> = self.agents().iter().map(|slot| slot.spec.id.clone()).collect();
-                Failure { message: format!("{} there. It has {}", failure.message, here.join(", ")), ..failure }
-            }
-            None => failure,
-        })?;
+        let slot = match wanted.usual {
+            Some(_) => self.slot_for_afar(agent)?,
+            None => self.slot(agent)?,
+        };
         let Some(keepers) = slot.spec.keepers.clone() else {
             return Err(Failure::refused(format!("{} has no terminals for helpers", slot.spec.name)));
         };

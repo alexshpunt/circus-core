@@ -403,7 +403,7 @@ A chat in the list can work on another machine. Its tasks, its memory and the hi
 3. [afar.rs](./src/server/afar.rs) looks for the chat, or for the nearest agent that started it, in the list with this machine. Then the same routes answer as for an agent at home. So [private projects](#private-projects) stay closed, and nothing but these routes answers.
 
 - **Without an answer**, the host there looks at the list that [came with the instructions](#instructions-of-the-user). If the chat is in it, the command fails with the reason, because an answer from this machine would be wrong. Otherwise the chat has no home, and the machine answers from its own files.
-- **A helper on the machine** can have its owner at home, after `circus agents start --on`. The host there keeps the chat of the owner beside its address and names it in the question. The home takes the question only if its own core knows that this owner has helpers on the machine.
+- **A helper on the machine** can have its owner at home, after `circus agents start --on`. The host there keeps the chat of the owner beside its address and names it in the question. The home takes the question only if its own core knows that this owner started or claimed something on the machine.
 - **The steps of the chat** are only on the machine, so `circus history search` joins the hits of both.
 - **After a compaction** and **with a message**, the host there asks in the same way for the [task](#tasks) and for the [records](#records-with-each-message). The agent works meanwhile, and the task comes as a message.
 

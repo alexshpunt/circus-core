@@ -25,11 +25,12 @@ pub(in crate::cli) fn claim(paths: &Paths, terminal: &str) -> Result<Out, RpcErr
         return Err(RpcError::new("invalid_params", "only an agent can follow another one", hint));
     };
     let found = call(paths, "terminal.get", json!({ "terminal": terminal, "fields": ["address"] }))?;
-    let chat = match machine_of(found["address"].as_str().unwrap_or(terminal)) {
+    let address = found["address"].as_str().unwrap_or(terminal);
+    let chat = match machine_of(address) {
         Some((machine, _)) => owner_on(paths, &owner, machine)?,
         None => Value::Null,
     };
-    let wanted = json!({ "terminal": terminal, "owner": owner, "owner_chat": chat });
+    let wanted = json!({ "terminal": address, "owner": owner, "owner_chat": chat });
     let json = call(paths, "terminal.follow", wanted)?;
     Ok(Out { human: format!("{terminal} is your helper: its stops come to you as messages"), json })
 }
@@ -90,7 +91,10 @@ fn ask_host_on(paths: &Paths, machine: &str, path: &str, body: &Value) -> Result
     let text = answer["text"].as_str().unwrap_or_default();
     match answer["status"].as_u64() {
         Some(200) => serde_json::from_str(text).map_err(lost),
-        status => Err(refused(status.is_some_and(|status| (400..500).contains(&status)), text)),
+        status => {
+            let is_wrong = status.is_some_and(|status| (400..500).contains(&status));
+            Err(refused(is_wrong, &format!("{machine}: {text}")))
+        }
     }
 }
 
