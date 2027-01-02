@@ -14,6 +14,7 @@
 // After "just slow", the extensions need time at the end of the run, and one of them starts a compaction. As in Pi, a prompt
 // that comes before the end of the run is lost then, and one during a compaction is refused.
 // It fails to compact with the instructions "fail", and it only queues its task from Circus.
+// With the file "works-at-its-end" in its folder, a turn begins just before it ends, and its end stops the turn.
 // With the file "crashes-in-fork" in its folder, a Pi that makes a fork ends with an error.
 import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -211,7 +212,13 @@ function answer(request, text) {
   print({ type: "agent_settled", aborted: false });
 }
 
-createInterface({ input: process.stdin }).on("line", (line) => {
+const commands = createInterface({ input: process.stdin });
+commands.on("close", () => {
+  if (!existsSync("works-at-its-end")) return;
+  print({ type: "agent_start" });
+  print({ type: "agent_settled", aborted: true });
+});
+commands.on("line", (line) => {
   const { id, type, ...rest } = JSON.parse(line);
   const respond = (data) => print({ type: "response", id, command: type, success: true, data });
 

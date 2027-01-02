@@ -112,6 +112,8 @@ pub struct State {
     pub killing: HashSet<u32>,
     /// Sleep transitions being completed by background tasks.
     pub(crate) sleep_ops: HashSet<u32>,
+    /// Terminals whose sleep cut off a turn that had just begun. They have to hear of it.
+    pub(crate) cut_turns: HashSet<u32>,
     /// A wake's spawn acknowledgement belongs to every caller, even if it exits immediately.
     pub(crate) wake_ops: HashMap<u32, tokio::sync::watch::Sender<Option<WakeResult>>>,
     pub stopping: bool,

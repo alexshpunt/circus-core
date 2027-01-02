@@ -56,6 +56,10 @@ pub(crate) fn must_hear_end(st: &State, t: &Terminal) -> bool {
     t.following.is_some() && t.notify && t.news > t.seen.max(t.noted) && has_owner()
 }
 
+/// For an agent whose turn began while the core put its terminal to sleep.
+const CUT_TURN: &str = "<circus>Your terminal went to sleep just as your last turn began, and that cut the turn off. \
+                        Nobody stopped you: go on with it.</circus>";
+
 /// The label of the terminals that the tools of Pi open for its commands.
 const PI_COMMAND: &str = "pi.shell";
 
@@ -608,11 +612,15 @@ impl Core {
                 return;
             }
         }
-        self.lock().note_tasks.remove(&parent);
+        let mut st = self.lock();
+        st.note_tasks.remove(&parent);
+        st.cut_turns.remove(&parent);
     }
 
     fn has_notes(&self, st: &State, parent: u32) -> bool {
-        !self.unseen(st, &crate::terminals::address(parent)).is_empty() || st.afar_notes.contains_key(&parent)
+        !self.unseen(st, &crate::terminals::address(parent)).is_empty()
+            || st.afar_notes.contains_key(&parent)
+            || st.cut_turns.contains(&parent)
     }
 
     /// One batch of notes, built at typing time so stale news is dropped.
@@ -630,8 +638,9 @@ impl Core {
                 if !kids.is_empty() {
                     kids.extend(self.quiet(st, &address));
                 }
-                let mut text: Vec<String> =
-                    kids.iter().map(|id| self.note_for(st, *id, &st.reg.terminals[id].address, None)).collect();
+                let is_cut = st.cut_turns.contains(&parent);
+                let mut text: Vec<String> = is_cut.then(|| CUT_TURN.to_owned()).into_iter().collect();
+                text.extend(kids.iter().map(|id| self.note_for(st, *id, &st.reg.terminals[id].address, None)));
                 let mut delivered_seqs = Vec::new();
                 let mut stale_seqs = Vec::new();
                 if let Some(notes) = st.afar_notes.get(&parent) {
@@ -646,8 +655,8 @@ impl Core {
                         delivered_seqs.push(note.seq);
                     }
                 }
-                if kids.is_empty() && delivered_seqs.is_empty() {
-                    return Ok(((Vec::new(), delivered_seqs, stale_seqs), Vec::new()));
+                if text.is_empty() {
+                    return Ok(((Vec::new(), is_cut, delivered_seqs, stale_seqs), Vec::new()));
                 }
                 let told = kids.iter().map(|id| (*id, st.reg.terminals[id].news)).collect();
                 let bracketed = st.screens.get(&parent).is_some_and(|s| s.dec_mode(2004));
@@ -656,10 +665,10 @@ impl Core {
                     Step::Pause(crate::input::PASTE_GAP),
                     Step::Write(b"\r".to_vec()),
                 ];
-                Ok(((told, delivered_seqs, stale_seqs), steps))
+                Ok(((told, is_cut, delivered_seqs, stale_seqs), steps))
             })
             .await;
-        let (told, delivered_seqs, stale_seqs) = match typed {
+        let (told, is_cut, delivered_seqs, stale_seqs) = match typed {
             Ok(out) => out,
             Err(e) => {
                 {
@@ -685,6 +694,9 @@ impl Core {
         };
         let sent_afar = !delivered_seqs.is_empty();
         let mut st = self.lock();
+        if is_cut {
+            st.cut_turns.remove(&parent);
+        }
         if (!delivered_seqs.is_empty() || !stale_seqs.is_empty())
             && let Some(queue) = st.afar_notes.get_mut(&parent)
         {
@@ -695,7 +707,7 @@ impl Core {
         }
         drop(st);
         self.mark_told(&told);
-        Ok(!told.is_empty() || sent_afar)
+        Ok(!told.is_empty() || sent_afar || is_cut)
     }
 }
 

@@ -14,7 +14,7 @@ use tokio::{process::Command, time::timeout};
 
 use common::{
     Run, empty_history,
-    hosts::{ESCAPE, GO, Hosts, OWNER, PATIENCE, until},
+    hosts::{ESCAPE, Folder, GO, Hosts, OWNER, PATIENCE, until},
     update,
 };
 
@@ -257,6 +257,19 @@ async fn session_wakes_without_a_host_and_for_one() {
     assert_eq!(hosts.starts(), 3, "the terminal is the same");
     third.request(3, "session/close", json!({ "sessionId": session })).await;
     third.wait_for(|_| hosts.files() == 0).await;
+}
+
+#[tokio::test]
+async fn turn_that_begins_while_the_core_stops_the_keeper_still_counts_as_work() {
+    let (hosts, folder) = (hosts("cut-turn"), Folder::new("cut-turn"));
+    let run = hosts.start(1).await;
+    run.request(1, "session/new", json!({ "cwd": folder.0 })).await;
+    until("the core knows the state", || hosts.states() == ["idle"]).await;
+    until("the core can start the keeper again", || hosts.recovers()).await;
+
+    folder.write("works-at-its-end");
+    hosts.core("sleep");
+    assert_eq!(hosts.states(), ["idle", "working"]);
 }
 
 #[tokio::test]

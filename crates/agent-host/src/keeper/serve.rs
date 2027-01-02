@@ -256,10 +256,17 @@ impl Keeper {
     async fn stop(mut self, output: &mut mpsc::UnboundedReceiver<Output>) {
         if let Some(process) = &self.process {
             process.close_input();
+            let watch = &mut self.watch;
             let gone = async {
                 while let Some(output) = output.recv().await {
-                    if matches!(output, Output::Exited(_)) {
-                        return;
+                    match output {
+                        Output::Exited(_) => return,
+                        // The core has to know of a turn that began in this moment, because it wakes the agent for it. The
+                        // end of the turn comes only from the stop of the agent, so the turn still counts as work.
+                        Output::Line(line) if !watch.screen.is_working() => {
+                            watch.read_output(&line);
+                        }
+                        _ => {}
                     }
                 }
             };

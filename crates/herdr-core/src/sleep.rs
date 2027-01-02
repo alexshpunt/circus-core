@@ -3,7 +3,7 @@ use crate::holder_proto as proto;
 use crate::rpc::{LiveChildBlocker, LiveChildRefusal, RpcError};
 use crate::runtime::{Core, State, WakeReceiver, now_ms};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -78,6 +78,26 @@ fn live_children(st: &State, parent: &str) -> Option<LiveChildRefusal> {
         }
     };
     Some(LiveChildRefusal { blocker, blocker_count })
+}
+
+/// The terminals whose rest has not begun: they are held awake, never sleep, or have a live child.
+fn busy(st: &State) -> HashSet<u32> {
+    let local = st.reg.terminals.values().filter(|t| matches!(t.state.as_str(), "live" | "waking"));
+    let mirrored = st
+        .mirrors
+        .values()
+        .flat_map(|records| records.values())
+        .filter(|child| matches!(child["state"].as_str(), Some("live" | "waking")));
+    let parents: HashSet<&str> = local
+        .filter_map(|t| t.parent.as_deref())
+        .chain(mirrored.filter_map(|child| child["parent"].as_str()))
+        .collect();
+    st.reg
+        .terminals
+        .values()
+        .filter(|t| t.effective_sleep_after == 0 || t.hold || parents.contains(t.address.as_str()))
+        .map(|t| t.id())
+        .collect()
 }
 
 fn blocker_program(foreground: Option<&str>, argv0: Option<&str>) -> Option<String> {
@@ -166,6 +186,12 @@ impl Core {
                 return Err(error);
             }
             self.complete_sleep(&mut st, id);
+            // It was idle when the sleep began. An agent that its user stopped since then is idle again.
+            let is_cut = st.reg.terminals[&id].status.as_ref().is_some_and(|s| s.state == "working");
+            if is_cut && !st.wake_ops.contains_key(&id) {
+                st.cut_turns.insert(id);
+                let _ = self.jobs.send(crate::notes::Job::Notes(id));
+            }
             let asleep = st.reg.terminals[&id].clone();
             if let Some(operation) = st.wake_ops.get(&id).map(|tx| tx.subscribe()) {
                 self.clear_sleep_hold(&mut st, id);
@@ -500,18 +526,27 @@ impl Core {
 
     pub(crate) async fn auto_sleep(self: Arc<Self>) {
         let mut kept_awake: HashMap<u32, Instant> = HashMap::new();
+        // The end of a child or of other work often starts the next turn of an agent. So the rest begins there, and not
+        // at the last activity, which can be long ago. What ended while no core ran is not known, so the start counts too.
+        let began = now_ms();
+        let mut last_busy: HashMap<u32, u64> = HashMap::new();
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             kept_awake.retain(|_, looked| looked.elapsed() < LOOK_AGAIN);
             let ids = {
                 let st = self.lock();
                 let now = now_ms();
+                last_busy.retain(|id, _| st.reg.terminals.contains_key(id));
+                last_busy.extend(busy(&st).into_iter().map(|id| (id, now)));
+                let rests_since = |t: &crate::terminals::Terminal| {
+                    t.activity_ms.max(last_busy.get(&t.id()).copied().unwrap_or(began))
+                };
                 st.reg
                     .terminals
                     .values()
                     .filter(|t| {
                         t.effective_sleep_after > 0
-                            && now.saturating_sub(t.activity_ms) >= t.effective_sleep_after.saturating_mul(1000)
+                            && now.saturating_sub(rests_since(t)) >= t.effective_sleep_after.saturating_mul(1000)
                             && !kept_awake.contains_key(&t.id())
                             && eligible(&st, t.id()).is_ok()
                     })
