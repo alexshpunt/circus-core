@@ -1,12 +1,12 @@
 # Extensions
 
-An extension adds commands to `circus`. It is a TypeScript file, so it needs no build. All agents and people on the machine can run its commands, and `circus --skill` and `circus --help` list them. An agent that writes one reads `circus --skill extensions`: [the steps and the usual mistakes](../skills/circus-extensions/SKILL.md), and then this page.
+An extension adds commands to `circus`. It is a TypeScript file, so it needs no build. All agents and people on the machine can run its commands, and `circus --help` lists them. An agent that writes one reads `circus --skill extensions`, [the steps and the usual mistakes](../skills/circus-extensions/SKILL.md), and then this page, `circus --skill extensions interface`.
 
 It needs [Node.js](https://nodejs.org) 22.18 or later.
 
 ## Write one
 
-Put this into `~/.circus/extensions/notes/core.ts`:
+`{extensions}` is the folder `.circus/extensions` in your home folder. Put this into `{extensions}/notes/core.ts`:
 
 ```ts
 import { appendFile } from "node:fs/promises";
@@ -64,9 +64,44 @@ The name of the folder is the name of the extension. It has only small letters, 
 
 `core.run(argv, context)` runs the command of another extension and gives its `{ text, json }`, such as `await core.run(["tasks", "show", "CIR-1"], context)`. It cannot run a program or a command of `circus` itself. An older core has no `core.run`, so check it before the call.
 
-`core.keys` keeps the keys of services, so that they are not in your settings. `await core.keys.set("weather", key)` saves one, `await core.keys.get("weather")` gives it back or `undefined`, and `await core.keys.set("weather", undefined)` forgets it. They are in `~/.circus/<extension>-keys.json`. In WSL they are encrypted for the Windows account of the user, and elsewhere only the user can read the file.
+`core.keys` keeps the keys of services, so that they are not in your settings. `await core.keys.set("weather", key)` saves one, `await core.keys.get("weather")` gives it back or `undefined`, and `await core.keys.set("weather", undefined)` forgets it. They are in the file `<extension>-keys.json` beside the folder of the extensions. In WSL they are encrypted for the Windows account of the user, and elsewhere only the user can read the file.
 
 `core.decisions` asks a decision model, which does not chat: it answers each question with the probability of a yes. `await core.decisions.list()` gives the models, `[{ id, name, by, isReady, … }]`, and `await core.decisions.decide(id, { state: { text }, questions: { late: { instructions: "Is the order late?", criteria: { true: "It is late", false: "It is in time" } } } })` gives `{ late: 0.93 }`. All extensions share the keys of these services, and the models of the installed Pi use its login. The state goes to the service of the model, so let your user choose it.
+
+## Tell the agents about it
+
+An agent finds your extension in the list of `circus --skill` and reads `circus --skill notes` before it uses it. Write this
+text into `skill/SKILL.md` in the folder of the extension:
+
+```md
+---
+name: notes
+description: "Write down a thought for later, and find it again"
+---
+
+# Notes
+
+- `circus notes add <text>` writes a line to `notes.md` in the folder of the caller.
+- Put the name of a person only into a tag. The user shares the file.
+
+## Files
+
+- `{folder}/words.json`: the tags that the user likes. The user can edit it.
+```
+
+- `description` is the line in the list. Agents decide by it if they read on, so tell what your extension is good for.
+- In the text, tell what is possible, the usual steps, the settings and the mistakes. Leave out the options: `--help` has them.
+- A command that the text does not name comes at its end by itself. So a new command is never lost.
+- More Markdown files in `skill/` are pages for details, such as `skill/formats.md` for `circus --skill notes formats`. Their first
+  heading stands at the end of `SKILL.md`.
+- Never write a path of your machine. Circus puts the real place in for a name in braces, such as `{folder}` above, the folder
+  of your extension. The other names are `circus`, the folder for the settings of all extensions, `extensions`, `home`,
+  `config`, `settings`, `state`, `agents` and `log`: `circus --skill places` tells what is there. The name of a package of your
+  extension stands for its folder.
+- `circus --skill places` also shows the part `## Files`. Name there each file that the user or an agent can want, what is in it,
+  and how to change it.
+- An edit counts at once. Without this file, Circus makes a short text from `description` in `package.json`, from
+  `circus.title` and from the commands.
 
 ## Hear what happens in a chat
 
@@ -107,4 +142,4 @@ const votes = await core.host("GET", `/entries?${new URLSearchParams({ ...chat, 
 - An extension of yours replaces one of Circus or a built-in one with the same name. [Helpers](../crates/agent-host/src/extensions/commands/built-in/helpers/core.ts), which has `circus agents start`, is built in.
 - All extensions run in one Node.js and can do everything that you can. Install only code that you trust.
 - One that ends Node.js or blocks it for 5 seconds stays off until one of its files changes. Commands of other extensions that ran at that moment fail, and work again in the next call. Terminals and chats do not notice it.
-- What an extension prints goes to the log of the host, `agents.log` in the state folder of the core.
+- What an extension prints goes to the log of the host, `{log}`. That is `agents.log` in the state folder of the core.

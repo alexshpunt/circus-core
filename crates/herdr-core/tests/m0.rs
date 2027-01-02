@@ -279,10 +279,9 @@ fn help_leads_to_the_one_manual() {
     assert!(agent.lines().count() < 500, "skill must stay under 500 lines");
     // The manual is read, not installed: only its embedded stub is a skill.
     assert!(!agent.starts_with("---"), "manual has no skill frontmatter");
-    let extensions = out(&["--skill", "extensions"]);
-    assert!(extensions.starts_with("# Add your own command to circus\n"), "{extensions}");
-    assert!(extensions.contains("\n# Extensions\n") && extensions.contains("core.addCommand("), "{extensions}");
-    assert!(!extensions.contains("](../"), "a link that works only in the repository: {extensions}");
+    let interface = out(&["--skill", "extensions", "interface"]);
+    assert!(interface.contains("core.addCommand("), "{interface}");
+    assert!(!interface.contains("](../"), "a link that works only in the repository: {interface}");
     // Per-command help is still there.
     assert!(String::from_utf8(s.hc(&["run", "--help"]).stdout).unwrap().contains("--outlive-parent"));
 }
@@ -304,8 +303,9 @@ fn a_newer_text_replaces_the_built_in_one_only_for_its_version() {
     write(env!("CARGO_PKG_VERSION"), "docs/manual.md", "# Newer\n");
     write(env!("CARGO_PKG_VERSION"), "skills/circus-extensions/SKILL.md", "---\nname: x\n---\n\n# Newer steps\n");
     assert_eq!(manual(), "# Newer\n");
-    let extensions = String::from_utf8(s.hc(&["--skill", "extensions"]).stdout).unwrap();
-    assert!(extensions.starts_with("# Newer steps\n\n# Extensions\n"), "the other text stays built in: {extensions}");
+    let skill = |words: &[&str]| String::from_utf8(s.hc(&[&["--skill"], words].concat()).stdout).unwrap();
+    assert!(skill(&["extensions"]).starts_with("# Newer steps\n"));
+    assert!(skill(&["extensions", "interface"]).starts_with("# Extensions\n"), "the other text stays built in");
 }
 
 #[test]

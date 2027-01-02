@@ -12,12 +12,13 @@ use ignore::WalkBuilder;
 use serde::Deserialize;
 
 use super::Problem;
-use crate::name::Name;
+use crate::{extensions::skills, name::Name};
 
 /// The script of an extension that names no other one.
 pub const MAIN: &str = "core.ts";
-/// They have thousands of files, and a new package changes `package.json` too.
-const NOT_WATCHED: [&str; 2] = ["node_modules", ".git"];
+/// The first two have thousands of files, and a new package changes `package.json` too. The commands do not use the texts
+/// for the agents.
+const NOT_WATCHED: [&str; 3] = ["node_modules", ".git", skills::FOLDER];
 
 /// An extension as its files are now. After a change it is not equal to its former self.
 #[derive(Clone, Debug, PartialEq, Eq)]

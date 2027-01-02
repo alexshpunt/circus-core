@@ -13,6 +13,8 @@ use super::Extension;
 
 /// The folder with these files, beside the list of the extensions. `agents::brought` of the core looks into it.
 pub const FOLDER: &str = "brought";
+/// The list, in the folder of the host.
+pub const LIST: &str = "extensions.json";
 
 /// An extension as the interface sends it.
 #[derive(Debug, Deserialize)]
