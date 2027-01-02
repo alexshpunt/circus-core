@@ -45,10 +45,11 @@ pub struct StoppedParams {
 
 pub async fn follow(core: Ctx<'_>, p: FollowParams) -> Result<Public, RpcError> {
     let id = resolve(core, &p.terminal)?;
-    let owner = match p.owner.as_deref() {
-        Some(owner) if from_afar(core) && owner.contains('/') => Some(owner_afar(core, owner)?),
-        Some(owner) => Some(address(resolve(core, owner)?)),
-        None => None,
+    let (owner, owner_chat) = match p.owner.as_deref() {
+        Some(owner) if from_afar(core) && owner.contains('/') => (Some(owner_afar(core, owner)?), p.owner_chat),
+        // The host here knows the chat of an owner here, so no one else can name it.
+        Some(owner) => (Some(address(resolve(core, owner)?)), None),
+        None => (None, None),
     };
     {
         let mut st = core.lock();
@@ -70,7 +71,7 @@ pub async fn follow(core: Ctx<'_>, p: FollowParams) -> Result<Public, RpcError> 
             t.parent = owner;
         }
         if let Some(following) = &mut t.following {
-            following.owner_chat = p.owner_chat;
+            following.owner_chat = owner_chat;
         }
         core.save(&st);
         told(core, &mut st, id);

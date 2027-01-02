@@ -504,6 +504,13 @@ async fn an_agent_starts_a_helper_with_a_chat_on_another_machine() {
     let closed = as_parent(&away.home, &other, &["agents", "close", &helper]);
     assert_eq!(closed["closed"][0]["terminal"], helper, "{closed}");
     wait_until("no helper there", || away.rohan.json(&["ls", "--all"])["terminals"].as_array().unwrap().is_empty());
+
+    // Nobody can name another chat as the owner than the one in the terminal.
+    let wanted = json!({ "terminal": other, "owner": chat, "owner_chat": { "agent": "pi", "session": "another" } });
+    let followed = away.home.connect().call(1, "terminal.follow", wanted);
+    assert!(followed["error"].is_null(), "{followed}");
+    let record = away.home.json(&["get", &other]);
+    assert!(record["following"].is_object() && record["following"]["owner_chat"].is_null(), "{record}");
 }
 
 #[tokio::test]
