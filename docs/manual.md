@@ -241,6 +241,9 @@ printf 'text' | circus file write --on vps /srv/app/note.txt
   apart. `circus forward box 8080:80` connects 127.0.0.1:8080 to port 80 there. Both end with ctrl+c.
 - To follow a machine across renames, use its `route_id` from `circus machine ls --json` with `--on`, or as the prefix in
   `<route_id>/t7`.
+- `circus network leave` takes this computer out of its Herdr Network. An admin device also goes from the list of the others
+  if another admin remains, and the last admin cannot leave while other devices remain. Any other device, or one whose
+  core does not run, only forgets its own keys here and stays in that list. `--local-only` always does only that.
 - If a host of ssh and a network device share a name, `circus machine rm --ssh <name>` removes the host of ssh.
 
 ## Keep a terminal, sleep and restart
