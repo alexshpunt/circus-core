@@ -13,6 +13,7 @@ use agent_host::{
     agents::{AgentSpec, Protocol},
     extensions::Extensions,
     journal::Journal,
+    keeper::Keepers,
     registered::Places,
     schema::Schema,
     server::Host,
@@ -20,7 +21,7 @@ use agent_host::{
 };
 use serde_json::{Value, json};
 
-use common::{Run, ask, empty_history, exchange, fake_agent, records, serve, update};
+use common::{Run, ask, empty_history, exchange, fake_agent, hosts::Hosts, records, serve, update};
 
 const OLD_AGENT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-old-agent.mjs");
 
@@ -33,6 +34,10 @@ struct Home {
 
 impl Home {
     async fn open(name: &str) -> Self {
+        Self::open_with(name, None).await
+    }
+
+    async fn open_with(name: &str, keepers: Option<Keepers>) -> Self {
         let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(folder.join(".circus")).unwrap();
@@ -43,7 +48,7 @@ impl Home {
         let places = Places::new(names, &folder, &folder.join("host"), settings.clone());
         let schema = Arc::new(Schema::pinned());
         let host = Host::new(product.into(), Extensions::default(), journal.clone(), schema, empty_history(), settings);
-        let host = host.with_registered(Arc::new(places), |agent| AgentSpec::of_registered(agent, None));
+        let host = host.with_registered(Arc::new(places), |agent| AgentSpec::of_registered(agent, keepers.clone()));
         Self { address: serve(host).await, folder, journal }
     }
 
@@ -128,6 +133,33 @@ async fn an_agent_that_cannot_go_on_says_so() {
     assert!(error.contains("Start a new chat"), "{error}");
     let listed = run.request(2, "session/list", json!({})).await;
     assert_eq!(listed["sessions"], json!([]));
+}
+
+#[tokio::test]
+async fn an_agent_that_goes_on_without_its_former_messages_can_work() {
+    let agent = AgentSpec::new("fake", "Fake", Protocol::AcpV1, &["node", OLD_AGENT, "resume"]);
+    let run = Run::start_agent("old-agent-resumes", agent).await;
+    let params = json!({ "sessionId": "old_1", "cwd": run.folder, "replayFrom": { "type": "start" } });
+    let opened = run.request(1, "session/resume", params).await;
+    assert_eq!(values(&opened["configOptions"]), [("model", "small"), ("mode", "ask")]);
+    let prompt = json!([{ "type": "text", "text": "Go" }]);
+    run.request(2, "session/prompt", json!({ "sessionId": "old_1", "prompt": prompt })).await;
+    run.wait_until_idle().await;
+}
+
+#[tokio::test]
+async fn an_agent_of_the_user_can_be_a_helper() {
+    let hosts = Hosts::new("registered", Protocol::AcpV1, "fake-old-agent.mjs");
+    let home = Home::open_with("registered-helper", hosts.agent().keepers).await;
+    let mut keyed = old_agent(&["needs-key"]);
+    keyed["env"] = json!({ "OLD_AGENT_KEY": "secret" });
+    home.describe(&json!({ "old": keyed }));
+    let wanted = json!({ "folder": home.folder, "agent": "old", "options": [["mode", "code"]], "model": "big" });
+    let answer = ask(home.address, "POST", "/helpers", &wanted.to_string()).await;
+    let helper: Value = serde_json::from_str(&answer).unwrap_or_else(|_| panic!("{answer}"));
+    assert_eq!((&helper["agent"], &helper["session"]), (&json!("old"), &json!("old_1")));
+    assert!(helper["terminal"].is_string(), "{helper}");
+    ask(home.address, "POST", "/agents/old/stop", "").await;
 }
 
 #[tokio::test]
