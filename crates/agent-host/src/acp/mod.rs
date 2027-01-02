@@ -43,7 +43,7 @@ use crate::{
         sink::{Failure, Outcome, Sink, Told},
     },
     extensions::{Switches, projects::Around},
-    instructions::{Origin, Part},
+    instructions::{Origin, PROJECT, Part},
     journal::AgentLog,
     list::Chat,
     summaries::SettingsFile,
@@ -465,7 +465,7 @@ fn without_ours(message: &Value) -> Value {
     if let Some(meta) = message["params"]["_meta"].as_object_mut() {
         meta.remove(CLOWN);
         meta.remove(FOLLOWS);
-        meta.remove(instructions::PROJECT);
+        meta.remove(PROJECT);
     }
     message
 }

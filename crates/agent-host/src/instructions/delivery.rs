@@ -9,10 +9,7 @@ use serde_json::Value;
 
 use super::{GLOBAL, INSTRUCTIONS, Instructions, Text, brought::Brought, tables};
 use crate::{
-    extensions::{
-        Switches,
-        projects::{Around, Place},
-    },
+    extensions::projects::{Around, Place},
     list::{Caller, Chat, View},
     told::{self, News, mark},
 };
