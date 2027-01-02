@@ -16,9 +16,9 @@ try {
     $stage = Join-Path $root 'stage'
     $dir = Join-Path $root 'install'
     New-Item -ItemType Directory -Force $assets, $stage, $dir | Out-Null
-    Copy-Item (Join-Path $source 'herdr-core.exe') $stage
+    Copy-Item (Join-Path $source 'herdr-core.exe') (Join-Path $stage 'circus-core.exe')
     Copy-Item -Recurse (Join-Path $source 'conpty') $stage
-    $zip = Join-Path $assets 'herdr-core-windows-x86_64.zip'
+    $zip = Join-Path $assets 'circus-core-windows-x86_64.zip'
     Compress-Archive -Path "$stage\*" -DestinationPath $zip
     $sum = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
     $checksum = "$zip.sha256"

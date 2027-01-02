@@ -24,7 +24,7 @@ The command is `circus`. In Herdr Core it is `hc`, and it was so in the fork unt
 The variables `HC_*`, the crates and the protocol keep their names, because running cores, older cores and the updates of Herdr Core need them.
 
 - A core that starts gives its installed command the new name ([former_command.rs](../crates/herdr-core/src/former_command.rs)). An older core cannot do this in its update, because it knows only the former name.
-- `herdr-core --version` answers with the former name, because older cores install only a program that does. `circus --version` answers `circus`.
+- `herdr-core --version` answers with the former name, because older cores install only a program that does. `circus-core --version` and `circus --version` answer `circus`. So the installers and the app give an older core the new program under the file name `herdr-core`. <!-- fork-rename: keep -->
 - [fork-rename.py](../scripts/fork-rename.py) renames the command in the files of the repository. CI runs it in its check mode. A line that needs the former name has the words "fork-rename: keep".
 
 ## Beside Herdr Core
@@ -42,7 +42,7 @@ Circus Core and Herdr Core work on one machine at the same time. Each has its ow
 - The former state folder keeps links to `agents` and to the folders in `files`, because the history and the terminals have full paths.
 - A session in the former folder is of Circus Core if it has the folder `agents`. A program is Circus Core if its version has `-fork.` or if it answers `__is-circus-core`. `circus update` and the installers do not replace another program.
 - Until the move, a Herdr Core in another folder reaches the socket of Circus Core.
-- The archive of a release still has the file `herdr-core`, because older cores look for it there.
+- A release has each build in two archives ([fork_pack.py](../scripts/fork_pack.py)). `circus-core-<target>` has the program `circus-core`: people and the installers take it. `herdr-core-<target>` has the program `herdr-core`, because older cores look for both names there.
 - The cargo package and its program are `herdr-core` too, so the updates of Herdr Core merge.
 
 ## Agent host
@@ -75,9 +75,11 @@ powershell -c "irm https://github.com/alexshpunt/circus-core/releases/latest/dow
 
 The installer pins the checksum and archive to the same release. It stages and checks the binary before updating; an unchanged binary is not replaced. An update uses the installed core's `update --from`, preserving running terminals. `HC_INSTALL_DIR` sets a custom install directory; with that override the installer does not modify the user PATH. `HC_FORK_RELEASE_BASE` selects a pinned release mirror for testing.
 
-`circus update` uses the fork's releases, not upstream. Each build has a version such as `0.1.21-fork.18.2`; its run and attempt number distinguish builds made from the same upstream version. The release takes this number from the built programs, and refuses when those of Windows and Linux have different numbers. Always repeat a release run with all jobs, never with only the failed ones: `gh run rerun <id>` without `--failed`. The latest manifest names the archive at one immutable release tag. `HERDR_RELEASES_URL` remains available for test mirrors using the upstream manifest layout.
+`circus update` uses the fork's releases, not upstream. Each build has a version such as `0.1.21-fork.18.2`; its run and attempt number distinguish builds made from the same upstream version. The release takes this number from the built programs, and refuses when those of Windows and Linux have different numbers. Always repeat a release run with all jobs, never with only the failed ones: `gh run rerun <id>` without `--failed`. The latest manifest names the archive at one immutable release tag.
 
-The repository had the names `herdr-core` and `circus-herdr-core` before. The manifest and the core keep the first address, because older cores accept no other and GitHub redirects it. Never create another repository with one of these names: the redirect would end, and the installed cores would lose their updates.
+Older cores read the same `manifest.json`. They accept only the first address of the repository and the `herdr-core` archives in it, so the manifest keeps both. A core also accepts the name `circus-core` for each. When no core older than January 2027 is in use, the manifest can name the `circus-core` archives, and the `herdr-core` archives can go. `HERDR_RELEASES_URL` remains available for test mirrors using the upstream manifest layout.
+
+The repository had the names `herdr-core` and `circus-herdr-core` before. The manifest keeps the first address, because older cores accept no other and GitHub redirects it. Never create another repository with one of these names: the redirect would end, and the installed cores would lose their updates.
 
 ## Roll back persistent state
 

@@ -30,11 +30,14 @@ class ForkReleaseTest(unittest.TestCase):
         self.manifest = self.dist / 'manifest.json'
         self.digests = {}
         for target, name in ASSETS.items():
-            contents = target.encode()
-            digest = hashlib.sha256(contents).hexdigest()
-            self.digests[target] = digest
-            (self.dist / name).write_bytes(contents)
-            (self.dist / f'{name}.sha256').write_text(f'{digest}  dist/{name}\n')
+            # The two archives of a target differ, so the manifest must take the checksum of the one that it names.
+            for archive in (name, name.replace('herdr-core', 'circus-core')):
+                contents = archive.encode()
+                digest = hashlib.sha256(contents).hexdigest()
+                if archive == name:
+                    self.digests[target] = digest
+                (self.dist / archive).write_bytes(contents)
+                (self.dist / f'{archive}.sha256').write_text(f'{digest}  dist/{archive}\n')
             (self.dist / f'build-{target}.txt').write_text('2\n')
 
     def run_release(self, mode, **kwargs):
@@ -67,6 +70,12 @@ class ForkReleaseTest(unittest.TestCase):
                 finally:
                     archive.write_bytes(original)
 
+    def test_a_damaged_archive_for_people_cannot_produce_a_manifest(self):
+        (self.dist / 'circus-core-linux-x86_64.tar.gz').write_bytes(b'corrupt archive')
+        result = self.run_release('manifest', capture_output=True, text=True)
+        self.assertIn('Checksum mismatch: circus-core-linux-x86_64.tar.gz', result.stderr)
+        self.assertFalse(self.manifest.exists())
+
     def test_a_program_of_another_build_cannot_produce_a_manifest(self):
         for target, name in ASSETS.items():
             with self.subTest(target=target):
@@ -76,7 +85,7 @@ class ForkReleaseTest(unittest.TestCase):
                     result = self.run_release('manifest', capture_output=True, text=True)
                     self.assertFalse(self.manifest.exists())
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(f'{name} has the build number 1, not 2: run all jobs again', result.stderr)
+                    self.assertIn(f'{name.replace("herdr-core", "circus-core")} has the build number 1, not 2: run all jobs again', result.stderr)
                 finally:
                     build.write_text('2\n')
 
