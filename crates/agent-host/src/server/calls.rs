@@ -11,7 +11,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{Failure, Host, Slot};
+use super::{Failure, Host};
 use crate::{
     convert::{
         meta::{DURATION, TIME, add_meta},

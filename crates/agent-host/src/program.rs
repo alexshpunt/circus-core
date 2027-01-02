@@ -137,9 +137,10 @@ async fn host(socket: &Path, folder: &Path, core: &Path) -> Result<()> {
     let linear = Linear::new(programs.linear());
     let tasks =
         Arc::new(Tasks::new(work.clone(), list.clone(), store.clone(), Some(keepers.clone()), clowns.clone(), linear));
-    let of_agents = (extensions.clone(), clowns.clone(), routines.clone(), recaller.clone(), tasks.clone());
+    let of_agents =
+        (extensions.clone(), clowns.clone(), routines.clone(), recaller.clone(), tasks.clone(), recordings.clone());
     let extend = move |agent: AgentSpec| {
-        let (extensions, clowns, routines, recaller, tasks) = &of_agents;
+        let (extensions, clowns, routines, recaller, tasks, recordings) = &of_agents;
         let agent = agent.extended_by(extensions.clone(), &bridge).instructed_in(&whole_folder);
         agent
             .recording_to(recordings.clone())

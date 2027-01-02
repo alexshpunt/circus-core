@@ -292,8 +292,8 @@ impl Shared {
 
     pub(super) fn reader(&self, terminal: Option<&str>) -> Result<Reader> {
         let keepers = self.host.keepers();
-        let caller = keepers.map_or(Caller::Unknown, |keepers| Caller::in_terminal(keepers, terminal));
-        let helpers = keepers.map(|keepers| keepers.helpers()).transpose()?.unwrap_or_default();
+        let caller = keepers.as_ref().map_or(Caller::Unknown, |keepers| Caller::in_terminal(keepers, terminal));
+        let helpers = keepers.as_ref().map(|keepers| keepers.helpers()).transpose()?.unwrap_or_default();
         let closed = self.host.store.closed_chats()?;
         let titles = closed.iter().map(|ClosedChat { agent, session, about, .. }| {
             (Chat { agent: agent.clone(), session: session.clone() }, about.title.clone())
