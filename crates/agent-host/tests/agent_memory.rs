@@ -319,7 +319,8 @@ impl Core {
                 }
             }
         };
-        timeout(PATIENCE, learn).await.unwrap_or_else(|_| {
+        // A model that hangs takes the whole limit of a search.
+        timeout(PATIENCE * 2, learn).await.unwrap_or_else(|_| {
             panic!("no records come for {words}: {:?}, the models got {}", self.recalls(), self.asked())
         })
     }
@@ -1186,11 +1187,14 @@ async fn an_agent_gets_the_nearest_records_when_a_model_fails() {
     sleep(MOMENT).await;
     let shown = core.recalls().len();
     core.say("The heavy shop").await;
+    core.learn("“The heavy shop”").await;
     let heavy = core.shows(shown + 1).await.pop().unwrap();
     assert_eq!((names(&heavy["records"]), &heavy["isUnchecked"]), (vec!["Opening".to_owned()], &Value::Null));
     assert!(heavy["wordsOnly"].is_string(), "the local model is too slow: {heavy}");
 
     core.say("The slow shop").await;
+    let got = core.learn("“The slow shop”").await;
+    assert!(got.contains("No decision model checked these records"), "{got}");
     let slow = core.shows(shown + 2).await.pop().unwrap();
     assert_eq!((names(&slow["records"]), &slow["isUnchecked"]), (vec!["Opening".to_owned()], &json!(true)));
     core.stop().await;
