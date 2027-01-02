@@ -32,7 +32,7 @@ Each program has its own guide. Read it before the first use.
 ## Desktop
 
 - It works with the Windows desktop of your user. It also has timed keys and mouse (`play`) and a pen with pressure (`pen`).
-- For another computer with Windows, add `--machine <host>`: `circus desktop --machine <host> <args>`,
+- For another computer with Windows, write `circus desktop --machine <host> <args>`,
   `circus browser --machine <host> --auto-connect` or `circus browser --machine <host> --cdp <port>`. `<host>` is its name in your
   SSH configuration.
 

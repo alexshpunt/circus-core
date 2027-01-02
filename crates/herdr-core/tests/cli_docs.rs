@@ -166,8 +166,9 @@ fn check_markdown(path: &str, text: &str, reference: &Reference) -> Vec<String> 
     // A manual for extensions uses the commands of its examples.
     let example = |span: &str| {
         let mut added = text.split("addCommand(\"").skip(1).filter_map(|usage| usage.split(' ').next());
-        // The app adds this one, and no build of the core has it.
-        span.starts_with("circus work") || added.any(|word| span.starts_with(&format!("circus {word} ")))
+        // The app adds these, and no build of the core has them.
+        ["circus work", "circus settings"].iter().any(|added| span.starts_with(added))
+            || added.any(|word| span.starts_with(&format!("circus {word} ")))
     };
     for (line, source) in text.lines().enumerate() {
         for span in source.split('`').filter(|span| !example(span)) {
