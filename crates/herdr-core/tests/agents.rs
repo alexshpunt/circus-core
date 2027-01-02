@@ -290,6 +290,8 @@ impl Away {
         let rohan = Session::new();
         install_fake_pi(&rohan);
         extend_with_work(&rohan);
+        // Its core finds Node.js, which can be outside of the short PATH of the fake ssh.
+        rohan.json(&["server", "start"]);
         let mut home = Session::new();
         install_fake_pi(&home);
         extend_with_work(&home);
