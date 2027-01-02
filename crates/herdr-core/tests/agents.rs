@@ -13,7 +13,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use window::{Body, PATIENCE, Window, next};
 
 async fn open_window(s: &Session) -> Window {
@@ -364,6 +364,23 @@ async fn an_agent_on_another_machine_works_with_the_tasks_memory_and_history_of_
     away.home.json(&["agents", "start", "--agent", "pi", "Go home"]);
     let found = || far(&["history", "search", "Go"]);
     wait_until("the history of both", || found()["chats"] == 2);
+
+    away.rohan.json(&["send", &chat, "Go and compact"]);
+    wait_until("the task after the compaction", || text(&away.rohan, &chat).contains("Fix the cart"));
+    let of_chat = json!({ "agent": "pi", "session": session });
+    let mut there = open_window(&away.rohan).await;
+    // This stands for the hook of the agent. The core knows by the first request that it has one.
+    assert_eq!(read(&mut there, "POST", "/memory/later", of_chat.clone()).await, Value::Null);
+    away.rohan.json(&["send", &chat, "Why is the cart slow?"]);
+    let told = timeout(Duration::from_secs(20), async {
+        loop {
+            match read(&mut there, "POST", "/memory/later", of_chat.clone()).await {
+                Value::String(told) => break told,
+                _ => sleep(Duration::from_millis(50)).await,
+            }
+        }
+    });
+    assert!(told.await.expect("the records come with the message").contains("It is slow"));
 
     let helper = far(&["agents", "start", "--agent", "pi", "just help"])["terminal"].as_str().unwrap().to_owned();
     assert_eq!(as_parent(&away.rohan, &helper, &["tasks", "show"])["task"]["number"], number);

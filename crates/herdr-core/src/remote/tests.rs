@@ -1098,7 +1098,7 @@ async fn a_question_of_a_chat_goes_only_to_the_computer_that_has_it() {
     paths.create_dirs().unwrap();
     let core = Core::start(paths, crate::api::CoreInfo { id: "here".into(), name: "here".into() }).unwrap();
     // Each computer gives its next answer to each question. Without one, its line is lost.
-    let computer = |name: &str, mut answers: std::collections::VecDeque<Value>| {
+    let computer = |name: &str, mut answers: std::collections::VecDeque<Result<Value, RpcError>>| {
         let (sent, mut asked) = mpsc::unbounded_channel::<Vec<u8>>();
         let line = Line::new(sent, &json!({}), None);
         let mut st = core.lock();
@@ -1109,7 +1109,7 @@ async fn a_question_of_a_chat_goes_only_to_the_computer_that_has_it() {
             while let Some(frame) = asked.recv().await {
                 let question: Value = serde_json::from_slice(&frame[wire::HEADER..]).unwrap();
                 match answers.pop_front() {
-                    Some(answer) => line.take_reply(json!({"id": question["id"], "result": answer})),
+                    Some(answer) => line.take_reply(crate::rpc::response(question["id"].clone(), answer)),
                     None => line.close(),
                 }
             }
@@ -1120,16 +1120,21 @@ async fn a_question_of_a_chat_goes_only_to_the_computer_that_has_it() {
         serde_json::to_value(ask(&core, serde_json::from_value(question).unwrap()).await.unwrap()).unwrap()
     };
     let yes = || json!({"status": 204, "text": ""});
-    computer("desk", [Value::Null, Value::Null].into());
+    computer("desk", [Ok(Value::Null), Ok(Value::Null)].into());
     assert_eq!(ask().await, json!({"answer": null, "computers": [{"name": "desk", "problem": null}]}));
-    computer("laptop", [yes(), json!({"status": 200, "text": "Mine"}), yes()].into());
+    computer("laptop", [Ok(yes()), Ok(json!({"status": 200, "text": "Mine"})), Ok(yes())].into());
     assert_eq!(ask().await["answer"], json!({"status": 200, "text": "Mine"}));
 
     // It can have made the change, so the answer is no "nobody has it".
-    computer("desk", [Value::Null].into());
+    computer("desk", [Ok(Value::Null)].into());
     let lost = ask().await["answer"].clone();
     assert_eq!(lost["status"], 503);
     assert!(lost["text"].as_str().unwrap().contains("it may have happened there"), "{lost}");
+
+    core.lock().peers.remove("desk");
+    computer("laptop", [Err(RpcError::new("denied", "not for a peer", "none"))].into());
+    let problem = "needs an update of Circus";
+    assert_eq!(ask().await, json!({"answer": null, "computers": [{"name": "laptop", "problem": problem}]}));
 
     drop(core);
     let _ = std::fs::remove_dir_all(root);
