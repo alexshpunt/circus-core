@@ -115,9 +115,9 @@ Agents can use six programs without an install by the user, as commands of `circ
 
 | Command | Program | For |
 | --- | --- | --- |
-| `circus browser` | [agent-browser](https://github.com/vercel-labs/agent-browser), with the connections to Windows of [pi-agent-computer-use](https://github.com/alexshpunt/pi-agent-computer-use) | web pages |
-| `circus codemode` | [agent-ide-axi](https://github.com/alexshpunt/pi-agent-ide/tree/modern-axi/packages/agent-ide-axi) | scripts that work with files and commands, only on Linux. See [Codemode](#codemode) |
-| `circus desktop` | [desktop-axi](https://github.com/alexshpunt/desktop-axi) | the windows of Windows, only on Windows and in WSL |
+| `circus browser` | [agent-browser](https://github.com/vercel-labs/agent-browser), with the connections to Windows of [pi-agent-computer-use](https://github.com/alexshpunt/agent-computer-use) | web pages |
+| `circus codemode` | [agent-ide-axi](https://github.com/alexshpunt/agent-ide/tree/develop/packages/agent-ide-axi) | scripts that work with files and commands, only on Linux. See [Codemode](#codemode) |
+| `circus desktop` | [desktop-axi](https://github.com/alexshpunt/agent-computer-use/tree/develop/packages/desktop-axi) | the windows of Windows, only on Windows and in WSL |
 | `circus github` | [gh-axi](https://github.com/alexshpunt/gh-axi), with [gh](https://cli.github.com) | GitHub |
 | `circus linear` | [linear-axi](https://github.com/alexshpunt/linear-axi) | Linear |
 | `circus websearch` | [websearch-axi](https://github.com/alexshpunt/websearch-axi), with a key of [Serper](https://serper.dev), Brave, Tavily, Exa or Parallel | the web and pictures |
@@ -146,7 +146,7 @@ Codex and Claude Code speak no ACP, so a program stands between them and the hos
 
 ### Codemode
 
-With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent works with files and commands only through one tool, `codemode`. A script in it has the functions `read`, `write`, `edit`, `bash`, `tmux` and `lsp` of [Pi Agent IDE](https://github.com/alexshpunt/pi-agent-ide), so the same work goes the same way in each agent. The list is empty at first. Pi does not need it: it has the functions as an extension.
+With `codemode_agents` in the settings, such as `["claude", "codex"]`, an agent works with files and commands only through one tool, `codemode`. A script in it has the functions `read`, `write`, `edit`, `bash`, `tmux` and `lsp` of [Agent IDE](https://github.com/alexshpunt/agent-ide), so the same work goes the same way in each agent. The list is empty at first. Pi does not need it: it has the functions as an extension.
 
 | Agent | How it gets the tool | How it loses its own tools |
 | --- | --- | --- |
